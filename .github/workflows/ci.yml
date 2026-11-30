@@ -59,7 +59,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo nextest run --workspace --all-features --locked
 
-  # The contract suite against the runner's real secret store, on a temporary default keychain.
+  # The contract suite against the runner's real secret store: on macOS a temporary default
+  # keychain, on Windows the runner's own Credential Manager (no setup).
   system-store:
     name: system-store (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -67,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [macos-15, windows-2025]
     env:
       DROIDLESS_TEST_SYSTEM_STORE: "1"
     steps:
@@ -82,6 +83,7 @@ jobs:
         with:
           tool: cargo-nextest@0.9.140
       - name: Make a temporary default keychain
+        if: runner.os == 'macOS'
         run: |
           keychain="$RUNNER_TEMP/droidless-ci.keychain-db"
           security create-keychain -p ci "$keychain"
@@ -91,7 +93,7 @@ jobs:
           security default-keychain -d user -s "$keychain"
       - run: cargo nextest run -p droidless-secrets --locked --all-features --run-ignored only -E 'test(/system_store/)'
       - name: Remove the temporary keychain
-        if: always()
+        if: always() && runner.os == 'macOS'
         run: |
           keychain="$RUNNER_TEMP/droidless-ci.keychain-db"
           security default-keychain -d user -s login.keychain-db

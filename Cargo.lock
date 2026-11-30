@@ -338,11 +338,15 @@ dependencies = [
 name = "droidless-secrets"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "core-foundation",
  "droidless-core",
+ "droidless-sys",
  "security-framework",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

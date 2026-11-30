@@ -28,9 +28,9 @@ const APPROVED = new Set([
   'aes-gcm',
   // Derives the file secret store's key from its passphrase.
   'scrypt',
-  // Encodes ciphertext and salts as text.
+  // Encodes ciphertext and salts, and small values kept inline in the Credential Manager, as text.
   'base64',
-  // Hashes used for fingerprints and key derivation inputs.
+  // Hashes the Credential Manager's chunked values, so a value torn between two writes is never returned.
   'sha2',
   // The macOS Keychain, for the keychain secret store.
   'security-framework',

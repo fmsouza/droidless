@@ -43,3 +43,8 @@ Task 4: minor (deferred): server.rs:59 droidless_sys::user_id() at a composition
 Task 4: complete (commits bad27f0..a116152, review clean)
 Task 5: dispatched (BASE 6c8d2ee, sonnet).
 Task 5: DONE_WITH_CONCERNS a4ede46 (manual Debug on Body/Request/Url; two usage errors verbatim without fix; Stage::Account for empty-script and json failures; test-endpoint tests macOS only).
+Task 5: review spec ✅, 1 Important: no droidless-http error carries a fix (rule 8), including the plan-mandated api_url usage errors.
+Task 5: Ruling: rule 8 binds over the plan text — every error gets a fix, the brief's cause strings kept; fold minors: Url::parse errors never echo userinfo; Url/Request Debug shows query names only; empty script = Stage::Run; a failing sink in stream = Refused, with a test; missing // Act sections; Docker run with --all-features — cost: wording.
+Task 5: minor (deferred): http://127.0.0.1:80 refused with a misleading cause.
+Task 5: fix round 1/5 (1 Important + 5 folded minors addressed, 0 open; commits a4ede46..144c109).
+Task 5: complete (commits 6c8d2ee..144c109, review clean after 1 round)

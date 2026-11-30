@@ -63,3 +63,12 @@ Task 7: fix round 1/5 (1 Important + 2 folded minors addressed, 0 open; commits 
 Task 7: minor (deferred): no bad fixture for webpki-roots / rustls-pki-types.
 Task 7: complete (commits ae3ecd8..df24417, review clean after 1 round)
 Task 8: dispatched (BASE 8e81fdd, sonnet).
+Task 8: implementer DONE_WITH_CONCERNS (1226a3c); concerns are scope choices left to review. Reviewer dispatched (sonnet).
+Task 8: review round 0: spec ✅ with 2 Important (header values traced by denylist; token answer body traced), 5 Minor.
+Ruling: the token endpoint's answer may be traced with its secret fields redacted, as the brief's test requires — "never quoted" binds errors and messages (Task 11), and a redacted trace is not a quote — an unknown secret-bearing key in a token answer would reach --verbose.
+Ruling: Minor 1 (a purchase token in the URL path, `…/tokens/{token}`) joins the fix round — Review Focus 2 names purchase tokens and the fix is a few lines — a little extra scope.
+Task 8: fix round 1 dispatched (resume implementer, sonnet): header values by allowlist, path segment after `tokens` redacted.
+Task 8: minor (deferred): two impl blocks and spelled-out Result; sync test parses the rule by string search; coverage gaps (other secret query names, plural keys in responses, Failure::Refused); traced() 4-tuple.
+Task 8: fix round 1 re-review: both fixed, no new findings.
+Ruling: the transport's errors name `request.url.path()`, so a purchase token in a path reaches errors and the `< failed:` trace line — carried to Task 10 (errors name the request), whose dispatch must use the tracer's `shown_path` for any path in an error — a purchase token in an error until then.
+Task 8: complete (commits 1226a3c..269ce18, review clean after 1 round)

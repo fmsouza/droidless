@@ -4,6 +4,16 @@
 # anything.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+
+# The built-in no-restricted-calls rule and the project's restricted-macro-calls rule must forbid
+# the same calls; the macro rule cannot read the other rule's options, so compare them here.
+config="$here/../lanekeep.json"
+builtin_calls="$(jq -S -c '[.rules[] | select(type == "object" and .rule == "lanekeep/no-restricted-calls") | .options.restrictions] | add' "$config")"
+macro_calls="$(jq -S -c '[.rules[] | select(type == "object" and (.rule | endswith("restricted-macro-calls.rule.ts"))) | .options.restrictions] | add' "$config")"
+if [ -z "$builtin_calls" ] || [ "$builtin_calls" = null ] || [ "$builtin_calls" != "$macro_calls" ]; then
+  echo "FAIL lanekeep.json: the restrictions of lanekeep/no-restricted-calls and restricted-macro-calls.rule.ts differ; keep the two lists identical" >&2
+  exit 1
+fi
 fixtures="$here/fixtures"
 rm -rf "$fixtures/.lk-rules" && cp -R "$here/rules" "$fixtures/.lk-rules"
 trap 'rm -rf "$fixtures/.lk-rules" "$fixtures/.lanekeep"' EXIT

@@ -72,6 +72,8 @@ print_stdout = "deny"
 print_stderr = "deny"
 mem_forget = "deny"
 exit = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
 
 [profile.release]
 # Overflow is a bug; a loud abort beats a silent wrap.

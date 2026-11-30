@@ -29,3 +29,20 @@ fn expose_returns_the_bytes_when_asked() {
     // Assert
     assert_eq!(bytes, [1, 2, 3]);
 }
+
+#[test]
+fn deserialize_fills_a_secret_field_when_given_json_with_escapes() {
+    // Arrange
+    #[derive(Debug, serde::Deserialize)]
+    struct Key {
+        client_email: String,
+        private_key: Secret,
+    }
+    let json = br#"{"client_email":"a@b","private_key":"-----BEGIN\nabc\n"}"#;
+    // Act
+    let key: Key = serde_json::from_slice(json).expect("valid key file");
+    // Assert
+    assert_eq!(key.client_email, "a@b");
+    assert_eq!(key.private_key.expose(), b"-----BEGIN\nabc\n");
+    assert!(!format!("{key:?}").contains("abc"));
+}

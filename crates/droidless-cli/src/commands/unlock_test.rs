@@ -209,6 +209,7 @@ impl Home {
                 .map(|holder| holder as Arc<dyn KeyCache>),
             pins_callers: self.pins_callers,
             system_keyring: false,
+            transport: None,
         }
     }
 

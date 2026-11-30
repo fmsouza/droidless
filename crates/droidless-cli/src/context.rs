@@ -12,9 +12,13 @@ use droidless_core::{
     PassphraseSource, ProcessRunner, Random, Result, Secret, Sleeper, Stage, SystemClock,
     SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
 };
+use droidless_google_auth::{
+    ApiClient, Chosen, Found, Origin, SERVICE_ACCOUNT, api_credential, person,
+};
+use droidless_http::{Hosts, Retrying, Traced, Transport, UreqTransport};
 use droidless_secrets::{
-    Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, StoreStatus,
-    choose, remember, remembered, state_file, system_adapter,
+    Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, Source,
+    StoreStatus, choose, remember, remembered, state_file, system_adapter,
 };
 use droidless_vault::{KdfParams, KeyCache, VaultDeps, VaultLocation, VaultStore};
 
@@ -23,6 +27,7 @@ use crate::registry::{Prompts, prompts_at};
 use crate::settings::Settings;
 
 const UNLOCK_HINT: &str = "Run droidless unlock to be asked once per terminal.";
+const USER_AGENT: &str = concat!("droidless/", env!("CARGO_PKG_VERSION"));
 
 /// What a command reaches the system through. Tests replace each one; `system_store` stands for
 /// the system's secret store, `holder` for the unlock agent, `pins_callers` and `system_keyring`
@@ -44,6 +49,8 @@ pub(crate) struct Seams {
     /// Whether an unlock may be held in the real kernel keyring (Linux). Tests say no: a key one
     /// test left there would open another test's vault.
     pub(crate) system_keyring: bool,
+    /// The transport every request goes to; `None` is the real one, made when first needed.
+    pub(crate) transport: Option<Arc<dyn Transport>>,
 }
 
 impl Seams {
@@ -70,6 +77,7 @@ impl Seams {
             holder: None,
             pins_callers: droidless_agent::kernel_pins_callers,
             system_keyring: true,
+            transport: None,
         }
     }
 }
@@ -95,6 +103,7 @@ pub(crate) struct Context<'a> {
     path: &'static str,
     opened: OnceCell<Opened>,
     vault: OnceCell<Arc<VaultStore>>,
+    transport: OnceCell<Arc<dyn Transport>>,
     /// The exit code of a command that runs another program and ends with its code.
     pub(crate) exit: u8,
 }
@@ -130,6 +139,7 @@ impl<'a> Context<'a> {
             path,
             opened: OnceCell::new(),
             vault: OnceCell::new(),
+            transport: OnceCell::new(),
             exit: 0,
         })
     }
@@ -147,13 +157,6 @@ impl<'a> Context<'a> {
     }
 
     /// The developer account: `--developer`, else the config's.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the secrets commands take only --developer; the commands that talk to Play use this"
-        )
-    )]
     pub(crate) fn developer(&self) -> Option<&str> {
         self.global
             .developer
@@ -282,16 +285,155 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// Finds a secret in the environment, then in the chosen store.
+    /// The developer account, which the command needs: `--developer`, else the config's.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `usage` stage when neither names one.
     #[cfg_attr(
         not(test),
         expect(
             dead_code,
-            reason = "only commands that read a secret by name need it; later commands do"
+            reason = "the auth and cloud commands of later tasks call it first"
         )
     )]
-    pub(crate) fn resolver(&self) -> Resolver<'_> {
-        Resolver::new(self.env, move || self.store().map(|(store, _)| store))
+    pub(crate) fn require_developer(&self) -> Result<&str> {
+        self.developer().ok_or_else(|| {
+            Error::new(Stage::Usage, "which developer account is this for?")
+                .with_fix("pass --developer <id>, or run droidless developer use <id>")
+        })
+    }
+
+    /// The chosen store, as an account command sees it: every `config` failure of opening or
+    /// using it is an `account` failure (ruling 6). Account commands use it, never `store`.
+    ///
+    /// # Errors
+    ///
+    /// Fails as `store` does, in the `account` stage.
+    pub(crate) fn account_store(&self) -> Result<(Arc<dyn SecretStore>, &Choice)> {
+        let (store, choice) = self.store().map_err(account_failure)?;
+        Ok((Arc::new(AccountStore(store)), choice))
+    }
+
+    /// Finds a secret in the environment, then in the account store.
+    pub(crate) fn account_resolver(&self) -> Resolver<'_> {
+        Resolver::new(self.env, move || {
+            self.account_store().map(|(store, _)| store)
+        })
+    }
+
+    /// The command's transport, made on the first call: the seams' or the real one; under
+    /// `--verbose` it traces every attempt to the messages; the real one is retried.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the hosts cannot be read from the environment.
+    pub(crate) fn transport(&self) -> Result<Arc<dyn Transport>> {
+        if let Some(built) = self.transport.get() {
+            return Ok(Arc::clone(built));
+        }
+        let built = self.build_transport()?;
+        Ok(Arc::clone(self.transport.get_or_init(|| built)))
+    }
+
+    /// The credential of the API calls, and where it came from; see [`api_credential`].
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `account` stage when there is none or the store cannot be read, and in the
+    /// `config` stage when it is not a credential droidless uses.
+    pub(crate) fn credential(&self) -> Result<Chosen> {
+        let developer = self.developer();
+        let resolver = self.account_resolver();
+        let lookup = || -> Result<Option<Found>> {
+            let Some(resolved) = resolver.resolve(SERVICE_ACCOUNT, developer)? else {
+                return Ok(None);
+            };
+            let origin = match resolved.source {
+                Source::Env(_) => Origin::Environment,
+                Source::File(_) => Origin::File,
+                Source::Store(_) => Origin::Store,
+            };
+            Ok(Some(Found {
+                json: resolved.secret,
+                origin,
+            }))
+        };
+        api_credential(
+            self.env,
+            developer,
+            &lookup,
+            self.transport()?,
+            Arc::clone(&self.seams.clock),
+            Arc::clone(&self.seams.random),
+        )
+    }
+
+    /// The client of the API calls, with the credential of this developer.
+    ///
+    /// # Errors
+    ///
+    /// Fails as `credential` does.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the auth and api commands of later tasks call it")
+    )]
+    pub(crate) fn api(&self) -> Result<ApiClient> {
+        let chosen = self.credential()?;
+        Ok(ApiClient::new(
+            self.transport()?,
+            chosen.source,
+            Arc::clone(&self.seams.clock),
+        ))
+    }
+
+    /// A client with the Google Cloud login of the person at this machine, when there is one.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `config` stage when the login file is not one droidless reads.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the cloud bootstrap of a later task calls it")
+    )]
+    pub(crate) fn cloud_login(&self) -> Result<Option<ApiClient>> {
+        let transport = self.transport()?;
+        let clock = Arc::clone(&self.seams.clock);
+        let login = person(
+            self.env,
+            Arc::clone(&transport),
+            Arc::clone(&clock),
+            Arc::clone(&self.seams.random),
+        )?;
+        Ok(login.map(|source| ApiClient::new(transport, source, clock)))
+    }
+
+    fn build_transport(&self) -> Result<Arc<dyn Transport>> {
+        let (base, real): (Arc<dyn Transport>, bool) = match &self.seams.transport {
+            Some(seam) => (Arc::clone(seam), false),
+            None => (
+                Arc::new(UreqTransport::new(Hosts::from_env(self.env)?, USER_AGENT)),
+                true,
+            ),
+        };
+        let base: Arc<dyn Transport> = if self.settings.verbose {
+            Arc::new(Traced::new(
+                base,
+                Arc::new(self.ui.messages()),
+                Arc::clone(&self.seams.clock),
+            ))
+        } else {
+            base
+        };
+        // A test's script answers once: retrying it would eat the next answer.
+        if real {
+            Ok(Arc::new(Retrying::new(
+                base,
+                Arc::clone(&self.seams.sleeper),
+            )))
+        } else {
+            Ok(base)
+        }
     }
 
     /// After every command, with its outcome: the hint to unlock once, when the command
@@ -561,6 +703,49 @@ impl SecretStore for Remembering {
 
     fn probe(&self) -> Result<()> {
         self.store.probe()
+    }
+}
+
+/// A `config` failure of the store, as an account command reports it.
+fn account_failure(error: Error) -> Error {
+    error.restaged(Stage::Config, Stage::Account)
+}
+
+/// The chosen store, whose every `config` failure is an `account` failure (ruling 6).
+#[derive(Debug)]
+struct AccountStore(Arc<dyn SecretStore>);
+
+impl SecretStore for AccountStore {
+    fn adapter(&self) -> Adapter {
+        self.0.adapter()
+    }
+
+    fn get(&self, name: &EntryName) -> Result<Option<(Entry, Secret)>> {
+        self.0.get(name).map_err(account_failure)
+    }
+
+    fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {
+        self.0.put(entry, secret).map_err(account_failure)
+    }
+
+    fn remove(&self, name: &EntryName) -> Result<bool> {
+        self.0.remove(name).map_err(account_failure)
+    }
+
+    fn list(&self) -> Result<Vec<Entry>> {
+        self.0.list().map_err(account_failure)
+    }
+
+    fn status(&self) -> Result<StoreStatus> {
+        self.0.status().map_err(account_failure)
+    }
+
+    fn value_max(&self) -> usize {
+        self.0.value_max()
+    }
+
+    fn probe(&self) -> Result<()> {
+        self.0.probe().map_err(account_failure)
     }
 }
 

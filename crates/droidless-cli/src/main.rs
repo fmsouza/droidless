@@ -5,6 +5,10 @@ mod context;
 mod registry;
 mod settings;
 
+#[cfg(test)]
+#[path = "home_test.rs"]
+mod home;
+
 use std::io::IsTerminal;
 use std::process::ExitCode;
 

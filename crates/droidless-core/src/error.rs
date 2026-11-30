@@ -110,6 +110,12 @@ impl Error {
         &self.cause
     }
 
+    /// The fix alone, when there is one.
+    #[must_use]
+    pub fn fix(&self) -> Option<&str> {
+        self.fix.as_deref()
+    }
+
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         self.stage.exit_code()

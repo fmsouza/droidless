@@ -65,6 +65,18 @@ fn cause_is_the_text_alone_when_the_error_has_a_stage_and_a_fix() {
 }
 
 #[test]
+fn fix_is_the_fix_alone_when_the_error_has_one() {
+    // Arrange
+    let fixed = Error::new(Stage::Config, "the store refuses").with_fix("unlock it");
+    let bare = Error::new(Stage::Config, "the store refuses");
+    // Act
+    let (fix, none) = (fixed.fix(), bare.fix());
+    // Assert
+    assert_eq!(fix, Some("unlock it"));
+    assert_eq!(none, None);
+}
+
+#[test]
 fn restaged_changes_only_the_named_stage_when_asked() {
     // Arrange
     let config = Error::new(Stage::Config, "the file is bad").with_fix("fix the file");

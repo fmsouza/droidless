@@ -1,0 +1,277 @@
+//! The scratch home every command's tests run in: its directories, config and files, the
+//! passphrases the user will type, a system store, a scripted transport and an unlock agent that
+//! holds nothing.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use droidless_core::{Dirs, Env, Interaction, Messages, Os, OsRandom, Secret, fs};
+use droidless_secrets::{Entry, EntryName, Kind, Metadata, SecretStore, system_adapter};
+use droidless_testkit::{
+    FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
+    ScriptedTransport,
+};
+use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
+use serde_json::Value;
+use tempfile::TempDir;
+
+use crate::app::{Io, run_with};
+use crate::context::Seams;
+
+/// The passphrase of the vault `Home::vault` makes.
+pub(crate) const PASS: &str = "correct horse";
+/// Cheap to derive, so a test vault opens fast.
+const KDF: KdfParams = KdfParams {
+    log_n: 10,
+    r: 8,
+    p: 1,
+};
+
+/// A scratch home: its directories, the passphrases the user will type, a system store, the
+/// transport every request goes to and the sleeper every wait goes to.
+pub(crate) struct Home {
+    pub(crate) dir: TempDir,
+    pub(crate) env: Env,
+    pub(crate) dirs: Dirs,
+    pub(crate) user: u32,
+    pub(crate) asker: Arc<ScriptedPassphrase>,
+    pub(crate) system: Arc<MemoryStore>,
+    pub(crate) transport: Arc<ScriptedTransport>,
+    pub(crate) sleeper: Arc<RecordingSleeper>,
+}
+
+/// What a run wrote.
+pub(crate) struct Ran {
+    pub(crate) code: u8,
+    pub(crate) out: String,
+    pub(crate) messages: String,
+}
+
+impl Ran {
+    pub(crate) fn json(&self) -> Value {
+        serde_json::from_str(&self.out).unwrap()
+    }
+}
+
+impl Home {
+    pub(crate) fn new(answers: &[&str]) -> Self {
+        let dir = TempDir::new().unwrap();
+        let at = |name: &str| dir.path().join(name).display().to_string();
+        let env = Env::from_pairs([
+            ("HOME", at("home")),
+            ("XDG_CONFIG_HOME", at("config")),
+            ("XDG_DATA_HOME", at("data")),
+            ("XDG_STATE_HOME", at("state")),
+            ("APPDATA", at("appdata")),
+            ("LOCALAPPDATA", at("local")),
+        ]);
+        let dirs = Dirs::from_env(&env).unwrap();
+        let user = fs::owner_and_mode(dir.path())
+            .unwrap()
+            .map_or(0, |(uid, _)| uid);
+        Self {
+            dir,
+            env,
+            dirs,
+            user,
+            asker: Arc::new(ScriptedPassphrase::new(answers.iter().copied())),
+            system: Arc::new(MemoryStore::new(system_adapter(Os::current()))),
+            transport: Arc::new(ScriptedTransport::new()),
+            sleeper: Arc::new(RecordingSleeper::new()),
+        }
+    }
+
+    /// The same home, with `name` set to `value` in the environment.
+    pub(crate) fn with_env(mut self, name: &str, value: &str) -> Self {
+        let mut pairs: Vec<(String, String)> = self
+            .env
+            .pairs()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        pairs.push((name.to_owned(), value.to_owned()));
+        self.env = Env::from_pairs(pairs);
+        self
+    }
+
+    /// A file under the scratch home, written with `content`.
+    pub(crate) fn file(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.dir.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+
+    /// The system store holding `s3cret` under each of `names`.
+    pub(crate) fn system_with(&self, names: &[&str]) {
+        for name in names {
+            let entry = Entry {
+                name: EntryName::parse(name).unwrap(),
+                metadata: Metadata {
+                    kind: Kind::Generic,
+                    developer: None,
+                    created: 1_700_000_000,
+                    expires: None,
+                    fields: BTreeMap::new(),
+                },
+            };
+            self.system
+                .put(&entry, &Secret::from("s3cret".to_owned()))
+                .unwrap();
+        }
+    }
+
+    pub(crate) fn config(&self, yaml: &str) {
+        fs::create_private_dir(&self.dirs.config).unwrap();
+        std::fs::write(self.dirs.config.join("config.yml"), yaml).unwrap();
+    }
+
+    pub(crate) fn location(&self) -> VaultLocation {
+        VaultLocation::from_dirs(&self.dirs)
+    }
+
+    /// A vault store that answers with `answers`, apart from the one a run uses.
+    pub(crate) fn vault_with(&self, answers: &[&str]) -> VaultStore {
+        VaultStore::new(
+            self.location(),
+            VaultDeps {
+                asker: Arc::new(ScriptedPassphrase::new(answers.iter().copied())),
+                interaction: Interaction {
+                    yes: false,
+                    no_input: false,
+                    terminal: true,
+                },
+                cache: None,
+                clock: Arc::new(FakeClock::at(
+                    UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+                )),
+                random: Arc::new(OsRandom),
+                kdf: KDF,
+                user_id: self.user,
+            },
+        )
+    }
+
+    /// A vault holding `s3cret` under each of `names`, made with a passphrase typed elsewhere.
+    pub(crate) fn vault(&self, names: &[&str]) {
+        let vault = self.vault_with(&[PASS, PASS]);
+        vault.init().unwrap();
+        for name in names {
+            let fields = BTreeMap::from([("clientEmail".to_owned(), "a@b".to_owned())]);
+            let entry = Entry {
+                name: EntryName::parse(name).unwrap(),
+                metadata: Metadata {
+                    kind: Kind::ServiceAccount,
+                    developer: name.split_once('@').map(|(_, id)| id.to_owned()),
+                    created: 1_700_000_000,
+                    expires: None,
+                    fields,
+                },
+            };
+            vault
+                .put(&entry, &Secret::from("s3cret".to_owned()))
+                .unwrap();
+        }
+    }
+
+    pub(crate) fn seams(&self) -> Seams {
+        Seams {
+            clock: Arc::new(FakeClock::at(
+                UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+            )),
+            sleeper: self.sleeper.clone(),
+            runner: Arc::new(ScriptedProcessRunner::new()),
+            random: Arc::new(OsRandom),
+            asker: self.asker.clone(),
+            program: Ok(PathBuf::from("droidless")),
+            user_id: self.user,
+            system_store: Some(self.system.clone()),
+            holder: Some(Arc::new(Held)),
+            pins_callers: || true,
+            system_keyring: false,
+            transport: Some(self.transport.clone()),
+        }
+    }
+
+    pub(crate) fn run(&self, args: &[&str], terminal: bool) -> Ran {
+        self.run_typing(args, terminal, "")
+    }
+
+    /// A run whose standard input holds `typed`.
+    pub(crate) fn run_typing(&self, args: &[&str], terminal: bool, typed: &str) -> Ran {
+        self.run_seams(args, terminal, typed, self.seams())
+    }
+
+    /// A run whose system store is `system` in place of the home's own.
+    pub(crate) fn run_against(&self, system: Arc<dyn SecretStore>, args: &[&str]) -> Ran {
+        let mut seams = self.seams();
+        seams.system_store = Some(system);
+        self.run_seams(args, true, "", seams)
+    }
+
+    pub(crate) fn run_seams(
+        &self,
+        args: &[&str],
+        terminal: bool,
+        typed: &str,
+        seams: Seams,
+    ) -> Ran {
+        let mut argv = vec![OsString::from("droidless")];
+        argv.extend(args.iter().map(OsString::from));
+        let (messages, captured) = Messages::capture();
+        let mut out = Vec::new();
+        let mut input = Cursor::new(typed.as_bytes().to_vec());
+        let code = run_with(
+            argv,
+            &self.env,
+            seams,
+            Io {
+                input: &mut input,
+                out: &mut out,
+                messages,
+                terminal,
+            },
+        );
+        Ran {
+            code,
+            out: String::from_utf8(out).unwrap(),
+            messages: captured.text(),
+        }
+    }
+}
+
+/// An unlock agent that holds nothing.
+#[derive(Debug)]
+struct Held;
+
+impl droidless_vault::KeyCache for Held {
+    fn get(&self, _: &str) -> droidless_core::Result<Option<Secret>> {
+        Ok(None)
+    }
+
+    fn put(
+        &self,
+        store_id: &str,
+        _: &Secret,
+        _: droidless_vault::Hold,
+    ) -> droidless_core::Result<droidless_vault::Held> {
+        Ok(droidless_vault::Held {
+            store_id: store_id.to_owned(),
+            place: droidless_vault::Place::Agent,
+            until: 0,
+            idle_until: None,
+            lease: false,
+            granted: true,
+        })
+    }
+
+    fn forget(&self) -> droidless_core::Result<usize> {
+        Ok(0)
+    }
+
+    fn held(&self) -> droidless_core::Result<Vec<droidless_vault::Held>> {
+        Ok(Vec::new())
+    }
+}

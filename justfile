@@ -40,7 +40,7 @@ machete:
 
 # Every relative link resolves, and docs/README.md reaches every page.
 docs:
-    python3 -I scripts/check-doc-links.py --index docs/README.md README.md docs/*.md docs/superpowers/specs/*.md
+    python3 -I scripts/check-doc-links.py --index docs/README.md README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/*.md docs/superpowers/specs/*.md
 
 # The version the next release will get, from conventional commits since the last tag.
 next-version:

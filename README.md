@@ -4,7 +4,8 @@ droidless is one command-line tool for the whole life of an Android app on Googl
 the account and the app, keeps the Play listing as files in your repository, builds and signs,
 manages testing tracks, releases to production, and does all of that in scripts and in CI.
 
-droidless is not released yet.
+droidless is not released yet. To work on it, read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[documentation](docs/README.md).
 
 ## Google software
 

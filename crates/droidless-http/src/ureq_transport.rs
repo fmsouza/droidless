@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 use crate::hosts::Hosts;
 use crate::message::{Body, Request, Response};
+use crate::trace::shown_path;
 use crate::transport::{Failure, Transport};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -80,7 +81,7 @@ impl UreqTransport {
                     Stage::Account,
                     format!(
                         "{method} {} answered {status} with a redirect to {target}",
-                        request.url.path()
+                        shown_path(request.url.path())
                     ),
                 )
                 .with_fix("droidless follows none"),
@@ -94,7 +95,10 @@ impl UreqTransport {
         let refuse = |why: &str| {
             Error::new(
                 Stage::Run,
-                format!("{method} {} was not sent: {why}", request.url.path()),
+                format!(
+                    "{method} {} was not sent: {why}",
+                    shown_path(request.url.path())
+                ),
             )
             .with_fix("remove the header or fix its name and value")
         };
@@ -183,7 +187,7 @@ fn too_large(request: &Request) -> Failure {
             format!(
                 "{} {} answered more than 64 MiB",
                 request.method.as_str(),
-                request.url.path()
+                shown_path(request.url.path())
             ),
         )
         .with_fix("download it with `stream` instead of holding it in memory"),

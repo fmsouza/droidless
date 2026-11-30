@@ -260,3 +260,35 @@ fn send_ignores_proxy_variables_when_they_are_set() {
     assert_eq!(target.received().len(), 1);
     assert!(proxy.received().is_empty());
 }
+
+const TOKEN_URL: &str = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/a/purchases/products/p/tokens/SECRET";
+
+#[test]
+fn send_hides_the_purchase_token_when_the_answer_is_a_redirect() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    server.then(302, &[("Location", "https://evil.example/x")], b"");
+    let transport = transport(&server);
+    // Act
+    let failure = transport
+        .send(&request(Method::Get, TOKEN_URL))
+        .unwrap_err();
+    // Assert
+    let text = refused(failure);
+    assert!(text.contains("/tokens/"), "{text}");
+    assert!(!text.contains("SECRET"), "{text}");
+}
+
+#[test]
+fn send_hides_the_purchase_token_when_the_request_is_refused() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    let transport = transport(&server);
+    let sneaky = request(Method::Get, TOKEN_URL).header("authorization", "Bearer other");
+    // Act
+    let failure = transport.send(&sneaky).unwrap_err();
+    // Assert
+    let text = refused(failure);
+    assert!(text.contains("/tokens/"), "{text}");
+    assert!(!text.contains("SECRET"), "{text}");
+}

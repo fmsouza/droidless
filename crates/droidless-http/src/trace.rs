@@ -212,7 +212,7 @@ fn shown_header(name: &str, value: &str) -> String {
 }
 
 /// The path with the segment after a segment named `tokens` replaced.
-fn shown_path(path: &str) -> String {
+pub(crate) fn shown_path(path: &str) -> String {
     let mut after_tokens = false;
     let segments: Vec<&str> = path
         .split('/')

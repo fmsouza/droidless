@@ -99,3 +99,13 @@ Carry-over to Tasks 12 and 13: the testkit ↔ google-auth dev cycle; do not add
 Task 11: fix round 1 re-review: both fixed, no new findings.
 Task 11: complete (commits 2a81a1f..bc5f405, review clean after 1 round)
 Task 12: dispatched (BASE bc5f405, sonnet).
+Task 12: implementer DONE_WITH_CONCERNS (1501061): audiences confirmed against google-github-actions/auth source and Google's page; three additions beyond the brief. Reviewer dispatched (opus).
+Task 12: review round 0: spec ✅, quality approved, 0 Critical/Important, 9 Minor.
+Ruling: Minors 1, 3, 5, 6, 7 and 8 join one fix round — each is a few lines on a security boundary or a wrong fix text a user would read — one extra round.
+Ruling: Minor 2: `ACTIONS_ID_TOKEN_REQUEST_URL` is trusted without a host check, because GitHub's runner sets it, GHES runners use other hosts, and whoever sets it can read the request token anyway. Write that down in a code comment — a hostile runner environment could send GitHub's request token elsewhere, but it already has the token.
+Carry-over to the final review: JSON-carried tokens pass through `serde_json::Value` (an unwiped String copy) in Tasks 11 and 12; decide once for the crate.
+Task 12: fix round 1 dispatched (resume implementer, sonnet).
+Task 12: fix round 1 re-review: all seven fixed, no new Critical/Important.
+Task 12: minor (deferred): Minors 4 and 9 of the review; from the re-review: an empty-token test asserts `sent() <= 1`; the impersonation origin string is untested; `impersonate` names the file origin in GitHub mode; the URL fix wording for the runner variable.
+Task 12: complete (commits 1501061..042186b, review clean after 1 round)
+Task 13: dispatched (BASE 042186b, sonnet).

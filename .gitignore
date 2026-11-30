@@ -1,0 +1,11 @@
+/target/
+/.superpowers/
+/.lanekeep/
+/lanekeep/fixtures/.lanekeep/
+/lanekeep/fixtures/.lk-rules/
+/dist/
+/spikes/console/captures/
+/spikes/console/profile/
+/spikes/*/target/
+.droidless/
+.DS_Store

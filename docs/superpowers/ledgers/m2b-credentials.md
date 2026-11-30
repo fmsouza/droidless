@@ -125,4 +125,15 @@ Carry-over to the final review: split context.rs (754 lines) into a `context/api
 Task 14: complete (commits ba64717..3007232, review clean)
 Ruling: Task 15's organisation-policy fix holds a second " — "; it becomes `your organisation forbids keys; use --github <owner/repo> for workload identity instead` — rule 8 — wording only.
 Ruling: Task 15's failed-operation error `[account] <subject>: <error.message>` has no fix; it gets `check it in the Google Cloud console, then run the command again` — rule 8 — wording only.
-Task 15: dispatched (BASE 50ea4c8, sonnet).
+Task 15: dispatched (BASE b1932a6, sonnet).
+Task 15: implementer DONE_WITH_CONCERNS (7cd250c). Reviewer dispatched (opus).
+Task 15: review round 0: spec ❌ (delete_key and apply build URLs from unchecked IDs), 3 Important, 7 Minor.
+Ruling (I2): the organisation-policy fix applies only when the error body (message or details, searched as text) names `disableServiceAccountKeyCreation`; any other refusal of the key, FAILED_PRECONDITION included (the 10-key limit), is the plain `api_error` — the brief's FAILED_PRECONDITION trigger is wrong for the 10-key limit — an org-policy refusal worded without the constraint name gets the generic fix.
+Ruling (I3): a 403 on the project read in `plan` means "not visible to you": plan `create` (and skip the reads after it, as for a new project); a 409 on the project create becomes `[account] the project ID <id> is taken, or you cannot see it — choose another with --project` — Resource Manager answers 403 for a project that does not exist; checked against the live API in the acceptance run (Task 22) — a project you can see but not read is planned as create and fails at the 409 with that message.
+Ruling: Minors 2 (the decoded key outside a Secret: a binding constraint), 4 (by_hand URLs from unchecked IDs), 5 (409 on the account create means it exists: treat as done) and 6 (operation names checked to start `operations/` with no `?`, `#` or `..`) join fix round 1 — URL safety and a binding rule — one round.
+Task 15: minor (deferred): the 404 retry fires after any change, not only the first use; `apply` reads display text (subjects and details) as instructions; the unused-dependency warning until Task 17.
+Task 15: fix round 1 dispatched (resume implementer, sonnet).
+Task 15: fix round 1 re-review: all seven fixed, no new Critical/Important; new Minor (deferred): `apply` does not check `plan.project == request.project`.
+Carry-over to Task 17: `by_hand` now returns `Result<Plan>`.
+Carry-over to Task 22: confirm in the acceptance run that Resource Manager answers 403 for a project that does not exist (Task 15 I3 ruling).
+Task 15: complete (commits 7cd250c..3394c15, review clean after 1 round)

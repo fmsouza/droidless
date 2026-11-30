@@ -52,8 +52,8 @@ security-framework = "3.7"
 core-foundation = "0.10"
 # The Linux kernel keyring, for the session secret cache.
 linux-keyutils = "0.2"
-# The Windows Credential Manager, named pipes and tokens.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
+# The Windows Credential Manager, named pipes, tokens and the standard handles.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
 # The operating-system calls that need unsafe (the Credential Manager among them).
 droidless-sys = { version = "0.0.0", path = "crates/droidless-sys" }
 # The secret store trait, its adapters and the contract suite they pass.

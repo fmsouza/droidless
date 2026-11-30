@@ -4,6 +4,12 @@
 use std::time::Duration;
 use std::{io, iter, slice};
 
+use windows_sys::Win32::Foundation::{
+    ERROR_INVALID_HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+};
+use windows_sys::Win32::System::Console::{
+    GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
 };
@@ -38,6 +44,45 @@ pub(crate) fn awake_time() -> Duration {
         return Duration::ZERO;
     }
     Duration::from_nanos(ticks.saturating_mul(100))
+}
+
+/// Makes this process's standard input, output and error not inheritable, so that a child started
+/// detached (the unlock agent) does not hold them open. A parent reading this process's output
+/// through a pipe would otherwise wait for its end until the agent exits.
+///
+/// Why it is needed: std's `CreateProcessW` always passes `bInheritHandles = TRUE`, so every
+/// inheritable handle of this process goes to every child, whatever that child's own stdio is.
+///
+/// Why other children are unaffected: std never hands a child this process's standard handles
+/// themselves. For `Stdio::inherit` it hands over an inheritable duplicate
+/// (`Handle::duplicate(0, true, DUPLICATE_SAME_ACCESS)` in `Stdio::to_handle`, in
+/// `library/std/src/sys/process/windows.rs`; `sys/pal/windows/process.rs` before Rust 1.88).
+///
+/// Absent handles (`GetStdHandle` gives NULL or `INVALID_HANDLE_VALUE`) are skipped.
+pub fn stop_inheriting_standard_handles() -> io::Result<()> {
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: GetStdHandle takes a constant and touches no memory. It gives NULL when the
+        // process has no such handle, and INVALID_HANDLE_VALUE when it fails; neither is closed
+        // or changed.
+        let handle = unsafe { GetStdHandle(which) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            continue;
+        }
+        // SAFETY: SetHandleInformation changes only the handle's flags. The handle stays this
+        // process's and is not closed.
+        if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } == 0 {
+            let error = io::Error::last_os_error();
+            // ERROR_INVALID_HANDLE: the value is not a kernel handle. That is a console
+            // pseudo-handle (as before Windows 8, and the console subsystem still hands them out
+            // in some hosts), or a stale value left in the process's parameters. Neither is a
+            // kernel object a child could inherit and hold open, which a pipe always is, so there
+            // is nothing to stop.
+            if error.raw_os_error() != Some(ERROR_INVALID_HANDLE.cast_signed()) {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `text` as a NUL-terminated UTF-16 string, as the `W` functions take it.
@@ -221,7 +266,7 @@ pub mod credentials {
 /// `bWait = TRUE`), so the system never uses an `OVERLAPPED` or a buffer that has gone.
 pub mod pipe {
     use std::io::{self, Read, Write};
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::{Mutex, PoisonError};
     use std::time::Duration;
     use std::{mem, ptr};
@@ -252,7 +297,8 @@ pub mod pipe {
     };
     use windows_sys::Win32::System::Threading::{
         CreateEventW, GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken,
-        PROCESS_QUERY_LIMITED_INFORMATION, SetEvent, WaitForMultipleObjects,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SetEvent, WaitForMultipleObjects,
+        WaitForSingleObject,
     };
     use windows_sys::core::BOOL;
 
@@ -363,16 +409,27 @@ pub mod pipe {
         error.raw_os_error() == Some(code.cast_signed())
     }
 
+    /// How an overlapped operation ended, when it did not fail.
+    #[derive(Debug)]
+    enum Ended {
+        /// It completed, with this many bytes.
+        Done(u32),
+        /// It was cancelled (`ERROR_OPERATION_ABORTED`) because the wait ran out (`TimedOut`) or
+        /// was woken (`Interrupted`): `cause` says which. `transferred` is what
+        /// `GetOverlappedResult` reported, which Microsoft does not document for a cancelled write
+        /// the other end has partly read.
+        Cancelled { transferred: u32, cause: io::Error },
+    }
+
     /// Runs one overlapped operation on `file`, which `start` begins with the `OVERLAPPED` it is
     /// given (whose event is `done`), and waits for it at most `timeout` ms, or until `woken` is
-    /// signalled. What it gives: the bytes transferred; `TimedOut` when the time ran out with
-    /// nothing done; `Interrupted` when woken first.
+    /// signalled.
     ///
     /// An operation that is not done in time is cancelled (`CancelIoEx`, which fails with
     /// `ERROR_NOT_FOUND` when it finished meanwhile) and then waited for (`GetOverlappedResult`,
     /// `bWait = TRUE`), whatever the cancel said, so this returns only once the system is done
     /// with the `OVERLAPPED` and the buffer. An operation that finished before the cancel took
-    /// effect keeps its result; a write cancelled part way gives the bytes it did send.
+    /// effect is `Done`.
     ///
     /// # Safety
     ///
@@ -385,7 +442,7 @@ pub mod pipe {
         woken: Option<&Handle>,
         timeout: u32,
         start: impl FnOnce(*mut OVERLAPPED) -> BOOL,
-    ) -> io::Result<u32> {
+    ) -> io::Result<Ended> {
         let mut operation = OVERLAPPED {
             hEvent: done.0,
             ..OVERLAPPED::default()
@@ -413,7 +470,7 @@ pub mod pipe {
             return if finished == 0 {
                 Err(io::Error::last_os_error())
             } else {
-                Ok(transferred)
+                Ok(Ended::Done(transferred))
             };
         }
         // Read before the cancel, which may change the last error.
@@ -432,14 +489,11 @@ pub mod pipe {
         let finished =
             unsafe { GetOverlappedResult(file, &raw const operation, &raw mut transferred, TRUE) };
         if finished != 0 {
-            return Ok(transferred);
+            return Ok(Ended::Done(transferred));
         }
         let error = io::Error::last_os_error();
         if is_error(&error, ERROR_OPERATION_ABORTED) {
-            if transferred > 0 {
-                return Ok(transferred);
-            }
-            return Err(cause);
+            return Ok(Ended::Cancelled { transferred, cause });
         }
         Err(error)
     }
@@ -453,6 +507,8 @@ pub mod pipe {
         /// In milliseconds; `INFINITE` for none.
         read_timeout: AtomicU32,
         write_timeout: AtomicU32,
+        /// Set once a write timed out: part of it may have gone, so nothing more is written.
+        write_broken: AtomicBool,
     }
 
     impl PipeStream {
@@ -463,6 +519,7 @@ pub mod pipe {
                 write_done: event()?,
                 read_timeout: AtomicU32::new(INFINITE),
                 write_timeout: AtomicU32::new(INFINITE),
+                write_broken: AtomicBool::new(false),
             })
         }
 
@@ -528,8 +585,8 @@ pub mod pipe {
             Ok(())
         }
 
-        /// How long a write waits before it fails with `TimedOut`; `None` for ever. Zero is
-        /// refused.
+        /// How long a write waits before it fails with `TimedOut`, after which every write fails;
+        /// `None` for ever. Zero is refused.
         pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
             self.write_timeout
                 .store(millis(timeout)?, Ordering::Relaxed);
@@ -556,7 +613,16 @@ pub mod pipe {
             // `buf`, which outlives the call.
             let read = unsafe { overlapped(pipe, &self.read_done, None, timeout, start) };
             match read {
-                Ok(read) => usize::try_from(read).map_err(io::Error::other),
+                // A cancelled read may still have taken bytes (a byte-mode read completes as soon
+                // as any data is there); they are returned, not lost.
+                Ok(
+                    Ended::Done(read)
+                    | Ended::Cancelled {
+                        transferred: read, ..
+                    },
+                ) if read > 0 => usize::try_from(read).map_err(io::Error::other),
+                Ok(Ended::Done(_)) => Ok(0),
+                Ok(Ended::Cancelled { cause, .. }) => Err(cause),
                 Err(error) if is_error(&error, ERROR_BROKEN_PIPE) => Ok(0),
                 Err(error) => Err(error),
             }
@@ -565,7 +631,16 @@ pub mod pipe {
 
     impl Write for PipeStream {
         /// `BrokenPipe` (`ERROR_NO_DATA`, `ERROR_BROKEN_PIPE`) once the other end has closed.
+        /// A write that times out is `TimedOut`, and every write after it is `BrokenPipe`: the
+        /// cancelled write may have sent part of `buf`, and how much is not documented for a
+        /// pipe the other end has partly read, so the stream cannot carry whole frames any more.
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.write_broken.load(Ordering::Relaxed) {
+                return Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "an earlier write to the pipe timed out",
+                ));
+            }
             if buf.is_empty() {
                 return Ok(0);
             }
@@ -579,8 +654,13 @@ pub mod pipe {
             };
             // SAFETY: `pipe` was opened with FILE_FLAG_OVERLAPPED; `start` begins one write from
             // `buf`, which outlives the call.
-            let written = unsafe { overlapped(pipe, &self.write_done, None, timeout, start) }?;
-            usize::try_from(written).map_err(io::Error::other)
+            match unsafe { overlapped(pipe, &self.write_done, None, timeout, start) }? {
+                Ended::Done(written) => usize::try_from(written).map_err(io::Error::other),
+                Ended::Cancelled { cause, .. } => {
+                    self.write_broken.store(true, Ordering::Relaxed);
+                    Err(cause)
+                }
+            }
         }
 
         /// Nothing to do: a write is in the pipe once it returns. (`FlushFileBuffers` would wait
@@ -677,7 +757,8 @@ pub mod pipe {
             let result =
                 unsafe { overlapped(file, &connected, Some(&self.woken), INFINITE, start) };
             match result {
-                Ok(_) => Ok(()),
+                Ok(Ended::Done(_)) => Ok(()),
+                Ok(Ended::Cancelled { cause, .. }) => Err(cause),
                 // A client connected between CreateNamedPipeW and ConnectNamedPipe: a good
                 // connection, though the call failed (ConnectNamedPipe).
                 Err(error) if is_error(&error, ERROR_PIPE_CONNECTED) => Ok(()),
@@ -734,12 +815,6 @@ pub mod pipe {
             return Err(io::Error::last_os_error());
         }
         Handle::checked(raw)
-    }
-
-    /// The process `pid`, for queries (`OpenProcess`, NULL on failure).
-    fn open_process(pid: u32) -> io::Result<Handle> {
-        // SAFETY: OpenProcess takes plain values and touches no memory of ours.
-        Handle::checked(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) })
     }
 
     fn current_token() -> io::Result<Handle> {
@@ -816,40 +891,91 @@ pub mod pipe {
         Ok(unsafe { from_wide(text) })
     }
 
-    /// Whether the process `pid` runs as this process's user: the user SIDs of the two tokens
-    /// are equal (`EqualSid`). An error when the process or its token cannot be opened.
-    pub fn same_user(pid: u32) -> io::Result<bool> {
-        let ours = UserSid::of(&current_token()?)?;
-        let process = open_process(pid)?;
-        let theirs = UserSid::of(&token_of(process.0)?)?;
-        // SAFETY: both SIDs are valid and live in their buffers for the call.
-        Ok(unsafe { EqualSid(ours.sid(), theirs.sid()) } != 0)
+    /// A process, held open: as long as this lives its PID names this process and no other, even
+    /// after it exits (a process object, and its PID, live until its last handle is closed;
+    /// `OpenProcess`).
+    #[derive(Debug)]
+    pub struct Process {
+        handle: Handle,
     }
 
-    /// The logon session of the process `pid`: its token's `TokenStatistics.AuthenticationId`,
-    /// high part first.
-    pub fn logon_id(pid: u32) -> io::Result<u64> {
-        let process = open_process(pid)?;
-        let token = token_of(process.0)?;
-        let mut statistics = TOKEN_STATISTICS::default();
-        let size = u32::try_from(mem::size_of::<TOKEN_STATISTICS>()).map_err(io::Error::other)?;
-        let mut written: u32 = 0;
-        // SAFETY: `statistics` is a writable TOKEN_STATISTICS of `size` bytes; `written` is valid
-        // to write.
-        let read = unsafe {
-            GetTokenInformation(
-                token.0,
-                TokenStatistics,
-                (&raw mut statistics).cast(),
-                size,
-                &raw mut written,
-            )
-        };
-        if read == 0 {
-            return Err(io::Error::last_os_error());
+    impl Process {
+        /// Opens the process `pid` for queries and for waiting on its end
+        /// (`PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE`).
+        pub fn open(pid: u32) -> io::Result<Self> {
+            // SAFETY: OpenProcess takes plain values and touches no memory of ours; it returns
+            // NULL on failure.
+            let raw = unsafe {
+                OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                    FALSE,
+                    pid,
+                )
+            };
+            Ok(Self {
+                handle: Handle::checked(raw)?,
+            })
         }
-        let id = statistics.AuthenticationId;
-        Ok((u64::from(id.HighPart.cast_unsigned()) << 32) | u64::from(id.LowPart))
+
+        /// Whether the process has not exited: a process object is signalled when it ends, so a
+        /// wait of 0 ms times out (`WAIT_TIMEOUT`) while it runs (`WaitForSingleObject`).
+        pub fn running(&self) -> io::Result<bool> {
+            // SAFETY: the handle is valid and was opened with SYNCHRONIZE, which a wait needs.
+            let waited = unsafe { WaitForSingleObject(self.handle.0, 0) };
+            if waited == WAIT_TIMEOUT {
+                Ok(true)
+            } else if waited == WAIT_OBJECT_0 {
+                Ok(false)
+            } else {
+                Err(io::Error::last_os_error())
+            }
+        }
+
+        /// Whether the process runs as this process's user: the user SIDs of the two tokens are
+        /// equal (`EqualSid`). An error when its token cannot be opened.
+        pub fn same_user(&self) -> io::Result<bool> {
+            let ours = UserSid::of(&current_token()?)?;
+            let theirs = UserSid::of(&token_of(self.handle.0)?)?;
+            // SAFETY: both SIDs are valid and live in their buffers for the call.
+            Ok(unsafe { EqualSid(ours.sid(), theirs.sid()) } != 0)
+        }
+
+        /// The process's logon session: its token's `TokenStatistics.AuthenticationId`, high part
+        /// first.
+        pub fn logon_id(&self) -> io::Result<u64> {
+            let token = token_of(self.handle.0)?;
+            let mut statistics = TOKEN_STATISTICS::default();
+            let size =
+                u32::try_from(mem::size_of::<TOKEN_STATISTICS>()).map_err(io::Error::other)?;
+            let mut written: u32 = 0;
+            // SAFETY: `statistics` is a writable TOKEN_STATISTICS of `size` bytes; `written` is
+            // valid to write.
+            let read = unsafe {
+                GetTokenInformation(
+                    token.0,
+                    TokenStatistics,
+                    (&raw mut statistics).cast(),
+                    size,
+                    &raw mut written,
+                )
+            };
+            if read == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let id = statistics.AuthenticationId;
+            Ok((u64::from(id.HighPart.cast_unsigned()) << 32) | u64::from(id.LowPart))
+        }
+    }
+
+    /// Whether the process `pid` runs as this process's user (`Process::same_user`). An error
+    /// when the process or its token cannot be opened.
+    pub fn same_user(pid: u32) -> io::Result<bool> {
+        Process::open(pid)?.same_user()
+    }
+
+    /// The logon session of the process `pid` (`Process::logon_id`).
+    pub fn logon_id(pid: u32) -> io::Result<u64> {
+        Process::open(pid)?.logon_id()
     }
 }
 

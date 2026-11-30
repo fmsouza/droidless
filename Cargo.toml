@@ -60,6 +60,8 @@ droidless-sys = { version = "0.0.0", path = "crates/droidless-sys" }
 droidless-secrets = { version = "0.0.0", path = "crates/droidless-secrets" }
 # The encrypted file secret store: its format, its cryptography and its adapter.
 droidless-vault = { version = "0.0.0", path = "crates/droidless-vault" }
+# The unlock agent and the places an unlock is held in.
+droidless-agent = { version = "0.0.0", path = "crates/droidless-agent" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

@@ -114,6 +114,24 @@ pub fn kill_group(pid: u32) {
     unsafe { libc::kill(-group, libc::SIGKILL) };
 }
 
+/// Whether the process group led by `pid` still has a process: signal 0 to the group is not
+/// refused with `ESRCH`. A process that has ended but is not yet reaped still counts. A PID of 0
+/// or 1 names no group droidless started: false.
+#[must_use]
+pub fn group_has_a_process(pid: u32) -> bool {
+    let Ok(group) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if group <= 1 {
+        return false;
+    }
+    // SAFETY: kill with signal 0 sends nothing and touches no memory; it only checks the group.
+    if unsafe { libc::kill(-group, 0) } == 0 {
+        return true;
+    }
+    io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
 /// Sets the core file size limit, soft and hard, to 0.
 pub(crate) fn disable_core_dumps() -> io::Result<()> {
     let none = libc::rlimit {

@@ -1,6 +1,17 @@
 use droidless_core::{Env, Messages};
+use tempfile::TempDir;
 
 use super::*;
+
+/// The variables that name droidless's directories, all under `dir`.
+fn scratch(dir: &TempDir) -> Env {
+    let at = |name: &str| dir.path().join(name).display().to_string();
+    Env::from_pairs([
+        ("HOME", at("home")),
+        ("APPDATA", at("appdata")),
+        ("LOCALAPPDATA", at("local")),
+    ])
+}
 
 struct Closed;
 
@@ -13,7 +24,7 @@ impl Write for Closed {
     }
 }
 
-fn run_with(args: &[&str], env: &Env, out: &mut dyn Write) -> (u8, String) {
+fn run_args(args: &[&str], env: &Env, out: &mut dyn Write) -> (u8, String) {
     let mut argv = vec![OsString::from("droidless")];
     argv.extend(args.iter().map(OsString::from));
     let (messages, captured) = Messages::capture();
@@ -32,7 +43,7 @@ fn help_is_exit_0_and_writes_no_message_when_stdout_is_a_closed_pipe() {
     // Arrange
     let mut out = Closed;
     // Act
-    let (code, messages) = run_with(&["--help"], &Env::default(), &mut out);
+    let (code, messages) = run_args(&["--help"], &Env::default(), &mut out);
     // Assert
     assert_eq!(code, 0);
     assert_eq!(messages, "");
@@ -43,7 +54,7 @@ fn version_is_exit_0_and_writes_no_message_when_stdout_is_a_closed_pipe() {
     // Arrange
     let mut out = Closed;
     // Act
-    let (code, messages) = run_with(&["--version"], &Env::default(), &mut out);
+    let (code, messages) = run_args(&["--version"], &Env::default(), &mut out);
     // Assert
     assert_eq!(code, 0);
     assert_eq!(messages, "");
@@ -54,7 +65,7 @@ fn exit_is_64_with_help_in_the_messages_when_there_are_no_arguments() {
     // Arrange
     let mut out = Vec::new();
     // Act
-    let (code, messages) = run_with(&[], &Env::default(), &mut out);
+    let (code, messages) = run_args(&[], &Env::default(), &mut out);
     // Assert
     assert_eq!(code, 64);
     assert!(messages.contains("Usage: droidless"));
@@ -64,9 +75,10 @@ fn exit_is_64_with_help_in_the_messages_when_there_are_no_arguments() {
 #[test]
 fn exit_is_64_not_implemented_when_a_stubbed_command_is_given() {
     // Arrange
+    let dir = TempDir::new().unwrap();
     let mut out = Vec::new();
     // Act
-    let (code, messages) = run_with(&["secrets", "status"], &Env::default(), &mut out);
+    let (code, messages) = run_args(&["secrets", "status"], &scratch(&dir), &mut out);
     // Assert
     assert_eq!(code, 64);
     assert!(messages.starts_with("[usage] not implemented yet — "));
@@ -78,7 +90,7 @@ fn exit_is_64_with_the_secrets_help_in_the_messages_when_secrets_has_no_subcomma
     // Arrange
     let mut out = Vec::new();
     // Act
-    let (code, messages) = run_with(&["secrets"], &Env::default(), &mut out);
+    let (code, messages) = run_args(&["secrets"], &Env::default(), &mut out);
     // Assert
     assert_eq!(code, 64);
     assert!(messages.contains("Usage: droidless secrets"));

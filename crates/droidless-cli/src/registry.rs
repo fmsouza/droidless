@@ -51,7 +51,11 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
 /// How a parsed command prompts. A command missing from the registry, which
 /// the registry test rules out, is taken never to ask.
 pub(crate) fn prompts_of(command: &Commands) -> Prompts {
-    let path = path_of(command);
+    prompts_at(path_of(command))
+}
+
+/// How the command registered at `path` prompts; `Never` for a path not registered.
+pub(crate) fn prompts_at(path: &str) -> Prompts {
     REGISTRY
         .iter()
         .find(|(registered, _)| *registered == path)

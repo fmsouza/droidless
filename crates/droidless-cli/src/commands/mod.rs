@@ -1,23 +1,16 @@
 //! The command handlers. Each is stubbed until its task lands.
 
-use std::io::BufRead;
-
-use droidless_core::{Error, Result, Stage, Ui};
+use droidless_core::{Error, Result, Stage};
 
 use crate::cli::Commands;
-use crate::settings::Settings;
+use crate::context::Context;
 
 /// Run a parsed command.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage while the command is not implemented.
-pub(crate) fn run(
-    command: &Commands,
-    _settings: &Settings,
-    _ui: &mut Ui<'_>,
-    _input: &mut dyn BufRead,
-) -> Result<()> {
+pub(crate) fn run(command: &Commands, _context: &mut Context<'_>) -> Result<()> {
     match command {
         Commands::Store(_)
         | Commands::Unlock(_)

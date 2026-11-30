@@ -9,7 +9,8 @@ use droidless_core::{Env, Error, Messages, OutputMode, Result, Stage, Ui};
 
 use crate::cli::Cli;
 use crate::commands;
-use crate::registry::prompts_of;
+use crate::context::{Context, Seams};
+use crate::registry::{path_of, prompts_of};
 use crate::settings::Settings;
 
 /// The process's streams, and whether stdin is a terminal.
@@ -22,6 +23,17 @@ pub(crate) struct Io<'a> {
 
 /// Run droidless with `args` (the program name first) and return the exit code.
 pub(crate) fn run(args: Vec<OsString>, env: &Env, io: Io<'_>) -> u8 {
+    match Seams::real(env) {
+        Ok(seams) => run_with(args, env, seams, io),
+        Err(error) => finish(
+            &mut Ui::new(io.out, io.messages, OutputMode::Human),
+            Err(error),
+        ),
+    }
+}
+
+/// `run`, with the seams given.
+pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>) -> u8 {
     let Io {
         input,
         out,
@@ -55,9 +67,20 @@ pub(crate) fn run(args: Vec<OsString>, env: &Env, io: Io<'_>) -> u8 {
         Ok(settings) => settings,
         Err(error) => return finish(&mut Ui::new(out, messages, OutputMode::Human), Err(error)),
     };
-    let mut ui = Ui::new(out, messages, settings.mode);
-    let outcome = commands::run(&cli.command, &settings, &mut ui, input);
-    finish(&mut ui, outcome)
+    // The context owns the streams; a failure to build it is written to the messages directly.
+    let report = messages.clone();
+    let ui = Ui::new(out, messages, settings.mode);
+    let path = path_of(&cli.command);
+    let mut context = match Context::new(env, &cli.global, settings, seams, ui, input, path) {
+        Ok(context) => context,
+        Err(error) => {
+            report.line(&error.to_string());
+            return error.exit_code();
+        }
+    };
+    let outcome = commands::run(&cli.command, &mut context);
+    context.finish();
+    finish(&mut context.ui, outcome)
 }
 
 /// Exit 0, or print the error and exit with its code.

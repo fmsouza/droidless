@@ -330,7 +330,13 @@ version = "0.0.0"
 dependencies = [
  "assert_cmd",
  "clap",
+ "droidless-agent",
  "droidless-core",
+ "droidless-secrets",
+ "droidless-sys",
+ "droidless-testkit",
+ "droidless-vault",
+ "tempfile",
 ]
 
 [[package]]

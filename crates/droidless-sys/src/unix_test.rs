@@ -359,6 +359,25 @@ fn kill_group_ends_a_grandchild_when_the_child_is_a_shell() {
 }
 
 #[test]
+fn group_has_a_process_is_false_when_the_killed_group_has_been_reaped() {
+    // Arrange
+    let mut command = Command::new("sh");
+    command.args(["-c", "sleep 30"]).stdin(Stdio::null());
+    own_session(&mut command);
+    let mut shell = command.spawn().unwrap();
+    let running = group_has_a_process(shell.id());
+    // Act
+    kill_group(shell.id());
+    shell.wait().unwrap();
+    // Assert
+    assert!(running, "the group was not found while it ran");
+    assert!(
+        ends(|| group_has_a_process(shell.id())),
+        "the group still has a process"
+    );
+}
+
+#[test]
 fn core_dumps_are_off_when_the_process_is_hardened() {
     // Arrange: raise the soft limit as far as allowed, so the test does not pass on a default 0.
     let mut limit = libc::rlimit {

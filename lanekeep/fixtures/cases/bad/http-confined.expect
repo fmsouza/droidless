@@ -1,0 +1,1 @@
+`ureq` may be used only by droidless-http; send requests through its Transport

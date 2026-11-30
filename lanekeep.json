@@ -33,6 +33,9 @@
           { "call": "*io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
           { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
+          { "call": "ureq::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpStream::connect*", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpListener::bind*", "from": ["!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
           { "call": "*process::exit", "reason": "return an `ExitCode` from `main`" }
         ]
       }
@@ -60,6 +63,9 @@
           { "call": "*io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
           { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
+          { "call": "ureq::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpStream::connect*", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpListener::bind*", "from": ["!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
           { "call": "*process::exit", "reason": "return an `ExitCode` from `main`" }
         ]
       }
@@ -86,6 +92,13 @@
           { "path": "std::io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
           { "path": "std::fs", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
           { "path": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
+          { "path": "ureq", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "ureq::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "rustls", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "rustls::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::TcpStream", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::TcpListener", "from": ["!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::UdpSocket", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
           { "path": "std::time", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::thread", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::env", "renamed": true, "reason": "a renamed module hides its restricted calls" },
@@ -120,6 +133,7 @@
     "./lanekeep/rules/approved-dependencies.rule.ts",
     { "rule": "./lanekeep/rules/unsafe-confined.rule.ts", "options": { "allow": ["crates/droidless-sys/**"] } },
     "./lanekeep/rules/secret-fields.rule.ts",
-    "./lanekeep/rules/actions-pinned.rule.ts"
+    "./lanekeep/rules/actions-pinned.rule.ts",
+    "./lanekeep/rules/http-confined.rule.ts"
   ]
 }

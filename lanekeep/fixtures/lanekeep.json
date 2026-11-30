@@ -23,6 +23,8 @@
           { "path": "std::io::stdin", "from": ["!**/restricted-imports.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" },
           { "path": "std::fs", "from": ["!**/restricted-imports.allowed/**"], "reason": "files go through droidless_core::fs" },
           { "path": "std::fs::*", "from": ["!**/restricted-imports.allowed/**"], "reason": "files go through droidless_core::fs" },
+          { "path": "ureq", "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "ureq::*", "reason": "HTTP goes through droidless-http's Transport" },
           { "path": "std::process", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::io", "renamed": true, "reason": "a renamed module hides its restricted calls" }
         ]
@@ -96,6 +98,7 @@
     "./.lk-rules/approved-dependencies.rule.ts",
     { "rule": "./.lk-rules/unsafe-confined.rule.ts", "options": { "allow": ["**/droidless-sys/**"] } },
     "./.lk-rules/secret-fields.rule.ts",
-    "./.lk-rules/actions-pinned.rule.ts"
+    "./.lk-rules/actions-pinned.rule.ts",
+    "./.lk-rules/http-confined.rule.ts"
   ]
 }

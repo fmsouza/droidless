@@ -1,0 +1,87 @@
+use droidless_core::{Env, Messages};
+
+use super::*;
+
+struct Closed;
+
+impl Write for Closed {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn run_with(args: &[&str], env: &Env, out: &mut dyn Write) -> (u8, String) {
+    let mut argv = vec![OsString::from("droidless")];
+    argv.extend(args.iter().map(OsString::from));
+    let (messages, captured) = Messages::capture();
+    let mut input = std::io::Cursor::new(Vec::new());
+    let io = Io {
+        input: &mut input,
+        out,
+        messages,
+        terminal: false,
+    };
+    (run(argv, env, io), captured.text())
+}
+
+#[test]
+fn help_is_exit_0_and_writes_no_message_when_stdout_is_a_closed_pipe() {
+    // Arrange
+    let mut out = Closed;
+    // Act
+    let (code, messages) = run_with(&["--help"], &Env::default(), &mut out);
+    // Assert
+    assert_eq!(code, 0);
+    assert_eq!(messages, "");
+}
+
+#[test]
+fn version_is_exit_0_and_writes_no_message_when_stdout_is_a_closed_pipe() {
+    // Arrange
+    let mut out = Closed;
+    // Act
+    let (code, messages) = run_with(&["--version"], &Env::default(), &mut out);
+    // Assert
+    assert_eq!(code, 0);
+    assert_eq!(messages, "");
+}
+
+#[test]
+fn exit_is_64_with_help_in_the_messages_when_there_are_no_arguments() {
+    // Arrange
+    let mut out = Vec::new();
+    // Act
+    let (code, messages) = run_with(&[], &Env::default(), &mut out);
+    // Assert
+    assert_eq!(code, 64);
+    assert!(messages.contains("Usage: droidless"));
+    assert!(out.is_empty());
+}
+
+#[test]
+fn exit_is_64_not_implemented_when_a_stubbed_command_is_given() {
+    // Arrange
+    let mut out = Vec::new();
+    // Act
+    let (code, messages) = run_with(&["secrets", "status"], &Env::default(), &mut out);
+    // Assert
+    assert_eq!(code, 64);
+    assert!(messages.starts_with("[usage] not implemented yet — "));
+    assert!(out.is_empty());
+}
+
+#[test]
+fn exit_is_64_with_the_secrets_help_in_the_messages_when_secrets_has_no_subcommand() {
+    // Arrange
+    let mut out = Vec::new();
+    // Act
+    let (code, messages) = run_with(&["secrets"], &Env::default(), &mut out);
+    // Assert
+    assert_eq!(code, 64);
+    assert!(messages.contains("Usage: droidless secrets"));
+    assert!(!messages.starts_with("[usage] "));
+    assert!(out.is_empty());
+}

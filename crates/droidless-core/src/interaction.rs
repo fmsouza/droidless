@@ -1,9 +1,9 @@
 //! Confirmation: the one place destructive commands ask, and where `--yes`,
 //! `--no-input` and a missing terminal are enforced.
 
-use std::io::{BufRead, Write};
+use std::io::BufRead;
 
-use crate::{Error, Result, Stage};
+use crate::{Error, Messages, Result, Stage};
 
 /// What the caller allows: `--yes`, `--no-input`, and whether a terminal is attached.
 #[derive(Debug, Clone, Copy)]
@@ -17,7 +17,7 @@ impl Interaction {
     /// Ask a yes/no question, defaulting to no.
     ///
     /// `--yes` answers true without asking. Under `--no-input`, or with no
-    /// terminal, asking is refused. Otherwise the question goes to `err` and one
+    /// terminal, asking is refused. Otherwise the question goes to `messages` and one
     /// line is read from `input`; only `y` or `yes` is true, and end of input or
     /// a read error counts as no.
     ///
@@ -29,7 +29,7 @@ impl Interaction {
         &self,
         question: &str,
         input: &mut dyn BufRead,
-        err: &mut dyn Write,
+        messages: &Messages,
     ) -> Result<bool> {
         if self.yes {
             return Ok(true);
@@ -41,7 +41,7 @@ impl Interaction {
             );
         }
         // A question that cannot be shown must not stop the answer from being read.
-        let _ = write!(err, "{question} [y/N] ").and_then(|()| err.flush());
+        messages.prompt(&format!("{question} [y/N] "));
         let mut line = String::new();
         if input.read_line(&mut line).is_err() {
             return Ok(false);

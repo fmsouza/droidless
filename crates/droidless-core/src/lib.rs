@@ -15,7 +15,7 @@ pub use env::Env;
 pub use error::{Error, Result, Stage};
 pub use interaction::Interaction;
 pub use os::Os;
-pub use output::{OutputMode, Ui, render_json};
+pub use output::{Captured, Messages, OutputMode, Ui, render_json};
 pub use process::{
     Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Streams, SystemProcessRunner,
     check_run_streams, check_spawn_streams, child_env, start_error,

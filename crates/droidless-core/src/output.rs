@@ -1,10 +1,11 @@
 //! Output: results go to stdout, messages and errors to stderr.
 
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 
-use crate::{Error, Result, Stage};
+use crate::{Error, Interaction, Result, Stage};
 
 /// How a command writes its result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,10 +40,79 @@ pub fn render_json<T: Serialize>(value: &T) -> Result<String> {
     Ok(text)
 }
 
+/// The error stream: messages, errors and questions. A handle that can be
+/// cloned and shared; every clone writes to the same stream.
+#[derive(Clone)]
+pub struct Messages(Arc<Mutex<Box<dyn Write + Send>>>);
+
+impl std::fmt::Debug for Messages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Messages").finish_non_exhaustive()
+    }
+}
+
+impl Messages {
+    #[must_use]
+    pub fn new(err: Box<dyn Write + Send>) -> Self {
+        Self(Arc::new(Mutex::new(err)))
+    }
+
+    /// A stream that keeps what is written, and the handle to read it back.
+    #[must_use]
+    pub fn capture() -> (Self, Captured) {
+        let captured = Captured::default();
+        (Self::new(Box::new(captured.clone())), captured)
+    }
+
+    /// Write `text` and a newline. Write failures are ignored.
+    pub fn line(&self, text: &str) {
+        let _ = writeln!(self.stream(), "{text}");
+    }
+
+    /// Write `text` with no newline, then flush, so a question shows before the
+    /// answer is read. Write failures are ignored.
+    pub fn prompt(&self, text: &str) {
+        let mut stream = self.stream();
+        let _ = write!(stream, "{text}").and_then(|()| stream.flush());
+    }
+
+    /// A writer that panicked mid-line leaves at worst a partial line; keep writing.
+    fn stream(&self) -> MutexGuard<'_, Box<dyn Write + Send>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What a [`Messages::capture`] stream received.
+#[derive(Debug, Clone, Default)]
+pub struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Captured {
+    /// Everything written so far, invalid UTF-8 replaced.
+    #[must_use]
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes()).into_owned()
+    }
+
+    fn bytes(&self) -> MutexGuard<'_, Vec<u8>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.bytes().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The two output streams of a command and the mode they are written in.
 pub struct Ui<'a> {
     out: &'a mut dyn Write,
-    err: &'a mut dyn Write,
+    messages: Messages,
     mode: OutputMode,
 }
 
@@ -55,13 +125,23 @@ impl std::fmt::Debug for Ui<'_> {
 }
 
 impl<'a> Ui<'a> {
-    pub fn new(out: &'a mut dyn Write, err: &'a mut dyn Write, mode: OutputMode) -> Self {
-        Self { out, err, mode }
+    pub fn new(out: &'a mut dyn Write, messages: Messages, mode: OutputMode) -> Self {
+        Self {
+            out,
+            messages,
+            mode,
+        }
     }
 
     #[must_use]
     pub fn mode(&self) -> OutputMode {
         self.mode
+    }
+
+    /// The error stream, to share with whatever else writes messages.
+    #[must_use]
+    pub fn messages(&self) -> Messages {
+        self.messages.clone()
     }
 
     /// Write the command's result to stdout: `human` plus a newline in human
@@ -76,6 +156,45 @@ impl<'a> Ui<'a> {
             OutputMode::Human => format!("{human}\n"),
             OutputMode::Json => render_json(value)?,
         };
+        self.write_out(&text)
+    }
+
+    /// Write `text` to stdout as it is, in either mode: help and the version.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage when stdout cannot be written, except for a
+    /// closed pipe, which is ignored.
+    pub fn text(&mut self, text: &str) -> Result<()> {
+        self.write_out(text)
+    }
+
+    /// Ask a yes/no question on the error stream; see [`Interaction::confirm`].
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `input` stage when the question would have to be asked but
+    /// asking is not allowed.
+    pub fn confirm(
+        &mut self,
+        interaction: &Interaction,
+        question: &str,
+        input: &mut dyn BufRead,
+    ) -> Result<bool> {
+        interaction.confirm(question, input, &self.messages)
+    }
+
+    /// Write a progress or status line to stderr. Write failures are ignored.
+    pub fn message(&mut self, text: &str) {
+        self.messages.line(text);
+    }
+
+    /// Write an error, as `[stage] cause — fix`, to stderr. Write failures are ignored.
+    pub fn error(&mut self, error: &Error) {
+        self.messages.line(&error.to_string());
+    }
+
+    fn write_out(&mut self, text: &str) -> Result<()> {
         match self
             .out
             .write_all(text.as_bytes())
@@ -87,20 +206,6 @@ impl<'a> Ui<'a> {
             )),
             _ => Ok(()),
         }
-    }
-
-    /// Write a progress or status line to stderr. Write failures are ignored.
-    pub fn message(&mut self, text: &str) {
-        self.write_err(text);
-    }
-
-    /// Write an error, as `[stage] cause — fix`, to stderr. Write failures are ignored.
-    pub fn error(&mut self, error: &Error) {
-        self.write_err(&error.to_string());
-    }
-
-    fn write_err(&mut self, text: &str) {
-        let _ = writeln!(self.err, "{text}");
     }
 }
 

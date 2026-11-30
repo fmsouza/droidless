@@ -1,5 +1,16 @@
 use super::*;
 
+struct Closed;
+
+impl std::io::Write for Closed {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[test]
 fn render_json_sorts_keys_and_indents_by_two_when_given_a_nested_value() {
     // Arrange
@@ -16,32 +27,25 @@ fn render_json_sorts_keys_and_indents_by_two_when_given_a_nested_value() {
 #[test]
 fn result_goes_to_stdout_and_message_to_stderr_when_in_json_mode() {
     // Arrange
-    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut out = Vec::new();
+    let (messages, captured) = Messages::capture();
     // Act
     {
-        let mut ui = Ui::new(&mut out, &mut err, OutputMode::Json);
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Json);
         ui.message("reading");
         ui.result("done", &serde_json::json!({"ok": true})).unwrap();
     }
     // Assert
     assert_eq!(String::from_utf8(out).unwrap(), "{\n  \"ok\": true\n}\n");
-    assert_eq!(String::from_utf8(err).unwrap(), "reading\n");
+    assert_eq!(captured.text(), "reading\n");
 }
 
 #[test]
 fn result_is_ok_when_stdout_is_a_closed_pipe() {
     // Arrange
-    struct Closed;
-    impl std::io::Write for Closed {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::ErrorKind::BrokenPipe.into())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let (mut out, mut err) = (Closed, Vec::new());
-    let mut ui = Ui::new(&mut out, &mut err, OutputMode::Human);
+    let mut out = Closed;
+    let (messages, _captured) = Messages::capture();
+    let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
     // Act
     let outcome = ui.result("droidless 0.0.0", &"0.0.0");
     // Assert
@@ -51,15 +55,16 @@ fn result_is_ok_when_stdout_is_a_closed_pipe() {
 #[test]
 fn result_writes_the_human_text_and_a_newline_when_in_human_mode() {
     // Arrange
-    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut out = Vec::new();
+    let (messages, captured) = Messages::capture();
     // Act
     {
-        let mut ui = Ui::new(&mut out, &mut err, OutputMode::Human);
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
         ui.result("done", &serde_json::json!({"ok": true})).unwrap();
     }
     // Assert
     assert_eq!(String::from_utf8(out).unwrap(), "done\n");
-    assert!(err.is_empty());
+    assert_eq!(captured.text(), "");
 }
 
 #[test]
@@ -74,8 +79,9 @@ fn result_fails_in_the_run_stage_when_stdout_write_fails_otherwise() {
             Ok(())
         }
     }
-    let (mut out, mut err) = (Full, Vec::new());
-    let mut ui = Ui::new(&mut out, &mut err, OutputMode::Human);
+    let mut out = Full;
+    let (messages, _captured) = Messages::capture();
+    let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
     // Act
     let outcome = ui.result("x", &"x");
     // Assert
@@ -85,14 +91,76 @@ fn result_fails_in_the_run_stage_when_stdout_write_fails_otherwise() {
 #[test]
 fn error_writes_the_display_form_to_stderr_when_given_an_error() {
     // Arrange
-    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut out = Vec::new();
+    let (messages, captured) = Messages::capture();
     let error = Error::new(Stage::Run, "boom").with_fix("retry");
     // Act
     {
-        let mut ui = Ui::new(&mut out, &mut err, OutputMode::Human);
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
         ui.error(&error);
     }
     // Assert
-    assert_eq!(String::from_utf8(err).unwrap(), format!("{error}\n"));
+    assert_eq!(captured.text(), format!("{error}\n"));
+    assert!(out.is_empty());
+}
+
+#[test]
+fn text_writes_the_text_unchanged_to_stdout_when_in_json_mode() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, captured) = Messages::capture();
+    // Act
+    {
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Json);
+        ui.text("Usage: droidless\n").unwrap();
+    }
+    // Assert
+    assert_eq!(String::from_utf8(out).unwrap(), "Usage: droidless\n");
+    assert_eq!(captured.text(), "");
+}
+
+#[test]
+fn text_is_ok_when_stdout_is_a_closed_pipe() {
+    // Arrange
+    let mut out = Closed;
+    let (messages, captured) = Messages::capture();
+    let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+    // Act
+    let outcome = ui.text("Usage: droidless\n");
+    // Assert
+    assert!(outcome.is_ok());
+    assert_eq!(captured.text(), "");
+}
+
+#[test]
+fn messages_reach_the_same_stream_when_the_handle_is_cloned() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, captured) = Messages::capture();
+    let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+    // Act
+    ui.messages().line("from a clone");
+    ui.message("from the ui");
+    // Assert
+    assert_eq!(captured.text(), "from a clone\nfrom the ui\n");
+}
+
+#[test]
+fn confirm_writes_the_question_to_the_messages_when_asked_on_a_terminal() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, captured) = Messages::capture();
+    let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+    let interaction = Interaction {
+        yes: false,
+        no_input: false,
+        terminal: true,
+    };
+    let mut input = std::io::Cursor::new(b"y\n".to_vec());
+    // Act
+    let answer = ui.confirm(&interaction, "Delete it?", &mut input).unwrap();
+    // Assert
+    assert!(answer);
+    assert_eq!(captured.text(), "Delete it? [y/N] ");
     assert!(out.is_empty());
 }

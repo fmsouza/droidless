@@ -1,10 +1,11 @@
 use super::*;
+use crate::Messages;
 
 fn ask(interaction: Interaction, typed: &str) -> (Result<bool>, String) {
     let mut input = std::io::Cursor::new(typed.as_bytes().to_vec());
-    let mut err = Vec::new();
-    let outcome = interaction.confirm("Delete the track alpha?", &mut input, &mut err);
-    (outcome, String::from_utf8(err).unwrap())
+    let (messages, captured) = Messages::capture();
+    let outcome = interaction.confirm("Delete the track alpha?", &mut input, &messages);
+    (outcome, captured.text())
 }
 
 #[test]
@@ -106,9 +107,9 @@ fn confirm_is_false_when_reading_the_answer_fails() {
         terminal: true,
     };
     let mut input = std::io::BufReader::new(Broken);
-    let mut err = Vec::new();
+    let (messages, _captured) = Messages::capture();
     // Act
-    let outcome = interaction.confirm("Delete the track alpha?", &mut input, &mut err);
+    let outcome = interaction.confirm("Delete the track alpha?", &mut input, &messages);
     // Assert
     assert!(!outcome.unwrap());
 }

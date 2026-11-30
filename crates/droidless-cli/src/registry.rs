@@ -1,0 +1,63 @@
+//! Whether each command may ask the user something. A command that never asks
+//! runs as if `--no-input` were given.
+
+use crate::cli::{Commands, SecretsCommand};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Prompts {
+    /// The command never asks.
+    Never,
+    /// The command may ask, unless `--yes`, `--no-input` or no terminal says otherwise.
+    MayAsk,
+}
+
+/// Every command, by its path (the words that name it, joined by one space).
+/// `registry_test.rs` fails when a command of the tree is missing here.
+pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
+    ("secrets status", Prompts::Never),
+    ("secrets list", Prompts::Never),
+    ("secrets init", Prompts::MayAsk),
+    ("secrets passwd", Prompts::MayAsk),
+    ("secrets import", Prompts::MayAsk),
+    ("secrets export", Prompts::MayAsk),
+    ("secrets rm", Prompts::MayAsk),
+    ("secrets migrate", Prompts::MayAsk),
+    ("unlock", Prompts::MayAsk),
+    ("lock", Prompts::Never),
+    ("session", Prompts::MayAsk),
+    ("__agent", Prompts::Never),
+];
+
+/// The registry path of a parsed command.
+pub(crate) fn path_of(command: &Commands) -> &'static str {
+    match command {
+        Commands::Store(store) => match store.command {
+            SecretsCommand::Status => "secrets status",
+            SecretsCommand::List => "secrets list",
+            SecretsCommand::Init(_) => "secrets init",
+            SecretsCommand::Passwd(_) => "secrets passwd",
+            SecretsCommand::Import(_) => "secrets import",
+            SecretsCommand::Export(_) => "secrets export",
+            SecretsCommand::Rm(_) => "secrets rm",
+            SecretsCommand::Migrate(_) => "secrets migrate",
+        },
+        Commands::Unlock(_) => "unlock",
+        Commands::Lock => "lock",
+        Commands::Session(_) => "session",
+        Commands::Agent(_) => "__agent",
+    }
+}
+
+/// How a parsed command prompts. A command missing from the registry, which
+/// the registry test rules out, is taken never to ask.
+pub(crate) fn prompts_of(command: &Commands) -> Prompts {
+    let path = path_of(command);
+    REGISTRY
+        .iter()
+        .find(|(registered, _)| *registered == path)
+        .map_or(Prompts::Never, |(_, prompts)| *prompts)
+}
+
+#[cfg(test)]
+#[path = "registry_test.rs"]
+mod tests;

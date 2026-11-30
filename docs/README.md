@@ -5,4 +5,6 @@ droidless is not released yet, so these pages are for people who work on it.
 - [The project README](../README.md): what droidless is.
 - [Architecture](architecture.md): the crates and the direction of their dependencies.
 - [The design](superpowers/specs/2026-11-30-droidless-design.md): what droidless does and why.
-- [The plans](superpowers/plans/): the roadmap and the plan of each milestone.
+- The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:
+  [M0, the Console spike](superpowers/plans/2026-11-30-m0-console-spike.md) and
+  [M1, the foundation](superpowers/plans/2026-11-30-m1-foundation.md).

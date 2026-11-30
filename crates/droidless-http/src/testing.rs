@@ -53,14 +53,17 @@ impl ScriptedTransport {
     fn next(&self, request: &Request) -> Scripted {
         lock(&self.sent).push(request.clone());
         lock(&self.queue).pop_front().unwrap_or_else(|| {
-            Err(Failure::Refused(Error::new(
-                Stage::Account,
-                format!(
-                    "no scripted response left for {} {}",
-                    request.method.as_str(),
-                    request.url.as_str()
-                ),
-            )))
+            Err(Failure::Refused(
+                Error::new(
+                    Stage::Run,
+                    format!(
+                        "no scripted response left for {} {}",
+                        request.method.as_str(),
+                        request.url.as_str()
+                    ),
+                )
+                .with_fix("script one more answer with then, then_json or then_failure"),
+            ))
         })
     }
 }
@@ -78,10 +81,13 @@ impl Transport for ScriptedTransport {
         let mut response = self.next(request)?;
         if response.ok() {
             sink.write_all(&response.body).map_err(|error| {
-                Failure::Network(Error::new(
-                    Stage::Account,
-                    format!("the download could not be written: {error}"),
-                ))
+                Failure::Refused(
+                    Error::new(
+                        Stage::Run,
+                        format!("the download could not be written: {error}"),
+                    )
+                    .with_fix("check that the destination can be written"),
+                )
             })?;
             response.body = Vec::new();
         }

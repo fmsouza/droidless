@@ -92,11 +92,11 @@ fn api_url_refusal_names_the_four_hosts_when_the_host_is_not_googles() {
     // Assert
     assert_eq!(
         error.to_string(),
-        "[usage] droidless api accepts only Google Play's API hosts (androidpublisher.googleapis.com, www.googleapis.com, playdeveloperreporting.googleapis.com, storage.googleapis.com)"
+        "[usage] droidless api accepts only Google Play's API hosts (androidpublisher.googleapis.com, www.googleapis.com, playdeveloperreporting.googleapis.com, storage.googleapis.com) — use a URL under https://androidpublisher.googleapis.com/androidpublisher/"
     );
     assert_eq!(
         hint.to_string(),
-        "[usage] give the full https URL for another Google API"
+        "[usage] give the full https URL for another Google API — or start the target with /androidpublisher/ for the Play API"
     );
 }
 
@@ -144,31 +144,29 @@ fn check_accepts_the_listed_hosts_when_they_are_google_s() {
 fn check_accepts_githubs_token_host_when_it_ends_in_the_actions_suffix() {
     // Arrange
     let hosts = Hosts::google();
+    let run = url("https://run-1.actions.githubusercontent.com/x");
+    let lookalike = url("https://actions.githubusercontent.com.evil.example/");
+    let bare = url("https://actions.githubusercontent.com/");
+    // Act
+    let results = [
+        hosts.check(&run),
+        hosts.check(&lookalike),
+        hosts.check(&bare),
+    ];
     // Assert
-    hosts
-        .check(&url("https://run-1.actions.githubusercontent.com/x"))
-        .unwrap();
-    assert!(
-        hosts
-            .check(&url("https://actions.githubusercontent.com.evil.example/"))
-            .is_err()
-    );
-    assert!(
-        hosts
-            .check(&url("https://actions.githubusercontent.com/"))
-            .is_err()
-    );
+    assert!(results[0].is_ok());
+    assert!(results[1].is_err());
+    assert!(results[2].is_err());
 }
 
 #[test]
 fn route_is_the_url_itself_when_no_test_endpoint_is_set() {
     // Arrange
     let target = url("https://oauth2.googleapis.com/token?a=1");
+    // Act
+    let routed = Hosts::google().route(&target);
     // Assert
-    assert_eq!(
-        Hosts::google().route(&target),
-        "https://oauth2.googleapis.com/token?a=1"
-    );
+    assert_eq!(routed, "https://oauth2.googleapis.com/token?a=1");
 }
 
 #[cfg(feature = "test-endpoint")]
@@ -220,7 +218,7 @@ mod test_endpoint {
             .collect();
         // Assert
         let expected = Some(
-            "[config] DROIDLESS_TEST_ENDPOINT must be a loopback address with a port".to_string(),
+            "[config] DROIDLESS_TEST_ENDPOINT must be a loopback address with a port — set it to http://127.0.0.1:<port> or http://[::1]:<port>, or unset it".to_string(),
         );
         assert_eq!(errors, vec![expected; endpoints.len()]);
     }

@@ -28,8 +28,41 @@ fn parse_is_a_usage_error_when_the_url_is_not_one_droidless_accepts() {
     assert_eq!(codes, vec![64; texts.len()]);
     for (text, error) in texts.iter().zip(&errors) {
         let start = format!("{text} is not an https URL droidless accepts: ");
-        assert!(error.cause().starts_with(&start), "{error}");
+        assert!(
+            text.contains('@') || error.cause().starts_with(&start),
+            "{error}"
+        );
+        assert!(error.to_string().contains(" — "), "{error}");
     }
+}
+
+#[test]
+fn parse_error_omits_the_user_and_password_when_the_url_carries_them() {
+    // Arrange
+    let text = "https://alice:s3cret@iam.googleapis.com/x?a=1";
+    // Act
+    let error = Url::parse(text).unwrap_err();
+    // Assert
+    let shown = error.to_string();
+    assert!(!shown.contains("s3cret"), "{shown}");
+    assert!(!shown.contains("alice"), "{shown}");
+    assert!(
+        shown.contains("https://iam.googleapis.com/x?a=1"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn debug_shows_query_names_but_not_values_when_a_url_and_request_are_formatted() {
+    // Arrange
+    let target = url("https://storage.googleapis.com/o?upload_id=u-9911&alt=media");
+    let request = Request::new(Method::Get, target.clone());
+    // Act
+    let shown = format!("{target:?} {request:?}");
+    // Assert
+    assert!(shown.contains("?upload_id&alt"), "{shown}");
+    assert!(!shown.contains("u-9911"), "{shown}");
+    assert!(!shown.contains("media"), "{shown}");
 }
 
 #[test]
@@ -122,11 +155,27 @@ fn header_finds_the_value_when_the_name_differs_in_case() {
         headers: vec![("Content-Type".to_string(), "text/plain".to_string())],
         body: b"{\"a\":1}".to_vec(),
     };
+    // Act
+    let found = response.header("content-type");
+    let missing = response.header("x");
     // Assert
-    assert_eq!(response.header("content-type"), Some("text/plain"));
-    assert_eq!(response.header("x"), None);
+    assert_eq!(found, Some("text/plain"));
+    assert_eq!(missing, None);
+}
+
+#[test]
+fn json_and_ok_read_the_answer_when_the_status_is_2xx_and_the_body_is_json() {
+    // Arrange
+    let response = Response {
+        status: 200,
+        headers: Vec::new(),
+        body: b"{\"a\":1}".to_vec(),
+    };
+    // Act
+    let value = response.json().unwrap();
+    // Assert
     assert!(response.ok());
-    assert_eq!(response.json().unwrap()["a"], 1);
+    assert_eq!(value["a"], 1);
 }
 
 #[test]

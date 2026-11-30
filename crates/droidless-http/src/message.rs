@@ -50,8 +50,12 @@ impl Url {
         let refuse = |why: &str| {
             Error::new(
                 Stage::Usage,
-                format!("{text} is not an https URL droidless accepts: {why}"),
+                format!(
+                    "{} is not an https URL droidless accepts: {why}",
+                    without_userinfo(text)
+                ),
             )
+            .with_fix("use an https URL on port 443 with no user part and no fragment")
         };
         let parsed = url::Url::parse(text).map_err(|_| refuse("it is not a URL"))?;
         if parsed.scheme() != "https" {
@@ -115,9 +119,28 @@ impl Url {
     }
 }
 
+/// `text` with the user and password of its authority removed, so an error never repeats them.
+fn without_userinfo(text: &str) -> String {
+    let Some((scheme, rest)) = text.split_once("://") else {
+        return text.to_string();
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    format!("{scheme}://{host}{tail}")
+}
+
+/// Shows the host and path and the names of the query's parameters, never their values.
 impl fmt::Debug for Url {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        write!(f, "https://{}{}", self.host(), self.path())?;
+        let names: Vec<_> = self.0.query_pairs().map(|(name, _)| name).collect();
+        if !names.is_empty() {
+            write!(f, "?{}", names.join("&"))?;
+        }
+        Ok(())
     }
 }
 
@@ -235,10 +258,12 @@ impl Response {
             .map(|(_, value)| value.as_str())
     }
 
-    /// The body as JSON. The error never quotes the body.
+    /// The body as JSON. The error never quotes the body and names no request: callers add that.
     pub fn json(&self) -> Result<serde_json::Value> {
-        serde_json::from_slice(&self.body)
-            .map_err(|_| Error::new(Stage::Account, "the answer's body is not JSON"))
+        serde_json::from_slice(&self.body).map_err(|_| {
+            Error::new(Stage::Account, "the answer's body is not JSON")
+                .with_fix("check the request and Google's status, or try again later")
+        })
     }
 
     #[must_use]

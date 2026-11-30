@@ -81,10 +81,10 @@ impl Hosts {
         if listed {
             Ok(())
         } else {
-            Err(Error::new(
-                Stage::Account,
-                format!("droidless does not talk to {host}"),
-            ))
+            Err(
+                Error::new(Stage::Account, format!("droidless does not talk to {host}"))
+                    .with_fix("use a Google API host or GitHub's token host"),
+            )
         }
     }
 
@@ -107,6 +107,7 @@ fn loopback_endpoint(text: &str) -> Result<String> {
             Stage::Config,
             "DROIDLESS_TEST_ENDPOINT must be a loopback address with a port",
         )
+        .with_fix("set it to http://127.0.0.1:<port> or http://[::1]:<port>, or unset it")
     };
     let parsed = url::Url::parse(text).map_err(|_| refuse())?;
     let port = parsed.port().ok_or_else(refuse)?;
@@ -139,6 +140,7 @@ pub fn api_url(target: &str) -> Result<(Url, &'static str)> {
             Stage::Usage,
             format!("droidless api accepts only Google Play's API hosts ({hosts})"),
         )
+        .with_fix("use a URL under https://androidpublisher.googleapis.com/androidpublisher/")
     };
     let bare = target.starts_with("/androidpublisher/");
     let full = if bare {
@@ -149,7 +151,8 @@ pub fn api_url(target: &str) -> Result<(Url, &'static str)> {
         return Err(Error::new(
             Stage::Usage,
             "give the full https URL for another Google API",
-        ));
+        )
+        .with_fix("or start the target with /androidpublisher/ for the Play API"));
     };
     let url = Url::parse(&full)?;
     let scope = API_HOSTS

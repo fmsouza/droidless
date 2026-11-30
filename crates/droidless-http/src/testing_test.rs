@@ -43,6 +43,7 @@ fn send_is_refused_when_nothing_is_left_in_the_script() {
     let Failure::Refused(error) = failure else {
         panic!("not refused: {failure:?}");
     };
+    assert_eq!(error.exit_code(), 2);
     assert_eq!(
         error.cause(),
         "no scripted response left for GET https://iam.googleapis.com/x"
@@ -113,4 +114,40 @@ fn send_works_through_a_shared_trait_object_when_it_is_held_in_an_arc() {
     // Assert
     assert!(response.ok());
     assert_eq!(scripted.sent().len(), 1);
+}
+
+struct FailingSink;
+
+impl std::io::Write for FailingSink {
+    fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("disk full"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn stream_is_refused_when_the_sink_cannot_be_written() {
+    // Arrange
+    let transport = ScriptedTransport::new();
+    transport.then(Response {
+        status: 200,
+        headers: Vec::new(),
+        body: b"abc".to_vec(),
+    });
+    let mut sink = FailingSink;
+    // Act
+    let failure = transport
+        .stream(
+            &request(Method::Get, "https://storage.googleapis.com/a"),
+            &mut sink,
+        )
+        .unwrap_err();
+    // Assert
+    let Failure::Refused(error) = failure else {
+        panic!("not refused: {failure:?}");
+    };
+    assert!(error.cause().contains("disk full"), "{error}");
 }

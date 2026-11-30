@@ -1,0 +1,36 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-11-30-m2b-credentials.md
+
+Spec: docs/superpowers/specs/2026-11-30-droidless-design.md (reachable).
+Workspace: main checkout, branch m2/credentials (from m2/secrets 889b6b2; stacked per program ruling).
+Local CI substitute: just check; cross clippy windows-msvc + linux-gnu; Docker colima rust:1.100-slim --init (seccomp=unconfined, CI=1 for keyring).
+
+## Pre-flight scan
+Table: preflight.md (99 rows: 76 pair rows, 23 self rows; 19 conflicts F1–F19, defects D1–D4, spot-check S1, owner-blocked E1–E15).
+Ruling: adopt every proposed ruling in preflight.md "Proposed rulings" (F1–F19, D1–D4, S1, minor rows, rate limit), applied to the plan text before Task 0 so each brief carries them — cost: as listed per ruling in preflight.md.
+Ruling (F2): checks that build ring run Linux clippy and tests in Docker (native); the Windows build of droidless-http, -google-auth, -cloud and -cli is deferred to the owner's first push and listed as not checked; no MSVC SDK or clang-cl install (needs Microsoft's licence → owner) — cost: a Windows-only build error surfaces at the first push.
+Ruling (E6–E15): owner-only steps (remote, PR, Play Console invite, real Keychain, real Cloud project, Google endpoints, GitHub WIF, xss-lock) go to the end-of-program owner list; code is built against fakes — cost: no real-endpoint evidence until acceptance.
+Plan amended with the pre-flight rulings: 3e71f32.
+Ruling: Task 11's invalid_grant fix text drops its second " — " like F15 (golden rule 8) — carried in Task 11's dispatch — cost: wording only.
+Task 0: dispatched (BASE 3e71f32, sonnet).
+Task 0: DONE_WITH_CONCERNS 6847f4a (spike: macOS + linux/arm64 ran; linux/amd64 not checked — gcc segfaults under emulation; Windows not checked).
+Ruling: cargo's unused-workspace-dependency and unmatched profile-package warnings for rsa/ureq/url, and deny's license-not-encountered for ISC/CDLA, are accepted until Tasks 5–11 use the crates (M1 Ruling 4 precedent); the gate must be warning-free at M2b's end — cost: noisy gate for a few tasks.
+Task 0: carry to Tasks 5/6/11: rsa 0.10 key type is rsa::PrivateKey (RsaPrivateKey deprecated); SysRng is TryCryptoRng → try_sign_with_rng; a crate using SysRng adds getrandom feature sys_rng; ureq 3.5.2 reads HTTPS_PROXY by default, .proxy(None) disables it; API names in task-0-report.md.
+Task 0: review spec ✅ quality approved; controller checked spikes/ is gone and the tree clean. Task 0: complete (commits 3e71f32..6847f4a, review clean)
+Task 1: dispatched (BASE 6847f4a, sonnet).
+Task 1: DONE_WITH_CONCERNS aa7aff6 (variant fixture green before the change; no tree hits). Carry to Task 3: droidless-agent a_connection_is_closed_at_once_when_32_are_already_open failed once under a full parallel run (flaky under load) — make it deterministic.
+Task 1: review spec ✅ quality approved, 1 Important: the variant branch has no fixture that fails without it (rule 1). Cannot-verify resolved: just lanekeep is clean on the tree, so no fs-seam caller is flagged by the name bans.
+Task 1: Ruling: fix round 1 adds a fixture-config restriction a variant path would hit (red without the branch) plus a bad called-path fixture; fold minors: fixtures for "# in a raw string, '"', a lifetime before a string; Option<scalar|Duration|Path|PathBuf> skipped by secret-fields — cost: none.
+Task 1: minor (deferred): nested block comments; \u{..} char escapes; .expect can't count reports; HashMap<(A,B),Secret> false positive; method bans match any receiver.
+Task 1: fix round 1/5 (1 Important + 2 folded minors addressed, 0 open; commits aa7aff6..40537eb).
+Task 1: minor (deferred): Option<Duration> fixture uses a non-secret name; fixture-config lists differ (test-only entries; nothing checks them).
+Task 1: complete (commits 6847f4a..40537eb, review clean after 1 round)
+Task 2: dispatched (BASE 40537eb, sonnet).
+Task 2: DONE_WITH_CONCERNS 129194c (an existing rescue test's full-text assertion updated; can_be_synced tests unix-only).
+Task 2: review spec ✅ quality approved, 0 Critical/Important.
+Task 2: carry to Task 20: when a rescue write fails only at the directory sync, the file exists — store_or_rescue should name the path instead of "lost". minor (deferred): no test forces a dir-sync failure inside write_atomic/write_new_private.
+Task 2: complete (commits 40537eb..129194c, review clean)
+Task 3: dispatched (BASE 129194c, sonnet). Carry: deflake a_connection_is_closed_at_once_when_32_are_already_open.
+Task 3: DONE_WITH_CONCERNS 5395586, e9f7f62 (deflake: 800 concurrent runs green). Ruling: accept red-shown-after for the agent state/wire/endpoint tests (bugs reintroduced, 6/7 failed; the 7th's red was the old signature) — the tests demonstrably pin the behaviour — cost: none. Ruling: accept #[expect(clippy::too_many_arguments, reason)] on start_lease (the brief's interface) — cost: one lint exception; a seams struct can replace it later.
+Task 3: minor (deferred): client put_is_a_config_error_when_the_agent_holds_another_key_for_the_store flagged LEAK once in 40 runs.
+Task 3: review spec ✅, 1 Important: server_test.rs:673-685 the deflaked 32-connection test passes on any error, including the 5 s read timeout — an agent that stops accepting at 32 would pass. Ruling: fix round 1 asserts EOF/reset (or an answer well under the read timeout) — cost: none.
+Task 3: minor (deferred): server.rs:385 builds a list to test emptiness; no test of an exited session leader.

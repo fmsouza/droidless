@@ -10,6 +10,8 @@ droidless is not released yet, so these pages are for people who work on it.
   protect.
 - [The user config](config.md): every key of `config.yml`, and the environment variables.
 - [The design](superpowers/specs/2026-11-30-droidless-design.md): what droidless does and why.
+- [The program](superpowers/program.md): the goal, how the build runs milestone by milestone, where
+  it stands, and how an agent resumes it.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:
   [M0, the Console spike](superpowers/plans/2026-11-30-m0-console-spike.md),
   [M1, the foundation](superpowers/plans/2026-11-30-m1-foundation.md),

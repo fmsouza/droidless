@@ -4,6 +4,10 @@ A Rust command-line tool for the whole life of an Android app on Google Play: se
 as files, build and sign, testing tracks, release. It is not released yet.
 Spec: `docs/superpowers/specs/2026-11-30-droidless-design.md`. Architecture: `docs/architecture.md`.
 
+**Starting or resuming work on the build itself?** Read `docs/superpowers/program.md` first: the
+goal, the owner's standing instructions, how milestones run, which one is in progress, and how to
+pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/`.
+
 ## Where does my code go?
 
 | I am adding… | Path |

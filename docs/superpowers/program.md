@@ -1,0 +1,102 @@
+# The droidless program: goal, strategy and where it stands
+
+This page is how an agent picks the work up again after a session ends or crashes. Read it
+first, then the ledger of the milestone in progress. Trust the ledgers and `git log` over any
+memory of a past session.
+
+## The goal
+
+Build droidless: one Rust command-line tool for the whole life of an Android app on Google Play,
+from creating the app to submitting it, with every Play Store management feature controllable
+from the command line. It recreates the xless concept, which does this for Apple's App Store,
+for Android. The [design](specs/2026-11-30-droidless-design.md) says what it does and why; the
+[roadmap](plans/2026-11-30-roadmap.md) splits it into milestones.
+
+## The owner's standing instructions
+
+- Do every milestone in order, with subagents, without stopping. Ask the owner only when nothing
+  else works, and collect every owner input for one message at the very end.
+- Each milestone is a pull request on [fmsouza/droidless](https://github.com/fmsouza/droidless),
+  squash-merged into `main` once `ci` and `title` pass.
+- Never sign in, type credentials or click in the Play Console or Google Cloud for the owner; never
+  accept a licence or terms of service for him; never touch the real macOS Keychain from a test.
+- Never commit the spike's captures or browser profile (`spikes/console/{captures,profile}`).
+- No attribution lines in commits or pull requests; Conventional Commits.
+
+## How the work runs
+
+Each milestone has a plan in `plans/`, executed with the superpowers
+`subagent-driven-development` skill:
+
+1. A most-capable-model subagent writes or refreshes the plan from the spec, the roadmap and the
+   code as it stands. The controller runs a pre-flight conflict scan and records a ruling for each
+   conflict in the ledger, then applies the rulings to the plan text.
+2. Per task: extract the brief (`task-brief PLAN N`), dispatch an implementer (it reads
+   [the implementer contract](agents/implementer-contract.md)), package the diff
+   (`review-package PLAN BASE HEAD`), dispatch a reviewer ([contract](agents/reviewer-contract.md)).
+   Spec ❌ or any Critical/Important finding starts the fix loop: rounds 1–3 resume the same
+   implementer, rounds 4–5 go to a stronger model, cap 5; each round ends with a scoped re-review
+   ([contract](agents/re-reviewer-contract.md)). Minors go to the ledger as deferred.
+3. After the last task: one whole-branch review on the most capable model
+   ([contract](agents/final-reviewer-contract.md)), one fix wave, one scoped re-review. Its
+   "later milestone" items are routed into the next plans.
+4. Push, open the milestone's pull request, fix CI on the branch, squash-merge, and start the next
+   milestone's branch from the new `main`.
+
+The controller decides instead of asking (a "ruling"): every decision goes in the ledger as
+`Ruling: <what> — <why> — <cost if wrong>`. Only an irreversible or security-sensitive action, an
+outward side effect the owner has not authorised, or a plan too broken to guess stops the run.
+
+The local gate is `just check`. Linux runs in Docker on colima (`rust:1.100-slim`, always
+`--init`; add `--security-opt seccomp=unconfined -e CI=1` for kernel-keyring tests). Windows is
+checked by `cargo clippy --target x86_64-pc-windows-msvc` until a crate depends on `ring`, and by
+GitHub's Windows runner after that.
+
+## Where it stands
+
+| Milestone | Branch | Plan | Ledger | State |
+|---|---|---|---|---|
+| M0, the Console spike | `spike/console` (worktree `.worktrees/spike`, never pushed) | [plan](plans/2026-11-30-m0-console-spike.md) | none | Tasks 1–2 done; 3–7 need the owner's sign-in |
+| M1, the foundation | `build/foundation` | [plan](plans/2026-11-30-m1-foundation.md) | [ledger](ledgers/m1-foundation.md) | complete; pull request #1 |
+| M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | complete; pull request after M1 merges |
+| M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | in progress (Tasks 0–2 done, 3 in its fix round) |
+| M3, M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M6 | not yet | | | only on the M0 spike's go |
+
+The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
+say what was dispatched last: a `dispatched` line with no `complete` line after it is the task to
+resume. Look at `git log` on its branch for commits made after that line.
+
+M2a's whole-branch review and its re-review: [review](ledgers/m2a-secrets-final-review.md),
+[re-review](ledgers/m2a-secrets-final-rereview.md). The pre-flight scans:
+[M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md).
+Every program-level ruling, the planning history and the full list of rulings per milestone are
+in the [program log](program-log.md).
+
+## Resuming after a crash
+
+1. Read this page, `AGENTS.md`, and the ledger of the milestone in progress.
+2. `git status` and `git log --oneline -15` on its branch. Uncommitted changes belong to a task
+   that was running: compare them with that task's brief, and either let a fresh implementer
+   finish them or `git stash` them and redispatch.
+3. The scratch workspace `.superpowers/sdd/<plan>/` (git-ignored) holds briefs, reports, reviews
+   and review packages; `progress.md` there is a link to the tracked ledger. If the workspace is
+   gone, recreate it with the skill's `sdd-workspace` script and re-link the ledger; briefs are
+   re-extracted from the plan.
+4. Check for agents left running from the old session (`pgrep -fl droidless`, `pgrep -fl cargo`)
+   and stop only those you can tie to droidless by PID and command line.
+5. Continue the loop from the task the ledger names, and keep this page's "Where it stands" table
+   current when a milestone changes state.
+
+## Waiting on the owner
+
+Collected here and sent as one message at the very end:
+
+- M0 Tasks 3–7: sign in to the Console, captures, replay, the test app, the go/no-go for M6.
+- A service account invited to the Play developer account; every acceptance run against the
+  real account and a real Cloud project.
+- The real Keychain contract run; `xss-lock` on a Linux desktop; the Keychain re-asking after an
+  upgrade.
+- Windows: installing an MSVC SDK locally would need Microsoft's licence, so Windows is checked by
+  GitHub's runner only.
+- The Play API usage-instructions concern recorded in the [program log](program-log.md).

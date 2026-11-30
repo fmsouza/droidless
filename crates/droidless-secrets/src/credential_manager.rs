@@ -26,7 +26,8 @@ const ERROR_NOT_ENOUGH_MEMORY: i32 = 8;
 #[derive(Debug)]
 struct System;
 
-fn refused(error: &io::Error) -> Error {
+/// A write's refusal: `ERROR_NOT_ENOUGH_MEMORY` there means the room is full.
+fn write_refused(error: &io::Error) -> Error {
     if error.raw_os_error() == Some(ERROR_NOT_ENOUGH_MEMORY) {
         return Error::new(
             Stage::Config,
@@ -34,6 +35,10 @@ fn refused(error: &io::Error) -> Error {
         )
         .with_fix(FULL_FIX);
     }
+    refused(error)
+}
+
+fn refused(error: &io::Error) -> Error {
     Error::new(
         Stage::Config,
         format!("the Credential Manager refused: {error}"),
@@ -43,7 +48,7 @@ fn refused(error: &io::Error) -> Error {
 
 impl Credentials for System {
     fn write(&self, target: &str, blob: &[u8]) -> Result<()> {
-        credentials::write(target, blob).map_err(|e| refused(&e))
+        credentials::write(target, blob).map_err(|e| write_refused(&e))
     }
 
     fn read(&self, target: &str) -> Result<Option<Secret>> {

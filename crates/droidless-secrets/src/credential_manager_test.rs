@@ -33,16 +33,29 @@ fn refusal_names_the_credential_manager_and_the_fix_when_a_call_fails() {
 }
 
 #[test]
-fn refusal_says_the_credential_manager_is_full_when_it_has_no_room_left() {
+fn write_refusal_says_the_credential_manager_is_full_when_it_has_no_room_left() {
     // Arrange
     // ERROR_NOT_ENOUGH_MEMORY: what CredWriteW answers once the user's credentials fill their room.
+    let error = io::Error::from_raw_os_error(8);
+    // Act
+    let text = write_refused(&error).to_string();
+    // Assert
+    assert_eq!(
+        text,
+        format!("[config] the Credential Manager is full ({error}) — {FULL_FIX}")
+    );
+}
+
+#[test]
+fn refusal_does_not_say_full_when_a_read_meets_error_8() {
+    // Arrange
     let error = io::Error::from_raw_os_error(8);
     // Act
     let text = refused(&error).to_string();
     // Assert
     assert_eq!(
         text,
-        format!("[config] the Credential Manager is full ({error}) — {FULL_FIX}")
+        format!("[config] the Credential Manager refused: {error} — {FIX}")
     );
 }
 

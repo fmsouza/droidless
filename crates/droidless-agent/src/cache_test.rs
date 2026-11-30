@@ -363,7 +363,7 @@ fn start_agent_starts_the_agent_when_the_runtime_directory_is_a_file_on_windows(
     dirs.runtime = Some(file);
     let keyring = Fake::keyring();
     let runner = Arc::new(ScriptedProcessRunner::new());
-    let mut places = places_pinned(
+    let mut places = places_with(
         &dirs,
         &plain(),
         deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),

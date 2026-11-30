@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Self-test for the project's lanekeep rules: every cases/bad/<rule>.* must trip droidless/<rule>,
-# and no cases/good/* file may trip anything.
+# Self-test for the project's lanekeep rules: every cases/bad/<rule>.* must trip droidless/<rule>
+# (lanekeep/<rule> for a built-in rule this project configures), and no cases/good/* file may trip
+# anything.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 fixtures="$here/fixtures"
@@ -12,6 +13,7 @@ import json, os, sys
 fixtures = sys.argv[1]
 report = json.loads(sys.argv[2])
 failed = False
+builtin = {"no-restricted-calls"}
 by_file, messages = {}, {}
 for v in report.get("violations", []):
     rel = v["location"]["file"]
@@ -25,7 +27,8 @@ for kind in ("bad", "good"):
         if name.endswith(".expect"):
             continue
         path = os.path.join(root, name)
-        rule = "droidless/" + name.split(".", 1)[0]
+        base = name.split(".", 1)[0]
+        rule = ("lanekeep/" if base in builtin else "droidless/") + base
         files = [path] if os.path.isfile(path) else [os.path.join(d, f) for d, _, fs in os.walk(path) for f in fs]
         rels = [os.path.relpath(f, fixtures) for f in files]
         hits = set().union(*(by_file.get(r, set()) for r in rels))

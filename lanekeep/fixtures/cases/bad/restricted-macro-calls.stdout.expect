@@ -1,0 +1,1 @@
+calling 'std::io::stdout' inside a macro

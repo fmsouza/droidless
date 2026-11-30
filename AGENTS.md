@@ -33,13 +33,14 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
    (lanekeep `approved-dependencies`.)
 4. **No `unsafe` outside `droidless-sys`.** (Workspace lint `unsafe_code`, lanekeep `unsafe-confined`.)
 5. **No panics, no printing outside `Ui`.** No `unwrap`, `expect`, `panic!`, `todo!`, `dbg!`,
-   `println!` or `eprintln!` outside tests. (clippy.)
+   `println!` or `eprintln!` outside tests, and the standard streams open only in `main`.
+   (clippy; lanekeep `no-restricted-calls`.)
 6. **Secrets are `droidless_core::Secret` and never come from argv.** A field named like a key,
    token or password must be a `Secret`; no option is named like one.
    (lanekeep `secret-fields`; the test in `cli_test.rs`.)
 7. **Time, sleep, processes and the environment go through their seams.** `Clock`, `Sleeper`,
-   `ProcessRunner`, `env.rs`. Do not import around a restricted call either.
-   (lanekeep `no-restricted-calls` and `droidless/restricted-imports`.)
+   `ProcessRunner`, `env.rs`. Do not import around a restricted call or hide it in a macro.
+   (lanekeep `no-restricted-calls`, `droidless/restricted-imports`, `droidless/restricted-macro-calls`.)
 8. **Every error is `[stage] cause — fix`**, with an exit code from the table in the spec.
    (`error_test.rs`.)
 9. **Pinned actions.** Every `uses:` is a 40-character SHA with the tag in a comment.

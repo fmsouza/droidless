@@ -13,7 +13,31 @@
           { "path": "std::env::args*", "reason": "arguments enter in `main`" },
           { "path": "std::process::Command", "reason": "processes go through a `ProcessRunner`" },
           { "path": "std::process::exit", "reason": "return an `ExitCode` from `main`" },
-          { "path": "std::process", "renamed": true, "reason": "a renamed module hides its restricted calls" }
+          { "path": "std::io::stdout", "from": ["!**/restricted-imports.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
+          { "path": "std::io::stderr", "from": ["!**/restricted-imports.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
+          { "path": "std::io::stdin", "from": ["!**/restricted-imports.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" },
+          { "path": "std::process", "renamed": true, "reason": "a renamed module hides its restricted calls" },
+          { "path": "std::io", "renamed": true, "reason": "a renamed module hides its restricted calls" }
+        ]
+      }
+    },
+    {
+      "rule": "./.lk-rules/restricted-macro-calls.rule.ts",
+      "options": {
+        "restrictions": [
+          { "call": "*io::stdout", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
+          { "call": "*io::stderr", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
+          { "call": "*io::stdin", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" }
+        ]
+      }
+    },
+    {
+      "rule": "lanekeep/no-restricted-calls",
+      "options": {
+        "restrictions": [
+          { "call": "*io::stdout", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
+          { "call": "*io::stderr", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
+          { "call": "*io::stdin", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" }
         ]
       }
     },

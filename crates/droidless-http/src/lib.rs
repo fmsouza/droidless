@@ -2,6 +2,7 @@
 
 mod hosts;
 mod message;
+mod trace;
 mod transport;
 mod ureq_transport;
 
@@ -10,5 +11,6 @@ pub mod testing;
 
 pub use hosts::{API_HOSTS, Hosts, api_url};
 pub use message::{Body, Method, Request, Response, Url};
+pub use trace::{TraceSink, Traced, redact_json};
 pub use transport::{Failure, Transport};
 pub use ureq_transport::UreqTransport;

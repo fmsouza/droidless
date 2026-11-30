@@ -1,0 +1,262 @@
+use std::time::Duration;
+
+use droidless_core::Secret;
+use droidless_testkit::FakeClock;
+
+use super::*;
+use crate::testing::ScriptedTransport;
+use crate::{Body, Method, Url};
+
+const SECRETS: [&str; 5] = ["K3Y", "B3ARER", "eyJ.ASSERT", "ya29.SECRET", "QkFTRTY0"];
+
+fn url(text: &str) -> Url {
+    Url::parse(text).unwrap()
+}
+
+/// A traced scripted transport, the lines it wrote and the transport underneath.
+fn traced() -> (
+    Traced<Arc<ScriptedTransport>>,
+    droidless_core::Captured,
+    Arc<ScriptedTransport>,
+    Arc<FakeClock>,
+) {
+    let (messages, captured) = Messages::capture();
+    let scripted = Arc::new(ScriptedTransport::new());
+    let clock = Arc::new(FakeClock::at(std::time::UNIX_EPOCH));
+    let traced = Traced::new(Arc::clone(&scripted), Arc::new(messages), clock.clone());
+    (traced, captured, scripted, clock)
+}
+
+impl Transport for Arc<ScriptedTransport> {
+    fn send(&self, request: &Request) -> core::result::Result<Response, Failure> {
+        (**self).send(request)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        sink: &mut dyn Write,
+    ) -> core::result::Result<Response, Failure> {
+        (**self).stream(request, sink)
+    }
+}
+
+#[test]
+fn nothing_secret_is_traced_when_a_token_is_requested_and_answered() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then_json(
+        200,
+        serde_json::json!({
+            "access_token": "ya29.SECRET",
+            "nested": [{"privateKeyData": "QkFTRTY0"}],
+            "name": "projects/p",
+        }),
+    );
+    let request = Request::new(
+        Method::Post,
+        url("https://oauth2.googleapis.com/token?key=K3Y"),
+    )
+    .bearer(Secret::from("B3ARER".to_string()))
+    .body(Body::SecretForm(vec![(
+        "assertion".to_string(),
+        Secret::from("eyJ.ASSERT".to_string()),
+    )]));
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    for secret in SECRETS {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    assert!(
+        text.contains("> POST https://oauth2.googleapis.com/token?key=<redacted>"),
+        "{text}"
+    );
+    assert!(text.contains("\"name\": \"projects/p\""), "{text}");
+    assert!(text.contains("<form: assertion>"), "{text}");
+}
+
+#[test]
+fn a_purchase_token_is_redacted_but_a_page_token_is_not_when_an_api_answer_is_traced() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then_json(
+        200,
+        serde_json::json!({"purchaseToken": "P", "linkedPurchaseToken": "L", "nextPageToken": "N"}),
+    );
+    let request = Request::new(Method::Get, url("https://iam.googleapis.com/v1/x"));
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    assert!(!text.contains("\"P\""), "{text}");
+    assert!(!text.contains("\"L\""), "{text}");
+    assert!(text.contains("\"N\""), "{text}");
+}
+
+#[test]
+fn redact_json_redacts_the_value_when_a_key_ends_in_a_secret_word_or_is_value() {
+    // Arrange
+    let body = br#"{"client_secret":"a","signing-key":"b","passwords":"c","value":"d",
+        "tokenUri":"e","pageToken":"f","list":[{"externalTransactionToken":"g"}]}"#;
+    // Act
+    let text = redact_json(body);
+    // Assert
+    for hidden in ["\"a\"", "\"b\"", "\"c\"", "\"d\"", "\"g\""] {
+        assert!(!text.contains(hidden), "{hidden} in {text}");
+    }
+    assert!(text.contains("\"e\""), "{text}");
+    assert!(text.contains("\"f\""), "{text}");
+}
+
+#[test]
+fn redact_json_gives_the_length_when_the_body_is_not_json() {
+    // Arrange
+    let body = b"<html>nope</html>";
+    // Act
+    let text = redact_json(body);
+    // Assert
+    assert_eq!(text, "<17 bytes, not JSON>");
+}
+
+#[test]
+fn redact_json_gives_the_length_when_the_body_is_over_16_kib() {
+    // Arrange
+    let body = format!("{{\"a\":\"{}\"}}", "x".repeat(16 * 1024));
+    // Act
+    let text = redact_json(body.as_bytes());
+    // Assert
+    assert_eq!(text, format!("<{} bytes, too long to show>", body.len()));
+}
+
+/// A transport that takes 85 ms to answer with 1234 bytes.
+#[derive(Debug)]
+struct Slow(Arc<FakeClock>);
+
+impl Transport for Slow {
+    fn send(&self, _request: &Request) -> core::result::Result<Response, Failure> {
+        self.0.advance(Duration::from_millis(85));
+        Ok(Response {
+            status: 200,
+            headers: Vec::new(),
+            body: vec![b'x'; 1234],
+        })
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        _sink: &mut dyn Write,
+    ) -> core::result::Result<Response, Failure> {
+        self.send(request)
+    }
+}
+
+#[test]
+fn the_response_line_has_status_size_and_time_when_a_request_is_answered() {
+    // Arrange
+    let (messages, captured) = Messages::capture();
+    let clock = Arc::new(FakeClock::at(std::time::UNIX_EPOCH));
+    let traced = Traced::new(Slow(clock.clone()), Arc::new(messages), clock);
+    let request = Request::new(Method::Get, url("https://iam.googleapis.com/v1/x"));
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    assert!(
+        text.contains("> GET https://iam.googleapis.com/v1/x\n"),
+        "{text}"
+    );
+    assert!(text.contains("< 200 1234 bytes 85 ms\n"), "{text}");
+}
+
+#[test]
+fn a_failed_send_is_traced_without_the_request_body_when_the_transport_errors() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then_failure(Failure::Network(
+        droidless_core::Error::new(droidless_core::Stage::Account, "the connection dropped")
+            .with_fix("try again"),
+    ));
+    let request = Request::new(Method::Post, url("https://iam.googleapis.com/v1/x"))
+        .body(Body::Json(serde_json::json!({"note": "BODYTEXT"})));
+    // Act
+    let result = traced.send(&request);
+    // Assert
+    let text = captured.text();
+    assert!(result.is_err());
+    assert!(text.contains("< failed: "), "{text}");
+    assert!(text.contains("the connection dropped"), "{text}");
+    assert!(!text.contains("BODYTEXT"), "{text}");
+}
+
+#[test]
+fn headers_are_traced_but_not_the_value_of_a_credential_header_when_a_request_is_sent() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then(Response {
+        status: 200,
+        headers: vec![
+            ("Set-Cookie".to_string(), "SESSION=C00KIE".to_string()),
+            ("Content-Type".to_string(), "text/plain".to_string()),
+        ],
+        body: Vec::new(),
+    });
+    let request = Request::new(Method::Get, url("https://iam.googleapis.com/v1/x"))
+        .header("Authorization", "Bearer H3ADER")
+        .header("Cookie", "SESSION=C00KIE")
+        .header("Accept", "application/json");
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    for secret in ["H3ADER", "C00KIE"] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    assert!(text.contains("Accept: application/json"), "{text}");
+    assert!(text.contains("Content-Type: text/plain"), "{text}");
+}
+
+#[test]
+fn a_streamed_body_is_counted_but_not_shown_when_a_download_is_traced() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then(Response {
+        status: 200,
+        headers: Vec::new(),
+        body: b"DOWNLOADED".to_vec(),
+    });
+    let request = Request::new(Method::Get, url("https://iam.googleapis.com/v1/x"));
+    let mut sink = Vec::new();
+    // Act
+    traced.stream(&request, &mut sink).unwrap();
+    // Assert
+    let text = captured.text();
+    assert_eq!(sink, b"DOWNLOADED");
+    assert!(text.contains("< 200 10 bytes "), "{text}");
+    assert!(!text.contains("DOWNLOADED"), "{text}");
+}
+
+#[test]
+fn the_secret_words_match_when_the_secret_fields_rule_is_read() {
+    // Arrange
+    let rule = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../lanekeep/rules/secret-fields.rule.ts"
+    ))
+    .unwrap();
+    let start = rule.find("(?:^|_)(?:").unwrap() + "(?:^|_)(?:".len();
+    let end = start + rule[start..].find(")s?$").unwrap();
+    let mut from_rule: Vec<String> = rule[start..end]
+        .split('|')
+        .map(|word| word.replace('_', ""))
+        .collect();
+    from_rule.sort();
+    from_rule.dedup();
+    // Act
+    let mut ours: Vec<String> = SECRET_WORDS.iter().map(ToString::to_string).collect();
+    ours.sort();
+    // Assert
+    assert_eq!(ours, from_rule);
+}

@@ -24,6 +24,10 @@ lint:
 test:
     cargo nextest run --workspace --all-features --locked
 
+# The contract suite against this machine's real secret store. It writes and removes test entries.
+test-system-store:
+    DROIDLESS_TEST_SYSTEM_STORE=1 cargo nextest run -p droidless-secrets --locked --all-features --run-ignored only -E 'test(/system_store/)'
+
 lanekeep:
     lanekeep check --format agent
     ./lanekeep/selftest.sh

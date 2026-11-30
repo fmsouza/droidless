@@ -133,6 +133,7 @@ fn serve(listener: &TcpListener, state: &Mutex<State>, stop: &AtomicBool) {
 
 fn answer(mut stream: TcpStream, state: &Mutex<State>) -> std::io::Result<()> {
     stream.set_read_timeout(Some(CLIENT_PATIENCE))?;
+    stream.set_write_timeout(Some(CLIENT_PATIENCE))?;
     let Some(request) = read_request(&stream)? else {
         return Ok(());
     };

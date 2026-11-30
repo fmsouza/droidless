@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{Body, Failure, Method, Request, Transport, Url};
-use droidless_core::{Env, Secret};
+use droidless_core::{Command, Env, EnvPolicy, ProcessRunner, Secret, SystemProcessRunner};
 use droidless_testkit::LoopbackServer;
 
 const PUBLISHER: &str = "https://androidpublisher.googleapis.com/androidpublisher/v3/x?a=1";
@@ -206,4 +206,57 @@ fn stream_returns_the_body_when_the_answer_is_an_error() {
     assert_eq!(response.status, 404);
     assert_eq!(response.body, b"gone");
     assert!(sink.is_empty());
+}
+
+const TARGET_MARKER: &str = "DROIDLESS_PROXY_TEST_TARGET";
+
+/// The child's part: one request through the transport, with proxy variables in its environment.
+fn send_one_request(target: &str) {
+    let env = Env::from_pairs([("DROIDLESS_TEST_ENDPOINT", target)]);
+    let transport = UreqTransport::new(Hosts::from_env(&env).unwrap(), "droidless/0.0.0");
+    let response = transport.send(&request(Method::Get, PUBLISHER)).unwrap();
+    assert_eq!(response.status, 200);
+}
+
+#[test]
+fn send_ignores_proxy_variables_when_they_are_set() {
+    // Arrange
+    if let Some(target) = Env::from_process().get(TARGET_MARKER) {
+        send_one_request(target);
+        return;
+    }
+    let target = LoopbackServer::start().unwrap();
+    target.then(200, &[], b"");
+    let proxy = LoopbackServer::start().unwrap();
+    let module = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+    let mut command = Command::new(Env::current_program().unwrap().display().to_string())
+        .arg(format!(
+            "{module}::send_ignores_proxy_variables_when_they_are_set"
+        ))
+        .arg("--exact")
+        .env_policy(EnvPolicy::Trusted)
+        .env(TARGET_MARKER, target.endpoint());
+    for name in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        command = command.env(name, proxy.endpoint());
+    }
+    // Act
+    let output = SystemProcessRunner::new(Env::from_process())
+        .run(&command)
+        .unwrap();
+    // Assert
+    assert_eq!(
+        output.status,
+        0,
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(target.received().len(), 1);
+    assert!(proxy.received().is_empty());
 }

@@ -8,9 +8,11 @@ What droidless protects, from whom, and where it stops. For how to use the store
 droidless defends your secrets against:
 
 - **Another user of the machine.** Its files and its agent's socket are yours alone.
-- **A program that is not yours, or not in your terminal.** The unlock agent answers only your user,
-  and only the terminal that unlocked.
-- **Build tools and scripts droidless starts.** They get no secret and no way to the store.
+- **A program outside your terminal, while an unlock is held.** The running agent answers only your
+  user, and gives the key only to the terminal that unlocked.
+- **Build tools droidless starts, by accident.** They get no secret in their environment, and a
+  droidless they run finds the store closed. That is a guard, not a boundary: a tool runs as you
+  (see below).
 - **A stolen copy of a file** (the vault, a backup, a rescue file you forgot) when it is the vault:
   it is sealed under your passphrase.
 - **The usual leaks:** a secret on a command line, in the environment of a child, in a log, in a
@@ -19,8 +21,11 @@ droidless defends your secrets against:
 droidless does **not** defend against:
 
 - **root**, or the administrator, who can read any process and any file.
-- **Malware that runs as you, in your session.** It can do what you can do. The adapters below say
-  what that is for each store.
+- **A program that runs as you**, malware or a tool you do not trust. It can do what you can do, now
+  and later: it can change what droidless reads next (its config, your `PATH`, or the agent's
+  socket before an agent starts, so that your next `droidless unlock` gives the key to it). A tool
+  you do not trust must not run as you. The adapters below say what each store gives such a
+  program.
 - **A weak passphrase** on the vault. An attacker with a copy of the file guesses offline.
 - **Someone who can write the vault file.** See [the vault file](#the-vault-file).
 - **A secret you export, or leave in a file you import from.** Both are in clear. Delete them.
@@ -126,6 +131,11 @@ What this does not stop: **another program of yours, in the same terminal, can a
 Your shell's other jobs, an editor's terminal, a script you run there are all in the terminal. Run
 untrusted code in another terminal, or use `droidless session` for a script.
 
+Nor do the checks reach a program of yours, in any terminal, that runs while no agent does: the
+socket's directory is yours, so it can bind the socket itself, and your next `droidless unlock`
+gives the key to it. The checks hold while the real agent runs; they are not a defence against a
+program that runs as you (see [who droidless defends against](#who-droidless-defends-against)).
+
 ### Build tools
 
 A tool droidless starts (a build, a signer) is run, on Unix, in a new session of its own, with no controlling
@@ -133,6 +143,9 @@ terminal, so it is not the terminal that was granted. Its environment has no `DR
 and no Google or CI credential, and has `DROIDLESS_NO_SECRET_STORE=1`, so that a droidless it
 starts finds no store and holds nothing ("build tools hold nothing"). A timeout ends it and everything it
 started.
+
+`DROIDLESS_NO_SECRET_STORE` is a guard against accident, such as a tool that simply calls
+`droidless`, not a boundary: the tool runs as you, and can unset the variable.
 
 On Linux the tool also gets a new, empty session keyring, so it cannot read an unlock held in the
 kernel keyring. droidless ignores `ENOSYS` and `EPERM` from the call that makes that keyring. That
@@ -150,6 +163,8 @@ or the secrets from the environment).
 - **A wall clock set back lengthens a hold.** An unlock ends at a wall-clock time, so setting the
   clock back by an hour keeps it for an hour more. Setting it forward ends it early.
 - **A `session` lease** holds for `unlock.duration` with no idle limit, and ends when the command returns.
+  It also ends on sleep and, on macOS, on screen lock, as any unlock does: a release left running
+  while the machine sleeps or behind a locked screen fails at its next droidless command.
 - **`droidless lock`** ends every unlock at once, and the agent exits when it holds nothing.
   `droidless secrets passwd` also drops the unlocks, though they would still open the vault,
   since the data key stays the same.
@@ -186,7 +201,10 @@ Every droidless process starts by making itself hard to read from outside, as fa
 lets it, and the agent does more:
 
 - no core dumps; on Linux, not dumpable, which also refuses `ptrace` and `/proc/<pid>/mem` to
-  other processes of the same user; on Windows, no error dialog that would hold a crashed process open;
+  other processes of the same user; on Windows, no error dialog that would hold a crashed process open.
+  On Unix the core-dump limit of 0 is inherited, and cannot be raised again, by every program
+  droidless starts: the command `session` runs, a credential helper and a tool. To get a core dump
+  from one of them, run it outside droidless;
 - the agent refuses debuggers (macOS `PT_DENY_ATTACH`), and keeps the pages that hold a key out
   of swap where a limit on locked memory permits;
 - a secret is a `Secret`: it prints as `<redacted>`, cannot be serialised, and wipes its bytes when

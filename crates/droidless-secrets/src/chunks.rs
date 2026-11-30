@@ -2,7 +2,9 @@
 //! itself so it is tested on every system.
 //!
 //! A credential holds at most 2560 bytes. An entry is a head credential `droidless:<NAME>` and, for
-//! a value over 1 KiB, chunk credentials `droidless:<NAME>#<generation>.<i>`. A put writes a new
+//! a value over 1 KiB, chunk credentials `droidless:<NAME>#<generation>.<i>`. A value is 64 KiB at
+//! most: all of one user's credentials, every program's, share a room Windows does not document
+//! (programs have found it full near 450 KB), and a 1 MiB value does not fit in it. A put writes a new
 //! generation's chunks before the head that points to them, so a reader sees the old value or the
 //! new one, never a mix; the head's length and hash prove it.
 
@@ -24,6 +26,8 @@ use crate::store::{SecretStore, VALUE_MAX, check_value_size};
 pub(crate) const CHUNK: usize = 2048;
 /// The most a credential's blob holds.
 pub(crate) const LIMIT: usize = 2560;
+/// The most bytes a value may hold here: 32 chunks.
+pub(crate) const HELD_MAX: usize = 64 * 1024;
 /// A value this size or smaller rides in the head, base64-encoded.
 const INLINE_MAX: usize = 1024;
 /// Every droidless target starts with this; nothing else is touched.
@@ -251,6 +255,7 @@ impl<C: Credentials> SecretStore for ChunkedStore<C> {
 
     fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {
         check_value_size(secret)?;
+        check_held_size(secret)?;
         let generation = self.new_generation()?;
         let head = head_blob(&generation, secret.expose(), &entry.metadata.describe())?;
         let name = &entry.name;
@@ -279,6 +284,10 @@ impl<C: Credentials> SecretStore for ChunkedStore<C> {
         Ok(self.scan()?.entries.into_values().collect())
     }
 
+    fn value_max(&self) -> usize {
+        HELD_MAX
+    }
+
     fn status(&self) -> Result<StoreStatus> {
         let status = |available, entries, detail| StoreStatus {
             adapter: Adapter::CredentialManager,
@@ -293,6 +302,22 @@ impl<C: Credentials> SecretStore for ChunkedStore<C> {
             Err(error) => status(false, 0, error.to_string()),
         })
     }
+}
+
+/// Refuses a value over `HELD_MAX`, before anything is written.
+fn check_held_size(secret: &Secret) -> Result<()> {
+    let len = secret.expose().len();
+    if len > HELD_MAX {
+        return Err(Error::new(
+            Stage::Config,
+            format!(
+                "the Credential Manager holds a secret of at most {HELD_MAX} bytes, this one is \
+                 {len} bytes"
+            ),
+        )
+        .with_fix("set secrets.backend in config.yml to vault, which holds up to 1 MiB"));
+    }
+    Ok(())
 }
 
 fn head_target(name: &EntryName) -> String {

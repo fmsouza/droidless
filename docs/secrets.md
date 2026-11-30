@@ -111,7 +111,8 @@ An entry is a name, a kind and some notes kept beside the secret.
 
 A name is `NAME`, or `NAME@<developer id>` for one developer account. `NAME` is upper-case letters,
 digits and `.`, `_`, `-`, starts with an upper-case letter or a digit, and is 128 characters at
-most. The developer ID is 1 to 32 digits. A secret is 1 byte to 1 MiB.
+most. The developer ID is 1 to 32 digits. A secret is 1 byte to 1 MiB, and 64 KiB at most in the
+Windows Credential Manager ([security.md](security.md#credential-manager)).
 
 | Kind | What it holds | By name |
 |---|---|---|

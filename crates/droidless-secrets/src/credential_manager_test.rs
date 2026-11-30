@@ -33,6 +33,31 @@ fn refusal_names_the_credential_manager_and_the_fix_when_a_call_fails() {
 }
 
 #[test]
+fn refusal_says_the_credential_manager_is_full_when_it_has_no_room_left() {
+    // Arrange
+    // ERROR_NOT_ENOUGH_MEMORY: what CredWriteW answers once the user's credentials fill their room.
+    let error = io::Error::from_raw_os_error(8);
+    // Act
+    let text = refused(&error).to_string();
+    // Assert
+    assert_eq!(
+        text,
+        format!("[config] the Credential Manager is full ({error}) — {FULL_FIX}")
+    );
+}
+
+#[test]
+fn value_max_is_64_kib_when_asked() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    // Act
+    let max = store.value_max();
+    // Assert
+    assert_eq!(max, 64 * 1024);
+}
+
+#[test]
 #[ignore = "touches the real Credential Manager; CI sets DROIDLESS_TEST_SYSTEM_STORE=1 on its Windows runner"]
 fn contract_passes_when_run_against_the_system_store() {
     // Arrange

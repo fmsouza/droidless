@@ -48,6 +48,10 @@ them, so a reader sees the old value or the new one. A write that is interrupted
 that hold clear bytes of the new value. They stay until the next `import` or `rm` of that name;
 `droidless secrets status` counts them.
 
+A value is 64 KiB at most here. Every credential of your logon, every program's, shares a room that
+Windows does not document; once it is full, Windows refuses each new credential and droidless says
+the Credential Manager is full. Keep a larger secret in the vault.
+
 ### `secret-service`
 
 Linux. The default collection of GNOME Keyring, KWallet or another Secret Service, one item per

@@ -186,12 +186,15 @@ pub fn run(store: &dyn SecretStore) {
     assert_eq!(status.adapter, store.adapter());
     assert!(store.remove(&held.name).unwrap());
 
-    // Sizes: 1 MiB is kept whole; empty and 1 MiB + 1 are refused and leave nothing.
+    // Sizes: the store's most (1 MiB unless it holds less) is kept whole; empty and one byte
+    // more are refused and leave nothing.
+    let max = store.value_max();
+    assert!(max <= MIB);
     let big = entry(&cleanup.name(), 8);
-    let big_bytes: Vec<u8> = (0..MIB).map(|i| u8::try_from(i % 251).unwrap()).collect();
+    let big_bytes: Vec<u8> = (0..max).map(|i| u8::try_from(i % 251).unwrap()).collect();
     store.put(&big, &Secret::new(big_bytes.clone())).unwrap();
     same_bytes(&get_bytes(store, &big), &big_bytes);
-    for refused in [Vec::new(), vec![0; MIB + 1]] {
+    for refused in [Vec::new(), vec![0; max + 1]] {
         let e = entry(&cleanup.name(), 9);
         let error = store.put(&e, &Secret::new(refused)).unwrap_err();
         assert_eq!(error.stage(), Stage::Config);

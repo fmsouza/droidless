@@ -1,4 +1,5 @@
 use super::*;
+use crate::VALUE_MAX;
 use crate::contract;
 use crate::{Kind, Metadata};
 
@@ -24,6 +25,16 @@ fn contract_passes_when_run_against_the_memory_store() {
     contract::run_concurrent(&store, &store);
     // Assert
     assert!(store.list().unwrap().is_empty());
+}
+
+#[test]
+fn value_max_is_1_mib_when_the_store_keeps_the_default() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Vault);
+    // Act
+    let max = store.value_max();
+    // Assert
+    assert_eq!(max, VALUE_MAX);
 }
 
 #[test]

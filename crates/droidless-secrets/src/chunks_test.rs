@@ -10,8 +10,9 @@ use super::*;
 use crate::contract;
 use crate::{Kind, Metadata};
 
-/// An in-memory Credential Manager: it refuses blobs over `LIMIT` and can fail the n-th write from
-/// now, or every delete. Clones share one store.
+/// An in-memory Credential Manager: it refuses blobs over `LIMIT` and, given a room, a write that
+/// would hold more bytes than that in all; it can fail the n-th write from now, or every delete.
+/// Clones share one store.
 #[derive(Debug, Clone, Default)]
 struct FakeCredentials {
     state: Arc<Mutex<FakeState>>,
@@ -20,6 +21,8 @@ struct FakeCredentials {
 #[derive(Debug, Default)]
 struct FakeState {
     blobs: BTreeMap<String, Vec<u8>>,
+    /// The most blob bytes it holds in all, when it is not endless.
+    room: Option<usize>,
     writes_before_failure: Option<usize>,
     deletes_fail: bool,
     /// Told each time this target is read.
@@ -30,7 +33,19 @@ fn refused(what: &str) -> Error {
     Error::new(Stage::Config, format!("the fake refused {what}")).with_fix("let it")
 }
 
+/// The room of the real Credential Manager, which Windows does not document: one user's
+/// credentials share it with every program they run. Programs have reported it full near 450 KB,
+/// and the CI runner refused a 1 MiB entry's chunks; the fake takes less, to be safe.
+const ROOM: usize = 256 * 1024;
+
 impl FakeCredentials {
+    /// A Credential Manager that holds `room` blob bytes in all.
+    fn with_room(room: usize) -> Self {
+        let fake = Self::default();
+        fake.state().room = Some(room);
+        fake
+    }
+
     fn state(&self) -> MutexGuard<'_, FakeState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -73,6 +88,17 @@ impl Credentials for FakeCredentials {
         let mut state = self.state();
         if blob.len() > LIMIT {
             return Err(refused("a blob over the limit"));
+        }
+        if let Some(room) = state.room {
+            let others: usize = state
+                .blobs
+                .iter()
+                .filter(|(held, _)| *held != target)
+                .map(|(_, held)| held.len())
+                .sum();
+            if others + blob.len() > room {
+                return Err(refused("a write it has no room for"));
+            }
         }
         match state.writes_before_failure {
             Some(0) => {
@@ -278,6 +304,36 @@ fn no_blob_is_over_2560_bytes_when_a_64_kib_value_is_put() {
 }
 
 #[test]
+fn put_is_a_config_error_and_writes_nothing_when_the_value_is_over_64_kib() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeCredentials::default();
+    let store = chunked(&fake, dir.path());
+    // Act
+    let error = store
+        .put(&entry("A@1"), &Secret::new(vec![1; 64 * 1024 + 1]))
+        .unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] the Credential Manager holds a secret of at most 65536 bytes, this one is \
+         65537 bytes — set secrets.backend in config.yml to vault, which holds up to 1 MiB"
+    );
+    assert!(fake.targets().is_empty());
+}
+
+#[test]
+fn value_max_is_64_kib_when_the_store_is_the_credential_manager() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let store = chunked(&FakeCredentials::default(), dir.path());
+    // Act
+    let max = store.value_max();
+    // Assert
+    assert_eq!(max, 64 * 1024);
+}
+
+#[test]
 fn get_reads_again_under_the_lock_when_a_writer_is_part_way() {
     // Arrange: a writer holds the lock and has not written chunk 1 yet.
     let dir = tempfile::tempdir().unwrap();
@@ -405,7 +461,7 @@ fn status_counts_unreadable_heads_when_one_does_not_parse() {
 fn contract_passes_when_run_against_the_chunked_store() {
     // Arrange: two stores over one Credential Manager share the writers' lock.
     let dir = tempfile::tempdir().unwrap();
-    let fake = FakeCredentials::default();
+    let fake = FakeCredentials::with_room(ROOM);
     let (a, b) = (chunked(&fake, dir.path()), chunked(&fake, dir.path()));
     // Act
     contract::run(&a);

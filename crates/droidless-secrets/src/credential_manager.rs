@@ -15,11 +15,25 @@ use crate::store::SecretStore;
 const FIX: &str = "run droidless in your own Windows sign-in (a service has no Credential Manager), \
                    or choose another store with secrets.backend";
 
+/// What to do when the user's credentials fill the Credential Manager's room.
+const FULL_FIX: &str = "remove the credentials you no longer need (Control Panel, Credential \
+                        Manager, Windows Credentials), or set secrets.backend in config.yml to vault";
+/// `ERROR_NOT_ENOUGH_MEMORY`: `CredWriteW`'s answer once every credential of the user together
+/// fills the room Windows keeps for them, whatever the size of the one being written.
+const ERROR_NOT_ENOUGH_MEMORY: i32 = 8;
+
 /// The Credential Manager itself.
 #[derive(Debug)]
 struct System;
 
 fn refused(error: &io::Error) -> Error {
+    if error.raw_os_error() == Some(ERROR_NOT_ENOUGH_MEMORY) {
+        return Error::new(
+            Stage::Config,
+            format!("the Credential Manager is full ({error})"),
+        )
+        .with_fix(FULL_FIX);
+    }
     Error::new(
         Stage::Config,
         format!("the Credential Manager refused: {error}"),
@@ -98,6 +112,10 @@ impl SecretStore for CredentialManagerStore {
 
     fn status(&self) -> Result<StoreStatus> {
         self.0.status()
+    }
+
+    fn value_max(&self) -> usize {
+        self.0.value_max()
     }
 }
 

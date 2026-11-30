@@ -9,6 +9,7 @@
         "restrictions": [
           { "path": "std::time::Instant", "renamed": true, "from": ["!**/restricted-imports.allowed/**"], "reason": "take time from a `Clock`" },
           { "path": "std::thread::sleep", "from": ["!**/restricted-imports.allowed/**"], "reason": "sleep through a `Sleeper`" },
+          { "path": "std::thread::park_timeout", "reason": "wait through a `Sleeper`" },
           { "path": "std::env::var*", "reason": "the environment is read in one place" },
           { "path": "std::env::home_dir", "reason": "the environment is read in one place" },
           { "path": "std::env::temp_dir", "reason": "the environment is read in one place" },
@@ -29,6 +30,9 @@
       "rule": "./.lk-rules/restricted-macro-calls.rule.ts",
       "options": {
         "restrictions": [
+          { "call": "*SystemTime::now", "reason": "take time from a `Clock`" },
+          { "call": "*thread::sleep", "reason": "sleep through a `Sleeper`" },
+          { "call": "*thread::park_timeout*", "reason": "wait through a `Sleeper`" },
           { "call": "*env::var*", "reason": "the environment is read in one place" },
           { "call": "*env::home_dir", "reason": "the environment is read in one place" },
           { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
@@ -44,6 +48,7 @@
       "rule": "lanekeep/no-restricted-calls",
       "options": {
         "restrictions": [
+          { "call": "*thread::park_timeout*", "reason": "wait through a `Sleeper`" },
           { "call": "*env::var*", "reason": "the environment is read in one place" },
           { "call": "*env::home_dir", "reason": "the environment is read in one place" },
           { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
@@ -52,6 +57,17 @@
           { "call": "*io::stdout", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" }
+        ]
+      }
+    },
+    {
+      "rule": "./.lk-rules/restricted-methods.rule.ts",
+      "options": {
+        "restrictions": [
+          { "method": "elapsed", "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
+          { "method": "recv_timeout", "from": ["!**/restricted-methods.allowed/**"], "reason": "wait through a Sleeper" },
+          { "method": "wait_timeout", "from": ["!**/restricted-methods.allowed/**"], "reason": "wait through a Sleeper" },
+          { "method": "park_timeout", "from": ["!**/restricted-methods.allowed/**"], "reason": "wait through a Sleeper" }
         ]
       }
     },

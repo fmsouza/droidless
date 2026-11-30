@@ -10,6 +10,9 @@ fn no_option_is_named_like_a_secret_when_the_whole_command_tree_is_walked() {
         "token",
         "private-key",
         "credential",
+        "cookie",
+        "keystore",
+        "api-key",
     ];
     let mut pending = vec![<Cli as clap::CommandFactory>::command()];
     let mut offenders = Vec::new();

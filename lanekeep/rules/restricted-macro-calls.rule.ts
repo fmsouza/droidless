@@ -17,21 +17,24 @@ export interface RestrictedMacroCallsOptions {
   restrictions?: MacroCallRestriction[];
 }
 
-/** Every path written as a call inside a macro's arguments: `writeln!(std::io::stdout(), "{}",
- * f(x))` gives `std::io::stdout` and `f`. String and char literals and comments are dropped first,
- * so a call spelled inside a message is not one. */
+/** Every path written inside a macro's arguments, called or not: `writeln!(std::io::stdout(), "{}",
+ * f(x))` gives `std::io::stdout` and `f`, and `run!(std::time::SystemTime::now)` or
+ * `m!((std::thread::sleep)(d))` give the restricted path too. String and char literals and
+ * comments are dropped first, so a path spelled inside a message is not one, and a raw identifier
+ * (`std::r#env::var`, `r#std::env::var`) is read as the name it spells. */
 export function calledPaths(tokens: string): string[] {
   const code = tokens
     .replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
     .replace(/r(#*)"[\s\S]*?"\1/g, '""')
     .replace(/b?"(?:\\[\s\S]|[^"\\])*"/g, '""')
-    .replace(/b?'(?:\\.|[^'\\])'/g, "''");
+    .replace(/b?'(?:\\.|[^'\\])'/g, "''")
+    .replace(/\br#(?=[A-Za-z_])/g, '');
   const out: string[] = [];
-  const call = /((?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*[A-Za-z_][A-Za-z0-9_]*)\s*(?:::\s*<[^()]*>\s*)?\(/g;
-  for (let m = call.exec(code); m !== null; m = call.exec(code)) {
+  const path = /(?:::\s*)?((?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*[A-Za-z_][A-Za-z0-9_]*)/g;
+  for (let m = path.exec(code); m !== null; m = path.exec(code)) {
+    // `.name` is a field or a method, and a number's suffix (`1u8`) is not a path.
     const before = code.slice(0, m.index).trimEnd();
-    // `.name(` is a method call and `::name(` a tail already counted from its start.
-    if (before.endsWith('.') || before.endsWith('::')) continue;
+    if (/(?:^|[^.])\.$/.test(before) || /[0-9]$/.test(code.slice(0, m.index))) continue;
     out.push(m[1].replace(/\s+/g, ''));
   }
   return out;

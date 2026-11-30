@@ -56,6 +56,12 @@ linux-keyutils = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
 # The operating-system calls that need unsafe (the Credential Manager among them).
 droidless-sys = { version = "0.0.0", path = "crates/droidless-sys" }
+# Parses and inspects the URLs that Google credentials point at (host, port, userinfo).
+url = "2"
+# The blocking HTTPS client for Google's token and API endpoints; rustls only, no async runtime.
+ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
+# RS256 signing of the service-account JWT, locally; no decryption.
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 # The secret store trait, its adapters and the contract suite they pass.
 droidless-secrets = { version = "0.0.0", path = "crates/droidless-secrets" }
 # The encrypted file secret store: its format, its cryptography and its adapter.
@@ -91,6 +97,16 @@ indexing_slicing = "deny"
 opt-level = 3
 
 [profile.dev.package.aes-gcm]
+opt-level = 3
+
+# A 2048-bit RSA test key is otherwise made in tens of seconds.
+[profile.dev.package.rsa]
+opt-level = 3
+
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+
+[profile.dev.package.crypto-primes]
 opt-level = 3
 
 [profile.release]

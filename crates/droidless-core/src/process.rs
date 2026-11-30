@@ -198,6 +198,40 @@ pub fn start_error(program: &str, reason: &str) -> Error {
         .with_fix(format!("check that {program} is installed and on PATH"))
 }
 
+/// Refuses a command `run` cannot take: one with its streams on the null device. Every
+/// [`ProcessRunner`] calls it, so a scripted runner refuses what the real one refuses.
+#[doc(hidden)]
+pub fn check_run_streams(command: &Command) -> Result<()> {
+    if command.streams == Streams::Null {
+        return Err(Error::new(
+            Stage::Run,
+            format!(
+                "{} cannot be run with its streams on the null device",
+                command.program
+            ),
+        )
+        .with_fix("spawn it instead, or capture or inherit its streams"));
+    }
+    Ok(())
+}
+
+/// Refuses a command `spawn` cannot take: one with its streams captured. Every
+/// [`ProcessRunner`] calls it, so a scripted runner refuses what the real one refuses.
+#[doc(hidden)]
+pub fn check_spawn_streams(command: &Command) -> Result<()> {
+    if command.streams == Streams::Captured {
+        return Err(Error::new(
+            Stage::Run,
+            format!(
+                "{} cannot be spawned with its streams captured",
+                command.program
+            ),
+        )
+        .with_fix("run it instead, or inherit its streams or send them to the null device"));
+    }
+    Ok(())
+}
+
 /// Variables that hold a secret whatever command runs.
 const SECRET_NAMES: [&str; 5] = [
     "GOOGLE_APPLICATION_CREDENTIALS",
@@ -368,16 +402,7 @@ const POLL: Duration = Duration::from_millis(10);
 
 impl ProcessRunner for SystemProcessRunner {
     fn run(&self, command: &Command) -> Result<Output> {
-        if command.streams == Streams::Null {
-            return Err(Error::new(
-                Stage::Run,
-                format!(
-                    "{} cannot be run with its streams on the null device",
-                    command.program
-                ),
-            )
-            .with_fix("spawn it instead, or capture or inherit its streams"));
-        }
+        check_run_streams(command)?;
         let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
         let mut process = self.prepare(command);
         let captured = command.streams == Streams::Captured;
@@ -467,16 +492,7 @@ impl ProcessRunner for SystemProcessRunner {
     }
 
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
-        if command.streams == Streams::Captured {
-            return Err(Error::new(
-                Stage::Run,
-                format!(
-                    "{} cannot be spawned with its streams captured",
-                    command.program
-                ),
-            )
-            .with_fix("run it instead, or inherit its streams or send them to the null device"));
-        }
+        check_spawn_streams(command)?;
         let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
         let mut process = self.prepare(command);
         let streams = || {

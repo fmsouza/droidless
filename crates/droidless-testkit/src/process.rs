@@ -2,11 +2,14 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use droidless_core::{Child, Command, Output, ProcessRunner, Result, start_error};
+use droidless_core::{
+    Child, Command, Output, ProcessRunner, Result, check_run_streams, check_spawn_streams,
+    start_error,
+};
 
 /// A process runner that answers from a queue and records every command it was given.
 ///
-/// `run` takes the next queued output. `spawn` returns a child at once whose `wait` takes the
+/// It refuses the streams the real runner refuses. `run` takes the next queued output. `spawn` returns a child at once whose `wait` takes the
 /// status of the next queued output; [`killed`](Self::killed) counts its `kill` calls.
 #[derive(Debug, Default)]
 pub struct ScriptedProcessRunner {
@@ -63,11 +66,13 @@ fn next(outputs: &Mutex<VecDeque<Output>>) -> Option<Output> {
 
 impl ProcessRunner for ScriptedProcessRunner {
     fn run(&self, command: &Command) -> Result<Output> {
+        check_run_streams(command)?;
         self.record(command);
         next(&self.outputs).ok_or_else(|| start_error(&command.program, "no scripted output left"))
     }
 
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        check_spawn_streams(command)?;
         self.record(command);
         Ok(Box::new(ScriptedChild {
             program: command.program.clone(),

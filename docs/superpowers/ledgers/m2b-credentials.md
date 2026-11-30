@@ -84,3 +84,9 @@ Ruling: Task 10's paging error has no fix; it gets `run it again, and report it 
 Task 10: dispatched (BASE 45dd30f, sonnet), with the path-token carry-over: `shown_path` used for every path in an error, including ureq_transport.rs.
 Task 10: implementer DONE_WITH_CONCERNS (f4dac2e): added a generic fix for other statuses. Reviewer dispatched (sonnet).
 Rebase fallout: the Windows-only test from #2 (0dbcbfe) still called `places_pinned`, which Task 3 renamed to `places_with`; renamed in the test (controller, one word; Windows cross clippy cannot build ring, so GitHub CI checks it). PR #3 title shortened to 65 characters for `committed`.
+Task 10: review round 0: spec ✅, quality approved, 0 Critical/Important, 6 Minor, 2 ⚠️.
+Task 10: ⚠️ resolved: `Response::json` fails as Stage::Account (message.rs:262), and the `url` crate lowercases domain hosts, so both assumptions hold. Whether the token endpoint's answers ever reach `api_error` is carried to Task 11: its dispatch must say token-endpoint failures never use `api_error` and never quote the body.
+Task 10: minor (deferred): no test for the fallback fix (400) or for the 403 API-host fix naming a permission; the paging-limit test uses `contains`.
+Carry-over to Task 19 (`api`): Google's `error.message` is quoted as it is and could echo a purchase token, and `Url`'s Debug prints the path unredacted; run both through `shown_path` or redaction there.
+Task 10: complete (commits 864dcab..f4dac2e, review clean)
+Task 11: dispatched (BASE 7b65222, sonnet).

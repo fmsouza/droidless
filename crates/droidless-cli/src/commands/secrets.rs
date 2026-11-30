@@ -1,14 +1,19 @@
 //! `droidless secrets status`, `list`, `init` and `passwd`.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
-use droidless_core::{Error, Os, Result, Stage, rfc3339};
-use droidless_secrets::{Adapter, SecretStore as _, remember, remembered};
+use droidless_core::{Backend, Error, Os, Result, Secret, Stage, fs, parse_date, rfc3339};
+use droidless_secrets::{
+    Adapter, Entry, EntryName, Kind, Metadata, SecretStore as _, VALUE_MAX, migrate as move_all,
+    remember, remembered,
+};
 use droidless_vault::{Held, KeyCache, Place};
 use serde_json::json;
 
-use crate::cli::DryRun;
+use crate::cli::{DryRun, ExportArgs, ImportArgs, MigrateArgs, RmArgs};
 use crate::context::Context;
 
 /// Which adapter holds the secrets and why, and what is known of it without asking anything.
@@ -217,6 +222,341 @@ fn already_there(location: &str) -> Error {
         format!("there is a secret store already at {location}"),
     )
     .with_fix("change its passphrase with droidless secrets passwd, or move it away first")
+}
+
+/// Stores the contents of a file as a secret.
+pub(crate) fn import(context: &mut Context<'_>, args: &ImportArgs) -> Result<()> {
+    let name = entry_name(context, &args.name)?;
+    let kind = match &args.kind {
+        Some(label) => Kind::from_label(label).ok_or_else(|| {
+            Error::new(Stage::Usage, format!("\"{label}\" is not a kind of secret"))
+                .with_fix("use service-account, upload-key, password or generic")
+        })?,
+        None => Kind::for_name(name.base()),
+    };
+    if kind == Kind::GoogleSession {
+        return Err(Error::new(
+            Stage::Usage,
+            "google-session entries are made by droidless auth login",
+        )
+        .with_fix("run droidless auth login"));
+    }
+    let expires = args.expires.as_deref().map(parse_expiry).transpose()?;
+    let fields = parse_fields(&args.fields)?;
+    let secret = fs::read_secret(&args.file, VALUE_MAX)?;
+    if kind == Kind::ServiceAccount {
+        check_service_account(&args.file, &secret)?;
+    }
+    let (store, _) = context.store()?;
+    let replaced = store.list()?.iter().any(|entry| entry.name == name);
+    let document = |replaced: bool, deleted_file: bool| {
+        json!({
+            "deletedFile": deleted_file,
+            "dryRun": args.dry.dry_run,
+            "kind": kind.label(),
+            "name": name.as_str(),
+            "replaced": replaced,
+        })
+    };
+    if args.dry.dry_run {
+        let verb = if replaced { "replace" } else { "store" };
+        return context.ui.result(
+            &format!(
+                "Would {verb} the entry {name} ({}).",
+                kind.label(),
+                name = name.as_str()
+            ),
+            &document(replaced, false),
+        );
+    }
+    if replaced && !context.confirm(&format!("Replace the entry {}?", name.as_str()))? {
+        return context.ui.result(
+            &format!("The entry {} was left as it was.", name.as_str()),
+            &document(false, false),
+        );
+    }
+    let entry = Entry {
+        name: name.clone(),
+        metadata: Metadata {
+            kind,
+            developer: name.developer().map(str::to_owned),
+            created: context
+                .seams
+                .clock
+                .now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            expires,
+            fields,
+        },
+    };
+    store.put(&entry, &secret)?;
+    let deleted = delete_source(context, args)?;
+    let human = format!(
+        "Stored the entry {} ({}){}.",
+        name.as_str(),
+        kind.label(),
+        if replaced {
+            ", replacing the old one"
+        } else {
+            ""
+        }
+    );
+    context.ui.result(&human, &document(replaced, deleted))
+}
+
+/// Writes a stored secret, in clear, to a file that does not exist yet.
+pub(crate) fn export(context: &mut Context<'_>, args: &ExportArgs) -> Result<()> {
+    let name = entry_name(context, &args.name)?;
+    let (store, _) = context.store()?;
+    let (_, secret) = store.get(&name)?.ok_or_else(|| no_entry(&name))?;
+    let out = args.out.display().to_string();
+    if args.dry.dry_run {
+        if fs::exists(&args.out) {
+            return Err(
+                Error::new(Stage::Config, format!("{out} exists")).with_fix("choose another path")
+            );
+        }
+        return context.ui.result(
+            &format!("Would write the entry {} to {out}.", name.as_str()),
+            &json!({ "dryRun": true, "name": name.as_str(), "out": out }),
+        );
+    }
+    fs::write_new_private(&args.out, secret.expose())?;
+    context.ui.message(&format!(
+        "The copy in {out} is in clear; delete it when you are done with it."
+    ));
+    context.ui.result(
+        &format!("Wrote the entry {} to {out}.", name.as_str()),
+        &json!({ "dryRun": false, "name": name.as_str(), "out": out }),
+    )
+}
+
+/// Removes a stored secret, after asking.
+pub(crate) fn rm(context: &mut Context<'_>, args: &RmArgs) -> Result<()> {
+    let name = entry_name(context, &args.name)?;
+    let (store, _) = context.store()?;
+    if !store.list()?.iter().any(|entry| entry.name == name) {
+        return Err(no_entry(&name));
+    }
+    let document = |removed: bool| json!({ "dryRun": args.dry.dry_run, "name": name.as_str(), "removed": removed });
+    if args.dry.dry_run {
+        return context.ui.result(
+            &format!("Would remove the entry {}.", name.as_str()),
+            &document(false),
+        );
+    }
+    let question = format!(
+        "Remove the entry {}? It cannot be recovered.",
+        name.as_str()
+    );
+    if !context.confirm(&question)? {
+        return context.ui.result(
+            &format!("The entry {} was kept.", name.as_str()),
+            &document(false),
+        );
+    }
+    let removed = store.remove(&name)?;
+    let human = if removed {
+        format!("Removed the entry {}.", name.as_str())
+    } else {
+        format!("The entry {} was already gone.", name.as_str())
+    };
+    context.ui.result(&human, &document(removed))
+}
+
+/// Moves every entry to another adapter. The entries are in the remembered store when it is not
+/// the one chosen, else in the chosen one.
+pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<()> {
+    let target = Adapter::from_label(&args.to).ok_or_else(|| {
+        Error::new(Stage::Usage, format!("\"{}\" is not an adapter", args.to))
+            .with_fix("use keychain, credential-manager, secret-service, vault or helper")
+    })?;
+    let (chosen_store, choice) = context.store()?;
+    let chosen = choice.adapter;
+    let (source, from) = match remembered(&context.dirs)? {
+        Some(held) if held != chosen => (held, context.open(held)?),
+        _ => (chosen, chosen_store),
+    };
+    if source == target {
+        return Err(Error::new(
+            Stage::Usage,
+            format!("the secrets are already in {}", target.label()),
+        )
+        .with_fix("name another adapter"));
+    }
+    let to = context.open(target)?;
+    if target == Adapter::Vault && !args.dry.dry_run {
+        let vault = context.vault_store();
+        if vault.id()?.is_none() {
+            vault.init()?;
+        }
+    }
+    let (from_label, to_label) = (source.label(), target.label());
+    let mut ask = |entries: &[Entry]| {
+        let question = format!(
+            "Remove the {} entries from {from_label}, now that {to_label} has them?",
+            entries.len()
+        );
+        declined_when_not_asked(context.confirm(&question))
+    };
+    let report = move_all(&*from, &*to, args.dry.dry_run, &mut ask)?;
+    if args.dry.dry_run {
+        let human = format!(
+            "Would move {} entries from {from_label} to {to_label}.",
+            report.kept.len()
+        );
+        return context.ui.result(&human, &report_document(&report, true)?);
+    }
+    remember(
+        &context.dirs,
+        target,
+        context.seams.clock.now(),
+        &*context.seams.random,
+    )
+    .map_err(|error| {
+        Error::new(
+            Stage::Config,
+            format!(
+                "the entries were moved to {to_label}, but droidless could not record that it \
+                 holds them ({})",
+                error.cause()
+            ),
+        )
+        .with_fix(format!("set secrets.backend in config.yml to {to_label}"))
+    })?;
+    if !report.kept.is_empty() {
+        context.ui.message(&format!(
+            "The originals stay in {from_label}; pass --yes to remove them, or remove them there \
+             yourself."
+        ));
+    }
+    let backend = context.config.store.backend;
+    if backend != Backend::Auto && backend.label() != to_label {
+        context.ui.message(&format!(
+            "config.yml names {}; set secrets.backend to {to_label} so droidless uses it.",
+            backend.label()
+        ));
+    }
+    let human = format!(
+        "Moved {} entries from {from_label} to {to_label}; removed {} from {from_label}.",
+        report.copied.len(),
+        report.removed.len()
+    );
+    context.ui.result(&human, &report_document(&report, false)?)
+}
+
+fn report_document(
+    report: &droidless_secrets::MigrateReport,
+    dry_run: bool,
+) -> Result<serde_json::Value> {
+    let mut document = serde_json::to_value(report).map_err(|error| {
+        Error::new(
+            Stage::Run,
+            format!("the report could not be written: {error}"),
+        )
+        .with_fix("report this as a bug")
+    })?;
+    if let Some(object) = document.as_object_mut() {
+        object.insert("dryRun".to_owned(), json!(dry_run));
+    }
+    Ok(document)
+}
+
+/// A question that cannot be asked, under `--no-input` or with no terminal, is a no: migrate
+/// has copied everything by then, and the originals stay. Any other failure stays one.
+fn declined_when_not_asked(answer: Result<bool>) -> Result<bool> {
+    match answer {
+        Err(error) if error.stage() == Stage::Input => Ok(false),
+        other => other,
+    }
+}
+
+/// The name as typed, with the developer account appended when it names none.
+fn entry_name(context: &Context<'_>, text: &str) -> Result<EntryName> {
+    match context.developer() {
+        Some(developer) if !text.contains('@') => EntryName::parse(&format!("{text}@{developer}")),
+        _ => EntryName::parse(text),
+    }
+}
+
+fn no_entry(name: &EntryName) -> Error {
+    Error::new(
+        Stage::Config,
+        format!("there is no entry {}", name.as_str()),
+    )
+    .with_fix("see droidless secrets list")
+}
+
+fn parse_expiry(text: &str) -> Result<u64> {
+    parse_date(text)
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .map(|since| since.as_secs())
+        .ok_or_else(|| {
+            Error::new(Stage::Usage, format!("\"{text}\" is not a date"))
+                .with_fix("write it as YYYY-MM-DD")
+        })
+}
+
+fn parse_fields(fields: &[String]) -> Result<BTreeMap<String, String>> {
+    fields
+        .iter()
+        .map(|field| {
+            field
+                .split_once('=')
+                .filter(|(key, _)| !key.is_empty())
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .ok_or_else(|| {
+                    Error::new(Stage::Usage, format!("\"{field}\" is not KEY=VALUE"))
+                        .with_fix("write --field KEY=VALUE")
+                })
+        })
+        .collect()
+}
+
+/// What a service account key file must say about itself; every other key is skipped unread.
+#[derive(serde::Deserialize)]
+struct KeyType {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// Refuses a file that is not a Google service account key. The error names the path, never
+/// the contents.
+fn check_service_account(path: &Path, secret: &Secret) -> Result<()> {
+    let is_key = serde_json::from_slice::<KeyType>(secret.expose())
+        .is_ok_and(|key| matches!(key.kind.as_str(), "service_account" | "external_account"));
+    if is_key {
+        return Ok(());
+    }
+    Err(Error::new(
+        Stage::Config,
+        format!("{} is not a service account key", path.display()),
+    )
+    .with_fix("pass the JSON key file made in the Google Cloud console"))
+}
+
+/// Deals with the file an entry was made from: deletes it when asked to, or when a person says
+/// so at a terminal; otherwise keeps it and says so. Whether it was deleted.
+fn delete_source(context: &mut Context<'_>, args: &ImportArgs) -> Result<bool> {
+    let path = args.file.display().to_string();
+    let interaction = context.settings.interaction;
+    let delete = if args.delete_file {
+        true
+    } else if interaction.terminal && !interaction.no_input {
+        context.confirm(&format!("Delete {path}, now that it is in the store?"))?
+    } else {
+        false
+    };
+    if delete {
+        fs::remove(&args.file)?;
+    } else if !args.delete_file {
+        context.ui.message(&format!(
+            "{path} still holds the secret in clear; delete it, or import with --delete-file."
+        ));
+    }
+    Ok(delete)
 }
 
 #[cfg(test)]

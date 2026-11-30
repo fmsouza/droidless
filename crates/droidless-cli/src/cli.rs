@@ -82,19 +82,58 @@ pub(crate) struct AgentArgs {}
 
 /// `droidless secrets import`.
 #[derive(Debug, clap::Args)]
-pub(crate) struct ImportArgs {}
+pub(crate) struct ImportArgs {
+    /// The entry's name: NAME, or NAME@ and a developer id
+    pub(crate) name: String,
+    /// The file that holds the secret
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: PathBuf,
+    /// What the secret is; by default the name tells
+    #[arg(long, value_name = "KIND")]
+    pub(crate) kind: Option<String>,
+    /// The day the secret ends
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) expires: Option<String>,
+    /// A note kept beside the secret; repeat it for more
+    #[arg(long = "field", value_name = "KEY=VALUE")]
+    pub(crate) fields: Vec<String>,
+    /// Delete the file once the secret is stored
+    #[arg(long)]
+    pub(crate) delete_file: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
 
 /// `droidless secrets export`.
 #[derive(Debug, clap::Args)]
-pub(crate) struct ExportArgs {}
+pub(crate) struct ExportArgs {
+    /// The entry's name
+    pub(crate) name: String,
+    /// The new file to write the secret to, in clear
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: PathBuf,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
 
 /// `droidless secrets rm`.
 #[derive(Debug, clap::Args)]
-pub(crate) struct RmArgs {}
+pub(crate) struct RmArgs {
+    /// The entry's name
+    pub(crate) name: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
 
 /// `droidless secrets migrate`.
 #[derive(Debug, clap::Args)]
-pub(crate) struct MigrateArgs {}
+pub(crate) struct MigrateArgs {
+    /// The adapter to move the secrets to
+    #[arg(long, value_name = "ADAPTER")]
+    pub(crate) to: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
 
 /// Options shared by every command.
 #[derive(Debug, clap::Args)]

@@ -50,6 +50,14 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
         .map(|path| {
             let mut args = vec!["droidless"];
             args.extend(path.split(' '));
+            // The arguments a command cannot be parsed without.
+            args.extend(match *path {
+                "secrets import" => vec!["NAME", "--file", "f"],
+                "secrets export" => vec!["NAME", "--out", "f"],
+                "secrets rm" => vec!["NAME"],
+                "secrets migrate" => vec!["--to", "vault"],
+                _ => Vec::new(),
+            });
             let cli = <Cli as clap::Parser>::try_parse_from(args).unwrap();
             path_of(&cli.command)
         })

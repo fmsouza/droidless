@@ -19,10 +19,10 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             SecretsCommand::List => secrets::list(context),
             SecretsCommand::Init(args) => secrets::init(context, args),
             SecretsCommand::Passwd(args) => secrets::passwd(context, args),
-            SecretsCommand::Import(_)
-            | SecretsCommand::Export(_)
-            | SecretsCommand::Rm(_)
-            | SecretsCommand::Migrate(_) => Err(not_implemented()),
+            SecretsCommand::Import(args) => secrets::import(context, args),
+            SecretsCommand::Export(args) => secrets::export(context, args),
+            SecretsCommand::Rm(args) => secrets::rm(context, args),
+            SecretsCommand::Migrate(args) => secrets::migrate(context, args),
         },
         Commands::Unlock(_) | Commands::Lock | Commands::Session(_) => Err(not_implemented()),
         Commands::Agent(args) => agent(args),

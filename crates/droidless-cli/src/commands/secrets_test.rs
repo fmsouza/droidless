@@ -79,6 +79,32 @@ impl Home {
         }
     }
 
+    /// A file under the scratch home, written with `content`.
+    fn file(&self, name: &str, content: &str) -> PathBuf {
+        let path = self._dir.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+
+    /// The system store holding `s3cret` under each of `names`.
+    fn system_with(&self, names: &[&str]) {
+        for name in names {
+            let entry = Entry {
+                name: EntryName::parse(name).unwrap(),
+                metadata: Metadata {
+                    kind: Kind::Generic,
+                    developer: None,
+                    created: 1_700_000_000,
+                    expires: None,
+                    fields: BTreeMap::new(),
+                },
+            };
+            self.system
+                .put(&entry, &Secret::from("s3cret".to_owned()))
+                .unwrap();
+        }
+    }
+
     fn config(&self, yaml: &str) {
         fs::create_private_dir(&self.dirs.config).unwrap();
         std::fs::write(self.dirs.config.join("config.yml"), yaml).unwrap();
@@ -493,4 +519,556 @@ fn nothing_is_written_to_the_streams_apart_from_the_result_when_status_is_asked(
     let ran = home.run(&["secrets", "status"], true);
     // Assert
     assert_eq!(ran.messages, "");
+}
+
+const KEY: &str = r#"{"type":"service_account","client_email":"a@b","private_key":"k3y"}"#;
+
+fn display(path: &std::path::Path) -> String {
+    path.display().to_string()
+}
+
+#[test]
+fn import_stores_the_file_and_keeps_it_when_there_is_no_terminal() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let key = home.file("key.json", KEY);
+    // Act
+    let ran = home.run(
+        &[
+            "--developer",
+            "123",
+            "--json",
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&key),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["name"], "DROIDLESS_SERVICE_ACCOUNT@123");
+    assert_eq!(json["kind"], "service-account");
+    assert_eq!(json["replaced"], false);
+    assert_eq!(json["deletedFile"], false);
+    assert_eq!(json["dryRun"], false);
+    assert!(key.exists());
+    let name = EntryName::parse("DROIDLESS_SERVICE_ACCOUNT@123").unwrap();
+    let (entry, secret) = home.system.get(&name).unwrap().unwrap();
+    assert_eq!(entry.metadata.kind, Kind::ServiceAccount);
+    assert_eq!(entry.metadata.developer.as_deref(), Some("123"));
+    assert_eq!(secret.expose(), KEY.as_bytes());
+}
+
+#[test]
+fn import_deletes_the_file_when_asked_to() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let key = home.file("key.json", KEY);
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&key),
+            "--delete-file",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["deletedFile"], true);
+    assert!(!key.exists());
+    let name = EntryName::parse("DROIDLESS_SERVICE_ACCOUNT").unwrap();
+    assert!(home.system.get(&name).unwrap().is_some());
+}
+
+#[test]
+fn import_is_exit_23_when_it_would_replace_an_entry_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["DROIDLESS_SERVICE_ACCOUNT"]);
+    let key = home.file("key.json", KEY);
+    // Act
+    let ran = home.run(
+        &[
+            "--no-input",
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&key),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("this would ask: Replace the entry DROIDLESS_SERVICE_ACCOUNT?"),
+        "{}",
+        ran.messages
+    );
+    let name = EntryName::parse("DROIDLESS_SERVICE_ACCOUNT").unwrap();
+    let (_, secret) = home.vault_with(&[PASS]).get(&name).unwrap().unwrap();
+    assert_eq!(secret.expose(), b"s3cret");
+}
+
+#[test]
+fn import_changes_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[]);
+    let key = home.file("key.json", KEY);
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&key),
+            "--delete-file",
+            "--dry-run",
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["deletedFile"], false);
+    assert!(key.exists());
+    assert!(home.vault_with(&[]).list().unwrap().is_empty());
+    assert!(home.asker.asked().is_empty());
+}
+
+#[test]
+fn import_is_a_config_error_when_a_service_account_file_is_not_one() {
+    // Arrange
+    let home = Home::new(&[PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[]);
+    let file = home.file("bad.json", "hello");
+    // Act
+    let ran = home.run(
+        &[
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&file),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.starts_with(&format!(
+            "[config] {} is not a service account key",
+            file.display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains("hello"));
+    assert!(home.vault_with(&[]).list().unwrap().is_empty());
+}
+
+#[test]
+fn import_is_a_usage_error_when_the_kind_is_a_google_session() {
+    // Arrange
+    let home = Home::new(&[PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[]);
+    let file = home.file("s.txt", "x");
+    // Act
+    let ran = home.run(
+        &[
+            "secrets",
+            "import",
+            "SESSION",
+            "--kind",
+            "google-session",
+            "--file",
+            &display(&file),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[usage] google-session entries are made by droidless auth login"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn import_records_the_expiry_and_the_fields_when_they_are_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let file = home.file("t.txt", "hunter22");
+    // Act
+    let ran = home.run(
+        &[
+            "secrets",
+            "import",
+            "API_TOKEN",
+            "--file",
+            &display(&file),
+            "--expires",
+            "2030-01-01",
+            "--field",
+            "owner=me",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let name = EntryName::parse("API_TOKEN").unwrap();
+    let (entry, _) = home.system.get(&name).unwrap().unwrap();
+    assert_eq!(entry.metadata.kind, Kind::Generic);
+    assert_eq!(entry.metadata.expires, Some(1_893_456_000));
+    assert_eq!(entry.metadata.fields["owner"], "me");
+}
+
+#[test]
+fn no_stream_shows_the_value_when_a_secret_is_imported_verbosely() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let file = home.file("t.txt", "hunter22");
+    // Act
+    let ran = home.run(
+        &[
+            "--verbose",
+            "--json",
+            "secrets",
+            "import",
+            "API_TOKEN",
+            "--file",
+            &display(&file),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!ran.out.contains("hunter22"));
+    assert!(!ran.messages.contains("hunter22"));
+}
+
+#[test]
+fn export_writes_a_private_new_file_when_the_path_is_free() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["NAME"]);
+    let out = home.file("unused", "").with_file_name("copy.txt");
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "secrets",
+            "export",
+            "NAME",
+            "--out",
+            &display(&out),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "s3cret");
+    #[cfg(unix)]
+    assert_eq!(
+        fs::owner_and_mode(&out)
+            .unwrap()
+            .map(|(_, mode)| mode & 0o777),
+        Some(0o600)
+    );
+    let json = ran.json();
+    assert_eq!(json["name"], "NAME");
+    assert_eq!(json["out"], display(&out));
+    assert_eq!(json["dryRun"], false);
+    assert!(ran.messages.contains("in clear"), "{}", ran.messages);
+    assert!(!ran.out.contains("s3cret"));
+    assert!(!ran.messages.contains("s3cret"));
+}
+
+#[test]
+fn export_is_a_config_error_and_overwrites_nothing_when_the_path_exists() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["NAME"]);
+    let out = home.file("copy.txt", "old");
+    // Act
+    let ran = home.run(
+        &["secrets", "export", "NAME", "--out", &display(&out)],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "old");
+    assert!(!ran.messages.contains("s3cret"));
+}
+
+#[test]
+fn export_is_a_config_error_when_there_is_no_such_entry() {
+    // Arrange
+    let home = Home::new(&[PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    let out = home.file("unused", "").with_file_name("copy.txt");
+    // Act
+    let ran = home.run(
+        &["secrets", "export", "OTHER", "--out", &display(&out)],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        "[config] there is no entry OTHER — see droidless secrets list\n"
+    );
+    assert!(!out.exists());
+}
+
+#[test]
+fn export_writes_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["NAME"]);
+    let out = home.file("unused", "").with_file_name("copy.txt");
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "secrets",
+            "export",
+            "NAME",
+            "--out",
+            &display(&out),
+            "--dry-run",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["dryRun"], true);
+    assert!(!out.exists());
+}
+
+#[test]
+fn rm_is_exit_23_when_there_is_no_terminal() {
+    // Arrange
+    let home = Home::new(&[PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    // Act
+    let ran = home.run(&["secrets", "rm", "NAME"], false);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("this would ask: Remove the entry NAME? It cannot be recovered."),
+        "{}",
+        ran.messages
+    );
+    let name = EntryName::parse("NAME").unwrap();
+    assert!(home.vault_with(&[PASS]).get(&name).unwrap().is_some());
+}
+
+#[test]
+fn rm_removes_the_entry_when_yes_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["NAME"]);
+    // Act
+    let ran = home.run(&["--yes", "--json", "secrets", "rm", "NAME"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["removed"], true);
+    assert_eq!(json["dryRun"], false);
+    assert_eq!(json["name"], "NAME");
+    assert!(home.system.list().unwrap().is_empty());
+}
+
+#[test]
+fn rm_asks_and_removes_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    // Act
+    let ran = home.run(&["--json", "secrets", "rm", "NAME", "--dry-run"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["removed"], false);
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(home.vault_with(&[]).list().unwrap().len(), 1);
+}
+
+#[test]
+fn rm_is_a_config_error_when_there_is_no_such_entry() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    // Act
+    let ran = home.run(&["--yes", "secrets", "rm", "OTHER"], false);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        "[config] there is no entry OTHER — see droidless secrets list\n"
+    );
+}
+
+#[test]
+fn migrate_moves_the_entries_and_remembers_the_target_when_confirmed() {
+    // Arrange
+    let home = Home::new(&[PASS, PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.system_with(&["ONE", "TWO"]);
+    remember(
+        &home.dirs,
+        system_adapter(Os::current()),
+        UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        &SequenceRandom::new(),
+    )
+    .unwrap();
+    // Act
+    let ran = home.run(
+        &["--yes", "--json", "secrets", "migrate", "--to", "vault"],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["from"], system_adapter(Os::current()).label());
+    assert_eq!(json["to"], "vault");
+    assert_eq!(json["copied"], serde_json::json!(["ONE", "TWO"]));
+    assert_eq!(json["removed"], serde_json::json!(["ONE", "TWO"]));
+    assert_eq!(json["kept"], serde_json::json!([]));
+    assert_eq!(json["dryRun"], false);
+    assert_eq!(home.vault_with(&[PASS]).list().unwrap().len(), 2);
+    assert!(home.system.list().unwrap().is_empty());
+    assert_eq!(remembered(&home.dirs).unwrap(), Some(Adapter::Vault));
+}
+
+#[test]
+fn migrate_copies_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.system_with(&["ONE"]);
+    remember(
+        &home.dirs,
+        system_adapter(Os::current()),
+        UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        &SequenceRandom::new(),
+    )
+    .unwrap();
+    // Act
+    let ran = home.run(
+        &["--json", "secrets", "migrate", "--to", "vault", "--dry-run"],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["dryRun"], true);
+    assert_eq!(home.system.list().unwrap().len(), 1);
+    assert!(!home.location().dir.exists());
+    assert_eq!(
+        remembered(&home.dirs).unwrap(),
+        Some(system_adapter(Os::current()))
+    );
+    assert!(home.asker.asked().is_empty());
+}
+
+#[test]
+fn migrate_is_a_usage_error_when_the_target_is_the_current_store() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    // Act
+    let ran = home.run(&["secrets", "migrate", "--to", "vault"], true);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        "[usage] the secrets are already in vault — name another adapter\n"
+    );
+}
+
+#[test]
+fn migrate_is_a_usage_error_when_the_adapter_is_unknown() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    // Act
+    let ran = home.run(&["secrets", "migrate", "--to", "nowhere"], true);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[usage] \"nowhere\" is not an adapter"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn removal_is_declined_when_asking_is_not_allowed() {
+    // Arrange
+    let refused = Err(droidless_core::Error::new(Stage::Input, "this would ask"));
+    let broken = Err(droidless_core::Error::new(Stage::Run, "broken"));
+    // Act
+    let declined = declined_when_not_asked(refused);
+    let failed = declined_when_not_asked(broken);
+    // Assert
+    assert!(!declined.unwrap());
+    assert_eq!(failed.unwrap_err().exit_code(), 2);
 }

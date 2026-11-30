@@ -79,20 +79,9 @@ pub(crate) struct Context<'a> {
     pub(crate) dirs: Dirs,
     pub(crate) config: UserConfig,
     pub(crate) ui: Ui<'a>,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "read through `developer`, which later commands use"
-        )
-    )]
     pub(crate) global: &'a GlobalArgs,
     pub(crate) settings: Settings,
     pub(crate) seams: Seams,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read through `confirm`, which later commands use")
-    )]
     input: &'a mut dyn BufRead,
     /// The command's registry path.
     path: &'static str,
@@ -140,13 +129,6 @@ impl<'a> Context<'a> {
     ///
     /// Fails in the `run` stage for a command registered as never prompting, and in the `input`
     /// stage when asking is not allowed.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "status, list, init and passwd ask no yes/no question; later commands do"
-        )
-    )]
     pub(crate) fn confirm(&mut self, question: &str) -> Result<bool> {
         may_prompt(self.path)?;
         self.ui
@@ -154,13 +136,6 @@ impl<'a> Context<'a> {
     }
 
     /// The developer account: `--developer`, else the config's.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "status, list, init and passwd need no developer account; later commands do"
-        )
-    )]
     pub(crate) fn developer(&self) -> Option<&str> {
         self.global
             .developer
@@ -415,8 +390,9 @@ impl<'a> Context<'a> {
     }
 
     /// The command's one vault, made on first use with the places as its key cache. Every
-    /// passphrase it asks goes through the registry check first.
-    fn vault_store(&self) -> Arc<VaultStore> {
+    /// passphrase it asks goes through the registry check first. It is the vault whether or not
+    /// it is the store chosen, for a command that creates it as a target.
+    pub(crate) fn vault_store(&self) -> Arc<VaultStore> {
         let vault = self.vault.get_or_init(|| {
             let interaction = self.settings.interaction;
             Arc::new(VaultStore::new(

@@ -38,4 +38,4 @@ pub use rescue::store_or_rescue;
 pub use resolve::{Resolved, Resolver, Source};
 #[cfg(any(target_os = "linux", all(unix, test)))]
 pub use secret_service::SecretServiceStore;
-pub use store::{SecretStore, check_value_size};
+pub use store::{SecretStore, VALUE_MAX, check_value_size};

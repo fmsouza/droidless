@@ -335,3 +335,40 @@ fn lock_exclusive_makes_a_0600_file_when_it_creates_the_lock() {
 fn current_user(dir: &Path) -> u32 {
     owner_and_mode(dir).unwrap().map_or(0, |(uid, _)| uid)
 }
+
+#[test]
+fn read_renders_a_fix_when_the_file_is_missing() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    // Act
+    let text = read(&dir.path().join("nothing")).unwrap_err().to_string();
+    // Assert
+    assert!(text.starts_with("[config] "));
+    assert!(text.contains(" — check the path exists"));
+}
+
+#[test]
+fn write_new_with_removes_the_file_when_filling_it_fails() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("key");
+    // Act
+    let result = write_new_with(&path, |_| Err(io::Error::other("disk full")));
+    // Assert
+    assert!(result.is_err());
+    assert!(!exists(&path));
+    assert!(write_new_private(&path, b"retry").is_ok());
+}
+
+#[test]
+fn write_new_with_keeps_the_existing_file_when_the_path_exists() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("key");
+    write_new_private(&path, b"old").unwrap();
+    // Act
+    let result = write_new_with(&path, |_| Ok(()));
+    // Assert
+    assert!(result.is_err());
+    assert_eq!(read(&path).unwrap(), b"old");
+}

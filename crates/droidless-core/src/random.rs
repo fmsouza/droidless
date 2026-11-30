@@ -16,11 +16,18 @@ pub struct OsRandom;
 
 impl Random for OsRandom {
     fn fill(&self, bytes: &mut [u8]) -> Result<()> {
-        getrandom::fill(bytes).map_err(|e| {
-            Error::new(
-                Stage::Run,
-                format!("the system's random source failed: {e}"),
-            )
-        })
+        getrandom::fill(bytes).map_err(|e| source_failed(&e))
     }
 }
+
+fn source_failed(cause: &dyn fmt::Display) -> Error {
+    Error::new(
+        Stage::Run,
+        format!("the system's random source failed: {cause}"),
+    )
+    .with_fix("try again; if it keeps failing, check the system's random device")
+}
+
+#[cfg(test)]
+#[path = "random_test.rs"]
+mod tests;

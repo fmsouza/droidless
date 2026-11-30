@@ -8,8 +8,15 @@ use std::path::{Path, PathBuf};
 
 use crate::{Error, Random, Result, Secret, Stage};
 
-fn failure(path: &Path, cause: impl std::fmt::Display) -> Error {
-    Error::new(Stage::Config, format!("{}: {cause}", path.display()))
+fn failure(path: &Path, cause: &io::Error) -> Error {
+    let fix = match cause.kind() {
+        io::ErrorKind::PermissionDenied => {
+            "make it yours (chmod 700 a directory, 600 a file) or choose another path"
+        }
+        io::ErrorKind::NotFound => "check the path exists, then try again",
+        _ => "check the path exists and is yours, then try again",
+    };
+    Error::new(Stage::Config, format!("{}: {cause}", path.display())).with_fix(fix)
 }
 
 fn make_it_yours_alone(path: &Path, what: &str) -> Error {
@@ -19,7 +26,7 @@ fn make_it_yours_alone(path: &Path, what: &str) -> Error {
 
 /// The bytes of a file.
 pub fn read(path: &Path) -> Result<Vec<u8>> {
-    sys::read(path).map_err(|e| failure(path, e))
+    sys::read(path).map_err(|e| failure(path, &e))
 }
 
 /// The bytes of a file, or `None` when there is no such file.
@@ -27,7 +34,7 @@ pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
     match sys::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(failure(path, e)),
+        Err(e) => Err(failure(path, &e)),
     }
 }
 
@@ -47,11 +54,11 @@ pub fn list(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = match sys::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(failure(dir, e)),
+        Err(e) => return Err(failure(dir, &e)),
     };
     let mut paths = Vec::new();
     for entry in entries {
-        paths.push(entry.map_err(|e| failure(dir, e))?.path());
+        paths.push(entry.map_err(|e| failure(dir, &e))?.path());
     }
     paths.sort();
     Ok(paths)
@@ -64,7 +71,7 @@ pub fn create_private_dir(dir: &Path) -> Result<()> {
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(dir).map_err(|e| failure(dir, e))
+    builder.create(dir).map_err(|e| failure(dir, &e))
 }
 
 fn private_options() -> OpenOptions {
@@ -76,9 +83,21 @@ fn private_options() -> OpenOptions {
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_new_with(path, |file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })
+}
+
+/// Creates the file, then fills it; a file this call created is removed again when filling fails.
+fn write_new_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let mut file = private_options().write(true).create_new(true).open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    if let Err(e) = fill(&mut file) {
+        drop(file);
+        let _ = sys::remove_file(path);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Creates a file that must not exist yet, 0600 from the first instant, never through a symlink.
@@ -90,7 +109,7 @@ pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
             format!("{} exists", path.display()),
         )
         .with_fix("choose another path")),
-        Err(e) => Err(failure(path, e)),
+        Err(e) => Err(failure(path, &e)),
     }
 }
 
@@ -102,13 +121,10 @@ pub fn write_atomic(path: &Path, bytes: &[u8], random: &dyn Random) -> Result<()
     let mut name = path.file_name().map(ToOwned::to_owned).unwrap_or_default();
     name.push(format!(".{hex}.tmp"));
     let temporary = path.with_file_name(name);
-    write_new(&temporary, bytes).map_err(|e| {
-        let _ = sys::remove_file(&temporary);
-        failure(&temporary, e)
-    })?;
+    write_new(&temporary, bytes).map_err(|e| failure(&temporary, &e))?;
     sys::rename(&temporary, path).map_err(|e| {
         let _ = sys::remove_file(&temporary);
-        failure(path, e)
+        failure(path, &e)
     })
 }
 
@@ -117,7 +133,7 @@ pub fn remove(path: &Path) -> Result<bool> {
     match sys::remove_file(path) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(failure(path, e)),
+        Err(e) => Err(failure(path, &e)),
     }
 }
 
@@ -128,7 +144,7 @@ pub fn check_private(path: &Path, user_id: u32) -> Result<bool> {
     let meta = match sys::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(failure(path, e)),
+        Err(e) => return Err(failure(path, &e)),
     };
     #[cfg(unix)]
     {
@@ -166,7 +182,7 @@ pub fn owner_and_mode(path: &Path) -> Result<Option<(u32, u32)>> {
     let meta = match sys::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(failure(path, e)),
+        Err(e) => return Err(failure(path, &e)),
     };
     #[cfg(unix)]
     {
@@ -194,20 +210,20 @@ fn open_lock_file(path: &Path) -> Result<File> {
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
-    options.open(path).map_err(|e| failure(path, e))
+    options.open(path).map_err(|e| failure(path, &e))
 }
 
 /// Waits for, then holds, an exclusive lock on `path`, creating the file (0600) and its directory.
 pub fn lock_exclusive(path: &Path) -> Result<Lock> {
     let file = open_lock_file(path)?;
-    file.lock().map_err(|e| failure(path, e))?;
+    file.lock().map_err(|e| failure(path, &e))?;
     Ok(Lock { _file: file })
 }
 
 /// Waits for, then holds, a shared lock on `path`, creating the file (0600) and its directory.
 pub fn lock_shared(path: &Path) -> Result<Lock> {
     let file = open_lock_file(path)?;
-    file.lock_shared().map_err(|e| failure(path, e))?;
+    file.lock_shared().map_err(|e| failure(path, &e))?;
     Ok(Lock { _file: file })
 }
 

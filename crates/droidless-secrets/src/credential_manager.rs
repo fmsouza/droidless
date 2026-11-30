@@ -91,6 +91,11 @@ impl SecretStore for CredentialManagerStore {
         self.0.list()
     }
 
+    /// The inherent probe above (inherent functions win over the trait's), which reads no entry.
+    fn probe(&self) -> Result<()> {
+        Self::probe(self)
+    }
+
     fn status(&self) -> Result<StoreStatus> {
         self.0.status()
     }

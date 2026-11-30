@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use droidless_agent::{AgentSettings, CacheDeps, Places};
 use droidless_core::{
-    Backend, Clock, Dirs, Env, Error, Interaction, OsRandom, OutputMode, PassphraseSource,
-    ProcessRunner, Random, Result, Secret, Sleeper, Stage, SystemClock, SystemProcessRunner,
-    ThreadSleeper, TtyPassphrase, Ui, UserConfig,
+    Backend, Clock, Dirs, Env, Error, Interaction, Messages, OsRandom, OutputMode,
+    PassphraseSource, ProcessRunner, Random, Result, Secret, Sleeper, Stage, SystemClock,
+    SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
 };
 use droidless_secrets::{
     Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, StoreStatus,
@@ -33,7 +33,8 @@ pub(crate) struct Seams {
     pub(crate) runner: Arc<dyn ProcessRunner>,
     pub(crate) random: Arc<dyn Random>,
     pub(crate) asker: Arc<dyn PassphraseSource>,
-    pub(crate) program: PathBuf,
+    /// The running program, or why it could not be found; [`Context::program`] reports it.
+    pub(crate) program: std::result::Result<PathBuf, String>,
     pub(crate) user_id: u32,
     pub(crate) system_store: Option<Arc<dyn SecretStore>>,
     pub(crate) holder: Option<Arc<dyn KeyCache>>,
@@ -42,29 +43,26 @@ pub(crate) struct Seams {
 impl Seams {
     /// The real clock, sleeper, random source and terminal, this program and the real user. On
     /// Unix a tool runs in a session of its own, so it cannot read the terminal, and a timeout
-    /// ends it with everything it started.
-    ///
-    /// # Errors
-    ///
-    /// Fails in the `run` stage when the running program cannot be found.
-    pub(crate) fn real(env: &Env) -> Result<Self> {
+    /// ends it with everything it started. A program that cannot be found fails only where it is
+    /// used, so `--help` still works.
+    pub(crate) fn real(env: &Env) -> Self {
         let runner = SystemProcessRunner::new(env.clone());
         #[cfg(unix)]
         let runner = runner.with_hooks(droidless_core::ProcessHooks {
             pre_spawn: droidless_sys::unix::own_session,
             kill_tree: droidless_sys::unix::kill_group,
         });
-        Ok(Self {
+        Self {
             clock: Arc::new(SystemClock),
             sleeper: Arc::new(ThreadSleeper),
             runner: Arc::new(runner),
             random: Arc::new(OsRandom),
             asker: Arc::new(TtyPassphrase),
-            program: Env::current_program()?,
+            program: Env::current_program().map_err(|e| e.cause().to_owned()),
             user_id: droidless_sys::user_id(),
             system_store: None,
             holder: None,
-        })
+        }
     }
 }
 
@@ -164,7 +162,8 @@ impl<'a> Context<'a> {
     }
 
     /// The vault, when it is the store chosen: the same instance `store` uses, so the passphrase
-    /// is asked once between them.
+    /// is asked once between them. It is the bare vault: an entry put through it is not
+    /// remembered, so a command puts entries through `store`.
     ///
     /// # Errors
     ///
@@ -221,7 +220,9 @@ impl<'a> Context<'a> {
     pub(crate) fn places(&self) -> Places {
         let unlock = &self.config.unlock;
         let deps = CacheDeps {
-            program: self.seams.program.clone(),
+            // Unknown, it is empty: `program()` names why, and a command asks it before it starts
+            // an agent.
+            program: self.seams.program.clone().unwrap_or_default(),
             runner: Arc::clone(&self.seams.runner),
             sleeper: Arc::clone(&self.seams.sleeper),
             clock: Arc::clone(&self.seams.clock),
@@ -247,17 +248,30 @@ impl<'a> Context<'a> {
         }
     }
 
+    /// The running program, to start an agent from. A command calls it before it starts one.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage when the running program could not be found.
+    pub(crate) fn program(&self) -> Result<PathBuf> {
+        self.seams.program.clone().map_err(|cause| {
+            Error::new(Stage::Run, cause)
+                .with_fix("run droidless from a path the system can resolve")
+        })
+    }
+
     /// Finds a secret in the environment, then in the chosen store.
     pub(crate) fn resolver(&self) -> Resolver<'_> {
         Resolver::new(self.env, move || self.store().map(|(store, _)| store))
     }
 
-    /// After every command: the hint to unlock once, when the vault asked its passphrase, the
-    /// command was not `unlock` or `session`, something here can hold an unlock, and the output
-    /// is for a person.
-    pub(crate) fn finish(&mut self) {
+    /// After every command, with its outcome: the hint to unlock once, when the command
+    /// succeeded, the vault asked its passphrase, the command was not `unlock` or `session`,
+    /// something here can hold an unlock, and the output is for a person.
+    pub(crate) fn finish(&mut self, outcome: &Result<()>) {
         let asked = self.vault.get().is_some_and(|vault| vault.asked());
-        if asked
+        if outcome.is_ok()
+            && asked
             && !matches!(self.path, "unlock" | "session")
             && self.ui.mode() == OutputMode::Human
             && self.places().none().is_none()
@@ -299,6 +313,7 @@ impl<'a> Context<'a> {
                 dirs: self.dirs.clone(),
                 clock: Arc::clone(&self.seams.clock),
                 random: Arc::clone(&self.seams.random),
+                messages: self.ui.messages(),
                 done: Mutex::new(false),
             })
         } else {
@@ -307,14 +322,10 @@ impl<'a> Context<'a> {
         Ok(Opened { store, choice })
     }
 
-    /// Whether the system's store answers: its status says it is available.
+    /// Whether the system's store answers, by its probe: it asks nothing and reads no entry.
     fn probe(&self, adapter: Adapter) -> Probe {
-        match self.system_store(adapter).and_then(|store| store.status()) {
-            Ok(status) if status.available => Probe::Answers,
-            Ok(status) if status.detail.is_empty() => {
-                Probe::Absent(format!("the {} store does not answer", adapter.label()))
-            }
-            Ok(status) => Probe::Absent(status.detail),
+        match self.system_store(adapter).and_then(|store| store.probe()) {
+            Ok(()) => Probe::Answers,
             Err(error) => Probe::Absent(error.cause().to_owned()),
         }
     }
@@ -429,8 +440,25 @@ struct Remembering {
     dirs: Dirs,
     clock: Arc<dyn Clock>,
     random: Arc<dyn Random>,
+    /// Where a state file that cannot be written is reported.
+    messages: Messages,
     /// Whether this store has looked at the state file after a put.
     done: Mutex<bool>,
+}
+
+impl Remembering {
+    /// Records the adapter, unless another command has remembered one since this one was chosen.
+    fn remember(&self) -> Result<()> {
+        if remembered(&self.dirs)?.is_some() {
+            return Ok(());
+        }
+        remember(
+            &self.dirs,
+            self.store.adapter(),
+            self.clock.now(),
+            &*self.random,
+        )
+    }
 }
 
 impl SecretStore for Remembering {
@@ -442,21 +470,23 @@ impl SecretStore for Remembering {
         self.store.get(name)
     }
 
-    /// A put that fails remembers nothing.
+    /// A put that fails remembers nothing. Once the entry is stored the put succeeds: a state
+    /// file that cannot be written is reported once, as a message.
     fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {
         self.store.put(entry, secret)?;
         let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
         if !*done {
-            // Another command may have remembered a store since this one was chosen.
-            if remembered(&self.dirs)?.is_none() {
-                remember(
-                    &self.dirs,
-                    self.store.adapter(),
-                    self.clock.now(),
-                    &*self.random,
-                )?;
-            }
             *done = true;
+            if let Err(error) = self.remember() {
+                let adapter = self.store.adapter().label();
+                self.messages.line(&format!(
+                    "the entry is stored, but droidless could not record that the {adapter} \
+                     store holds your entries ({}) — make {} writable, or set secrets.backend \
+                     in config.yml to {adapter}",
+                    error.cause(),
+                    state_file(&self.dirs).display(),
+                ));
+            }
         }
         Ok(())
     }
@@ -471,6 +501,10 @@ impl SecretStore for Remembering {
 
     fn status(&self) -> Result<StoreStatus> {
         self.store.status()
+    }
+
+    fn probe(&self) -> Result<()> {
+        self.store.probe()
     }
 }
 

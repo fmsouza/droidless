@@ -20,6 +20,21 @@ pub trait SecretStore: Send + Sync + fmt::Debug {
     fn list(&self) -> Result<Vec<Entry>>;
     /// Never asks anything.
     fn status(&self) -> Result<StoreStatus>;
+    /// Whether the store answers, asking nothing and reading no entry where the adapter can tell
+    /// without: the system adapters and the helper override it. By default, `status` decides.
+    fn probe(&self) -> Result<()> {
+        let status = self.status()?;
+        if status.available {
+            return Ok(());
+        }
+        let cause = if status.detail.is_empty() {
+            format!("the {} store does not answer", status.adapter.label())
+        } else {
+            status.detail
+        };
+        Err(Error::new(Stage::Config, cause)
+            .with_fix("start the store, or set secrets.backend in config.yml to another"))
+    }
 }
 
 /// Refuses a value of less than 1 byte or more than 1 MiB; adapters call it in `put`.

@@ -82,3 +82,18 @@ fn contract_passes_when_run_and_run_concurrent_share_one_store_at_once() {
     // Assert
     assert!(store.list().unwrap().is_empty());
 }
+
+#[test]
+fn probe_is_a_config_error_naming_the_adapter_when_the_store_does_not_answer() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Keychain);
+    let answered = store.probe();
+    store.answer(false);
+    // Act
+    let silent = store.probe();
+    // Assert
+    assert!(answered.is_ok());
+    let error = silent.unwrap_err();
+    assert_eq!(error.stage(), Stage::Config);
+    assert_eq!(error.cause(), "the keychain store does not answer");
+}

@@ -85,16 +85,26 @@ struct Home {
 
 impl Home {
     fn new(answers: &[&str]) -> Self {
+        Self::with_vars(answers, &[])
+    }
+
+    /// A home whose environment also has `vars`.
+    fn with_vars(answers: &[&str], vars: &[(&str, &str)]) -> Self {
         let dir = TempDir::new().unwrap();
         let at = |name: &str| dir.path().join(name).display().to_string();
-        let env = Env::from_pairs([
-            ("HOME", at("home")),
-            ("XDG_CONFIG_HOME", at("config")),
-            ("XDG_DATA_HOME", at("data")),
-            ("XDG_STATE_HOME", at("state")),
-            ("APPDATA", at("appdata")),
-            ("LOCALAPPDATA", at("local")),
-        ]);
+        let mut pairs = vec![
+            ("HOME".to_owned(), at("home")),
+            ("XDG_CONFIG_HOME".to_owned(), at("config")),
+            ("XDG_DATA_HOME".to_owned(), at("data")),
+            ("XDG_STATE_HOME".to_owned(), at("state")),
+            ("APPDATA".to_owned(), at("appdata")),
+            ("LOCALAPPDATA".to_owned(), at("local")),
+        ];
+        pairs.extend(
+            vars.iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+        );
+        let env = Env::from_pairs(pairs);
         let dirs = Dirs::from_env(&env).unwrap();
         let user = fs::owner_and_mode(dir.path())
             .unwrap()
@@ -146,7 +156,7 @@ impl Home {
             runner: Arc::new(ScriptedProcessRunner::new()),
             random: Arc::new(SequenceRandom::new()),
             asker: self.asker.clone(),
-            program: PathBuf::from("droidless"),
+            program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
             system_store: Some(self.system.clone()),
             holder: Some(self.holder.clone()),
@@ -428,7 +438,7 @@ fn finish_writes_the_unlock_hint_when_the_vault_asked_the_passphrase() {
     let (_, messages) = with_context(&home, &global(), "secrets export", |context| {
         let (store, _) = context.store().unwrap();
         store.get(&EntryName::parse("P").unwrap()).unwrap();
-        context.finish();
+        context.finish(&Ok(()));
     });
     // Assert
     assert_eq!(messages, format!("{HINT}\n"));
@@ -446,11 +456,187 @@ fn finish_writes_no_hint_when_the_output_is_json() {
     let (_, messages) = with_context(&home, &global, "secrets export", |context| {
         let (store, _) = context.store().unwrap();
         store.get(&EntryName::parse("P").unwrap()).unwrap();
-        context.finish();
+        context.finish(&Ok(()));
     });
     // Assert
     assert_eq!(home.asker.asked().len(), 1);
     assert_eq!(messages, "");
+}
+
+/// Asks the vault's passphrase for `P` in the command at `path`, then finishes with `outcome`;
+/// the messages.
+fn finish_after_asking(home: &Home, path: &'static str, outcome: &Result<()>) -> String {
+    with_context(home, &global(), path, |context| {
+        let (store, _) = context.store().unwrap();
+        store.get(&EntryName::parse("P").unwrap()).unwrap();
+        context.finish(outcome);
+    })
+    .1
+}
+
+#[test]
+fn finish_writes_no_hint_when_the_command_is_unlock_or_session() {
+    // Arrange
+    let home = Home::new(&[PASS, PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["P"]);
+    // Act
+    let unlock = finish_after_asking(&home, "unlock", &Ok(()));
+    let session = finish_after_asking(&home, "session", &Ok(()));
+    // Assert
+    assert_eq!(home.asker.asked().len(), 2);
+    assert_eq!(unlock, "");
+    assert_eq!(session, "");
+}
+
+#[test]
+fn finish_writes_no_hint_when_nothing_here_can_hold_an_unlock() {
+    // Arrange
+    let home = Home::with_vars(&[PASS], &[("DROIDLESS_NO_SECRET_STORE", "1")]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["P"]);
+    // Act
+    let messages = finish_after_asking(&home, "secrets export", &Ok(()));
+    // Assert
+    assert_eq!(home.asker.asked().len(), 1);
+    assert_eq!(messages, "");
+}
+
+#[test]
+fn finish_writes_no_hint_when_the_command_failed() {
+    // Arrange
+    let home = Home::new(&[PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["P"]);
+    let failed = Err(Error::new(Stage::Config, "the export failed"));
+    // Act
+    let messages = finish_after_asking(&home, "secrets export", &failed);
+    // Assert
+    assert_eq!(home.asker.asked().len(), 1);
+    assert_eq!(messages, "");
+}
+
+/// A system store whose status would fail, as a scan of every item might; its probe answers.
+#[derive(Debug)]
+struct ProbeOnly(MemoryStore);
+
+impl SecretStore for ProbeOnly {
+    fn adapter(&self) -> Adapter {
+        self.0.adapter()
+    }
+    fn get(&self, name: &EntryName) -> Result<Option<(Entry, Secret)>> {
+        self.0.get(name)
+    }
+    fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {
+        self.0.put(entry, secret)
+    }
+    fn remove(&self, name: &EntryName) -> Result<bool> {
+        self.0.remove(name)
+    }
+    fn list(&self) -> Result<Vec<Entry>> {
+        self.0.list()
+    }
+    fn status(&self) -> Result<StoreStatus> {
+        Err(Error::new(Stage::Config, "the status was read"))
+    }
+    fn probe(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn store_chooses_the_systems_by_its_probe_alone_when_nothing_else_decides() {
+    // Arrange
+    let home = Home::new(&[]);
+    let adapter = system_adapter(home.env.os());
+    let mut seams = home.seams();
+    seams.system_store = Some(Arc::new(ProbeOnly(MemoryStore::new(adapter))));
+    let settings = Settings::from(&global(), &home.env, true, prompts_at("secrets list")).unwrap();
+    let (messages, _) = Messages::capture();
+    let mut out = Vec::new();
+    let mut input = Cursor::new(Vec::new());
+    let global = global();
+    let context = Context::new(
+        &home.env,
+        &global,
+        settings,
+        seams,
+        Ui::new(&mut out, messages, settings.mode),
+        &mut input,
+        "secrets list",
+    )
+    .unwrap();
+    // Act
+    let choice = context.store().map(|(_, choice)| choice.clone());
+    // Assert
+    assert_eq!(choice.unwrap().adapter, adapter);
+}
+
+#[cfg(unix)]
+#[test]
+fn store_put_succeeds_with_a_warning_when_the_state_file_cannot_be_written() {
+    // Arrange
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new(&[]);
+    fs::create_private_dir(&home.dirs.state).unwrap();
+    std::fs::set_permissions(&home.dirs.state, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // Act
+    let (put, messages) = with_context(&home, &global(), "secrets import", |context| {
+        let (store, _) = context.store().unwrap();
+        let first = store.put(&entry("P"), &value());
+        let second = store.put(&entry("Q"), &value());
+        (first, second)
+    });
+    // Assert
+    std::fs::set_permissions(&home.dirs.state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    put.0.unwrap();
+    put.1.unwrap();
+    assert!(
+        home.system
+            .get(&EntryName::parse("P").unwrap())
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(remembered(&home.dirs).unwrap(), None);
+    assert_eq!(messages.lines().count(), 1, "{messages}");
+    assert!(
+        messages.starts_with("the entry is stored, but "),
+        "{messages}"
+    );
+    assert!(
+        messages.contains(&state_file(&home.dirs).display().to_string()),
+        "{messages}"
+    );
+}
+
+#[test]
+fn program_is_a_run_error_with_a_fix_when_the_running_program_was_not_found() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut seams = home.seams();
+    seams.program = Err("could not find the running program: gone".to_owned());
+    let settings = Settings::from(&global(), &home.env, true, prompts_at("unlock")).unwrap();
+    let (messages, _) = Messages::capture();
+    let mut out = Vec::new();
+    let mut input = Cursor::new(Vec::new());
+    let global = global();
+    let context = Context::new(
+        &home.env,
+        &global,
+        settings,
+        seams,
+        Ui::new(&mut out, messages, settings.mode),
+        &mut input,
+        "unlock",
+    )
+    .unwrap();
+    // Act
+    let program = context.program();
+    // Assert
+    let error = program.unwrap_err();
+    assert_eq!(error.stage(), Stage::Run);
+    assert_eq!(error.cause(), "could not find the running program: gone");
+    assert!(error.to_string().contains(" — "), "{error}");
 }
 
 #[cfg(unix)]
@@ -459,7 +645,7 @@ fn run_ends_at_the_timeout_when_a_tool_leaves_a_grandchild() {
     // Arrange
     let dir = TempDir::new().unwrap();
     let leader = dir.path().join("leader");
-    let seams = Seams::real(&Env::from_process()).unwrap();
+    let seams = Seams::real(&Env::from_process());
     let command = droidless_core::Command::new("sh")
         .arg("-c")
         .arg("echo $$ > \"$1\"; sleep 30 & wait")

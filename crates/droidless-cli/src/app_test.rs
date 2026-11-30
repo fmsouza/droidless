@@ -97,3 +97,15 @@ fn exit_is_64_with_the_secrets_help_in_the_messages_when_secrets_has_no_subcomma
     assert!(!messages.starts_with("[usage] "));
     assert!(out.is_empty());
 }
+
+#[test]
+fn agent_is_dispatched_before_the_context_when_the_environment_has_no_home() {
+    // Arrange
+    let mut out = Vec::new();
+    // Act
+    let (code, messages) = run_args(&["__agent"], &Env::default(), &mut out);
+    // Assert
+    assert!(!messages.contains("HOME is not set"), "{messages}");
+    assert_eq!(code, 64);
+    assert!(messages.starts_with("[usage] not implemented yet — "));
+}

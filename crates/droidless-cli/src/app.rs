@@ -7,7 +7,7 @@ use clap::Parser;
 use clap::error::ErrorKind;
 use droidless_core::{Env, Error, Messages, OutputMode, Result, Stage, Ui};
 
-use crate::cli::Cli;
+use crate::cli::{Cli, Commands};
 use crate::commands;
 use crate::context::{Context, Seams};
 use crate::registry::{path_of, prompts_of};
@@ -23,13 +23,7 @@ pub(crate) struct Io<'a> {
 
 /// Run droidless with `args` (the program name first) and return the exit code.
 pub(crate) fn run(args: Vec<OsString>, env: &Env, io: Io<'_>) -> u8 {
-    match Seams::real(env) {
-        Ok(seams) => run_with(args, env, seams, io),
-        Err(error) => finish(
-            &mut Ui::new(io.out, io.messages, OutputMode::Human),
-            Err(error),
-        ),
-    }
+    run_with(args, env, Seams::real(env), io)
 }
 
 /// `run`, with the seams given.
@@ -63,6 +57,14 @@ pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>)
             return finish(&mut ui, outcome);
         }
     };
+    // The agent is started with an empty environment: it needs no directories, config or
+    // settings, so it runs before any of them is read.
+    if let Commands::Agent(args) = &cli.command {
+        return finish(
+            &mut Ui::new(out, messages, OutputMode::Human),
+            commands::agent(args),
+        );
+    }
     let settings = match Settings::from(&cli.global, env, terminal, prompts_of(&cli.command)) {
         Ok(settings) => settings,
         Err(error) => return finish(&mut Ui::new(out, messages, OutputMode::Human), Err(error)),
@@ -79,7 +81,7 @@ pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>)
         }
     };
     let outcome = commands::run(&cli.command, &mut context);
-    context.finish();
+    context.finish(&outcome);
     finish(&mut context.ui, outcome)
 }
 

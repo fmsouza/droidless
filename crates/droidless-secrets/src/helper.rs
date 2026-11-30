@@ -342,6 +342,11 @@ impl SecretStore for HelperStore {
         Ok(self.scan()?.0)
     }
 
+    /// The inherent probe above (inherent functions win over the trait's), which reads no entry.
+    fn probe(&self) -> Result<()> {
+        Self::probe(self)
+    }
+
     fn status(&self) -> Result<StoreStatus> {
         let status = |available, entries, detail| StoreStatus {
             adapter: Adapter::Helper,

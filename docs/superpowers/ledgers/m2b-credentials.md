@@ -115,3 +115,14 @@ Task 13: minor (deferred): a 5xx refresh says "log in again"; no test of the ser
 Carry-over to Task 14: when a credential file's parse fails, the error must name the file's path (Task 13's service_account/external_account files and Task 11/12 parsers do not).
 Task 13: complete (commits 3f15999..4b1c2b5, review clean)
 Task 14: dispatched (BASE 4b1c2b5, opus: multi-crate integration).
+Task 14: implementer DONE_WITH_CONCERNS (3007232): added `Error::fix()` to core; `api`, `cloud_login`, `require_developer` carry `expect(dead_code)` until Tasks 17–21 call them (carry-over: remove it there); context.rs ~780 lines. Reviewer dispatched (opus).
+Task 14: review round 0: spec ✅, quality approved, 0 Critical/Important, 8 Minor, 1 ⚠️.
+Task 14: ⚠️ resolved: Task 8's `nothing_secret_is_traced_when_a_token_is_requested_and_answered` covers a token request and answer end to end under the tracer.
+Task 14: minor (deferred): GITHUB_HOST_SUFFIX declared twice (the trailing-dot case is moot: droidless's `Url::parse` refuses trailing-dot hosts); client_test gaps (token, 401, token, 200; quota header on a retry); two tests merge Arrange/Act; the no-credential error omits `--developer`; one report line inaccurate.
+Carry-over to M4/M5 (uploads): `ApiClient::send` clones the request, so a bundle body is copied on every call; send by reference and swap only the bearer on a 401 before uploads use it.
+Carry-over to Task 17: context_test's `credential_*`, `api` and `cloud_login_*` tests build a real UreqTransport; give them a ScriptedTransport seam so a stray send fails closed.
+Carry-over to the final review: split context.rs (754 lines) into a `context/api.rs` unit.
+Task 14: complete (commits ba64717..3007232, review clean)
+Ruling: Task 15's organisation-policy fix holds a second " — "; it becomes `your organisation forbids keys; use --github <owner/repo> for workload identity instead` — rule 8 — wording only.
+Ruling: Task 15's failed-operation error `[account] <subject>: <error.message>` has no fix; it gets `check it in the Google Cloud console, then run the command again` — rule 8 — wording only.
+Task 15: dispatched (BASE PLACEHOLDER, sonnet).

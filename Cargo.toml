@@ -47,6 +47,9 @@ base64 = "0.23"
 sha2 = "0.11"
 # The macOS Keychain, for the keychain secret store.
 security-framework = "3.7"
+# Hands the keychain the secret as `CFData`, so a put changes value and metadata in one call;
+# security-framework does not re-export it, and it is already in the build as its dependency.
+core-foundation = "0.10"
 # The Linux kernel keyring, for the session secret cache.
 linux-keyutils = "0.2"
 # The Windows Credential Manager, named pipes and tokens.

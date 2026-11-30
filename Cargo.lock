@@ -338,6 +338,7 @@ dependencies = [
 name = "droidless-secrets"
 version = "0.0.0"
 dependencies = [
+ "core-foundation",
  "droidless-core",
  "security-framework",
  "serde",

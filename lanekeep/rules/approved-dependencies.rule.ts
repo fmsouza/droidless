@@ -34,6 +34,8 @@ const APPROVED = new Set([
   'sha2',
   // The macOS Keychain, for the keychain secret store.
   'security-framework',
+  // Hands the keychain the secret as CFData, so a put is one atomic update.
+  'core-foundation',
   // The Linux kernel keyring, for the session secret cache.
   'linux-keyutils',
   // The Windows Credential Manager, named pipes and tokens.

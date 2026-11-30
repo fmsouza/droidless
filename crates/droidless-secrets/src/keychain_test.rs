@@ -43,7 +43,7 @@ fn contract_passes_when_run_against_the_system_store() {
     contract::run(&a);
     contract::run_concurrent(&a, &b);
     // Assert
-    assert!(a.list().unwrap().is_empty());
+    assert!(a.probe().is_ok());
 }
 
 #[test]

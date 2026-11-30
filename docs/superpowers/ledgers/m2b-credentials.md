@@ -34,3 +34,6 @@ Task 3: DONE_WITH_CONCERNS 5395586, e9f7f62 (deflake: 800 concurrent runs green)
 Task 3: minor (deferred): client put_is_a_config_error_when_the_agent_holds_another_key_for_the_store flagged LEAK once in 40 runs.
 Task 3: review spec ✅, 1 Important: server_test.rs:673-685 the deflaked 32-connection test passes on any error, including the 5 s read timeout — an agent that stops accepting at 32 would pass. Ruling: fix round 1 asserts EOF/reset (or an answer well under the read timeout) — cost: none.
 Task 3: minor (deferred): server.rs:385 builds a list to test emptiness; no test of an exited session leader.
+Task 3: fix round 1/5 (1 Important addressed, 0 open; commits e9f7f62..9933643).
+Task 3: complete (commits 129194c..9933643, review clean after 1 round)
+Task 4: dispatched (BASE 9933643, sonnet).

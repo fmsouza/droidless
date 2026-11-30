@@ -61,7 +61,7 @@ environment it receives, and `Streams` that say where its standard streams go.
 
 | `EnvPolicy` | The child gets | Who uses it |
 |---|---|---|
-| `Tool` (the default) | The parent's variables minus secrets (`DROIDLESS_*`, Google and CI credentials, the names the command scrubs and their `_FILE` twins), the command's own, and `DROIDLESS_NO_SECRET_STORE=1` | Every tool droidless drives |
+| `Tool` (the default) | The parent's variables minus secrets (`DROIDLESS_*`, Google and CI credentials, the names the command scrubs and their `_FILE` twins), the command's own, and `DROIDLESS_NO_SECRET_STORE=1` | Tools droidless will drive (planned; no command runs one yet) |
 | `Only(names)` | As `Tool`, but only the named variables (a trailing `*` makes a prefix) | The credential helper |
 | `Trusted` | The parent's variables as they are, then the command's own | `droidless session`: the user's own script |
 | `Empty` | Exactly the command's own variables | Starting the unlock agent |

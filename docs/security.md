@@ -117,9 +117,9 @@ number is reused is not the caller. On Windows the agent is a named pipe,
 covers the whole logon session.
 
 Where the socket is, it is in a directory only you can enter (0700): `$XDG_RUNTIME_DIR/droidless-agent`
-on Linux, else `/run/user/<uid>/droidless-agent`, else `/tmp/droidless-agent-<uid>`. On macOS the
+on Linux, else `/run/user/<uid>/droidless-agent` when that directory exists, else `/tmp/droidless-agent-<uid>`. On macOS the
 agent's runtime directory sits under `$TMPDIR`, which is per user, in a private 0700
-subdirectory. A lease (a `session`) has a socket of its own beside it. The variable that names it,
+subdirectory (without `$TMPDIR`, it is `/tmp/droidless-agent-<uid>`). A lease (a `session`) has a socket of its own beside it. The variable that names it,
 `DROIDLESS_SESSION`, is no credential: the agent checks who connects.
 
 What this does not stop: **another program of yours, in the same terminal, can ask the agent.**

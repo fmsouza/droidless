@@ -21,7 +21,7 @@ Spec: `docs/superpowers/specs/2026-11-30-droidless-design.md`. Architecture: `do
 | A fake clock, sleeper or process runner | `crates/droidless-testkit/src/{clock,sleeper,process}.rs` |
 | A unit test | the sibling `<name>_test.rs` of the file it tests |
 | An OS call that needs `unsafe` | `crates/droidless-sys/src/{unix,linux,macos,windows}.rs` |
-| A store adapter (it must pass `contract::run`) | `crates/droidless-secrets/src/<name>.rs`; the contract is `contract.rs` |
+| A store adapter | `crates/droidless-secrets/src/<name>.rs`; its test must run `contract::run`, checked by that test and review |
 | The encrypted vault | `crates/droidless-vault/src/` |
 | The unlock agent and its client | `crates/droidless-agent/src/` |
 | A command | `crates/droidless-cli/src/commands/<name>.rs`, its arguments in `cli.rs`, and a line in `registry.rs` |

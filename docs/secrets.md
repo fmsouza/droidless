@@ -4,8 +4,9 @@ droidless keeps your secrets (a service account key, an upload key, the Google s
 system's own secret store, or, where there is none, in an encrypted file. It never keeps them in
 the repository or in a plain file of its own.
 
-CI does not need the store. A secret is found in an environment variable first, and a CI job
-that sets `DROIDLESS_NO_SECRET_STORE=1` never opens the store ([how a secret is found](#how-a-secret-is-found)).
+From the credentials milestone (plan 2b), CI will not need the store: a secret will be found in an
+environment variable first, and a job that sets `DROIDLESS_NO_SECRET_STORE=1` will never open the
+store ([how a secret is found](#how-a-secret-is-found)). No command does this yet.
 
 ```sh
 droidless secrets status                          # which store holds the secrets, and why
@@ -54,7 +55,7 @@ something, `--dry-run` shows what would change and changes nothing.
 | `secrets import NAME --file PATH` | Stores the file's content. `--kind`, `--expires YYYY-MM-DD` and `--field KEY=VALUE` (repeatable) record what it is. Asks before replacing an entry. Offers to delete the file; `--delete-file` does it. | `droidless secrets import DROIDLESS_UPLOAD_KEYSTORE --file upload.jks --delete-file` |
 | `secrets export NAME --out PATH` | Writes the secret, in clear, to a new file (mode 0600). It never overwrites a file. Delete the copy when you are done. | `droidless secrets export DROIDLESS_SERVICE_ACCOUNT --out /tmp/key.json` |
 | `secrets rm NAME` | Removes an entry, after asking (`--yes` skips the question). It cannot be recovered. | `droidless secrets rm OLD_PASSWORD` |
-| `secrets migrate --to ADAPTER` | Copies every entry to another store, reads each copy back, then asks whether to remove the originals. Records the new store as the one in use. Stops if the target already has an entry of the same name. | `droidless secrets migrate --to vault` |
+| `secrets migrate --to ADAPTER` | Copies every entry to another store, reads each copy back, then asks whether to remove the originals (`--yes` removes them without asking; under `--no-input` without `--yes` it exits 23). Records the new store as the one in use. Stops if the target already has an entry of the same name. | `droidless secrets migrate --to vault` |
 | `unlock [--for 8h] [--idle 2h]` | Asks the vault's passphrase once and keeps the key for this terminal. See [Staying unlocked](#staying-unlocked). | `droidless unlock --for 2h` |
 | `lock` | Ends every unlock held. | `droidless lock` |
 | `session -- COMMAND` | Runs a command with the vault unlocked for it alone. | `droidless session -- ./release.sh` |
@@ -113,7 +114,7 @@ most. The developer ID is 1 to 32 digits. A secret is 1 byte to 1 MiB.
 |---|---|---|
 | `service-account` | A Google service account key (JSON). `import` checks that the file is one. | `DROIDLESS_SERVICE_ACCOUNT` |
 | `upload-key` | An upload keystore. | `DROIDLESS_UPLOAD_KEYSTORE` |
-| `google-session` | The Google web session. Made by `droidless auth login`; `import` refuses it. | |
+| `google-session` | The Google web session. Made by `droidless auth login` (planned: the credentials milestone); `import` refuses it. | |
 | `password` | A password. | any name with `PASSWORD` in it |
 | `generic` | Anything else. | the rest |
 
@@ -122,7 +123,7 @@ adds the account to a name in the `secrets` commands.
 
 ## How a secret is found
 
-A command that needs the secret `NAME` takes the first of these that exists:
+From the credentials milestone (plan 2b); no command does this yet. A command that needs the secret `NAME` will take the first of these that exists:
 
 1. The environment variable `NAME`, when it is not empty.
 2. The file the variable `NAME_FILE` names.
@@ -146,7 +147,7 @@ droidless lock              # forget it now
 ```
 
 The system stores need no unlock from droidless: `unlock` tells you the system unlocks them, and
-`lock` says the same.
+`lock` says the system locks them, not droidless; it still ends any unlock droidless holds and says how many.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -156,7 +157,7 @@ The system stores need no unlock from droidless: `unlock` tells you the system u
 | `unlock.lockOnSleep` | true | The machine sleeping ends an unlock. |
 | `unlock.lockOnScreenLock` | true | Locking the screen ends an unlock. macOS only, see [security.md](security.md#screen-lock). |
 
-Times are written `90s`, `30m`, `8h` or `2d`. The keys are in [config.md](config.md).
+Times are written `90s`, `30m`, `8h` or `2d`. `--for` and `--idle` may not be more than `unlock.maximum`. The keys are in [config.md](config.md).
 
 An unlock is held by a small background program, the agent, that `droidless unlock` starts. It
 keeps the vault's key in memory, answers only you, and only the terminal you unlocked
@@ -174,8 +175,8 @@ droidless session -- ./release.sh
 with your own environment and streams. Every droidless command inside finds the unlock through
 `DROIDLESS_SESSION`. The lease holds for `unlock.duration` with no idle limit, and ends when the
 command returns. A script that runs longer than `unlock.duration` asks the passphrase again.
-`session` does nothing special when the system's store or a helper is in use, or when the vault does not exist yet:
-it just runs the command.
+`session` does nothing special when the system's store or a helper is in use, when the vault does not exist yet, or when it runs
+inside another `session` (`DROIDLESS_SESSION` is set): it just runs the command.
 
 ## Keeping the secrets in a credential helper
 
@@ -241,7 +242,7 @@ the same error.
 
 ## The rescue file
 
-When a command has a secret it cannot keep (the store refuses it), it does not lose it: it writes
+From the credentials milestone (plan 2b); no command does this yet. When a command has a secret it cannot keep (the store refuses it), it will not lose it: it writes
 the secret to a new private file, `droidless-rescued-<NAME>-<8 hex digits>`, in the runtime directory when the
 system has one, otherwise in `<data>/rescued/`, and the error names the file and the command
 that stores it:
@@ -252,4 +253,4 @@ that stores it:
 
 The file holds the secret in clear. Import it, then delete it. If even that fails, the error says
 the secret is lost, and you make a new one. The commands that create secrets (the credentials
-milestone) use it; the `secrets` commands above do not.
+milestone) will use it; the `secrets` commands above do not.

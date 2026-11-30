@@ -141,6 +141,10 @@ jobs:
       - run: typos
       - run: cargo deny check
       - run: cargo machete
+      # The binary must not link D-Bus or an async runtime: they would pull a system library or a
+      # runtime into a build that is meant to stand alone.
+      - run: |
+          ! cargo tree -p droidless-cli -e normal --prefix none --target x86_64-unknown-linux-musl | grep -E '^(libdbus-sys|dbus|zbus|tokio|async-io|async-std|smol) '
       - run: python3 -I scripts/check-doc-links.py --index docs/README.md README.md AGENTS.md CONTRIBUTING.md SECURITY.md $(find docs -name '*.md' | sort)
 
   ci:

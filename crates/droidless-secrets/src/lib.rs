@@ -1,5 +1,6 @@
 //! Where droidless keeps its secrets: the store trait, its adapters and their contract suite.
 
+mod choice;
 #[cfg(any(windows, test))]
 mod chunks;
 #[cfg(any(test, feature = "contract"))]
@@ -20,6 +21,7 @@ mod model;
 mod secret_service;
 mod store;
 
+pub use choice::{Choice, Probe, choose, remember, remembered, system_adapter};
 #[cfg(windows)]
 pub use credential_manager::CredentialManagerStore;
 pub use helper::HelperStore;

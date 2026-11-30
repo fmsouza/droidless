@@ -35,7 +35,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 |---|---|---|
 | `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config |
 | `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, the process at the other end of a socket, children in their own session, the time the machine has been awake, the screen lock, the Windows Credential Manager and named pipes |
-| `droidless-http` | not yet | `Transport` trait, the `ureq` transport (never follows a redirect on its own), tracing with redaction, retry and rate limit, paging, resumable and multipart upload |
+| `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), tracing with redaction, retry and rate limit, paging, resumable and multipart upload |
 | `droidless-google-auth` | not yet | Service-account JWT to access token, workload identity federation, Application Default Credentials |
 | `droidless-play` | not yet | Play Developer API: generated types, the edit lifecycle, Reporting API, report buckets |
 | `droidless-cloud` | not yet | Resource Manager, Service Usage, IAM, Pub/Sub: only what bootstrap needs |

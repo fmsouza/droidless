@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 droidless-core.workspace = true
+droidless-http = { workspace = true, features = ["testing"] }
 droidless-secrets = { workspace = true, features = ["contract"] }
 
 [dev-dependencies]

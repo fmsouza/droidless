@@ -67,3 +67,18 @@ fn put_is_refused_when_the_value_is_empty_or_over_a_mebibyte() {
     assert!(biggest.is_ok());
     assert_eq!(store.list().unwrap().len(), 1);
 }
+
+#[test]
+fn contract_passes_when_run_and_run_concurrent_share_one_store_at_once() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Vault);
+    // Act
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| contract::run(&store));
+            scope.spawn(|| contract::run_concurrent(&store, &store));
+        }
+    });
+    // Assert
+    assert!(store.list().unwrap().is_empty());
+}

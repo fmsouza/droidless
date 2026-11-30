@@ -150,3 +150,23 @@ fn labels_round_trip_when_every_kind_and_adapter_is_listed() {
     );
     assert_eq!(Adapter::from_label("nope"), None);
 }
+
+#[test]
+fn describe_escapes_exactly_when_a_field_has_a_quote_a_newline_and_a_non_ascii_letter() {
+    // Arrange
+    let metadata = Metadata {
+        kind: Kind::Generic,
+        developer: None,
+        created: 1,
+        expires: Some(2),
+        fields: BTreeMap::from([("k".to_string(), "say \"hi\"\nthen \u{e9}\u{1}".to_string())]),
+    };
+    // Act
+    let text = metadata.describe();
+    // Assert
+    assert_eq!(
+        text,
+        "{\"created\":1,\"developer\":null,\"expires\":2,\"fields\":{\"k\":\"say \\\"hi\\\"\\nthen \u{e9}\\u0001\"},\"kind\":\"generic\"}"
+    );
+    assert_eq!(Metadata::from_description(&text).unwrap(), metadata);
+}

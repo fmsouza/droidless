@@ -157,6 +157,48 @@ fn migrate_changes_nothing_when_it_is_a_dry_run() {
     assert!(names(&to).is_empty());
 }
 
+/// A Keychain holding `A` and `B` of 5 bytes and `C` of 6, beside the Credential Manager that
+/// holds 4 bytes at most.
+fn over_the_targets_most() -> (MemoryStore, MemoryStore) {
+    let from = MemoryStore::new(Adapter::Keychain);
+    for (name, size) in [("A", 5), ("B", 5), ("C", 6)] {
+        from.put(&entry(name), &Secret::new(vec![1; size])).unwrap();
+    }
+    let to = MemoryStore::holding_at_most(Adapter::CredentialManager, 5);
+    (from, to)
+}
+
+const OVER_THE_MOST: &str = "[config] credential-manager holds a secret of at most 5 bytes: C is \
+                             6 bytes — nothing was copied; set secrets.backend: vault in \
+                             config.yml, as the vault holds up to 1 MiB, or remove C from keychain \
+                             first";
+
+#[test]
+fn migrate_is_a_config_error_and_copies_nothing_when_an_entry_is_over_the_targets_most() {
+    // Arrange
+    let (from, to) = over_the_targets_most();
+    let mut confirm = |_: &[Entry]| -> Result<bool> { panic!("nothing may be confirmed") };
+    // Act
+    let error = migrate(&from, &to, false, &mut confirm).unwrap_err();
+    // Assert
+    assert_eq!(error.to_string(), OVER_THE_MOST);
+    assert!(names(&to).is_empty());
+    assert_eq!(names(&from), ["A", "B", "C"]);
+}
+
+#[test]
+fn migrate_is_a_config_error_when_a_dry_run_finds_an_entry_over_the_targets_most() {
+    // Arrange
+    let (from, to) = over_the_targets_most();
+    let mut confirm = |_: &[Entry]| -> Result<bool> { panic!("a dry run asks nothing") };
+    // Act
+    let error = migrate(&from, &to, true, &mut confirm).unwrap_err();
+    // Assert
+    assert_eq!(error.to_string(), OVER_THE_MOST);
+    assert!(names(&to).is_empty());
+    assert_eq!(names(&from), ["A", "B", "C"]);
+}
+
 #[test]
 fn migrate_is_a_config_error_when_the_target_has_the_name() {
     // Arrange

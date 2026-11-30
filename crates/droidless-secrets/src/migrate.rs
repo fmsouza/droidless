@@ -39,6 +39,7 @@ pub fn migrate(
              again"
         )));
     }
+    check_sizes(from, to, &entries)?;
     let mut report = MigrateReport {
         from: from.adapter().label().to_owned(),
         to: target.to_owned(),
@@ -80,6 +81,46 @@ pub fn migrate(
         report.kept = names(&entries);
     }
     Ok(report)
+}
+
+/// Refuses the move, before anything is copied and in a dry run too, when an entry is larger than
+/// the target holds. The values are read only when the target holds less than the source.
+fn check_sizes(from: &dyn SecretStore, to: &dyn SecretStore, entries: &[Entry]) -> Result<()> {
+    let most = to.value_max();
+    if most >= from.value_max() {
+        return Ok(());
+    }
+    let mut over = Vec::new();
+    for entry in entries {
+        if let Some((_, secret)) = from.get(&entry.name)? {
+            let len = secret.expose().len();
+            if len > most {
+                over.push((entry.name.as_str(), len));
+            }
+        }
+    }
+    if over.is_empty() {
+        return Ok(());
+    }
+    let sizes: Vec<String> = over
+        .iter()
+        .map(|(name, len)| format!("{name} is {len} bytes"))
+        .collect();
+    let names: Vec<&str> = over.iter().map(|(name, _)| *name).collect();
+    Err(Error::new(
+        Stage::Config,
+        format!(
+            "{} holds a secret of at most {most} bytes: {}",
+            to.adapter().label(),
+            sizes.join(", ")
+        ),
+    )
+    .with_fix(format!(
+        "nothing was copied; set secrets.backend: vault in config.yml, as the vault holds up to \
+         1 MiB, or remove {} from {} first",
+        names.join(", "),
+        from.adapter().label()
+    )))
 }
 
 fn removal_stopped(entry: &Entry, report: &MigrateReport, cause: &str, rest: &[String]) -> Error {

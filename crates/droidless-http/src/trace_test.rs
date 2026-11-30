@@ -27,20 +27,6 @@ fn traced() -> (
     (traced, captured, scripted, clock)
 }
 
-impl Transport for Arc<ScriptedTransport> {
-    fn send(&self, request: &Request) -> core::result::Result<Response, Failure> {
-        (**self).send(request)
-    }
-
-    fn stream(
-        &self,
-        request: &Request,
-        sink: &mut dyn Write,
-    ) -> core::result::Result<Response, Failure> {
-        (**self).stream(request, sink)
-    }
-}
-
 #[test]
 fn nothing_secret_is_traced_when_a_token_is_requested_and_answered() {
     // Arrange

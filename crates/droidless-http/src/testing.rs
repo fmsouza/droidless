@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io::Write;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use droidless_core::{Error, Stage};
 
@@ -92,6 +92,21 @@ impl Transport for ScriptedTransport {
             response.body = Vec::new();
         }
         Ok(response)
+    }
+}
+
+/// A shared script, so a test can keep a handle on it while a wrapper owns the other.
+impl Transport for Arc<ScriptedTransport> {
+    fn send(&self, request: &Request) -> core::result::Result<Response, Failure> {
+        (**self).send(request)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        sink: &mut dyn Write,
+    ) -> core::result::Result<Response, Failure> {
+        (**self).stream(request, sink)
     }
 }
 

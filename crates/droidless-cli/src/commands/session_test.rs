@@ -136,3 +136,21 @@ fn session_holds_the_key_for_the_maximum_when_the_config_sets_a_shorter_duration
     assert_eq!(puts[0].1.duration, Duration::from_secs(2 * 24 * 3_600));
     assert_eq!(puts[0].1.idle, None);
 }
+
+#[test]
+fn session_is_a_config_error_before_asking_when_the_kernel_cannot_pin_callers() {
+    // Arrange
+    let home = locked_home(0).unpinned();
+    // Act
+    let ran = home.run(&["session", "--", "true"], true);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[config] the unlock agent cannot run on this system"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.asker.asked().is_empty());
+    assert!(home.runner.ran().is_empty());
+}

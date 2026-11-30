@@ -21,11 +21,21 @@ const ABNORMAL: u8 = 2;
 ///
 /// # Errors
 ///
-/// Fails as `unlock` does when the vault cannot be unlocked, in the `run` stage when the command
-/// cannot be started, and in the `usage` stage when there is none.
+/// Fails as `unlock` does when the vault cannot be unlocked, in the `config` stage before asking
+/// when the kernel cannot pin a lease agent's callers, in the `run` stage when the command cannot
+/// be started, and in the `usage` stage when there is none.
 pub(crate) fn session(context: &mut Context<'_>, args: &SessionArgs) -> Result<()> {
     if !needs_a_lease(context)? {
         return run(context, &args.command, None);
+    }
+    // Where no lease agent can run (Linux before 6.5), say so before the passphrase is asked.
+    if !(context.seams.pins_callers)() {
+        return Err(Error::new(
+            Stage::Config,
+            "the unlock agent cannot run on this system: the kernel cannot tell which process \
+             asks (Linux 6.5 or later is needed)",
+        )
+        .with_fix("unlock for each command instead, or upgrade to Linux 6.5 or later"));
     }
     let vault = context.vault()?;
     // The passphrase first, so that locked under --no-input nothing is started.

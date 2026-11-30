@@ -25,7 +25,7 @@ use crate::settings::Settings;
 const UNLOCK_HINT: &str = "Run droidless unlock to be asked once per terminal.";
 
 /// What a command reaches the system through. Tests replace each one; `system_store` stands for
-/// the system's secret store and `holder` for the unlock agent.
+/// the system's secret store, `holder` for the unlock agent and `pins_callers` for the kernel.
 #[derive(Debug, Clone)]
 pub(crate) struct Seams {
     pub(crate) clock: Arc<dyn Clock>,
@@ -38,6 +38,8 @@ pub(crate) struct Seams {
     pub(crate) user_id: u32,
     pub(crate) system_store: Option<Arc<dyn SecretStore>>,
     pub(crate) holder: Option<Arc<dyn KeyCache>>,
+    /// Whether the kernel can pin an agent's callers: [`droidless_agent::kernel_pins_callers`].
+    pub(crate) pins_callers: fn() -> bool,
 }
 
 impl Seams {
@@ -62,6 +64,7 @@ impl Seams {
             user_id: droidless_sys::user_id(),
             system_store: None,
             holder: None,
+            pins_callers: droidless_agent::kernel_pins_callers,
         }
     }
 }

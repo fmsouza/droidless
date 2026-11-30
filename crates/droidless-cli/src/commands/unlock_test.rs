@@ -39,6 +39,8 @@ pub(in crate::commands) struct Home {
     pub(in crate::commands) asker: Arc<ScriptedPassphrase>,
     pub(in crate::commands) runner: Arc<ScriptedProcessRunner>,
     pub(in crate::commands) holder: Option<Arc<Recorder>>,
+    /// Whether the kernel can pin an agent's callers.
+    pins_callers: fn() -> bool,
 }
 
 /// What a run wrote.
@@ -124,7 +126,14 @@ impl Home {
             asker: Arc::new(ScriptedPassphrase::new(answers.iter().copied())),
             runner: Arc::new(ScriptedProcessRunner::new()),
             holder: Some(Arc::new(Recorder::default())),
+            pins_callers: || true,
         }
+    }
+
+    /// The same home, on a kernel that cannot pin an agent's callers (Linux before 6.5).
+    pub(in crate::commands) fn unpinned(mut self) -> Self {
+        self.pins_callers = || false;
+        self
     }
 
     /// The same home, with `name` set to `value` in the environment.
@@ -198,6 +207,7 @@ impl Home {
                 .holder
                 .clone()
                 .map(|holder| holder as Arc<dyn KeyCache>),
+            pins_callers: self.pins_callers,
         }
     }
 

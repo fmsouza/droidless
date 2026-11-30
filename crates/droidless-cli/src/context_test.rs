@@ -160,6 +160,7 @@ impl Home {
             user_id: self.user,
             system_store: Some(self.system.clone()),
             holder: Some(self.holder.clone()),
+            pins_callers: || true,
         }
     }
 }

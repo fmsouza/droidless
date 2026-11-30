@@ -183,6 +183,7 @@ impl Home {
             user_id: self.user,
             system_store: Some(self.system.clone()),
             holder: Some(Arc::new(Held)),
+            pins_callers: || true,
         }
     }
 

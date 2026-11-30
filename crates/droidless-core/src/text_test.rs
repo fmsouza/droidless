@@ -97,3 +97,17 @@ fn parse_date_is_none_when_the_text_is_not_a_date() {
     // Assert
     assert_eq!(got, vec![None; cases.len()]);
 }
+
+#[test]
+fn parse_date_is_none_or_a_time_and_never_panics_when_the_year_is_at_an_extreme() {
+    // Arrange
+    let cases = ["0000-01-01", "0001-01-01", "9999-12-31"];
+    // Act
+    let got: Vec<_> = cases.iter().map(|text| parse_date(text)).collect();
+    // Assert
+    for (text, time) in cases.iter().zip(got) {
+        if let Some(time) = time {
+            assert!(rfc3339(time).starts_with(&text[..4]), "{text}");
+        }
+    }
+}

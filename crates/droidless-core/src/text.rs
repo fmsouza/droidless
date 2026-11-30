@@ -69,10 +69,10 @@ pub fn parse_date(text: &str) -> Option<SystemTime> {
         return None;
     }
     let seconds = days_from_civil(year, month, day) * DAY;
-    Some(match u64::try_from(seconds) {
-        Ok(after) => UNIX_EPOCH + Duration::from_secs(after),
-        Err(_) => UNIX_EPOCH - Duration::from_secs(seconds.unsigned_abs()),
-    })
+    match u64::try_from(seconds) {
+        Ok(after) => UNIX_EPOCH.checked_add(Duration::from_secs(after)),
+        Err(_) => UNIX_EPOCH.checked_sub(Duration::from_secs(seconds.unsigned_abs())),
+    }
 }
 
 fn is_digits(text: &str, len: usize) -> bool {

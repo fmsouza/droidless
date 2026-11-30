@@ -347,32 +347,24 @@ fn unlock_is_exit_10_before_asking_when_the_secret_store_is_closed() {
     assert!(home.asker.asked().is_empty());
 }
 
-/// A runtime directory whose agent socket path is too long to bind.
-#[cfg(target_os = "macos")]
-fn too_long_a_runtime_dir() -> String {
-    format!("/{}", "x".repeat(120))
-}
-
-/// macOS has no kernel keyring: once the agent's socket cannot be placed, nothing holds an unlock.
-#[cfg(target_os = "macos")]
+/// With no holder, no kernel keyring (the tests never reach it) and a kernel that cannot pin an
+/// agent's callers, nothing holds an unlock.
 #[test]
 fn unlock_is_exit_10_before_asking_when_nothing_can_hold_the_unlock() {
     // Arrange
-    let home = vault_home()
-        .without_holder()
-        .with_env("XDG_RUNTIME_DIR", &too_long_a_runtime_dir());
+    let home = vault_home().without_holder().unpinned();
     // Act
     let ran = home.run(&["unlock"], true);
     // Assert
     assert_eq!(ran.code, 10, "{}", ran.messages);
-    assert!(
-        ran.messages.starts_with(
-            "[config] nothing can hold the unlock here (the agent's socket path is too long"
-        ),
-        "{}",
-        ran.messages
+    assert_eq!(
+        ran.messages,
+        "[config] nothing can hold the unlock here (the kernel cannot tell which terminal asks \
+         (Linux 6.5 or later is needed)) — unlock for each command instead, or use the system's \
+         own secret store\n"
     );
     assert!(home.asker.asked().is_empty());
+    assert!(home.runner.ran().is_empty());
 }
 
 #[test]
@@ -395,11 +387,6 @@ fn unlock_asks_the_passphrase_before_it_starts_the_agent_when_no_holder_is_given
     // Act
     let _ = home.run(&["unlock"], true);
     // Assert
-    // Where the kernel cannot pin callers, no agent is started and the passphrase is not asked.
-    if !droidless_agent::kernel_pins_callers() {
-        assert!(home.runner.ran().is_empty());
-        return;
-    }
     assert_eq!(home.asker.asked().len(), 1);
     let ran = home.runner.ran();
     assert_eq!(ran.len(), 1, "{ran:?}");

@@ -259,9 +259,14 @@ impl<'a> Context<'a> {
             None if self.seams.system_keyring => {
                 droidless_agent::places(&self.dirs, self.env, deps)
             }
-            holder => {
-                droidless_agent::places_with(&self.dirs, self.env, deps, None, holder.clone())
-            }
+            holder => droidless_agent::places_with(
+                &self.dirs,
+                self.env,
+                deps,
+                None,
+                holder.clone(),
+                (self.seams.pins_callers)(),
+            ),
         }
     }
 

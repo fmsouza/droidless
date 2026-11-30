@@ -494,18 +494,17 @@ fn finish_writes_no_hint_when_the_command_is_unlock_or_session() {
     assert_eq!(session, "");
 }
 
-/// macOS has no kernel keyring: with no holder and an agent socket that cannot be placed, nothing
-/// holds an unlock.
-#[cfg(target_os = "macos")]
+/// With no holder, no kernel keyring (the tests never reach it) and a kernel that cannot pin an
+/// agent's callers, nothing holds an unlock.
 #[test]
 fn finish_writes_no_hint_when_nothing_here_can_hold_an_unlock() {
     // Arrange
-    let runtime = format!("/{}", "x".repeat(120));
-    let home = Home::with_vars(&[PASS], &[("XDG_RUNTIME_DIR", &runtime)]);
+    let home = Home::new(&[PASS]);
     home.config("secrets:\n  backend: vault\n");
     home.vault(&["P"]);
     let mut seams = home.seams();
     seams.holder = None;
+    seams.pins_callers = || false;
     // Act
     let (_, messages) = with_context_seams(&home, &global(), "secrets export", seams, |context| {
         let (store, _) = context.store().unwrap();

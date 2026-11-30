@@ -68,8 +68,8 @@ pub fn places(dirs: &Dirs, env: &Env, deps: CacheDeps) -> Places {
     )
 }
 
-/// `places` with the kernel keyring, and a holder that takes the agent's role, given. The kernel
-/// is asked once whether it can pin the agent's callers.
+/// `places` with the kernel keyring, a holder that takes the agent's role, and whether the kernel
+/// can pin the agent's callers ([`kernel_pins_callers`] outside tests) given.
 #[must_use]
 pub fn places_with(
     dirs: &Dirs,
@@ -77,8 +77,9 @@ pub fn places_with(
     deps: CacheDeps,
     keyring: Option<Arc<dyn KeyCache>>,
     holder: Option<Arc<dyn KeyCache>>,
+    pinned: bool,
 ) -> Places {
-    places_pinned(dirs, env, deps, keyring, holder, kernel_pins_callers())
+    places_pinned(dirs, env, deps, keyring, holder, pinned)
 }
 
 /// `places_with`, with the kernel's answer to whether it can pin callers given: tests choose it.

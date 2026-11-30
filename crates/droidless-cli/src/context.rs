@@ -87,6 +87,8 @@ pub(crate) struct Context<'a> {
     path: &'static str,
     opened: OnceCell<Opened>,
     vault: OnceCell<Arc<VaultStore>>,
+    /// The exit code of a command that runs another program and ends with its code.
+    pub(crate) exit: u8,
 }
 
 impl<'a> Context<'a> {
@@ -120,6 +122,7 @@ impl<'a> Context<'a> {
             path,
             opened: OnceCell::new(),
             vault: OnceCell::new(),
+            exit: 0,
         })
     }
 
@@ -260,13 +263,6 @@ impl<'a> Context<'a> {
     /// # Errors
     ///
     /// Fails in the `run` stage when the running program could not be found.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "only a command that starts an agent needs it; unlock and session do"
-        )
-    )]
     pub(crate) fn program(&self) -> Result<PathBuf> {
         self.seams.program.clone().map_err(|cause| {
             Error::new(Stage::Run, cause)

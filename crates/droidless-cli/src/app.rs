@@ -82,7 +82,9 @@ pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>)
     };
     let outcome = commands::run(&cli.command, &mut context);
     context.finish(&outcome);
-    finish(&mut context.ui, outcome)
+    let code = finish(&mut context.ui, outcome);
+    // A command that ran another program ends with that program's code.
+    if code == 0 { context.exit } else { code }
 }
 
 /// Exit 0, or print the error and exit with its code.

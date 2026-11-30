@@ -56,6 +56,8 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "secrets export" => vec!["NAME", "--out", "f"],
                 "secrets rm" => vec!["NAME"],
                 "secrets migrate" => vec!["--to", "vault"],
+                "session" => vec!["--", "true"],
+                "__agent" => vec!["--endpoint", "e", "--maximum", "1"],
                 _ => Vec::new(),
             });
             let cli = <Cli as clap::Parser>::try_parse_from(args).unwrap();

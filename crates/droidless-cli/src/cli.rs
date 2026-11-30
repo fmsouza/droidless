@@ -70,15 +70,43 @@ pub(crate) struct DryRun {
 
 /// `droidless unlock`.
 #[derive(Debug, clap::Args)]
-pub(crate) struct UnlockArgs {}
+pub(crate) struct UnlockArgs {
+    /// How long the unlock lasts, such as 90s, 30m, 8h or 2d; by default the config's
+    #[arg(long = "for", value_name = "DURATION")]
+    pub(crate) duration: Option<String>,
+    /// How long it may go unused before it ends; by default the config's
+    #[arg(long, value_name = "DURATION")]
+    pub(crate) idle: Option<String>,
+}
 
 /// `droidless session`.
 #[derive(Debug, clap::Args)]
-pub(crate) struct SessionArgs {}
+pub(crate) struct SessionArgs {
+    /// The command to run, after `--`
+    #[arg(last = true, required = true, value_name = "COMMAND")]
+    pub(crate) command: Vec<String>,
+}
 
-/// `droidless __agent`.
+/// `droidless __agent`: everything the agent needs comes as arguments, since it starts with an
+/// empty environment.
 #[derive(Debug, clap::Args)]
-pub(crate) struct AgentArgs {}
+pub(crate) struct AgentArgs {
+    /// Where the agent listens
+    #[arg(long)]
+    pub(crate) endpoint: PathBuf,
+    /// The longest an unlock may last, in seconds
+    #[arg(long)]
+    pub(crate) maximum: u64,
+    /// Do not end an unlock when the machine sleeps
+    #[arg(long)]
+    pub(crate) no_sleep_lock: bool,
+    /// Do not end an unlock when the screen locks
+    #[arg(long)]
+    pub(crate) no_screen_lock: bool,
+    /// The agent of one session: it ends when its first connection closes
+    #[arg(long)]
+    pub(crate) lease: bool,
+}
 
 /// `droidless secrets import`.
 #[derive(Debug, clap::Args)]

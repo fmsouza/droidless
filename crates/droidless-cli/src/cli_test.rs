@@ -35,3 +35,40 @@ fn no_option_is_named_like_a_secret_when_the_whole_command_tree_is_walked() {
         "secrets never come from argv: {offenders:?}"
     );
 }
+
+#[test]
+fn agent_arguments_are_read_when_the_spawn_command_line_is_parsed() {
+    // Arrange
+    let line = [
+        "droidless",
+        "__agent",
+        "--endpoint",
+        "/run/a.sock",
+        "--maximum",
+        "604800",
+        "--no-sleep-lock",
+        "--lease",
+    ];
+    // Act
+    let cli = <Cli as clap::Parser>::try_parse_from(line).unwrap();
+    // Assert
+    let Commands::Agent(args) = cli.command else {
+        panic!("not the agent command");
+    };
+    assert_eq!(args.endpoint, PathBuf::from("/run/a.sock"));
+    assert_eq!(args.maximum, 604_800);
+    assert!(args.no_sleep_lock && args.lease && !args.no_screen_lock);
+}
+
+#[test]
+fn session_command_is_everything_after_the_separator_when_it_has_options_of_its_own() {
+    // Arrange
+    let line = ["droidless", "session", "--", "sh", "-c", "true"];
+    // Act
+    let cli = <Cli as clap::Parser>::try_parse_from(line).unwrap();
+    // Assert
+    let Commands::Session(args) = cli.command else {
+        panic!("not the session command");
+    };
+    assert_eq!(args.command, ["sh", "-c", "true"]);
+}

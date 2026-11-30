@@ -1,17 +1,22 @@
-//! The command handlers. Each is stubbed until its task lands.
+//! The command handlers.
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::Result;
 
-use crate::cli::{AgentArgs, Commands, SecretsCommand};
+use crate::cli::{Commands, SecretsCommand};
 use crate::context::Context;
 
+mod agent;
 mod secrets;
+mod session;
+mod unlock;
+
+pub(crate) use agent::agent;
 
 /// Run a parsed command.
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage while the command is not implemented.
+/// Fails as the command does.
 pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
     match command {
         Commands::Store(store) => match &store.command {
@@ -24,22 +29,9 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             SecretsCommand::Rm(args) => secrets::rm(context, args),
             SecretsCommand::Migrate(args) => secrets::migrate(context, args),
         },
-        Commands::Unlock(_) | Commands::Lock | Commands::Session(_) => Err(not_implemented()),
+        Commands::Unlock(args) => unlock::unlock(context, args),
+        Commands::Lock => unlock::lock(context),
+        Commands::Session(args) => session::session(context, args),
         Commands::Agent(args) => agent(args),
     }
-}
-
-/// The hidden agent command. It runs with an empty environment and takes everything it needs as
-/// arguments, so it is dispatched before any context is built.
-///
-/// # Errors
-///
-/// Fails in the `usage` stage while the command is not implemented.
-pub(crate) fn agent(_args: &AgentArgs) -> Result<()> {
-    Err(not_implemented())
-}
-
-pub(super) fn not_implemented() -> Error {
-    Error::new(Stage::Usage, "not implemented yet")
-        .with_fix("use a droidless release that has this command")
 }

@@ -1,17 +1,6 @@
 use droidless_core::{Env, Messages};
-use tempfile::TempDir;
 
 use super::*;
-
-/// The variables that name droidless's directories, all under `dir`.
-fn scratch(dir: &TempDir) -> Env {
-    let at = |name: &str| dir.path().join(name).display().to_string();
-    Env::from_pairs([
-        ("HOME", at("home")),
-        ("APPDATA", at("appdata")),
-        ("LOCALAPPDATA", at("local")),
-    ])
-}
 
 struct Closed;
 
@@ -73,19 +62,6 @@ fn exit_is_64_with_help_in_the_messages_when_there_are_no_arguments() {
 }
 
 #[test]
-fn exit_is_64_not_implemented_when_a_stubbed_command_is_given() {
-    // Arrange
-    let dir = TempDir::new().unwrap();
-    let mut out = Vec::new();
-    // Act
-    let (code, messages) = run_args(&["lock"], &scratch(&dir), &mut out);
-    // Assert
-    assert_eq!(code, 64);
-    assert!(messages.starts_with("[usage] not implemented yet — "));
-    assert!(out.is_empty());
-}
-
-#[test]
 fn exit_is_64_with_the_secrets_help_in_the_messages_when_secrets_has_no_subcommand() {
     // Arrange
     let mut out = Vec::new();
@@ -96,16 +72,4 @@ fn exit_is_64_with_the_secrets_help_in_the_messages_when_secrets_has_no_subcomma
     assert!(messages.contains("Usage: droidless secrets"));
     assert!(!messages.starts_with("[usage] "));
     assert!(out.is_empty());
-}
-
-#[test]
-fn agent_is_dispatched_before_the_context_when_the_environment_has_no_home() {
-    // Arrange
-    let mut out = Vec::new();
-    // Act
-    let (code, messages) = run_args(&["__agent"], &Env::default(), &mut out);
-    // Assert
-    assert!(!messages.contains("HOME is not set"), "{messages}");
-    assert_eq!(code, 64);
-    assert!(messages.starts_with("[usage] not implemented yet — "));
 }

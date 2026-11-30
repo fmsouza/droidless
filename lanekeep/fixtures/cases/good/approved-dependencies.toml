@@ -1,0 +1,10 @@
+[package]
+name = "x"
+
+[dependencies]
+droidless-core = { path = "../droidless-core" }
+clap = { workspace = true }
+
+[dev-dependencies]
+droidless-testkit = { workspace = true }
+assert_cmd = { workspace = true }

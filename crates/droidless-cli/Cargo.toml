@@ -1,0 +1,25 @@
+[package]
+name = "droidless-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The droidless command line."
+
+[[bin]]
+name = "droidless"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+droidless-core = { workspace = true }
+clap = { workspace = true }
+
+[dev-dependencies]
+assert_cmd = { workspace = true }

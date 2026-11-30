@@ -1,0 +1,56 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/fmsouza/droidless"
+authors = ["Fred Souza <1396615+fmsouza@users.noreply.github.com>"]
+keywords = ["android", "google-play", "cli", "release", "ci"]
+categories = ["command-line-utilities", "development-tools"]
+
+# Every external crate is declared here, once, and must be on the reviewed list in
+# lanekeep/rules/approved-dependencies.rule.ts.
+[workspace.dependencies]
+# The library every front end builds on.
+droidless-core = { version = "0.0.0", path = "crates/droidless-core" }
+# Command-line parsing for the droidless binary.
+clap = { version = "4", features = ["derive"] }
+# Typed (de)serialisation of config and API payloads.
+serde = { version = "1", features = ["derive"] }
+# JSON reading and writing, including the --json output.
+serde_json = "1"
+# Wipes secrets from memory when they are dropped.
+zeroize = "1"
+# Runs the built binary in integration tests.
+assert_cmd = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+mem_forget = "deny"
+exit = "deny"
+
+[profile.release]
+# Overflow is a bug; a loud abort beats a silent wrap.
+overflow-checks = true
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

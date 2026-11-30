@@ -1,0 +1,9 @@
+# Text files are stored and checked out with LF on every platform; these never are text.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.aab binary
+*.apk binary
+*.jks binary
+*.keystore binary

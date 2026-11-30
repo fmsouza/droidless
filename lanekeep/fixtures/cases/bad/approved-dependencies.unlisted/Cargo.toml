@@ -1,0 +1,6 @@
+[workspace]
+members = []
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+left-pad = "1"

@@ -1,0 +1,5 @@
+[package]
+name = "x"
+
+[dependencies]
+clap = "4"

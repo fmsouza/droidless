@@ -1,5 +1,6 @@
 //! The droidless library: the logic behind every command.
 
+mod config;
 mod dirs;
 mod env;
 mod error;
@@ -13,6 +14,7 @@ mod secret;
 mod text;
 mod time;
 
+pub use config::{Backend, StoreConfig, UnlockConfig, UserConfig};
 pub use dirs::Dirs;
 pub use env::Env;
 pub use error::{Error, Result, Stage};

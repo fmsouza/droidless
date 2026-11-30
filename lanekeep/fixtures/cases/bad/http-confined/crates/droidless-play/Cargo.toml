@@ -2,9 +2,5 @@
 name = "droidless-play"
 version = "0.0.0"
 
-# cargo-machete would find no source here; the manifest is only a lanekeep fixture.
-[package.metadata.cargo-machete]
-ignored = ["ureq"]
-
 [dependencies]
 ureq = { workspace = true }

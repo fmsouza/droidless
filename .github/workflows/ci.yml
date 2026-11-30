@@ -140,7 +140,7 @@ jobs:
           tool: typos-cli@1.52.2,cargo-deny@0.22.2,cargo-machete@0.9.2
       - run: typos
       - run: cargo deny check
-      - run: cargo machete
+      - run: cargo machete crates
       # The binary must not link D-Bus or an async runtime: they would pull a system library or a
       # runtime into a build that is meant to stand alone.
       # Two steps: a failing `cargo tree` must fail the job, and a `!` pipeline would hide that.

@@ -40,7 +40,7 @@ deny:
 
 # Dependencies a crate declares but never uses.
 machete:
-    cargo machete
+    cargo machete crates
 
 # Every relative link resolves, and docs/README.md reaches every page, at any depth under docs/.
 docs:

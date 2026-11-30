@@ -6,7 +6,7 @@ const HTTP_CRATES = new Set(['ureq', 'rustls', 'rustls-pki-types', 'webpki-roots
 
 /** Tables that declare dependencies, including [target.'cfg(..)'.*] forms. */
 const DEP_TABLE_RE = /^\[\s*(?:target\.[^\]]+\.)?(?:dev-|build-)?dependencies(?:\.([^\]\s]+))?\s*\]/;
-const NAME_RE = /^"?([A-Za-z0-9_-]+)"?\s*=/;
+const NAME_RE = /^"?([A-Za-z0-9_-]+)"?\s*(?:\.|=)/;
 const PACKAGE_RE = /\bpackage\s*=\s*"([^"]+)"/;
 
 export default defineRule({

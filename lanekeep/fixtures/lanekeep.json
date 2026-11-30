@@ -25,6 +25,11 @@
           { "path": "std::fs::*", "from": ["!**/restricted-imports.allowed/**"], "reason": "files go through droidless_core::fs" },
           { "path": "ureq", "reason": "HTTP goes through droidless-http's Transport" },
           { "path": "ureq::*", "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "rustls", "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "rustls::*", "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::TcpStream", "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::TcpListener", "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::UdpSocket", "reason": "HTTP goes through droidless-http's Transport" },
           { "path": "std::process", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::io", "renamed": true, "reason": "a renamed module hides its restricted calls" }
         ]
@@ -65,6 +70,9 @@
           { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
           { "call": "*env::current_dir", "reason": "the environment is read in one place" },
           { "call": "*env::set_current_dir", "reason": "the environment is read in one place" },
+          { "call": "ureq::*", "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpStream::connect*", "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpListener::bind*", "reason": "HTTP goes through droidless-http's Transport" },
           { "call": "std::fs::*", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "files go through droidless_core::fs" },
           { "call": "*io::stdout", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },

@@ -1,0 +1,12 @@
+//! How droidless gets a Google access token: the service-account key, its signed assertion and a
+//! token cache.
+
+mod jwt;
+mod service_account;
+mod token;
+
+pub use jwt::{Rng, RngFailed, assertion};
+pub use service_account::{ServiceAccountKey, ServiceAccountSource};
+pub use token::{
+    AccessToken, CREDENTIAL_MAX, Cached, Identity, TOKEN_URL, TokenSource, oauth_refusal,
+};

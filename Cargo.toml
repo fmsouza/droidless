@@ -70,6 +70,8 @@ droidless-vault = { version = "0.0.0", path = "crates/droidless-vault" }
 droidless-agent = { version = "0.0.0", path = "crates/droidless-agent" }
 # Requests, responses, the hosts droidless may reach and the transport trait.
 droidless-http = { version = "0.0.0", path = "crates/droidless-http" }
+# A service-account key to an access token, and the cache of tokens.
+droidless-google-auth = { version = "0.0.0", path = "crates/droidless-google-auth" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

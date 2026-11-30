@@ -109,3 +109,9 @@ Task 12: fix round 1 re-review: all seven fixed, no new Critical/Important.
 Task 12: minor (deferred): Minors 4 and 9 of the review; from the re-review: an empty-token test asserts `sent() <= 1`; the impersonation origin string is untested; `impersonate` names the file origin in GitHub mode; the URL fix wording for the runner variable.
 Task 12: complete (commits 1501061..042186b, review clean after 1 round)
 Task 13: dispatched (BASE 042186b, sonnet).
+Task 13: implementer DONE_WITH_CONCERNS (4b1c2b5). Reviewer dispatched (sonnet).
+Task 13: review round 0: spec ✅, quality approved, 0 Critical/Important, 8 Minor.
+Task 13: minor (deferred): a 5xx refresh says "log in again"; no test of the service_account/external_account dispatch; empty credential strings accepted.
+Carry-over to Task 14: when a credential file's parse fails, the error must name the file's path (Task 13's service_account/external_account files and Task 11/12 parsers do not).
+Task 13: complete (commits 3f15999..4b1c2b5, review clean)
+Task 14: dispatched (BASE 4b1c2b5, opus: multi-crate integration).

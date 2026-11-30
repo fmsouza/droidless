@@ -9,6 +9,7 @@ mod credential_manager;
 // The Secret Service's transport. Its wire format is tested on every unix system.
 #[cfg(any(target_os = "linux", all(unix, test)))]
 mod dbus;
+mod helper;
 #[cfg(target_os = "macos")]
 mod keychain;
 #[cfg(any(test, feature = "contract"))]
@@ -21,6 +22,7 @@ mod store;
 
 #[cfg(windows)]
 pub use credential_manager::CredentialManagerStore;
+pub use helper::HelperStore;
 #[cfg(target_os = "macos")]
 pub use keychain::KeychainStore;
 #[cfg(any(test, feature = "contract"))]

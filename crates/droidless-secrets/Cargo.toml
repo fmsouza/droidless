@@ -21,16 +21,18 @@ contract = []
 droidless-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The credential helper's wire format, and the Credential Manager's chunks.
+base64.workspace = true
+# Wipes the buffers a helper's request is built in.
+zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 droidless-sys.workspace = true
-base64.workspace = true
 sha2.workspace = true
 
-# The D-Bus client for the Secret Service: the user ID it authenticates with, and wiped buffers.
+# The D-Bus client for the Secret Service: the user ID it authenticates with.
 [target.'cfg(target_os = "linux")'.dependencies]
 droidless-sys.workspace = true
-zeroize.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
@@ -38,9 +40,7 @@ security-framework.workspace = true
 
 [dev-dependencies]
 # The chunking scheme is tested on every system, with a fake Credential Manager.
-base64.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 # The D-Bus client is tested on every unix system.
 droidless-sys.workspace = true
-zeroize.workspace = true

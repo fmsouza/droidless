@@ -158,8 +158,8 @@ impl<'a> Context<'a> {
     ///
     /// # Errors
     ///
-    /// Fails in the `config` stage when the state file or the vault cannot be read, or the store
-    /// chosen cannot be opened.
+    /// Fails in the `config` stage when the store is closed by `DROIDLESS_NO_SECRET_STORE=1`, the
+    /// state file or the vault cannot be read, or the store chosen cannot be opened.
     pub(crate) fn store(&self) -> Result<(Arc<dyn SecretStore>, &Choice)> {
         let opened = match self.opened.get() {
             Some(opened) => opened,
@@ -201,9 +201,10 @@ impl<'a> Context<'a> {
     ///
     /// # Errors
     ///
-    /// Fails in the `config` stage when the store does not exist on this system or its helper
-    /// cannot be found.
+    /// Fails in the `config` stage when the store is closed by `DROIDLESS_NO_SECRET_STORE=1`,
+    /// does not exist on this system or its helper cannot be found.
     pub(crate) fn open(&self, adapter: Adapter) -> Result<Arc<dyn SecretStore>> {
+        self.check_open()?;
         match adapter {
             Adapter::Vault => Ok(self.vault_store()),
             Adapter::Helper => {
@@ -298,6 +299,8 @@ impl<'a> Context<'a> {
     }
 
     fn choose_store(&self) -> Result<Opened> {
+        // Before anything is read or probed: a closed store is not looked at.
+        self.check_open()?;
         let held = remembered(&self.dirs)?;
         // `choose` reads the vault only when neither the config nor the state file decides.
         let vault_has_entries = self.config.store.backend == Backend::Auto
@@ -337,6 +340,19 @@ impl<'a> Context<'a> {
             store
         };
         Ok(Opened { store, choice })
+    }
+
+    /// Refuses every store under `DROIDLESS_NO_SECRET_STORE=1`, which droidless gives the tools it
+    /// starts: a droidless they run finds no store. A guard against accident, not a boundary.
+    fn check_open(&self) -> Result<()> {
+        if self.env.no_secret_store() {
+            return Err(Error::new(
+                Stage::Config,
+                "the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1)",
+            )
+            .with_fix("give the secret in its NAME or NAME_FILE variable"));
+        }
+        Ok(())
     }
 
     /// Whether the system's store answers, by its probe: it asks nothing and reads no entry.

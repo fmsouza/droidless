@@ -321,7 +321,7 @@ fn unlock_says_the_system_unlocks_when_the_store_is_the_keychain() {
 }
 
 #[test]
-fn unlock_is_exit_10_before_asking_when_nothing_can_hold_the_unlock() {
+fn unlock_is_exit_10_before_asking_when_the_secret_store_is_closed() {
     // Arrange
     let home = vault_home().with_env("DROIDLESS_NO_SECRET_STORE", "1");
     // Act
@@ -330,7 +330,35 @@ fn unlock_is_exit_10_before_asking_when_nothing_can_hold_the_unlock() {
     assert_eq!(ran.code, 10, "{}", ran.messages);
     assert!(
         ran.messages
-            .starts_with("[config] nothing can hold the unlock here (build tools hold nothing)"),
+            .starts_with("[config] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1)"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.asker.asked().is_empty());
+}
+
+/// A runtime directory whose agent socket path is too long to bind.
+#[cfg(target_os = "macos")]
+fn too_long_a_runtime_dir() -> String {
+    format!("/{}", "x".repeat(120))
+}
+
+/// macOS has no kernel keyring: once the agent's socket cannot be placed, nothing holds an unlock.
+#[cfg(target_os = "macos")]
+#[test]
+fn unlock_is_exit_10_before_asking_when_nothing_can_hold_the_unlock() {
+    // Arrange
+    let home = vault_home()
+        .without_holder()
+        .with_env("XDG_RUNTIME_DIR", &too_long_a_runtime_dir());
+    // Act
+    let ran = home.run(&["unlock"], true);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.starts_with(
+            "[config] nothing can hold the unlock here (the agent's socket path is too long"
+        ),
         "{}",
         ran.messages
     );

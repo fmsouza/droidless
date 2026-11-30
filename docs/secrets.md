@@ -4,9 +4,10 @@ droidless keeps your secrets (a service account key, an upload key, the Google s
 system's own secret store, or, where there is none, in an encrypted file. It never keeps them in
 the repository or in a plain file of its own.
 
-From the credentials milestone (plan 2b), CI will not need the store: a secret will be found in an
-environment variable first, and a job that sets `DROIDLESS_NO_SECRET_STORE=1` will never open the
-store ([how a secret is found](#how-a-secret-is-found)). No command does this yet.
+A job that sets `DROIDLESS_NO_SECRET_STORE=1` never opens the store: a command that would open it
+fails instead. From the credentials milestone (plan 2b), CI will not need the store: a secret will
+be found in an environment variable first ([how a secret is found](#how-a-secret-is-found)). No
+command does this yet.
 
 ```sh
 droidless secrets status                          # which store holds the secrets, and why
@@ -95,7 +96,7 @@ other time is RFC 3339.
 | Code | When |
 |---|---|
 | 0 | Done. |
-| 10 | `config`: the store does not answer or refuses, the passphrase is wrong, there is no vault, a file cannot be read or written, a helper fails, `config.yml` is not valid. |
+| 10 | `config`: the store does not answer or refuses, `DROIDLESS_NO_SECRET_STORE=1` closes it, the passphrase is wrong, there is no vault, a file cannot be read or written, a helper fails, `config.yml` is not valid. |
 | 23 | `input`: a question or a passphrase would be needed under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes` for a yes-or-no question; a passphrase cannot be assumed. |
 | 64 | `usage`: a bad name, kind, date, duration or adapter, or an option droidless does not know. |
 | 2 | `run`: `session` could not start its command, or the program could not be found. |

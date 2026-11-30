@@ -79,6 +79,18 @@ impl Home {
         }
     }
 
+    /// The same home, with `name` set to `value` in the environment.
+    fn with_env(mut self, name: &str, value: &str) -> Self {
+        let mut pairs: Vec<(String, String)> = self
+            .env
+            .pairs()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        pairs.push((name.to_owned(), value.to_owned()));
+        self.env = Env::from_pairs(pairs);
+        self
+    }
+
     /// A file under the scratch home, written with `content`.
     fn file(&self, name: &str, content: &str) -> PathBuf {
         let path = self.dir.path().join(name);
@@ -1455,4 +1467,35 @@ fn migrate_names_a_fix_that_keeps_the_originals_when_a_copy_fails() {
     let name = EntryName::parse("C").unwrap();
     let (_, value) = home.system.get(&name).unwrap().unwrap();
     assert_eq!(value.expose(), b"s3cret");
+}
+
+#[test]
+fn export_writes_nothing_when_the_secret_store_is_closed() {
+    // Arrange
+    let home = Home::new(&[]).with_env("DROIDLESS_NO_SECRET_STORE", "1");
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["DROIDLESS_SERVICE_ACCOUNT"]);
+    let out = home.dir.path().join("copy.json");
+    // Act
+    let ran = home.run(
+        &[
+            "secrets",
+            "export",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--out",
+            &display(&out),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        "[config] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — give the secret \
+         in its NAME or NAME_FILE variable\n"
+    );
+    assert!(!out.exists());
 }

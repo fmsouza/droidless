@@ -205,21 +205,24 @@ fn with_context<T>(
     path: &'static str,
     act: impl FnOnce(&mut Context<'_>) -> T,
 ) -> (T, String) {
+    with_context_seams(home, global, path, home.seams(), act)
+}
+
+/// `with_context`, with the seams given.
+fn with_context_seams<T>(
+    home: &Home,
+    global: &GlobalArgs,
+    path: &'static str,
+    seams: Seams,
+    act: impl FnOnce(&mut Context<'_>) -> T,
+) -> (T, String) {
     let settings = Settings::from(global, &home.env, true, prompts_at(path)).unwrap();
     let (messages, captured) = Messages::capture();
     let mut out = Vec::new();
     let mut input = Cursor::new(b"y\n".to_vec());
     let ui = Ui::new(&mut out, messages, settings.mode);
-    let mut context = Context::new(
-        &home.env,
-        global,
-        settings,
-        home.seams(),
-        ui,
-        &mut input,
-        path,
-    )
-    .unwrap();
+    let mut context =
+        Context::new(&home.env, global, settings, seams, ui, &mut input, path).unwrap();
     let result = act(&mut context);
     (result, captured.text())
 }
@@ -489,14 +492,24 @@ fn finish_writes_no_hint_when_the_command_is_unlock_or_session() {
     assert_eq!(session, "");
 }
 
+/// macOS has no kernel keyring: with no holder and an agent socket that cannot be placed, nothing
+/// holds an unlock.
+#[cfg(target_os = "macos")]
 #[test]
 fn finish_writes_no_hint_when_nothing_here_can_hold_an_unlock() {
     // Arrange
-    let home = Home::with_vars(&[PASS], &[("DROIDLESS_NO_SECRET_STORE", "1")]);
+    let runtime = format!("/{}", "x".repeat(120));
+    let home = Home::with_vars(&[PASS], &[("XDG_RUNTIME_DIR", &runtime)]);
     home.config("secrets:\n  backend: vault\n");
     home.vault(&["P"]);
+    let mut seams = home.seams();
+    seams.holder = None;
     // Act
-    let messages = finish_after_asking(&home, "secrets export", &Ok(()));
+    let (_, messages) = with_context_seams(&home, &global(), "secrets export", seams, |context| {
+        let (store, _) = context.store().unwrap();
+        store.get(&EntryName::parse("P").unwrap()).unwrap();
+        context.finish(&Ok(()));
+    });
     // Assert
     assert_eq!(home.asker.asked().len(), 1);
     assert_eq!(messages, "");
@@ -678,4 +691,45 @@ fn run_ends_at_the_timeout_when_a_tool_leaves_a_grandchild() {
         !left
     });
     assert!(gone, "the group {group} still has a process");
+}
+
+const CLOSED: &str = "[config] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — give \
+                      the secret in its NAME or NAME_FILE variable";
+
+#[test]
+fn store_is_a_config_error_naming_the_variable_when_the_secret_store_is_closed() {
+    // Arrange
+    let home = Home::with_vars(&[], &[("DROIDLESS_NO_SECRET_STORE", "1")]);
+    home.system.put(&entry("P"), &value()).unwrap();
+    // Act
+    let (store, _) = with_context(&home, &global(), "secrets export", |context| {
+        context.store().map(drop)
+    });
+    // Assert
+    let error = store.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(error.to_string(), CLOSED);
+}
+
+#[test]
+fn open_is_a_config_error_for_every_adapter_when_the_secret_store_is_closed() {
+    // Arrange
+    let home = Home::with_vars(&[], &[("DROIDLESS_NO_SECRET_STORE", "1")]);
+    home.config("secrets:\n  helper: pass\n");
+    let adapters = [
+        Adapter::Vault,
+        Adapter::Helper,
+        system_adapter(home.env.os()),
+    ];
+    // Act
+    let (opened, _) = with_context(&home, &global(), "secrets rm", |context| {
+        adapters
+            .iter()
+            .map(|adapter| context.open(*adapter).map(drop))
+            .collect::<Vec<_>>()
+    });
+    // Assert
+    for result in opened {
+        assert_eq!(result.unwrap_err().to_string(), CLOSED);
+    }
 }

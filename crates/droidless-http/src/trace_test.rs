@@ -260,3 +260,54 @@ fn the_secret_words_match_when_the_secret_fields_rule_is_read() {
     // Assert
     assert_eq!(ours, from_rule);
 }
+
+#[test]
+fn a_header_value_is_redacted_unless_it_is_allowed_when_headers_are_traced() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then(Response {
+        status: 200,
+        headers: vec![
+            (
+                "Location".to_string(),
+                "https://up.googleapis.com/u?token=L0CATION".to_string(),
+            ),
+            ("Retry-After".to_string(), "7".to_string()),
+        ],
+        body: Vec::new(),
+    });
+    let request = Request::new(Method::Get, url("https://iam.googleapis.com/v1/x"))
+        .header("Proxy-Authorization", "Basic PR0XY")
+        .header("User-Agent", "droidless");
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    for secret in ["L0CATION", "PR0XY"] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    assert!(text.contains("Location: <redacted>"), "{text}");
+    assert!(text.contains("Proxy-Authorization: <redacted>"), "{text}");
+    assert!(text.contains("Retry-After: 7"), "{text}");
+    assert!(text.contains("User-Agent: droidless"), "{text}");
+}
+
+#[test]
+fn a_path_token_is_redacted_when_the_url_names_a_purchase_token() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then_json(200, serde_json::json!({}));
+    let request = Request::new(
+        Method::Get,
+        url("https://androidpublisher.googleapis.com/p/purchases/products/app/tokens/PT0KEN?a=1"),
+    );
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    assert!(!text.contains("PT0KEN"), "{text}");
+    assert!(
+        text.contains("/purchases/products/app/tokens/<redacted>?a=1"),
+        "{text}"
+    );
+}

@@ -31,6 +31,17 @@ const SECRET_WORDS: [&str; 15] = [
 ];
 /// Names that end in a secret word but are public: Google's paging tokens.
 const PUBLIC_NAMES: [&str; 2] = ["pagetoken", "nextpagetoken"];
+/// The only headers whose values are traced; every other value is `<redacted>`.
+const SHOWN_HEADERS: [&str; 8] = [
+    "content-type",
+    "content-length",
+    "content-encoding",
+    "retry-after",
+    "date",
+    "x-goog-upload-status",
+    "user-agent",
+    "accept",
+];
 const REDACTED: &str = "<redacted>";
 /// A body longer than this is traced as its length.
 const MAX_SHOWN: usize = 16 * 1024;
@@ -190,17 +201,33 @@ fn is_secret_name(name: &str) -> bool {
 }
 
 fn shown_header(name: &str, value: &str) -> String {
-    let lower = name.to_ascii_lowercase();
-    if matches!(lower.as_str(), "authorization" | "cookie" | "set-cookie") || is_secret_name(name) {
-        REDACTED.to_string()
-    } else {
+    if SHOWN_HEADERS
+        .iter()
+        .any(|shown| shown.eq_ignore_ascii_case(name))
+    {
         value.to_string()
+    } else {
+        REDACTED.to_string()
     }
+}
+
+/// The path with the segment after a segment named `tokens` replaced.
+fn shown_path(path: &str) -> String {
+    let mut after_tokens = false;
+    let segments: Vec<&str> = path
+        .split('/')
+        .map(|segment| {
+            let hide = after_tokens && !segment.is_empty();
+            after_tokens = segment.eq_ignore_ascii_case("tokens");
+            if hide { REDACTED } else { segment }
+        })
+        .collect();
+    segments.join("/")
 }
 
 /// The URL with the value of every secret query parameter, and of `key`, replaced.
 fn shown_url(url: &Url) -> String {
-    let mut text = format!("https://{}{}", url.host(), url.path());
+    let mut text = format!("https://{}{}", url.host(), shown_path(url.path()));
     if let Some(query) = url.query() {
         let parts: Vec<String> = query
             .split('&')

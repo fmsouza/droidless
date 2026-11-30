@@ -82,7 +82,9 @@ pub fn write_frame(out: &mut dyn Write, frame: &Frame) -> Result<()> {
         .write_all(&header)
         .and_then(|()| out.write_all(body))
         .and_then(|()| out.flush());
-    sent.map_err(|e| Error::new(Stage::Run, format!("cannot send to the agent: {e}")).with_fix(FIX))
+    sent.map_err(|e| {
+        Error::new(Stage::Config, format!("cannot send to the agent: {e}")).with_fix(FIX)
+    })
 }
 
 /// Reads one frame. A body over `limit` is refused before any of it is read or allocated.
@@ -118,7 +120,7 @@ pub fn read_frame(input: &mut dyn Read, limit: usize) -> Result<Frame> {
 fn read_all(input: &mut dyn Read, buf: &mut [u8]) -> Result<()> {
     input.read_exact(buf).map_err(|e| match e.kind() {
         io::ErrorKind::UnexpectedEof => malformed(),
-        _ => Error::new(Stage::Run, format!("cannot read from the agent: {e}")).with_fix(FIX),
+        _ => Error::new(Stage::Config, format!("cannot read from the agent: {e}")).with_fix(FIX),
     })
 }
 

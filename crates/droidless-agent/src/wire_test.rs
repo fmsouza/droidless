@@ -89,6 +89,47 @@ fn read_frame_is_a_config_error_when_the_bytes_are_not_a_frame() {
     }
 }
 
+/// A connection that fails every read and write, as one the agent has dropped.
+struct Broken;
+
+impl std::io::Read for Broken {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::ConnectionReset.into())
+    }
+}
+
+impl std::io::Write for Broken {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn frames_are_config_errors_when_the_connection_fails() {
+    // Arrange
+    let sent = frame(Code::Status, b"");
+    // Act
+    let write = write_frame(&mut Broken, &sent).unwrap_err();
+    let read = read_frame(&mut Broken, 1024).unwrap_err();
+    // Assert
+    assert_eq!(write.stage(), Stage::Config);
+    assert_eq!(write.exit_code(), 10);
+    assert!(
+        write.cause().starts_with("cannot send to the agent"),
+        "{write}"
+    );
+    assert_eq!(read.stage(), Stage::Config);
+    assert_eq!(read.exit_code(), 10);
+    assert!(
+        read.cause().starts_with("cannot read from the agent"),
+        "{read}"
+    );
+}
+
 #[test]
 fn read_frame_names_the_version_when_the_peer_is_newer() {
     // Arrange

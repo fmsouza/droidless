@@ -1,8 +1,8 @@
 //! The agent's server: it takes connections, ticks, and answers each request through
 //! `authorize`. It writes no log.
 
-use std::io::{self, Read};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::thread::{self, Scope};
 use std::time::{Duration, SystemTime};
@@ -18,13 +18,16 @@ use crate::wire::{
     encode_key, encode_refusal, read_frame, write_frame,
 };
 
-/// How long a connection has to send its `Hello`, and how large that may be.
-const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+/// How large a `Hello` may be.
 const HELLO_LIMIT: usize = 4 * 1024;
 /// The largest request: a `Put` of the largest key the state takes (128 KiB) and its fields.
 const REQUEST_LIMIT: usize = 256 * 1024;
 /// How long the accept loop waits after a failed `accept` before it tries again.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
+/// Most connections served at once; one more is closed as soon as it is taken.
+const MAX_CONNECTIONS: usize = 32;
+/// The longest a thread waits before it looks at the stop flag again.
+const STEP: Duration = Duration::from_millis(100);
 
 /// Runs the agent at `endpoint` until nothing is left to hold: the body of the hidden `__agent`
 /// command. The process is hardened first (no core dumps, not dumpable, no debugger) and leaves
@@ -46,7 +49,7 @@ pub fn serve(
         clock,
         sleeper,
         tick,
-        HELLO_TIMEOUT,
+        Timeouts::IN_USE,
         droidless_sys::user_id(),
     )
 }
@@ -58,24 +61,15 @@ pub(crate) fn serve_with(
     clock: &dyn Clock,
     sleeper: &dyn Sleeper,
     tick: Duration,
-    hello_timeout: Duration,
+    timeouts: Timeouts,
     user_id: u32,
 ) -> Result<()> {
     endpoint.check(user_id)?;
     check_pinning()?;
     let listener = UnixSocketListener::bind(&endpoint.path, user_id)?;
-    let agent = Agent {
-        state: Mutex::new(AgentState::new(settings, clock.now(), awake_time())),
-        stopped: AtomicBool::new(false),
-        lease_taken: AtomicBool::new(false),
-        lease: endpoint.lease,
-        listener: &listener,
-        clock,
-        hello_timeout,
-        poll: tick.max(Duration::from_millis(1)),
-    };
-    // Every thread is joined before this returns: at most one `tick` after the stop, which wipes
-    // the keys and removes the socket first.
+    let agent = Agent::new(settings, endpoint.lease, &listener, clock, tick, timeouts);
+    // Every thread is joined before this returns. The stop wipes the keys at once; each thread
+    // then notices it within `STEP`, or the write it is blocked in within `STEP`.
     thread::scope(|scope| {
         let served = thread::Builder::new()
             .spawn_scoped(scope, || agent.tick_until_stopped(sleeper, tick))
@@ -87,8 +81,7 @@ pub(crate) fn serve_with(
                 )
                 .with_fix("try again")
             });
-        agent.stopped.store(true, Ordering::SeqCst);
-        agent.lock_everything();
+        agent.stop();
         listener.remove();
         served
     })
@@ -156,29 +149,87 @@ fn outcome(
     }
 }
 
+/// How long a connection may take: to send its `Hello`, to send each request after it (a lease's
+/// own connection waits as long as it likes), and to take each answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Timeouts {
+    pub hello: Duration,
+    pub idle: Duration,
+    pub write: Duration,
+}
+
+impl Timeouts {
+    pub(crate) const IN_USE: Self = Self {
+        hello: Duration::from_secs(10),
+        idle: Duration::from_secs(10),
+        write: Duration::from_secs(5),
+    };
+}
+
 /// What every thread of a running agent shares.
 #[derive(Debug)]
 struct Agent<'a> {
     state: Mutex<AgentState>,
+    /// Set, under the state's lock, together with wiping every key.
     stopped: AtomicBool,
     /// Whether a lease connection was taken: only the first one counts.
     lease_taken: AtomicBool,
+    /// Connections being served now.
+    live: AtomicUsize,
     lease: bool,
     listener: &'a dyn Listener,
     clock: &'a dyn Clock,
-    hello_timeout: Duration,
-    /// How often a waiting read looks at the stop flag.
+    timeouts: Timeouts,
+    /// How often a waiting thread looks at the stop flag.
     poll: Duration,
 }
 
 impl<'a> Agent<'a> {
+    fn new(
+        settings: AgentSettings,
+        lease: bool,
+        listener: &'a dyn Listener,
+        clock: &'a dyn Clock,
+        tick: Duration,
+        timeouts: Timeouts,
+    ) -> Self {
+        Self {
+            state: Mutex::new(AgentState::new(settings, clock.now(), awake_time())),
+            stopped: AtomicBool::new(false),
+            lease_taken: AtomicBool::new(false),
+            live: AtomicUsize::new(0),
+            lease,
+            listener,
+            clock,
+            timeouts,
+            poll: tick.min(STEP).max(Duration::from_millis(1)),
+        }
+    }
+
     fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
     }
 
-    /// Sets the stop flag and wakes the accept loop, so `serve` returns.
+    /// Wipes every key and sets the stop flag, then wakes the accept loop so `serve` returns.
+    /// Never called with the state's lock held.
     fn stop(&self) {
-        if !self.stopped.swap(true, Ordering::SeqCst) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let first = self.stop_holding(&mut state);
+        drop(state);
+        self.wake_if(first);
+    }
+
+    /// The stop, by a thread that holds the state: whether it is the first.
+    fn stop_holding(&self, state: &mut AgentState) -> bool {
+        state.lock();
+        !self.stopped.swap(true, Ordering::SeqCst)
+    }
+
+    fn wake_if(&self, first: bool) {
+        if first {
             self.listener.wake();
         }
     }
@@ -190,42 +241,41 @@ impl<'a> Agent<'a> {
             Ok(state) => Some(state),
             Err(poisoned) => {
                 let mut state = poisoned.into_inner();
-                state.lock();
+                let first = self.stop_holding(&mut state);
                 drop(state);
-                self.stop();
+                self.wake_if(first);
                 None
             }
         }
     }
 
-    fn lock_everything(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.lock();
-    }
-
+    /// Ticks every `tick`, sleeping in short steps so a stop is seen soon.
     fn tick_until_stopped(&self, sleeper: &dyn Sleeper, tick: Duration) {
+        let mut slept = Duration::ZERO;
         loop {
-            sleeper.sleep(tick);
+            sleeper.sleep(self.poll);
             if self.is_stopped() {
                 return;
             }
+            slept = slept.saturating_add(self.poll);
+            if slept < tick {
+                continue;
+            }
+            slept = Duration::ZERO;
             let Some(mut state) = self.state() else {
                 return;
             };
-            let ticked = state.tick(self.clock.now(), awake_time(), screen_locked());
-            drop(state);
-            if ticked == Tick::Exit {
-                self.stop();
+            if state.tick(self.clock.now(), awake_time(), screen_locked()) == Tick::Exit {
+                let first = self.stop_holding(&mut state);
+                drop(state);
+                self.wake_if(first);
                 return;
             }
         }
     }
 
-    /// One thread per connection; a connection whose thread cannot start is closed. A failed
-    /// `accept` never ends the server.
+    /// One thread per connection, at most `MAX_CONNECTIONS`; a connection over that, or whose
+    /// thread cannot start, is closed. A failed `accept` never ends the server.
     fn accept_until_stopped<'scope>(
         &'scope self,
         scope: &'scope Scope<'scope, '_>,
@@ -240,19 +290,25 @@ impl<'a> Agent<'a> {
             }
             match accepted {
                 Ok(stream) => {
-                    let _ =
-                        thread::Builder::new().spawn_scoped(scope, move || self.converse(stream));
+                    if self.live.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                        continue;
+                    }
+                    self.live.fetch_add(1, Ordering::SeqCst);
+                    let slot = Slot(&self.live);
+                    let _ = thread::Builder::new().spawn_scoped(scope, move || {
+                        let _slot = slot;
+                        self.converse(stream);
+                    });
                 }
                 Err(_) => sleeper.sleep(ACCEPT_BACKOFF),
             }
         }
     }
 
-    /// A connection: `Hello` in time, then requests until it closes or the agent stops. Any
-    /// failure closes this connection only.
+    /// A connection: `Hello` in time, then requests, each in time unless this is the lease's own
+    /// connection, until it closes or the agent stops. Any failure closes this connection only.
     fn converse(&self, mut stream: Box<dyn Stream>) {
-        let deadline = self.clock.monotonic().saturating_add(self.hello_timeout);
-        let Some(hello) = self.read(&mut *stream, HELLO_LIMIT, Some(deadline)) else {
+        let Some(hello) = self.read(&mut *stream, HELLO_LIMIT, Some(self.timeouts.hello)) else {
             return;
         };
         if hello.code != Code::Hello {
@@ -264,27 +320,30 @@ impl<'a> Agent<'a> {
         if !caller.same_user {
             return;
         }
-        let _lease = (self.lease
+        let lease = (self.lease
             && hello.body.expose() == LEASE_HELLO
             && !self.lease_taken.swap(true, Ordering::SeqCst))
         .then(|| LeaseConnection(self));
+        let idle = if lease.is_some() {
+            None
+        } else {
+            Some(self.timeouts.idle)
+        };
         let welcome = Frame {
             code: Code::Welcome,
             body: Secret::new(Vec::new()),
         };
-        if write_frame(&mut *stream, &welcome).is_err() {
+        if !self.send(&mut *stream, &welcome) {
             return;
         }
-        while let Some(request) = self.read(&mut *stream, REQUEST_LIMIT, None) {
-            let Some((answer, stop)) = self.answer(caller, &request) else {
+        while let Some(request) = self.read(&mut *stream, REQUEST_LIMIT, idle) {
+            let Some(answer) = self.answer(caller, &request) else {
                 return;
             };
             let carries_key = request.code == Code::Get && answer.code == Code::Ok;
+            // The answer, a key among them, is a `Secret`: dropped and wiped when it is not sent.
             let sent = (!carries_key || stream.still_there().unwrap_or(false))
-                && write_frame(&mut *stream, &answer).is_ok();
-            if stop {
-                self.stop();
-            }
+                && self.send(&mut *stream, &answer);
             if !sent {
                 return;
             }
@@ -292,29 +351,61 @@ impl<'a> Agent<'a> {
     }
 
     /// The answer to `request`, after a tick at the same moment, so a request straight after a
-    /// sleep or a screen lock finds the keys already gone. Also whether the agent should stop
-    /// once it is sent: nothing is held, and the tick said so or the request was a `Lock`.
-    fn answer(&self, caller: Caller, request: &Frame) -> Option<(Frame, bool)> {
+    /// sleep or a screen lock finds the keys already gone. Once stopped, every request is refused.
+    /// The agent stops, before the answer is sent, when nothing is held and the tick said so or the
+    /// request was a `Lock`.
+    fn answer(&self, caller: Caller, request: &Frame) -> Option<Frame> {
         let mut state = self.state()?;
+        if self.is_stopped() {
+            return Some(Frame {
+                code: Code::Refused,
+                body: encode_refusal(None),
+            });
+        }
         let now = self.clock.now();
         let ticked = state.tick(now, awake_time(), screen_locked());
         let answer = authorize(&mut state, caller, request, now);
         let stop = state.held().is_empty() && (ticked == Tick::Exit || request.code == Code::Lock);
-        Some((answer, stop))
+        let first = stop && self.stop_holding(&mut state);
+        drop(state);
+        self.wake_if(first);
+        Some(answer)
     }
 
+    /// One frame, read within `within` when given.
     fn read(
         &self,
         stream: &mut dyn Stream,
         limit: usize,
-        deadline: Option<Duration>,
+        within: Option<Duration>,
     ) -> Option<Frame> {
+        let deadline = within.map(|within| self.clock.monotonic().saturating_add(within));
         let mut patient = Patient {
             stream,
             agent: self,
             deadline,
         };
         read_frame(&mut patient, limit).ok()
+    }
+
+    /// Writes `frame` within the write timeout; false when it could not.
+    fn send(&self, stream: &mut dyn Stream, frame: &Frame) -> bool {
+        let deadline = self.clock.monotonic().saturating_add(self.timeouts.write);
+        let mut patient = Patient {
+            stream,
+            agent: self,
+            deadline: Some(deadline),
+        };
+        write_frame(&mut patient, frame).is_ok()
+    }
+}
+
+/// A connection being served: counted while its thread runs, or until the thread fails to start.
+struct Slot<'s>(&'s AtomicUsize);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -327,40 +418,73 @@ impl Drop for LeaseConnection<'_, '_> {
     }
 }
 
-/// Reads that wait in short steps, so a waiting connection notices the agent stopping, and that
-/// give up at `deadline` (of `Clock::monotonic`), when there is one.
+/// Reads and writes that wait in short steps, and give up at `deadline` (of `Clock::monotonic`),
+/// when there is one. A read gives up once the agent has stopped; a write still sends what it can
+/// at once, so the answer to the request that stopped the agent goes out, but no longer waits.
 struct Patient<'s, 'a> {
     stream: &'s mut dyn Stream,
     agent: &'s Agent<'a>,
     deadline: Option<Duration>,
 }
 
+impl Patient<'_, '_> {
+    /// How long the next wait may be; `TimedOut` once the deadline has passed.
+    fn wait(&self) -> io::Result<Duration> {
+        let Some(deadline) = self.deadline else {
+            return Ok(self.agent.poll);
+        };
+        let left = deadline.saturating_sub(self.agent.clock.monotonic());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(left.min(self.agent.poll))
+    }
+
+    fn stopping(&self) -> io::Result<()> {
+        if self.agent.is_stopped() {
+            Err(io::Error::other("the agent is stopping"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Whether an I/O error only means the wait ran out, or was interrupted.
+fn waited(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+    )
+}
+
 impl Read for Patient<'_, '_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         loop {
-            if self.agent.is_stopped() {
-                return Err(io::Error::other("the agent is stopping"));
-            }
-            let mut wait = self.agent.poll;
-            if let Some(deadline) = self.deadline {
-                let left = deadline.saturating_sub(self.agent.clock.monotonic());
-                if left.is_zero() {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-                wait = wait.min(left);
-            }
+            self.stopping()?;
+            let wait = self.wait()?;
             self.stream.set_read_timeout(wait)?;
             match self.stream.read(buf) {
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock
-                            | io::ErrorKind::TimedOut
-                            | io::ErrorKind::Interrupted
-                    ) => {}
+                Err(e) if waited(&e) => {}
                 other => return other,
             }
         }
+    }
+}
+
+impl Write for Patient<'_, '_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        loop {
+            let wait = self.wait()?;
+            self.stream.set_write_timeout(wait)?;
+            match self.stream.write(buf) {
+                Err(e) if waited(&e) => self.stopping()?,
+                other => return other,
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
     }
 }
 

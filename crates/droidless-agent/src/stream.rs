@@ -22,6 +22,8 @@ pub(crate) trait Stream: Read + Write + Send + std::fmt::Debug {
     fn still_there(&self) -> Result<bool>;
     /// How long a read waits before it fails with `WouldBlock` or `TimedOut`; never zero.
     fn set_read_timeout(&self, timeout: Duration) -> io::Result<()>;
+    /// How long a write waits before it fails with `WouldBlock` or `TimedOut`; never zero.
+    fn set_write_timeout(&self, timeout: Duration) -> io::Result<()>;
 }
 
 /// Who sent a request: whether it is this user, and the terminal it runs in.
@@ -75,6 +77,10 @@ impl Stream for UnixSocket {
 
     fn set_read_timeout(&self, timeout: Duration) -> io::Result<()> {
         self.stream.set_read_timeout(Some(timeout))
+    }
+
+    fn set_write_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.stream.set_write_timeout(Some(timeout))
     }
 }
 

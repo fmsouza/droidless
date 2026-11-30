@@ -1,6 +1,6 @@
-use std::io::Read;
+use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use droidless_core::{Dirs, Sleeper, SystemClock, ThreadSleeper};
@@ -9,13 +9,18 @@ use droidless_vault::Hold;
 
 use super::*;
 use crate::state::GrantKey;
+use crate::stream::{Listener, Stream};
 use crate::wire::{
     LEASE_HELLO, decode_count, decode_held, decode_key, decode_refusal, encode_get, encode_put,
     read_frame, write_frame,
 };
 
 const TICK: Duration = Duration::from_millis(20);
-const HELLO_TIMEOUT: Duration = Duration::from_millis(100);
+const TIMEOUTS: Timeouts = Timeouts {
+    hello: Duration::from_millis(100),
+    idle: Duration::from_secs(1),
+    write: Duration::from_millis(200),
+};
 const HOUR: Duration = Duration::from_secs(3_600);
 
 fn settings(lease: bool) -> AgentSettings {
@@ -84,7 +89,11 @@ fn runtime() -> (tempfile::TempDir, Dirs) {
     (runtime, dirs)
 }
 
-fn serve_on_a_thread(endpoint: &Endpoint, clock: Arc<dyn Clock>) -> JoinHandle<Result<()>> {
+fn serve_on_a_thread(
+    endpoint: &Endpoint,
+    clock: Arc<dyn Clock>,
+    tick: Duration,
+) -> JoinHandle<Result<()>> {
     let endpoint = endpoint.clone();
     std::thread::spawn(move || {
         serve_with(
@@ -92,21 +101,21 @@ fn serve_on_a_thread(endpoint: &Endpoint, clock: Arc<dyn Clock>) -> JoinHandle<R
             settings(endpoint.lease),
             &*clock,
             &ThreadSleeper,
-            TICK,
-            HELLO_TIMEOUT,
+            tick,
+            TIMEOUTS,
             droidless_sys::user_id(),
         )
     })
 }
 
-fn start_with(lease: bool, clock: Arc<dyn Clock>) -> Running {
+fn start_with(lease: bool, clock: Arc<dyn Clock>, tick: Duration) -> Running {
     let (runtime, dirs) = runtime();
     let endpoint = if lease {
         Endpoint::lease(&dirs, droidless_sys::user_id(), &SequenceRandom::new()).unwrap()
     } else {
         Endpoint::terminal(&dirs, droidless_sys::user_id()).unwrap()
     };
-    let handle = serve_on_a_thread(&endpoint, clock);
+    let handle = serve_on_a_thread(&endpoint, clock, tick);
     Running {
         handle,
         endpoint,
@@ -115,7 +124,7 @@ fn start_with(lease: bool, clock: Arc<dyn Clock>) -> Running {
 }
 
 fn start(lease: bool) -> Running {
-    start_with(lease, Arc::new(SystemClock))
+    start_with(lease, Arc::new(SystemClock), TICK)
 }
 
 /// Connects once the agent answers, with a read timeout so a test cannot hang.
@@ -346,17 +355,17 @@ fn a_connection_is_closed_with_no_answer_when_it_does_not_start_with_hello() {
 #[test]
 fn serve_refuses_a_get_when_the_wall_clock_jumped_as_it_does_after_a_sleep() {
     // Arrange
+    // A tick far longer than the test: only the tick before each request can see the jump.
     let clock = Arc::new(FakeClock::at(SystemClock.now()));
-    let running = start_with(false, clock.clone());
+    let running = start_with(false, clock.clone(), Duration::from_secs(60));
     let mut stream = greeted(&running.endpoint, b"");
     ask(&mut stream, &put("store-1", clock.now())).unwrap();
     clock.set_wall(clock.now() + Duration::from_secs(600));
     // Act
-    let answer = ask(&mut stream, &get("store-1"));
+    let answer = ask(&mut stream, &get("store-1")).unwrap();
     // Assert
-    // The ticker may lock first and end the agent, which closes the connection; either way the
-    // key is not given.
-    assert!(answer.is_err() || answer.unwrap().code == Code::Refused);
+    assert_eq!(answer.code, Code::Refused);
+    assert_eq!(decode_refusal(&answer.body), Some(Refusal::NotGranted));
     assert!(ends_within(&running.handle, Duration::from_secs(1)));
     running.handle.join().unwrap().unwrap();
 }
@@ -368,7 +377,7 @@ fn serve_replaces_a_stale_socket_when_nothing_answers_on_it() {
     let endpoint = Endpoint::terminal(&dirs, droidless_sys::user_id()).unwrap();
     drop(UnixListener::bind(&endpoint.path).unwrap());
     // Act
-    let handle = serve_on_a_thread(&endpoint, Arc::new(SystemClock));
+    let handle = serve_on_a_thread(&endpoint, Arc::new(SystemClock), TICK);
     let mut stream = greeted(&endpoint, b"");
     let status = ask(&mut stream, &empty(Code::Status)).unwrap();
     // Assert
@@ -386,12 +395,276 @@ fn serve_is_a_config_error_when_another_agent_answers_at_the_endpoint() {
     let running = start(false);
     drop(greeted(&running.endpoint, b""));
     // Act
-    let second = serve_on_a_thread(&running.endpoint, Arc::new(SystemClock))
+    let second = serve_on_a_thread(&running.endpoint, Arc::new(SystemClock), TICK)
         .join()
         .unwrap();
     // Assert
     let err = second.unwrap_err();
     assert_eq!(err.stage(), Stage::Config);
     assert!(err.to_string().contains("already answers"), "{err}");
+    stop(running);
+}
+
+/// A connection driven by the test: scripted bytes in, captured bytes out, a set caller.
+#[derive(Debug)]
+struct FakeStream {
+    input: io::Cursor<Vec<u8>>,
+    output: Arc<Mutex<Vec<u8>>>,
+    caller: Caller,
+    there: bool,
+}
+
+impl Read for FakeStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.input.read(buf)
+    }
+}
+
+impl Write for FakeStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.output.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Stream for FakeStream {
+    fn caller(&self) -> Result<Caller> {
+        Ok(self.caller)
+    }
+
+    fn still_there(&self) -> Result<bool> {
+        Ok(self.there)
+    }
+
+    fn set_read_timeout(&self, _: Duration) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn set_write_timeout(&self, _: Duration) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct FakeListener;
+
+impl Listener for FakeListener {
+    fn accept(&self) -> Result<Box<dyn Stream>> {
+        Err(droidless_core::Error::new(Stage::Run, "no connection").with_fix("none"))
+    }
+
+    fn wake(&self) {}
+}
+
+fn fake_agent<'a>(listener: &'a FakeListener, clock: &'a SystemClock) -> Agent<'a> {
+    Agent::new(settings(false), false, listener, clock, TICK, TIMEOUTS)
+}
+
+/// Runs one connection that sends `requests` and then closes; what the agent wrote back.
+fn converse_with(caller: Caller, there: bool, requests: &[Frame]) -> Vec<u8> {
+    let mut input = Vec::new();
+    for request in requests {
+        write_frame(&mut input, request).unwrap();
+    }
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let stream = FakeStream {
+        input: io::Cursor::new(input),
+        output: output.clone(),
+        caller,
+        there,
+    };
+    fake_agent(&FakeListener, &SystemClock).converse(Box::new(stream));
+    output.lock().unwrap().clone()
+}
+
+fn frames_in(mut bytes: &[u8]) -> Vec<Code> {
+    let mut codes = Vec::new();
+    while let Ok(frame) = read_frame(&mut bytes, 1 << 20) {
+        codes.push(frame.code);
+    }
+    codes
+}
+
+fn hello() -> Frame {
+    empty(Code::Hello)
+}
+
+/// A key as large as the agent takes, so a few answers fill the socket's buffers.
+fn large_key() -> Secret {
+    Secret::new(vec![7; 120 * 1024])
+}
+
+fn put_large(stream: &mut UnixStream) {
+    let body = encode_put("store-1", &large_key(), hold(SystemClock.now())).unwrap();
+    let answer = ask(stream, &frame(Code::Put, body)).unwrap();
+    assert_eq!(answer.code, Code::Ok);
+}
+
+/// Whether the agent closed the connection: the rest of what it sent, then the end (or, on Linux,
+/// a reset when the agent left requests unread). How many bytes came before it.
+fn read_to_close(stream: &mut UnixStream) -> (bool, usize) {
+    let mut received = 0;
+    let mut buf = vec![0_u8; 64 * 1024];
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => return (true, received),
+            Ok(n) => received += n,
+            Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return (true, received),
+            Err(_) => return (false, received),
+        }
+    }
+}
+
+#[test]
+fn a_connection_gets_no_answer_when_the_caller_is_another_user() {
+    // Arrange
+    let stranger = caller(10, false);
+    // Act
+    let written = converse_with(stranger, true, &[hello(), empty(Code::Status)]);
+    // Assert
+    assert!(written.is_empty(), "wrote {} bytes", written.len());
+}
+
+#[test]
+fn serve_writes_no_key_when_the_caller_is_gone() {
+    // Arrange
+    let now = SystemClock.now();
+    let requests = [hello(), put("store-1", now), get("store-1")];
+    // Act
+    let written = converse_with(caller(10, true), false, &requests);
+    // Assert
+    assert_eq!(frames_in(&written), [Code::Welcome, Code::Ok]);
+    assert!(
+        !written
+            .windows(key().expose().len())
+            .any(|w| w == key().expose())
+    );
+}
+
+#[test]
+fn answer_refuses_a_get_and_a_put_when_the_agent_has_stopped() {
+    // Arrange
+    let agent = fake_agent(&FakeListener, &SystemClock);
+    let terminal = caller(10, true);
+    let now = SystemClock.now();
+    agent.answer(terminal, &put("store-1", now)).unwrap();
+    // Act
+    agent.stop();
+    let held_after_stop = agent.state.lock().unwrap().held().len();
+    let got = agent.answer(terminal, &get("store-1")).unwrap();
+    let put_again = agent.answer(terminal, &put("store-1", now)).unwrap();
+    // Assert
+    assert_eq!(held_after_stop, 0, "the stop wipes every key at once");
+    assert_eq!(got.code, Code::Refused);
+    assert_eq!(put_again.code, Code::Refused);
+    assert!(agent.state.lock().unwrap().held().is_empty());
+}
+
+#[test]
+fn serve_returns_after_a_lock_when_another_connection_never_reads_its_answers() {
+    // Arrange
+    let running = start(false);
+    let mut deaf = greeted(&running.endpoint, b"");
+    put_large(&mut deaf);
+    for _ in 0..20 {
+        write_frame(&mut deaf, &get("store-1")).unwrap();
+    }
+    ThreadSleeper.sleep(Duration::from_millis(50));
+    let mut other = greeted(&running.endpoint, b"");
+    // Act
+    let locked = ask(&mut other, &empty(Code::Lock)).unwrap();
+    let ended = ends_within(&running.handle, Duration::from_secs(1));
+    // Assert
+    assert_eq!(locked.code, Code::Ok);
+    assert!(ended, "serve did not return within 1 s");
+    running.handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_connection_is_dropped_when_it_takes_no_answer_within_the_write_timeout() {
+    // Arrange
+    let running = start(false);
+    let mut deaf = greeted(&running.endpoint, b"");
+    put_large(&mut deaf);
+    for _ in 0..10 {
+        write_frame(&mut deaf, &get("store-1")).unwrap();
+    }
+    // Act
+    ThreadSleeper.sleep(TIMEOUTS.write * 3);
+    let (closed, received) = read_to_close(&mut deaf);
+    // Assert
+    assert!(closed, "the connection is still open");
+    assert!(
+        received < 10 * large_key().expose().len(),
+        "every answer arrived ({received} bytes)"
+    );
+    let mut other = greeted(&running.endpoint, b"");
+    ask(&mut other, &empty(Code::Lock)).unwrap();
+    assert!(ends_within(&running.handle, Duration::from_secs(1)));
+}
+
+#[test]
+fn a_connection_is_closed_at_once_when_32_are_already_open() {
+    // Arrange
+    let running = start(false);
+    let open: Vec<_> = (0..32).map(|_| greeted(&running.endpoint, b"")).collect();
+    let mut extra = connect(&running.endpoint);
+    // Act
+    let answer = ask(&mut extra, &hello());
+    // Assert
+    assert!(answer.is_err(), "the 33rd connection was answered");
+    drop(open);
+    ThreadSleeper.sleep(TICK * 5);
+    stop(running);
+}
+
+#[test]
+fn a_connection_is_closed_when_it_sends_no_request_within_the_idle_limit() {
+    // Arrange
+    let running = start(false);
+    let mut idle = greeted(&running.endpoint, b"");
+    // Act
+    let (closed, received) = read_to_close(&mut idle);
+    // Assert
+    assert!(closed, "the idle connection is still open");
+    assert_eq!(received, 0);
+    stop(running);
+}
+
+#[test]
+fn serve_keeps_the_lease_connection_when_it_is_idle_past_the_limit() {
+    // Arrange
+    let running = start(true);
+    let mut lease = greeted(&running.endpoint, LEASE_HELLO);
+    // Act
+    ThreadSleeper.sleep(TIMEOUTS.idle + Duration::from_millis(500));
+    let status = ask(&mut lease, &empty(Code::Status));
+    // Assert
+    assert_eq!(status.unwrap().code, Code::Ok);
+    assert!(!running.handle.is_finished());
+    drop(lease);
+    assert!(ends_within(&running.handle, Duration::from_secs(1)));
+}
+
+#[test]
+fn a_connection_is_closed_when_its_hello_is_over_4_kib() {
+    // Arrange
+    let running = start(false);
+    let mut at_limit = connect(&running.endpoint);
+    let mut over = connect(&running.endpoint);
+    // Act
+    let welcomed = ask(
+        &mut at_limit,
+        &frame(Code::Hello, Secret::new(vec![0; 4096])),
+    );
+    let refused = ask(&mut over, &frame(Code::Hello, Secret::new(vec![0; 4097])));
+    // Assert
+    assert_eq!(welcomed.unwrap().code, Code::Welcome);
+    assert!(refused.is_err(), "a Hello over 4 KiB was answered");
+    drop(at_limit);
     stop(running);
 }

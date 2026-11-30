@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use droidless_core::{Dirs, Env, Interaction, Messages, Os, Secret, fs};
+use droidless_core::{Dirs, Env, Interaction, Messages, Os, OsRandom, Secret, fs};
 use droidless_secrets::{
     Adapter, Entry, EntryName, Kind, Metadata, SecretStore, remember, remembered, system_adapter,
 };
@@ -141,7 +141,7 @@ impl Home {
                 clock: Arc::new(FakeClock::at(
                     UNIX_EPOCH + Duration::from_secs(1_700_000_000),
                 )),
-                random: Arc::new(SequenceRandom::new()),
+                random: Arc::new(OsRandom),
                 kdf: KDF,
                 user_id: self.user,
             },
@@ -177,13 +177,14 @@ impl Home {
             )),
             sleeper: Arc::new(RecordingSleeper::new()),
             runner: Arc::new(ScriptedProcessRunner::new()),
-            random: Arc::new(SequenceRandom::new()),
+            random: Arc::new(OsRandom),
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
             system_store: Some(self.system.clone()),
             holder: Some(Arc::new(Held)),
             pins_callers: || true,
+            system_keyring: false,
         }
     }
 

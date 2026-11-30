@@ -138,7 +138,7 @@ impl Home {
                 },
                 cache: None,
                 clock: Arc::new(FakeClock::at(now())),
-                random: Arc::new(SequenceRandom::new()),
+                random: Arc::new(OsRandom),
                 kdf: KDF,
                 user_id: self.user,
             },
@@ -154,13 +154,14 @@ impl Home {
             clock: Arc::new(FakeClock::at(now())),
             sleeper: Arc::new(RecordingSleeper::new()),
             runner: Arc::new(ScriptedProcessRunner::new()),
-            random: Arc::new(SequenceRandom::new()),
+            random: Arc::new(OsRandom),
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
             system_store: Some(self.system.clone()),
             holder: Some(self.holder.clone()),
             pins_callers: || true,
+            system_keyring: false,
         }
     }
 }

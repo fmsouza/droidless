@@ -4,11 +4,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
-use droidless_core::{Dirs, Env, Interaction, Messages, Os, Result, Secret, fs};
+use droidless_core::{Dirs, Env, Interaction, Messages, Os, OsRandom, Result, Secret, fs};
 use droidless_secrets::{SecretStore, system_adapter};
 use droidless_testkit::{
     FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
-    SequenceRandom,
 };
 use droidless_vault::{
     Held, Hold, KdfParams, KeyCache, Place, VaultDeps, VaultLocation, VaultStore,
@@ -183,7 +182,7 @@ impl Home {
                 },
                 cache: None,
                 clock: Arc::new(FakeClock::at(UNIX_EPOCH + Duration::from_secs(NOW))),
-                random: Arc::new(SequenceRandom::new()),
+                random: Arc::new(OsRandom),
                 kdf: KDF,
                 user_id: self.user,
             },
@@ -196,7 +195,7 @@ impl Home {
             clock: Arc::new(FakeClock::at(UNIX_EPOCH + Duration::from_secs(NOW))),
             sleeper: Arc::new(RecordingSleeper::new()),
             runner: self.runner.clone(),
-            random: Arc::new(SequenceRandom::new()),
+            random: Arc::new(OsRandom),
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
@@ -208,6 +207,7 @@ impl Home {
                 .clone()
                 .map(|holder| holder as Arc<dyn KeyCache>),
             pins_callers: self.pins_callers,
+            system_keyring: false,
         }
     }
 

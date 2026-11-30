@@ -25,7 +25,8 @@ use crate::settings::Settings;
 const UNLOCK_HINT: &str = "Run droidless unlock to be asked once per terminal.";
 
 /// What a command reaches the system through. Tests replace each one; `system_store` stands for
-/// the system's secret store, `holder` for the unlock agent and `pins_callers` for the kernel.
+/// the system's secret store, `holder` for the unlock agent, `pins_callers` and `system_keyring`
+/// for the kernel.
 #[derive(Debug, Clone)]
 pub(crate) struct Seams {
     pub(crate) clock: Arc<dyn Clock>,
@@ -40,6 +41,9 @@ pub(crate) struct Seams {
     pub(crate) holder: Option<Arc<dyn KeyCache>>,
     /// Whether the kernel can pin an agent's callers: [`droidless_agent::kernel_pins_callers`].
     pub(crate) pins_callers: fn() -> bool,
+    /// Whether an unlock may be held in the real kernel keyring (Linux). Tests say no: a key one
+    /// test left there would open another test's vault.
+    pub(crate) system_keyring: bool,
 }
 
 impl Seams {
@@ -65,6 +69,7 @@ impl Seams {
             system_store: None,
             holder: None,
             pins_callers: droidless_agent::kernel_pins_callers,
+            system_keyring: true,
         }
     }
 }
@@ -249,16 +254,14 @@ impl<'a> Context<'a> {
             user_id: self.seams.user_id,
         };
         match &self.seams.holder {
-            // `places` probes the real kernel keyring when first needed; `places_with` would take
-            // the keyring as given, and the holder replaces the agent.
-            None => droidless_agent::places(&self.dirs, self.env, deps),
-            Some(holder) => droidless_agent::places_with(
-                &self.dirs,
-                self.env,
-                deps,
-                None,
-                Some(Arc::clone(holder)),
-            ),
+            // `places` probes the real kernel keyring when first needed; `places_with` takes the
+            // keyring as given (none), and a holder replaces the agent.
+            None if self.seams.system_keyring => {
+                droidless_agent::places(&self.dirs, self.env, deps)
+            }
+            holder => {
+                droidless_agent::places_with(&self.dirs, self.env, deps, None, holder.clone())
+            }
         }
     }
 

@@ -548,6 +548,10 @@ impl SecretStore for Remembering {
         self.store.status()
     }
 
+    fn value_max(&self) -> usize {
+        self.store.value_max()
+    }
+
     fn probe(&self) -> Result<()> {
         self.store.probe()
     }

@@ -1418,6 +1418,9 @@ impl SecretStore for GarblesOne {
     fn status(&self) -> droidless_core::Result<droidless_secrets::StoreStatus> {
         self.inner.status()
     }
+    fn value_max(&self) -> usize {
+        self.inner.value_max()
+    }
 }
 
 /// The command the fix of a failed `migrate` names for `name`, as arguments after `droidless`.

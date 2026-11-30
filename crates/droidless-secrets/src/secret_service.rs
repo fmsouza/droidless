@@ -17,7 +17,7 @@ use droidless_core::{Error, Interaction, Result, Secret, Stage};
 
 use crate::dbus::{Bus, Call, Match, Value};
 use crate::model::{Adapter, Entry, EntryName, Metadata, StoreStatus};
-use crate::store::{SecretStore, check_value_size};
+use crate::store::{SecretStore, VALUE_MAX, check_value_size};
 
 const DESTINATION: &str = "org.freedesktop.secrets";
 const SERVICE_PATH: &str = "/org/freedesktop/secrets";
@@ -191,6 +191,10 @@ impl SecretStore for SecretServiceStore {
     /// The inherent probe above (inherent functions win over the trait's), which reads no entry.
     fn probe(&self) -> Result<()> {
         Self::probe(self)
+    }
+
+    fn value_max(&self) -> usize {
+        VALUE_MAX
     }
 
     fn status(&self) -> Result<StoreStatus> {

@@ -13,7 +13,7 @@ use security_framework::passwords::{get_generic_password, set_generic_password_o
 use security_framework::passwords_options::PasswordOptions;
 
 use crate::model::{Adapter, Entry, EntryName, Metadata, StoreStatus};
-use crate::store::{SecretStore, check_value_size};
+use crate::store::{SecretStore, VALUE_MAX, check_value_size};
 
 /// The service every droidless item is kept under; other programs' items are never touched.
 const SERVICE: &str = "droidless";
@@ -136,6 +136,10 @@ impl SecretStore for KeychainStore {
     /// The inherent probe above (inherent functions win over the trait's), which reads no entry.
     fn probe(&self) -> Result<()> {
         Self::probe(self)
+    }
+
+    fn value_max(&self) -> usize {
+        VALUE_MAX
     }
 
     fn status(&self) -> Result<StoreStatus> {

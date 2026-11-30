@@ -553,6 +553,9 @@ impl SecretStore for ProbeOnly {
     fn status(&self) -> Result<StoreStatus> {
         Err(Error::new(Stage::Config, "the status was read"))
     }
+    fn value_max(&self) -> usize {
+        self.0.value_max()
+    }
     fn probe(&self) -> Result<()> {
         Ok(())
     }
@@ -584,6 +587,22 @@ fn store_chooses_the_systems_by_its_probe_alone_when_nothing_else_decides() {
     let choice = context.store().map(|(_, choice)| choice.clone());
     // Assert
     assert_eq!(choice.unwrap().adapter, adapter);
+}
+
+#[test]
+fn store_value_max_is_the_systems_when_it_remembers_the_first_put() {
+    // Arrange
+    let home = Home::new(&[]);
+    let adapter = system_adapter(home.env.os());
+    let mut seams = home.seams();
+    seams.system_store = Some(Arc::new(MemoryStore::holding_at_most(adapter, 64 * 1024)));
+    // Act
+    let (max, _) = with_context_seams(&home, &global(), "secrets import", seams, |context| {
+        let (store, _) = context.store().unwrap();
+        store.value_max()
+    });
+    // Assert
+    assert_eq!(max, 64 * 1024);
 }
 
 #[cfg(unix)]

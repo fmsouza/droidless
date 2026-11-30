@@ -21,7 +21,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::model::{Adapter, Entry, EntryName, Metadata, StoreStatus};
-use crate::store::{SecretStore, check_value_size};
+use crate::store::{SecretStore, VALUE_MAX, check_value_size};
 
 /// How long a helper has to answer; it may open a keyring's own unlock window.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -345,6 +345,10 @@ impl SecretStore for HelperStore {
     /// The inherent probe above (inherent functions win over the trait's), which reads no entry.
     fn probe(&self) -> Result<()> {
         Self::probe(self)
+    }
+
+    fn value_max(&self) -> usize {
+        VALUE_MAX
     }
 
     fn status(&self) -> Result<StoreStatus> {

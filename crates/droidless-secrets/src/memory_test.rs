@@ -38,6 +38,21 @@ fn value_max_is_1_mib_when_the_store_keeps_the_default() {
 }
 
 #[test]
+fn value_max_is_the_given_most_when_the_store_is_made_to_hold_less() {
+    // Arrange
+    let store = MemoryStore::holding_at_most(Adapter::CredentialManager, 4);
+    // Act
+    let max = store.value_max();
+    let refused = store
+        .put(&entry("A"), &Secret::new(vec![1; 5]))
+        .unwrap_err();
+    // Assert
+    assert_eq!(max, 4);
+    assert_eq!(refused.stage(), Stage::Config);
+    assert!(store.list().unwrap().is_empty());
+}
+
+#[test]
 fn put_fails_with_a_config_error_when_puts_are_made_to_fail() {
     // Arrange
     let store = MemoryStore::new(Adapter::Vault);

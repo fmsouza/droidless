@@ -21,10 +21,9 @@ pub trait SecretStore: Send + Sync + fmt::Debug {
     fn list(&self) -> Result<Vec<Entry>>;
     /// Never asks anything.
     fn status(&self) -> Result<StoreStatus>;
-    /// The most bytes a secret may hold here: [`VALUE_MAX`], unless the store holds less.
-    fn value_max(&self) -> usize {
-        VALUE_MAX
-    }
+    /// The most bytes a secret may hold here: [`VALUE_MAX`], unless the store holds less. It has
+    /// no default, so that a store wrapping another cannot forget to pass the other's on.
+    fn value_max(&self) -> usize;
     /// Whether the store answers, asking nothing and reading no entry where the adapter can tell
     /// without: the system adapters and the helper override it. By default, `status` decides.
     fn probe(&self) -> Result<()> {

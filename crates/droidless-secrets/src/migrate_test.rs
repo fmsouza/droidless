@@ -65,6 +65,9 @@ impl SecretStore for RefusesOne {
     fn status(&self) -> Result<StoreStatus> {
         self.inner.status()
     }
+    fn value_max(&self) -> usize {
+        self.inner.value_max()
+    }
 }
 
 #[test]
@@ -198,6 +201,9 @@ fn migrate_stops_and_names_the_entry_when_the_copy_differs_from_the_original() {
         fn status(&self) -> Result<StoreStatus> {
             self.0.status()
         }
+        fn value_max(&self) -> usize {
+            self.0.value_max()
+        }
     }
     let from = filled(Adapter::Keychain, &["A"]);
     let to = Garbles(MemoryStore::new(Adapter::Vault));
@@ -238,6 +244,9 @@ fn migrate_names_the_copy_it_left_when_the_read_back_fails() {
         }
         fn status(&self) -> Result<StoreStatus> {
             self.0.status()
+        }
+        fn value_max(&self) -> usize {
+            self.0.value_max()
         }
     }
     let from = filled(Adapter::Keychain, &["A", "B"]);
@@ -287,6 +296,9 @@ impl SecretStore for FlakyRemoval {
     }
     fn status(&self) -> Result<StoreStatus> {
         self.inner.status()
+    }
+    fn value_max(&self) -> usize {
+        self.inner.value_max()
     }
 }
 

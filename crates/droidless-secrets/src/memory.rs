@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use droidless_core::{Error, Result, Secret, Stage};
 
 use crate::model::{Adapter, Entry, EntryName, StoreStatus};
-use crate::store::{SecretStore, check_value_size};
+use crate::store::{SecretStore, VALUE_MAX, check_value_size};
 
 /// A secret store that keeps everything in memory and can be made to fail.
 #[derive(Debug)]
@@ -17,6 +17,8 @@ pub struct MemoryStore {
     fail_puts: AtomicBool,
     fail_removes: AtomicBool,
     answering: AtomicBool,
+    /// The most bytes a secret may hold here.
+    most: usize,
 }
 
 impl MemoryStore {
@@ -28,6 +30,17 @@ impl MemoryStore {
             fail_puts: AtomicBool::new(false),
             fail_removes: AtomicBool::new(false),
             answering: AtomicBool::new(true),
+            most: VALUE_MAX,
+        }
+    }
+
+    /// A store that holds a secret of at most `most` bytes, as the Credential Manager holds less
+    /// than the others.
+    #[must_use]
+    pub fn holding_at_most(adapter: Adapter, most: usize) -> Self {
+        Self {
+            most,
+            ..Self::new(adapter)
         }
     }
 
@@ -73,6 +86,17 @@ impl SecretStore for MemoryStore {
                 .with_fix("turn fail_puts off"));
         }
         check_value_size(secret)?;
+        let len = secret.expose().len();
+        if len > self.most {
+            return Err(Error::new(
+                Stage::Config,
+                format!(
+                    "the memory store holds at most {} bytes, this is {len}",
+                    self.most
+                ),
+            )
+            .with_fix("put less"));
+        }
         entries.insert(entry.name.clone(), (entry.clone(), secret.clone()));
         Ok(())
     }
@@ -93,6 +117,10 @@ impl SecretStore for MemoryStore {
             .values()
             .map(|(entry, _)| entry.clone())
             .collect())
+    }
+
+    fn value_max(&self) -> usize {
+        self.most
     }
 
     fn status(&self) -> Result<StoreStatus> {

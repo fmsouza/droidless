@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use droidless_core::{
     Clock, Error, Interaction, PassphraseSource, Random, Result, Secret, Stage, fs,
 };
-use droidless_secrets::{Adapter, Entry, EntryName, SecretStore, StoreStatus, check_value_size};
+use droidless_secrets::{
+    Adapter, Entry, EntryName, SecretStore, StoreStatus, VALUE_MAX, check_value_size,
+};
 
 use crate::cache::KeyCache;
 use crate::crypto::{
@@ -253,6 +255,10 @@ impl SecretStore for VaultStore {
             .collect();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(entries)
+    }
+
+    fn value_max(&self) -> usize {
+        VALUE_MAX
     }
 
     fn status(&self) -> Result<StoreStatus> {

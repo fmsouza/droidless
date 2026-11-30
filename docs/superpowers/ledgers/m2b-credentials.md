@@ -38,3 +38,8 @@ Task 3: fix round 1/5 (1 Important addressed, 0 open; commits e9f7f62..9933643).
 Task 3: complete (commits 129194c..9933643, review clean after 1 round)
 Task 4: dispatched (BASE 9933643, sonnet).
 Task 4: DONE_WITH_CONCERNS a116152 (passwd dry-run test green first: the test cache held nothing — check_passphrase unit test covers M9; dropped secrets' unused droidless-sys dep; launch.rs M8 lines left — not in the brief).
+Task 4: review spec ✅ quality approved, 0 Critical/Important (launch.rs already takes clock/user_id from its caller).
+Task 4: minor (deferred): server.rs:59 droidless_sys::user_id() at a composition root; list --store under DROIDLESS_NO_SECRET_STORE untested; CLI passwd dry-run test can't see M9; check_passphrase doesn't record a wrong passphrase; a "leaky" nextest flag in droidless-cli.
+Task 4: complete (commits bad27f0..a116152, review clean)
+Task 5: dispatched (BASE 6c8d2ee, sonnet).
+Task 5: DONE_WITH_CONCERNS a4ede46 (manual Debug on Body/Request/Url; two usage errors verbatim without fix; Stage::Account for empty-script and json failures; test-endpoint tests macOS only).

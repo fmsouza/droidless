@@ -2,10 +2,12 @@
 
 mod env;
 mod error;
+pub mod fs;
 mod interaction;
 mod os;
 mod output;
 mod process;
+mod random;
 mod secret;
 mod time;
 
@@ -18,5 +20,6 @@ pub use process::{
     Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Streams, SystemProcessRunner,
     check_run_streams, check_spawn_streams, child_env, start_error,
 };
+pub use random::{OsRandom, Random};
 pub use secret::Secret;
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};

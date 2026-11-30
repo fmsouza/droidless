@@ -1,0 +1,216 @@
+//! Every file access goes through here: private modes, no symlinks, atomic writes and locks.
+//!
+//! Every failure is a `[config]` error that names the path and says what the system said.
+
+use std::fs::{self as sys, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use crate::{Error, Random, Result, Secret, Stage};
+
+fn failure(path: &Path, cause: impl std::fmt::Display) -> Error {
+    Error::new(Stage::Config, format!("{}: {cause}", path.display()))
+}
+
+fn make_it_yours_alone(path: &Path, what: &str) -> Error {
+    Error::new(Stage::Config, format!("{} {what}", path.display()))
+        .with_fix("make it yours alone (chmod 700 a directory, 600 a file)")
+}
+
+/// The bytes of a file.
+pub fn read(path: &Path) -> Result<Vec<u8>> {
+    sys::read(path).map_err(|e| failure(path, e))
+}
+
+/// The bytes of a file, or `None` when there is no such file.
+pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
+    match sys::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(failure(path, e)),
+    }
+}
+
+/// The bytes of a file, held as a `Secret`.
+pub fn read_secret(path: &Path) -> Result<Secret> {
+    read(path).map(Secret::new)
+}
+
+/// Whether anything is at the path, a dangling symlink included.
+#[must_use]
+pub fn exists(path: &Path) -> bool {
+    sys::symlink_metadata(path).is_ok()
+}
+
+/// The entries of a directory, sorted; empty when there is no directory.
+pub fn list(dir: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match sys::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(failure(dir, e)),
+    };
+    let mut paths = Vec::new();
+    for entry in entries {
+        paths.push(entry.map_err(|e| failure(dir, e))?.path());
+    }
+    paths.sort();
+    Ok(paths)
+}
+
+/// Creates a directory and its missing parents, each 0700 on Unix.
+pub fn create_private_dir(dir: &Path) -> Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = sys::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir).map_err(|e| failure(dir, e))
+}
+
+fn private_options() -> OpenOptions {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = private_options().write(true).create_new(true).open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Creates a file that must not exist yet, 0600 from the first instant, never through a symlink.
+pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    match write_new(path, bytes) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(Error::new(
+            Stage::Config,
+            format!("{} exists", path.display()),
+        )
+        .with_fix("choose another path")),
+        Err(e) => Err(failure(path, e)),
+    }
+}
+
+/// Replaces a file in one step: a 0600 temporary beside it is written, synced and renamed over it.
+pub fn write_atomic(path: &Path, bytes: &[u8], random: &dyn Random) -> Result<()> {
+    let mut suffix = [0_u8; 4];
+    random.fill(&mut suffix)?;
+    let hex: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
+    let mut name = path.file_name().map(ToOwned::to_owned).unwrap_or_default();
+    name.push(format!(".{hex}.tmp"));
+    let temporary = path.with_file_name(name);
+    write_new(&temporary, bytes).map_err(|e| {
+        let _ = sys::remove_file(&temporary);
+        failure(&temporary, e)
+    })?;
+    sys::rename(&temporary, path).map_err(|e| {
+        let _ = sys::remove_file(&temporary);
+        failure(path, e)
+    })
+}
+
+/// Removes a file; says whether there was one.
+pub fn remove(path: &Path) -> Result<bool> {
+    match sys::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(failure(path, e)),
+    }
+}
+
+/// Whether a path exists and is private to `user_id`. `Ok(false)` when it is absent; an error
+/// when it is a symlink, someone else's, or open to others. It changes nothing. On Windows only
+/// a reparse point is refused.
+pub fn check_private(path: &Path, user_id: u32) -> Result<bool> {
+    let meta = match sys::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(failure(path, e)),
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.file_type().is_symlink() {
+            return Err(make_it_yours_alone(path, "is a symlink"));
+        }
+        if meta.uid() != user_id {
+            return Err(make_it_yours_alone(path, "belongs to another user"));
+        }
+        if meta.mode() & 0o077 != 0 {
+            return Err(make_it_yours_alone(
+                path,
+                "can be read or written by others",
+            ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        let _ = user_id;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(make_it_yours_alone(path, "is a symlink"));
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = (meta, user_id);
+    Ok(true)
+}
+
+/// The owner and permission bits of a path, without following a symlink. `None` when the path is
+/// absent, and on systems without Unix modes.
+pub fn owner_and_mode(path: &Path) -> Result<Option<(u32, u32)>> {
+    let meta = match sys::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(failure(path, e)),
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(Some((meta.uid(), meta.mode() & 0o7777)))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        Ok(None)
+    }
+}
+
+/// An advisory lock on a file, released when this is dropped.
+#[derive(Debug)]
+pub struct Lock {
+    _file: File,
+}
+
+fn open_lock_file(path: &Path) -> Result<File> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        create_private_dir(parent)?;
+    }
+    let mut options = private_options();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+    options.open(path).map_err(|e| failure(path, e))
+}
+
+/// Waits for, then holds, an exclusive lock on `path`, creating the file (0600) and its directory.
+pub fn lock_exclusive(path: &Path) -> Result<Lock> {
+    let file = open_lock_file(path)?;
+    file.lock().map_err(|e| failure(path, e))?;
+    Ok(Lock { _file: file })
+}
+
+/// Waits for, then holds, a shared lock on `path`, creating the file (0600) and its directory.
+pub fn lock_shared(path: &Path) -> Result<Lock> {
+    let file = open_lock_file(path)?;
+    file.lock_shared().map_err(|e| failure(path, e))?;
+    Ok(Lock { _file: file })
+}
+
+#[cfg(test)]
+#[path = "fs_test.rs"]
+mod tests;

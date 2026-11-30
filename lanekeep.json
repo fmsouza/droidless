@@ -30,6 +30,7 @@
           { "call": "*io::stdout", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
+          { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
           { "call": "*process::exit", "reason": "return an `ExitCode` from `main`" }
         ]
       }
@@ -54,6 +55,7 @@
           { "call": "*io::stdout", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
+          { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
           { "call": "*process::exit", "reason": "return an `ExitCode` from `main`" }
         ]
       }
@@ -78,6 +80,8 @@
           { "path": "std::io::stdout", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "path": "std::io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "path": "std::io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
+          { "path": "std::fs", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
+          { "path": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
           { "path": "std::time", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::thread", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::env", "renamed": true, "reason": "a renamed module hides its restricted calls" },

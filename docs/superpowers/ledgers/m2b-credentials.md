@@ -137,3 +137,12 @@ Task 15: fix round 1 re-review: all seven fixed, no new Critical/Important; new 
 Carry-over to Task 17: `by_hand` now returns `Result<Plan>`.
 Carry-over to Task 22: confirm in the acceptance run that Resource Manager answers 403 for a project that does not exist (Task 15 I3 ruling).
 Task 15: complete (commits 7cd250c..3394c15, review clean after 1 round)
+Task 16: dispatched (BASE 2bb076c, sonnet).
+Task 16: implementer DONE_WITH_CONCERNS (c011911): test renamed under lanekeep's 90-character cap; `followable` widened to `projects/…/operations/…`; project number in the project step's details. Reviewer dispatched (opus).
+Task 16: review round 0: spec ✅, 1 Important (an existing provider is trusted on its condition alone: issuer, mapping, state and disabled unchecked; the pool's state too), 8 Minor.
+Ruling: Minors 1 (empty "serves" text), 3 (`%2e%2e` in operation names: refuse `%`), 4 (getIamPolicy asks for version 3 and keeps it) and 5 (a non-array `bindings` is an `[account]` error, not a silent no-op) join fix round 1 — each a few lines on the trust path — one round.
+Ruling: Minor 6 (the trust follows the repository's name, so a re-registered repository or another provider in the pool inherits it; Google's guidance adds `repository_owner_id`/`repository_id`) is a spec-level change: carried to the final review and documented as a known limit in Task 22's docs/cloud.md — the plan fixes the condition text — a renamed or re-created repository named the same inherits the grant until then.
+Task 16: minor (deferred): the project number travels in the step's details; `apply` with a bad repository untested; the unused-dependency warning until Task 17.
+Task 16: fix round 1 dispatched (resume implementer, sonnet).
+Task 16: fix round 1 re-review: all five fixed, no new Critical/Important; new Minor (deferred): `gone` calls any non-ACTIVE state "deleted".
+Task 16: complete (commits c011911..a3a6482, review clean after 1 round)

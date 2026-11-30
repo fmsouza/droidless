@@ -16,3 +16,5 @@ workspace = true
 
 [dependencies]
 zeroize.workspace = true
+serde.workspace = true
+serde_json.workspace = true

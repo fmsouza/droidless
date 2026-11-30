@@ -1,0 +1,108 @@
+//! `MemoryStore`: a store in memory, for tests.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use droidless_core::{Error, Result, Secret, Stage};
+
+use crate::model::{Adapter, Entry, EntryName, StoreStatus};
+use crate::store::{SecretStore, check_value_size};
+
+/// A secret store that keeps everything in memory and can be made to fail.
+#[derive(Debug)]
+pub struct MemoryStore {
+    adapter: Adapter,
+    entries: Mutex<BTreeMap<EntryName, (Entry, Secret)>>,
+    fail_puts: AtomicBool,
+    answering: AtomicBool,
+}
+
+impl MemoryStore {
+    #[must_use]
+    pub fn new(adapter: Adapter) -> Self {
+        Self {
+            adapter,
+            entries: Mutex::new(BTreeMap::new()),
+            fail_puts: AtomicBool::new(false),
+            answering: AtomicBool::new(true),
+        }
+    }
+
+    /// While on, `put` fails with a config error.
+    pub fn fail_puts(&self, on: bool) {
+        self.fail_puts.store(on, Ordering::SeqCst);
+    }
+
+    /// While off, `status` reports the store unavailable and every other call fails.
+    pub fn answer(&self, on: bool) {
+        self.answering.store(on, Ordering::SeqCst);
+    }
+
+    fn guard(&self) -> Result<MutexGuard<'_, BTreeMap<EntryName, (Entry, Secret)>>> {
+        if !self.answering.load(Ordering::SeqCst) {
+            return Err(
+                Error::new(Stage::Config, "the memory store is not answering")
+                    .with_fix("make it answer again"),
+            );
+        }
+        Ok(self.entries.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+impl SecretStore for MemoryStore {
+    fn adapter(&self) -> Adapter {
+        self.adapter
+    }
+
+    fn get(&self, name: &EntryName) -> Result<Option<(Entry, Secret)>> {
+        Ok(self.guard()?.get(name).cloned())
+    }
+
+    fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {
+        let mut entries = self.guard()?;
+        if self.fail_puts.load(Ordering::SeqCst) {
+            return Err(Error::new(Stage::Config, "the memory store refuses to put")
+                .with_fix("turn fail_puts off"));
+        }
+        check_value_size(secret)?;
+        entries.insert(entry.name.clone(), (entry.clone(), secret.clone()));
+        Ok(())
+    }
+
+    fn remove(&self, name: &EntryName) -> Result<bool> {
+        Ok(self.guard()?.remove(name).is_some())
+    }
+
+    fn list(&self) -> Result<Vec<Entry>> {
+        Ok(self
+            .guard()?
+            .values()
+            .map(|(entry, _)| entry.clone())
+            .collect())
+    }
+
+    fn status(&self) -> Result<StoreStatus> {
+        let available = self.answering.load(Ordering::SeqCst);
+        let entries = if available {
+            self.entries
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len()
+        } else {
+            0
+        };
+        Ok(StoreStatus {
+            adapter: self.adapter,
+            location: "memory".to_string(),
+            available,
+            locked: None,
+            entries,
+            detail: String::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "memory_test.rs"]
+mod tests;

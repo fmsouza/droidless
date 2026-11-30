@@ -195,6 +195,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-secrets"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "droidless-sys"
 version = "0.0.0"
 dependencies = [
@@ -208,6 +217,7 @@ name = "droidless-testkit"
 version = "0.0.0"
 dependencies = [
  "droidless-core",
+ "droidless-secrets",
  "zeroize",
 ]
 

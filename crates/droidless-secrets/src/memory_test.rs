@@ -1,0 +1,69 @@
+use super::*;
+use crate::contract;
+use crate::{Kind, Metadata};
+
+fn entry(name: &str) -> Entry {
+    Entry {
+        name: EntryName::parse(name).unwrap(),
+        metadata: Metadata {
+            kind: Kind::Generic,
+            developer: None,
+            created: 1,
+            expires: None,
+            fields: BTreeMap::new(),
+        },
+    }
+}
+
+#[test]
+fn contract_passes_when_run_against_the_memory_store() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Vault);
+    // Act
+    contract::run(&store);
+    contract::run_concurrent(&store, &store);
+    // Assert
+    assert!(store.list().unwrap().is_empty());
+}
+
+#[test]
+fn put_fails_with_a_config_error_when_puts_are_made_to_fail() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Vault);
+    store.fail_puts(true);
+    // Act
+    let error = store.put(&entry("A"), &Secret::new(vec![1])).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(store.list().unwrap().is_empty());
+}
+
+#[test]
+fn every_call_fails_when_the_store_does_not_answer() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Keychain);
+    store.answer(false);
+    // Act
+    let status = store.status().unwrap();
+    let list = store.list();
+    // Assert
+    assert!(!status.available);
+    assert!(list.is_err());
+    assert!(store.get(&entry("A").name).is_err());
+    assert!(store.remove(&entry("A").name).is_err());
+}
+
+#[test]
+fn put_is_refused_when_the_value_is_empty_or_over_a_mebibyte() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Vault);
+    // Act
+    let empty = store.put(&entry("A"), &Secret::new(vec![]));
+    let huge = store.put(&entry("A"), &Secret::new(vec![0; 1024 * 1024 + 1]));
+    let biggest = store.put(&entry("A"), &Secret::new(vec![0; 1024 * 1024]));
+    // Assert
+    assert_eq!(empty.unwrap_err().stage(), Stage::Config);
+    assert_eq!(huge.unwrap_err().stage(), Stage::Config);
+    assert!(biggest.is_ok());
+    assert_eq!(store.list().unwrap().len(), 1);
+}

@@ -1,0 +1,23 @@
+[package]
+name = "droidless-secrets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Where droidless keeps its secrets: the store trait, its adapters and their contract suite."
+
+[lints]
+workspace = true
+
+[features]
+# The shared contract suite and the in-memory store, for adapters' tests and the testkit.
+contract = []
+
+[dependencies]
+droidless-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

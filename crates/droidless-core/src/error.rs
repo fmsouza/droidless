@@ -95,6 +95,12 @@ impl Error {
         self.stage
     }
 
+    /// The cause alone: no stage and no fix.
+    #[must_use]
+    pub fn cause(&self) -> &str {
+        &self.cause
+    }
+
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         self.stage.exit_code()

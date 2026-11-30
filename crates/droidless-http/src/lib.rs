@@ -3,6 +3,7 @@
 mod hosts;
 mod message;
 mod transport;
+mod ureq_transport;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -10,3 +11,4 @@ pub mod testing;
 pub use hosts::{API_HOSTS, Hosts, api_url};
 pub use message::{Body, Method, Request, Response, Url};
 pub use transport::{Failure, Transport};
+pub use ureq_transport::UreqTransport;

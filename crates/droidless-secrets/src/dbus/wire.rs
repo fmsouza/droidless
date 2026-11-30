@@ -496,7 +496,9 @@ fn is_object_path(path: &str) -> bool {
         })
 }
 
-/// Reads values of `signature` from little-endian `bytes`, which they must fill exactly.
+/// Reads values of `signature` from little-endian `bytes`, which they must fill exactly. Messages
+/// are read whole by `decode`; this reads a body alone, for the tests.
+#[cfg(test)]
 pub(crate) fn unmarshal(signature: &str, bytes: &[u8]) -> Result<Vec<Value>> {
     read_values(signature, bytes, false)
 }

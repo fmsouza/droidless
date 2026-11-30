@@ -60,7 +60,8 @@ jobs:
       - run: cargo nextest run --workspace --all-features --locked
 
   # The contract suite against the runner's real secret store: on macOS a temporary default
-  # keychain, on Windows the runner's own Credential Manager (no setup).
+  # keychain, on Windows the runner's own Credential Manager (no setup), on Linux a gnome-keyring
+  # Secret Service started for the job on its own session bus.
   system-store:
     name: system-store (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -68,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
     env:
       DROIDLESS_TEST_SYSTEM_STORE: "1"
     steps:
@@ -91,7 +92,18 @@ jobs:
           security unlock-keychain -p ci "$keychain"
           security list-keychains -d user -s "$keychain"
           security default-keychain -d user -s "$keychain"
-      - run: cargo nextest run -p droidless-secrets --locked --all-features --run-ignored only -E 'test(/system_store/)'
+      - name: Install gnome-keyring
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-daemon libglib2.0-bin
+      - if: runner.os != 'Linux'
+        run: cargo nextest run -p droidless-secrets --locked --all-features --run-ignored only -E 'test(/system_store/)'
+      - name: Run against gnome-keyring on a session bus of its own
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            echo -n ci | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            gdbus wait --session --timeout 30 org.freedesktop.secrets
+            DROIDLESS_TEST_SYSTEM_STORE=1 cargo nextest run -p droidless-secrets --locked --all-features --run-ignored only -E "test(/system_store/)"'
       - name: Remove the temporary keychain
         if: always() && runner.os == 'macOS'
         run: |

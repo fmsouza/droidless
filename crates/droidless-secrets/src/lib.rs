@@ -8,19 +8,15 @@ pub mod contract;
 mod credential_manager;
 // The Secret Service's transport. Its wire format is tested on every unix system.
 #[cfg(any(target_os = "linux", all(unix, test)))]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the Secret Service adapter will be its first user"
-    )
-)]
 mod dbus;
 #[cfg(target_os = "macos")]
 mod keychain;
 #[cfg(any(test, feature = "contract"))]
 mod memory;
 mod model;
+// A Linux adapter; it is tested against a scripted service on every unix system.
+#[cfg(any(target_os = "linux", all(unix, test)))]
+mod secret_service;
 mod store;
 
 #[cfg(windows)]
@@ -30,4 +26,6 @@ pub use keychain::KeychainStore;
 #[cfg(any(test, feature = "contract"))]
 pub use memory::MemoryStore;
 pub use model::{Adapter, Entry, EntryName, Kind, Metadata, StoreStatus};
+#[cfg(any(target_os = "linux", all(unix, test)))]
+pub use secret_service::SecretServiceStore;
 pub use store::{SecretStore, check_value_size};

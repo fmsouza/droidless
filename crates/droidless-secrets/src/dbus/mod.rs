@@ -22,6 +22,12 @@ use zeroize::Zeroizing;
 pub(crate) use wire::Value;
 use wire::{FIXED, Header, Kind, Message};
 
+/// The wire format, for tests that play a peer.
+#[cfg(test)]
+pub(crate) mod testing {
+    pub(crate) use super::wire::{FIXED, Header, Kind, Message, decode, encode, message_length};
+}
+
 /// The message bus itself, which answers `Hello` and `AddMatch`.
 const BUS_NAME: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";

@@ -76,3 +76,9 @@ Task 9: dispatched (BASE 6d78b8b, sonnet).
 Carry-over to Task 22: put the Credential Manager's 64 KiB value limit into the design spec (program-log ruling).
 Rebase: after #2 merged, `m2/credentials` was rebased onto `main` (`git rebase --onto origin/main 889b6b2`), with no conflicts and `just check` green. Hashes above this line are from before the rebase; they live on the local branch `backup/m2-credentials-pre-rebase`. Find the same commit after the rebase by its subject in `git log`. Task 9's commit e92fedb is now 197a1fb.
 Task 9: implementer DONE (e92fedb → 197a1fb). Reviewer dispatched (sonnet) on review-5c4d31f..e92fedb.diff.
+Task 9: review round 0: spec ✅, quality approved, 0 Critical/Important, 6 Minor.
+Task 9: minor (deferred): Attempt shape rebuilt to unpack; two impl blocks; "unchanged" test compares Debug; `use` inside Arrange; untested: Network 5-attempt cap, Retry-After overflow and 0, stream failure after a write; `.unwrap()` in a test helper.
+Task 9: complete (commits 197a1fb..197a1fb after rebase, review clean)
+Ruling: Task 10's fixes for 409 and 429 hold " — " against rule 8; they become `it changed meanwhile; run the command again` and `Google's quota is used up; wait, then run it again` — the rule and error_test bind over the plan — none.
+Ruling: Task 10's paging error has no fix; it gets `run it again, and report it if it happens again` — rule 8 needs one — wording only.
+Task 10: dispatched (BASE 45dd30f, sonnet), with the path-token carry-over: `shown_path` used for every path in an error, including ureq_transport.rs.

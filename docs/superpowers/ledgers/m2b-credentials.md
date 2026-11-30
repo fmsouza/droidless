@@ -90,3 +90,12 @@ Task 10: minor (deferred): no test for the fallback fix (400) or for the 403 API
 Carry-over to Task 19 (`api`): Google's `error.message` is quoted as it is and could echo a purchase token, and `Url`'s Debug prints the path unredacted; run both through `shown_path` or redaction there.
 Task 10: complete (commits 864dcab..f4dac2e, review clean)
 Task 11: dispatched (BASE 7b65222, sonnet).
+Task 11: implementer DONE (2a81a1f). Reviewer dispatched (opus: crypto and a new crate).
+Task 11: review round 0: spec ✅, 1 Important (a huge `expires_in` panics in `now + Duration`), 8 Minor.
+Ruling: Minor "the key-size check counts whole bytes, so a 2041–2047-bit key passes" joins fix round 1 — the brief says at least 2048 bits — a few lines.
+Task 11: fix round 1 dispatched (resume implementer, sonnet).
+Task 11: minor (deferred): 1024-bit test does not show which check refused; Debug test checks a constant part of the key; a muddled test comment; two untested paths; an inaccurate fallback message; testkit key helpers turn a failure into empty strings.
+Carry-over to Tasks 12 and 13: the testkit ↔ google-auth dev cycle; do not add a fake TokenSource to testkit without rethinking it (keep fakes in google-auth's own `testing` module).
+Task 11: fix round 1 re-review: both fixed, no new findings.
+Task 11: complete (commits 2a81a1f..bc5f405, review clean after 1 round)
+Task 12: dispatched (BASE bc5f405, sonnet).

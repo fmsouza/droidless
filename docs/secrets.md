@@ -72,12 +72,12 @@ store in use instead.
 
 ### What `--json` prints
 
-One document on stdout, keys sorted. A time inside `held` is seconds since the Unix epoch; every
+One document on stdout, keys sorted. A time inside `held` is seconds since the Unix epoch, and `granted` says whether this terminal may read that unlock; every
 other time is RFC 3339.
 
 | Command | Document |
 |---|---|
-| `secrets status` | `{"adapter", "available", "detail", "entries", "held": [{"storeId", "place", "until", "idleUntil", "lease"}], "location", "locked", "reason", "remembered", "screenLock"}` |
+| `secrets status` | `{"adapter", "available", "detail", "entries", "held": [{"storeId", "place", "until", "idleUntil", "lease", "granted"}], "location", "locked", "reason", "remembered", "screenLock"}` |
 | `secrets list` | `{"entries": [{"created", "developer", "expires", "fields", "kind", "name"}]}` |
 | `secrets init` | `{"adapter", "created", "dryRun", "location"}` |
 | `secrets passwd` | `{"changed", "dryRun"}` |
@@ -85,7 +85,7 @@ other time is RFC 3339.
 | `secrets export` | `{"dryRun", "name", "out"}` |
 | `secrets rm` | `{"dryRun", "name", "removed"}` |
 | `secrets migrate` | `{"copied", "dryRun", "from", "kept", "removed", "to"}` |
-| `unlock` | `{"held": {"storeId", "place", "until", "idleUntil", "lease"}}`, or `{"held": null}` for a store the system unlocks |
+| `unlock` | `{"held": {"storeId", "place", "until", "idleUntil", "lease", "granted"}}`, or `{"held": null}` for a store the system unlocks |
 | `lock` | `{"forgotten": <how many unlocks ended>}` |
 | `session` | None: the command's own output is the output. |
 

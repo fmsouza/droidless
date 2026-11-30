@@ -40,6 +40,19 @@ fn hold(typed_at: SystemTime) -> Hold {
     }
 }
 
+/// A caller in this test's own terminal, one the agent finds alive when it prunes.
+fn caller_here() -> Caller {
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    let (leader, started) = droidless_sys::unix::peer(&ours)
+        .unwrap()
+        .terminal()
+        .unwrap();
+    Caller {
+        same_user: true,
+        grant: GrantKey { leader, started },
+    }
+}
+
 fn caller(leader: u64, same_user: bool) -> Caller {
     Caller {
         same_user,
@@ -217,7 +230,14 @@ fn authorize_answers_status_and_lock_when_only_the_user_matches() {
     assert_eq!(held.first().unwrap().store_id, "store-1");
     assert_eq!(lock.code, Code::Ok);
     assert_eq!(decode_count(&lock.body).unwrap(), 1);
-    assert!(state.held().is_empty());
+    assert!(
+        state
+            .held(GrantKey {
+                leader: 10,
+                started: 1
+            })
+            .is_empty()
+    );
 }
 
 #[test]
@@ -240,7 +260,14 @@ fn authorize_refuses_without_an_answer_body_when_the_request_is_malformed_or_not
         assert_eq!(answer.code, Code::Refused);
         assert_eq!(decode_refusal(&answer.body), None);
     }
-    assert!(state.held().is_empty());
+    assert!(
+        state
+            .held(GrantKey {
+                leader: 10,
+                started: 1
+            })
+            .is_empty()
+    );
 }
 
 #[test]
@@ -535,7 +562,7 @@ fn serve_writes_no_key_when_the_caller_is_gone() {
     let now = SystemClock.now();
     let requests = [hello(), put("store-1", now), get("store-1")];
     // Act
-    let written = converse_with(caller(10, true), false, &requests);
+    let written = converse_with(caller_here(), false, &requests);
     // Assert
     assert_eq!(frames_in(&written), [Code::Welcome, Code::Ok]);
     assert!(
@@ -554,14 +581,14 @@ fn answer_refuses_a_get_and_a_put_when_the_agent_has_stopped() {
     agent.answer(terminal, &put("store-1", now)).unwrap();
     // Act
     agent.stop();
-    let held_after_stop = agent.state.lock().unwrap().held().len();
+    let held_after_stop = agent.state.lock().unwrap().held(terminal.grant).len();
     let got = agent.answer(terminal, &get("store-1")).unwrap();
     let put_again = agent.answer(terminal, &put("store-1", now)).unwrap();
     // Assert
     assert_eq!(held_after_stop, 0, "the stop wipes every key at once");
     assert_eq!(got.code, Code::Refused);
     assert_eq!(put_again.code, Code::Refused);
-    assert!(agent.state.lock().unwrap().held().is_empty());
+    assert!(agent.state.lock().unwrap().held(terminal.grant).is_empty());
 }
 
 #[test]

@@ -108,7 +108,9 @@ fn get_is_refused_when_the_caller_was_granted_only_another_store() {
     state
         .put(terminal(1), "s", key("k"), hold(HOUR), t0())
         .unwrap();
-    state.join(terminal(2), "s", &key("k"), t0()).unwrap();
+    state
+        .put(terminal(2), "s", key("k"), hold(HOUR), t0())
+        .unwrap();
 
     // Act
     let other_store = state.get(terminal(1), "other", at(1));
@@ -158,7 +160,7 @@ fn get_is_refused_when_the_key_is_past_its_end_and_no_tick_came() {
 
     // Assert
     assert_eq!(got.unwrap_err(), Refusal::NotHeld);
-    assert!(state.held().is_empty());
+    assert!(state.held(terminal(1)).is_empty());
 }
 
 #[test]
@@ -177,7 +179,7 @@ fn tick_drops_the_key_when_it_was_idle_for_two_hours() {
     // Assert
     assert_eq!(kept, Tick::Keep);
     assert_eq!(dropped, Tick::Exit);
-    assert!(state.held().is_empty());
+    assert!(state.held(terminal(1)).is_empty());
 }
 
 #[test]
@@ -222,9 +224,9 @@ fn tick_drops_everything_when_the_machine_slept() {
 
     // Assert
     assert_eq!(slept, Tick::Exit);
-    assert!(sleeper.held().is_empty());
+    assert!(sleeper.held(terminal(1)).is_empty());
     assert_eq!(ignored, Tick::Keep);
-    assert_eq!(ignorer.held().len(), 1);
+    assert_eq!(ignorer.held(terminal(1)).len(), 1);
 }
 
 #[test]
@@ -265,7 +267,7 @@ fn tick_drops_everything_when_the_screen_is_locked() {
     assert_eq!(unknown, Tick::Keep);
     assert_eq!(unlocked, Tick::Keep);
     assert_eq!(locked, Tick::Exit);
-    assert!(state.held().is_empty());
+    assert!(state.held(terminal(1)).is_empty());
 }
 
 #[test]
@@ -418,7 +420,7 @@ fn put_leaves_old_grants_out_when_the_store_is_held_anew() {
 }
 
 #[test]
-fn join_grants_another_terminal_only_when_it_knows_the_key() {
+fn put_grants_another_terminal_only_when_it_knows_the_key() {
     // Arrange
     let mut state = state(settings());
     state
@@ -426,11 +428,11 @@ fn join_grants_another_terminal_only_when_it_knows_the_key() {
         .unwrap();
 
     // Act
-    let wrong = state.join(terminal(2), "s", &key("secreT"), t0());
-    let shorter = state.join(terminal(2), "s", &key("secre"), t0());
-    let longer = state.join(terminal(2), "s", &key("secret!"), t0());
+    let wrong = state.put(terminal(2), "s", key("secreT"), hold(HOUR), t0());
+    let shorter = state.put(terminal(2), "s", key("secre"), hold(HOUR), t0());
+    let longer = state.put(terminal(2), "s", key("secret!"), hold(HOUR), t0());
     let before = state.get(terminal(2), "s", at(1));
-    let right = state.join(terminal(2), "s", &key("secret"), t0());
+    let right = state.put(terminal(2), "s", key("secret"), hold(HOUR), t0());
     let after = state.get(terminal(2), "s", at(2));
 
     // Assert
@@ -440,18 +442,6 @@ fn join_grants_another_terminal_only_when_it_knows_the_key() {
     assert_eq!(before.unwrap_err(), Refusal::NotGranted);
     assert!(right.is_ok());
     assert_eq!(after.unwrap().expose(), b"secret");
-}
-
-#[test]
-fn join_is_refused_when_nothing_is_held_for_the_store() {
-    // Arrange
-    let mut state = state(settings());
-
-    // Act
-    let refused = state.join(terminal(1), "s", &key("k"), t0());
-
-    // Assert
-    assert_eq!(refused.unwrap_err(), Refusal::NotHeld);
 }
 
 #[test]
@@ -471,23 +461,25 @@ fn put_is_full_when_a_ninth_store_is_added() {
     // Assert
     assert_eq!(ninth.unwrap_err(), Refusal::Full);
     assert!(again.is_ok());
-    assert_eq!(state.held().len(), 8);
+    assert_eq!(state.held(terminal(1)).len(), 8);
 }
 
 #[test]
-fn join_is_full_when_the_grants_are_all_taken() {
+fn put_is_full_when_the_grants_are_all_taken() {
     // Arrange
     let mut state = state(settings());
     state
         .put(terminal(0), "s", key("k"), hold(HOUR), t0())
         .unwrap();
     for n in 1..64 {
-        state.join(terminal(n), "s", &key("k"), t0()).unwrap();
+        state
+            .put(terminal(n), "s", key("k"), hold(HOUR), t0())
+            .unwrap();
     }
 
     // Act
-    let refused = state.join(terminal(64), "s", &key("k"), t0());
-    let again = state.join(terminal(5), "s", &key("k"), t0());
+    let refused = state.put(terminal(64), "s", key("k"), hold(HOUR), t0());
+    let again = state.put(terminal(5), "s", key("k"), hold(HOUR), t0());
 
     // Assert
     assert_eq!(refused.unwrap_err(), Refusal::Full);
@@ -512,7 +504,7 @@ fn lock_forgets_everything_when_a_lock_arrives() {
 
     // Assert
     assert_eq!(dropped, 2);
-    assert!(state.held().is_empty());
+    assert!(state.held(terminal(1)).is_empty());
     assert_eq!(got.unwrap_err(), Refusal::NotGranted);
     assert_eq!(again, 0);
 }
@@ -531,7 +523,7 @@ fn put_is_refused_when_the_idle_time_overflows_the_clock() {
 
     // Assert
     assert_eq!(refused.unwrap_err(), Refusal::TooLong);
-    assert!(state.held().is_empty());
+    assert!(state.held(terminal(1)).is_empty());
 }
 
 #[test]
@@ -565,11 +557,11 @@ fn put_is_refused_when_its_end_is_not_after_now() {
     // Assert
     assert_eq!(empty_hold.unwrap_err(), Refusal::TooLong);
     assert_eq!(typed_long_ago.unwrap_err(), Refusal::TooLong);
-    assert!(state.held().is_empty());
+    assert!(state.held(terminal(1)).is_empty());
 }
 
 #[test]
-fn join_is_refused_when_the_key_is_past_its_end_and_no_tick_came() {
+fn held_marks_only_the_callers_grants_when_two_terminals_ask() {
     // Arrange
     let mut state = state(settings());
     state
@@ -577,9 +569,50 @@ fn join_is_refused_when_the_key_is_past_its_end_and_no_tick_came() {
         .unwrap();
 
     // Act
-    let refused = state.join(terminal(2), "s", &key("k"), at(HOUR + 1));
+    let for_a = state.held(terminal(1));
+    let for_b = state.held(terminal(2));
 
     // Assert
-    assert_eq!(refused.unwrap_err(), Refusal::NotHeld);
-    assert!(state.held().is_empty());
+    assert!(for_a[0].granted);
+    assert!(!for_b[0].granted);
+}
+
+#[test]
+fn put_leaves_no_grant_when_it_is_refused_as_too_long() {
+    // Arrange
+    let mut state = state(settings());
+    let past = Hold {
+        typed_at: t0() - Duration::from_secs(8 * DAY),
+        ..hold(HOUR)
+    };
+
+    // Act
+    let refused = state.put(terminal(1_000), "late", key("k"), past, t0());
+    let others: Vec<_> = (0..64)
+        .map(|n| state.put(terminal(n), "s", key("k"), hold(HOUR), t0()))
+        .collect();
+
+    // Assert
+    assert_eq!(refused.unwrap_err(), Refusal::TooLong);
+    assert!(others.iter().all(Result::is_ok));
+}
+
+#[test]
+fn prune_drops_the_grants_of_terminals_that_are_gone_when_they_have_exited() {
+    // Arrange
+    let mut state = state(settings());
+    for leader in [1, 2] {
+        state
+            .put(terminal(leader), "s", key("k"), hold(HOUR), t0())
+            .unwrap();
+    }
+
+    // Act
+    state.prune(&|grant| grant == terminal(1));
+    let gone = state.get(terminal(2), "s", at(1));
+    let alive = state.get(terminal(1), "s", at(1));
+
+    // Assert
+    assert_eq!(gone.unwrap_err(), Refusal::NotGranted);
+    assert_eq!(alive.unwrap().expose(), b"k");
 }

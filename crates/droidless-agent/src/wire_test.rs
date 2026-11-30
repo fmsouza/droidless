@@ -186,13 +186,14 @@ fn sample_hold(idle: Option<u64>) -> Hold {
     }
 }
 
-fn sample_held(store_id: &str, idle_until: Option<u64>, lease: bool) -> Held {
+fn sample_held(store_id: &str, idle_until: Option<u64>, lease: bool, granted: bool) -> Held {
     Held {
         store_id: store_id.to_string(),
         place: droidless_vault::Place::Agent,
         until: 1_700_028_800,
         idle_until,
         lease,
+        granted,
     }
 }
 
@@ -247,19 +248,6 @@ fn decode_get_gives_back_the_store_when_round_tripped() {
 }
 
 #[test]
-fn decode_join_gives_back_the_store_and_the_key_when_round_tripped() {
-    // Arrange
-    let key = Secret::new(b"the key".to_vec());
-
-    // Act
-    let (store_id, got) = decode_join(&encode_join("store-1", &key).unwrap()).unwrap();
-
-    // Assert
-    assert_eq!(store_id, "store-1");
-    assert_eq!(got.expose(), b"the key");
-}
-
-#[test]
 fn decode_key_gives_back_the_key_when_round_tripped() {
     // Arrange
     let key = Secret::new(b"the key".to_vec());
@@ -274,11 +262,11 @@ fn decode_key_gives_back_the_key_when_round_tripped() {
 }
 
 #[test]
-fn decode_held_gives_back_every_unlock_when_round_tripped() {
+fn held_round_trips_the_grant_when_encoded() {
     // Arrange
     let held = vec![
-        sample_held("one", Some(1_700_007_200), false),
-        sample_held("two", None, true),
+        sample_held("one", Some(1_700_007_200), false, true),
+        sample_held("two", None, true, false),
     ];
 
     // Act
@@ -358,5 +346,27 @@ fn decoding_is_a_config_error_when_the_body_is_short_long_or_not_text() {
         assert_eq!(err.stage(), Stage::Config, "{what}");
         assert!(err.to_string().contains("malformed"), "{what}");
     }
+    let bad_grant = decode_held(&Secret::new({
+        let mut body = 1_u32.to_be_bytes().to_vec();
+        body.extend_from_slice(&[0, 0, 0, 1, b'x']);
+        body.extend_from_slice(&0_u64.to_be_bytes());
+        body.extend_from_slice(&[0; 9]);
+        body.extend_from_slice(&[0, 7]);
+        body
+    }));
     assert!(bad_flag.is_err());
+    assert!(bad_grant.is_err());
+}
+
+#[test]
+fn frame_is_malformed_when_the_code_is_the_old_join() {
+    // Arrange
+    let wire = header(b"DLAG", 1, 15, 0);
+
+    // Act
+    let error = read_frame(&mut wire.as_slice(), 1024).unwrap_err();
+
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.to_string().contains("malformed"));
 }

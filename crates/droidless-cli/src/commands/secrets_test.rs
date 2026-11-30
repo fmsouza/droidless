@@ -250,6 +250,7 @@ impl droidless_vault::KeyCache for Held {
             until: 0,
             idle_until: None,
             lease: false,
+            granted: true,
         })
     }
 

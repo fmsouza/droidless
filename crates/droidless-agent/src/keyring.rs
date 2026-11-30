@@ -179,6 +179,7 @@ fn held(store_id: &str, until: u64) -> Held {
         until,
         idle_until: None,
         lease: false,
+        granted: true,
     }
 }
 

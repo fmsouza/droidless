@@ -354,6 +354,7 @@ fn start_uses_the_agent_that_already_answers_when_there_is_one() {
         Path::new(PROGRAM),
         &runner,
         &sleeper,
+        &SystemClock,
         user(),
     )
     .unwrap();
@@ -378,6 +379,7 @@ fn start_is_a_config_error_after_five_seconds_of_tries_when_nothing_comes_up() {
         Path::new(PROGRAM),
         &runner,
         &sleeper,
+        &SystemClock,
         user(),
     )
     .unwrap_err();
@@ -413,6 +415,7 @@ fn start_spawns_the_agent_detached_with_an_empty_environment_when_none_runs() {
         Path::new(PROGRAM),
         &runner,
         &RecordingSleeper::new(),
+        &SystemClock,
         user(),
     );
     // Assert
@@ -452,6 +455,7 @@ fn the_agent_ends_when_the_lease_guard_is_dropped() {
         Path::new(PROGRAM),
         &runner,
         &ThreadSleeper,
+        &SystemClock,
         &SequenceRandom::new(),
         user(),
     )
@@ -610,6 +614,7 @@ fn start_is_a_config_error_and_spawns_nothing_when_the_endpoint_is_a_lease() {
         Path::new(PROGRAM),
         &runner,
         &RecordingSleeper::new(),
+        &SystemClock,
         user(),
     )
     .unwrap_err();
@@ -632,6 +637,7 @@ fn start_lease_is_a_config_error_and_spawns_nothing_when_the_endpoint_is_a_termi
         Path::new(PROGRAM),
         &runner,
         &RecordingSleeper::new(),
+        &SystemClock,
         &SequenceRandom::new(),
         user(),
     )
@@ -657,6 +663,7 @@ fn start_lease_picks_another_name_when_the_lease_path_is_taken() {
         Path::new(PROGRAM),
         &runner,
         &RecordingSleeper::new(),
+        &SystemClock,
         &SequenceRandom::new(),
         user(),
     );
@@ -689,6 +696,7 @@ fn start_lease_is_a_config_error_when_three_other_names_are_taken_too() {
         Path::new(PROGRAM),
         &runner,
         &RecordingSleeper::new(),
+        &SystemClock,
         &random,
         user(),
     )

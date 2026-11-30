@@ -153,6 +153,7 @@ fn held(store_id: &str, place: Place) -> Held {
         until: 1,
         idle_until: None,
         lease: false,
+        granted: true,
     }
 }
 
@@ -166,7 +167,7 @@ fn places_hold_nothing_when_build_tools_ask() {
     let (_runtime, dirs) = runtime();
     let env = Env::from_pairs([("DROIDLESS_NO_SECRET_STORE", "1")]);
     let keyring = Fake::keyring();
-    let places = places_pinned(&dirs, &env, never_starts(), as_cache(&keyring), None, true);
+    let places = places_with(&dirs, &env, never_starts(), as_cache(&keyring), None, true);
     // Act
     let put = places.put(STORE, &key(), hold());
     // Assert
@@ -184,7 +185,7 @@ fn get_falls_back_to_the_keyring_when_no_agent_runs() {
     let (_runtime, dirs) = runtime();
     let keyring = Fake::keyring();
     keyring.put(STORE, &key(), hold()).unwrap();
-    let places = places_pinned(
+    let places = places_with(
         &dirs,
         &plain(),
         never_starts(),
@@ -205,7 +206,7 @@ fn start_agent_notes_the_keyring_when_the_agent_cannot_start() {
     let (_runtime, dirs) = runtime();
     let keyring = Fake::keyring();
     let runner = Arc::new(ScriptedProcessRunner::new());
-    let mut places = places_pinned(
+    let mut places = places_with(
         &dirs,
         &plain(),
         deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),
@@ -228,7 +229,7 @@ fn put_clears_the_idle_time_when_it_goes_to_the_keyring() {
     // Arrange
     let (_runtime, dirs) = runtime();
     let keyring = Fake::keyring();
-    let places = places_pinned(
+    let places = places_with(
         &dirs,
         &plain(),
         never_starts(),
@@ -249,7 +250,7 @@ fn put_clears_the_idle_time_when_it_goes_to_the_keyring() {
 fn start_agent_is_a_config_error_when_nothing_can_hold_it() {
     // Arrange
     let (_runtime, dirs) = runtime();
-    let mut places = places_pinned(&dirs, &plain(), never_starts(), None, None, true);
+    let mut places = places_with(&dirs, &plain(), never_starts(), None, None, true);
     // Act
     let error = places.start_agent().unwrap_err();
     // Assert
@@ -266,7 +267,7 @@ fn start_agent_is_a_config_error_when_nothing_can_hold_it() {
 fn put_is_a_config_error_when_no_agent_runs_and_no_keyring_exists() {
     // Arrange
     let (_runtime, dirs) = runtime();
-    let places = places_pinned(&dirs, &plain(), never_starts(), None, None, true);
+    let places = places_with(&dirs, &plain(), never_starts(), None, None, true);
     // Act
     let error = places.put(STORE, &key(), hold()).unwrap_err();
     // Assert
@@ -283,7 +284,7 @@ fn start_agent_takes_the_keyring_when_the_kernel_cannot_pin_callers() {
     let (_runtime, dirs) = runtime();
     let keyring = Fake::keyring();
     let runner = Arc::new(ScriptedProcessRunner::new());
-    let mut places = places_pinned(
+    let mut places = places_with(
         &dirs,
         &plain(),
         deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),
@@ -311,7 +312,7 @@ fn start_agent_takes_the_keyring_when_the_kernel_cannot_pin_callers() {
 fn start_agent_says_why_when_the_kernel_cannot_pin_callers_and_no_keyring_exists() {
     // Arrange
     let (_runtime, dirs) = runtime();
-    let mut places = places_pinned(&dirs, &plain(), never_starts(), None, None, false);
+    let mut places = places_with(&dirs, &plain(), never_starts(), None, None, false);
     // Act
     let error = places.start_agent().unwrap_err();
     // Assert
@@ -334,7 +335,7 @@ fn start_agent_notes_the_keyring_when_the_agent_directory_cannot_be_made() {
     dirs.runtime = Some(file);
     let keyring = Fake::keyring();
     let runner = Arc::new(ScriptedProcessRunner::new());
-    let mut places = places_pinned(
+    let mut places = places_with(
         &dirs,
         &plain(),
         deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),
@@ -382,7 +383,7 @@ fn get_creates_no_agent_directory_when_no_agent_runs() {
     // Arrange
     let (runtime, dirs) = runtime();
     let keyring = Fake::keyring();
-    let places = places_pinned(
+    let places = places_with(
         &dirs,
         &plain(),
         never_starts(),
@@ -420,7 +421,7 @@ fn start_agent_spawns_nothing_when_a_holder_is_set() {
     let holder = Fake::holder();
     let keyring = Fake::keyring();
     let runner = Arc::new(ScriptedProcessRunner::new());
-    let mut places = places_pinned(
+    let mut places = places_with(
         &dirs,
         &plain(),
         deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),
@@ -448,7 +449,7 @@ fn forget_sums_the_holder_and_the_keyring_when_both_hold_an_unlock() {
     let keyring = Fake::keyring();
     holder.put("a", &key(), hold()).unwrap();
     keyring.put("b", &key(), hold()).unwrap();
-    let places = places_pinned(
+    let places = places_with(
         &dirs,
         &plain(),
         never_starts(),
@@ -528,7 +529,7 @@ mod agents {
         let env = Env::from_pairs([("DROIDLESS_SESSION", lease.path.to_str().unwrap())]);
         let keyring = Fake::keyring();
         let runner = Arc::new(ScriptedProcessRunner::new());
-        let mut places = places_pinned(
+        let mut places = places_with(
             &dirs,
             &env,
             deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),
@@ -559,7 +560,7 @@ mod agents {
         answering(&terminal);
         let keyring = Fake::keyring();
         let runner = Arc::new(ScriptedProcessRunner::new());
-        let mut places = places_pinned(
+        let mut places = places_with(
             &dirs,
             &plain(),
             deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),

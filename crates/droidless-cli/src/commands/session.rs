@@ -106,6 +106,7 @@ fn lease(context: &Context<'_>, program: &Path) -> Result<Lease> {
         program,
         &*seams.runner,
         &*seams.sleeper,
+        &*seams.clock,
         &*seams.random,
         seams.user_id,
     )?;

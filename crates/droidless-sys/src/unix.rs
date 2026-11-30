@@ -47,8 +47,9 @@ impl PinnedPeer {
     /// On macOS call it after the request has been read: the socket is checked again to still
     /// name the pinned process, and it names whichever process last used the other end.
     pub fn terminal(&self) -> io::Result<(u64, u64)> {
+        let pid = peer_pid(self.pid)?;
         // SAFETY: getsid takes a PID and touches no memory.
-        let leader = unsafe { libc::getsid(self.pid) };
+        let leader = unsafe { libc::getsid(pid) };
         if leader == -1 {
             return Err(io::Error::last_os_error());
         }
@@ -68,6 +69,30 @@ impl PinnedPeer {
     pub fn still_there(&self) -> io::Result<bool> {
         self.process.still_there()
     }
+}
+
+/// The peer's PID as the kernel gave it. A PID of 0 or less is a peer outside this process's PID
+/// namespace (Linux gives 0), and `getsid(0)` would then read the agent's own session, so every
+/// such peer would pass for one terminal: it is refused.
+pub(crate) fn peer_pid(pid: libc::pid_t) -> io::Result<libc::pid_t> {
+    if pid <= 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the caller is in another PID namespace",
+        ));
+    }
+    Ok(pid)
+}
+
+/// Whether the session led by the process `leader` still has that leader, started at `started`
+/// (as [`PinnedPeer::terminal`] read it). A leader that is gone, or whose PID another process now
+/// has, is not alive.
+#[must_use]
+pub fn session_alive(leader: u64, started: u64) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(leader) else {
+        return false;
+    };
+    pid > 0 && os::start_time(pid).is_ok_and(|now| now == started)
 }
 
 /// Starts the child in a new session, with no controlling terminal and its own process group

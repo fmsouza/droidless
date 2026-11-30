@@ -7,10 +7,13 @@ use super::*;
 /// A runtime directory under `/tmp`: the macOS `TMPDIR` is long enough to crowd a socket path.
 #[cfg(unix)]
 fn runtime() -> tempfile::TempDir {
-    tempfile::Builder::new()
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::Builder::new()
         .prefix("dl-")
         .tempdir_in("/tmp")
-        .unwrap()
+        .unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    dir
 }
 
 #[cfg(unix)]
@@ -75,7 +78,7 @@ fn agent_dir_falls_back_in_order_when_there_is_no_runtime_directory() {
     let runtime = Path::new("/run/user/501/x");
     // Act
     let chosen = [
-        agent_dir(Some(runtime), 501, true),
+        agent_dir(Some((runtime, true)), 501, true),
         agent_dir(None, 501, true),
         agent_dir(None, 501, false),
     ];
@@ -88,6 +91,35 @@ fn agent_dir_falls_back_in_order_when_there_is_no_runtime_directory() {
             Path::new("/tmp/droidless-agent-501").to_path_buf(),
         ]
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn agent_dir_carries_the_user_id_when_the_runtime_directory_is_shared() {
+    // Arrange
+    let runtime = Path::new("/tmp");
+    // Act
+    let shared = agent_dir(Some((runtime, false)), 501, false);
+    let private = agent_dir(Some((runtime, true)), 501, false);
+    // Assert
+    assert_eq!(shared, Path::new("/tmp/droidless-agent-501"));
+    assert_eq!(private, Path::new("/tmp/droidless-agent"));
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_carries_the_user_id_when_others_can_enter_the_runtime_directory() {
+    // Arrange
+    use std::os::unix::fs::PermissionsExt;
+    let runtime = runtime();
+    std::fs::set_permissions(runtime.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let dirs = dirs_with_runtime(runtime.path());
+    let user_id = droidless_sys::user_id();
+    // Act
+    let endpoint = Endpoint::terminal(&dirs, user_id).unwrap();
+    // Assert
+    let dir = runtime.path().join(format!("droidless-agent-{user_id}"));
+    assert_eq!(endpoint.path, dir.join("agent.sock"));
 }
 
 #[cfg(windows)]

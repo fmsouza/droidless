@@ -88,6 +88,7 @@ impl KeyCache for Recorder {
             until,
             idle_until: hold.idle.map(|idle| NOW + idle.as_secs()),
             lease: false,
+            granted: true,
         })
     }
 

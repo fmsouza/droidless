@@ -200,6 +200,19 @@ impl VaultStore {
         Ok(key)
     }
 
+    /// Whether the cache lists this vault as held and readable by this terminal. Asks for no key,
+    /// so it moves no idle deadline; a cache that fails counts as not granting.
+    fn cache_grants(&self, file: &VaultFile) -> bool {
+        self.deps
+            .cache
+            .as_ref()
+            .and_then(|cache| cache.held().ok())
+            .is_some_and(|held| {
+                held.iter()
+                    .any(|one| one.store_id == file.id() && one.granted)
+            })
+    }
+
     /// The cache's key for `file`, only when it opens it.
     fn cached_key(&self, file: &VaultFile) -> Result<Option<Secret>> {
         let Some(cache) = &self.deps.cache else {
@@ -277,7 +290,7 @@ impl SecretStore for VaultStore {
             .held()
             .as_ref()
             .is_some_and(|key| verify_key(&file, key).is_ok());
-        let unlocked = held || matches!(self.cached_key(&file), Ok(Some(_)));
+        let unlocked = held || self.cache_grants(&file);
         let each = file.each_entry();
         let unreadable: Vec<&str> = each
             .iter()

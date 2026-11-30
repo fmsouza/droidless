@@ -190,6 +190,9 @@ struct FakeCache {
     forgets: AtomicUsize,
     /// While set, `forget` fails as an unreachable agent would.
     forget_fails: bool,
+    /// What `held` lists; an error when `held_fails`.
+    listed: Mutex<Vec<Held>>,
+    held_fails: bool,
 }
 
 impl FakeCache {
@@ -215,6 +218,7 @@ impl KeyCache for FakeCache {
             until: hold.duration.as_secs(),
             idle_until: None,
             lease: false,
+            granted: true,
         })
     }
 
@@ -230,7 +234,31 @@ impl KeyCache for FakeCache {
     }
 
     fn held(&self) -> Result<Vec<Held>> {
-        Ok(Vec::new())
+        if self.held_fails {
+            return Err(droidless_core::Error::new(
+                Stage::Config,
+                "the agent did not answer",
+            ));
+        }
+        Ok(self.listed.lock().unwrap().clone())
+    }
+}
+
+/// What a cache lists for the vault in `dir`.
+fn listing(dir: &TempDir, granted: bool) -> Held {
+    let id = VaultStore::new(location(dir), deps_in(dir, &[]).0)
+        .load()
+        .unwrap()
+        .unwrap()
+        .id()
+        .to_string();
+    Held {
+        store_id: id,
+        place: Place::Agent,
+        until: 1,
+        idle_until: None,
+        lease: false,
+        granted,
     }
 }
 
@@ -260,6 +288,52 @@ fn get_uses_the_cached_key_without_asking_when_it_verifies() {
     assert!(asker.asked().is_empty());
     assert!(!vault.asked());
     assert_eq!(vault.status().unwrap().locked, Some(false));
+}
+
+#[test]
+fn status_is_unlocked_without_fetching_the_key_when_the_cache_grants_it() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    made_in(&dir);
+    let cache = Arc::new(FakeCache::default());
+    cache.listed.lock().unwrap().push(listing(&dir, true));
+    let (vault, _) = cached_vault_in(&dir, cache.clone(), &[]);
+    // Act
+    let status = vault.status().unwrap();
+    // Assert
+    assert_eq!(status.locked, Some(false));
+    assert_eq!(cache.gets.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn status_is_locked_when_the_unlock_belongs_to_another_terminal() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    made_in(&dir);
+    let cache = Arc::new(FakeCache::default());
+    cache.listed.lock().unwrap().push(listing(&dir, false));
+    let (vault, _) = cached_vault_in(&dir, cache.clone(), &[]);
+    // Act
+    let status = vault.status().unwrap();
+    // Assert
+    assert_eq!(status.locked, Some(true));
+    assert_eq!(cache.gets.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn status_is_locked_when_the_cache_fails() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    made_in(&dir);
+    let cache = Arc::new(FakeCache {
+        held_fails: true,
+        ..FakeCache::default()
+    });
+    let (vault, _) = cached_vault_in(&dir, cache, &[]);
+    // Act
+    let status = vault.status().unwrap();
+    // Assert
+    assert_eq!(status.locked, Some(true));
 }
 
 #[test]

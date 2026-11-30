@@ -482,6 +482,7 @@ fn apply_refuses_an_operation_name_when_it_leaves_the_operations_path() {
         "operations/../../x",
         "operations/a?b=1",
         "operations/a#b",
+        "operations/a%2f..%2fb",
     ];
     let rigs: Vec<_> = names
         .iter()

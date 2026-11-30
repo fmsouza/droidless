@@ -52,7 +52,13 @@ fn project_reads(rig: &Rig) {
 }
 
 fn provider(condition: &str) -> serde_json::Value {
-    serde_json::json!({"name": "x", "attributeCondition": condition})
+    serde_json::json!({
+        "name": "x",
+        "state": "ACTIVE",
+        "oidc": {"issuerUri": "https://token.actions.githubusercontent.com"},
+        "attributeMapping": {"google.subject": "assertion.sub", "attribute.repository": "assertion.repository"},
+        "attributeCondition": condition,
+    })
 }
 
 fn plan_with(rig: &Rig, request: &Bootstrap) -> Plan {
@@ -186,6 +192,12 @@ fn grant_keeps_the_existing_bindings_and_the_etag_when_the_policy_is_set() {
     );
     let body = json_body(set);
     assert_eq!(body["policy"]["etag"], "abc");
+    assert_eq!(body["policy"]["version"], 1);
+    let get = sent.iter().rev().nth(1).unwrap();
+    assert_eq!(
+        json_body(get),
+        serde_json::json!({"options": {"requestedPolicyVersion": 3}})
+    );
     assert_eq!(
         body["policy"]["bindings"],
         serde_json::json!([
@@ -353,4 +365,115 @@ fn apply_is_the_plain_account_error_without_a_retry_when_the_policy_changed_mean
     assert_eq!(failed.error.stage(), Stage::Account);
     assert_eq!(rig.transport.sent().len(), 8);
     assert!(rig.sleeper.slept().is_empty());
+}
+
+fn drift(
+    mut changed: serde_json::Value,
+    edit: impl FnOnce(&mut serde_json::Value),
+) -> (Stage, String) {
+    // Arrange
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport
+        .then_json(200, serde_json::json!({"state": "ACTIVE"}));
+    edit(&mut changed);
+    rig.transport.then_json(200, changed);
+    // Act
+    let error = rig.cloud.plan(&bootstrap(github())).unwrap_err();
+    (error.stage(), error.cause().to_string())
+}
+
+#[test]
+fn plan_is_an_account_error_when_the_provider_trusts_another_issuer() {
+    // Arrange / Act
+    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+        p["oidc"]["issuerUri"] = "https://evil.example.com".into();
+    });
+    // Assert
+    assert_eq!(stage, Stage::Account);
+    assert!(cause.contains("another issuer"), "{cause}");
+}
+
+#[test]
+fn plan_is_an_account_error_when_the_provider_maps_other_claims() {
+    // Arrange / Act
+    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+        p["attributeMapping"]["attribute.actor"] = "assertion.actor".into();
+    });
+    // Assert
+    assert_eq!(stage, Stage::Account);
+    assert!(cause.contains("another mapping"), "{cause}");
+}
+
+#[test]
+fn plan_is_an_account_error_when_the_provider_is_deleted() {
+    // Arrange / Act
+    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+        p["state"] = "DELETED".into();
+    });
+    // Assert
+    assert_eq!(stage, Stage::Account);
+    assert!(cause.contains("deleted"), "{cause}");
+}
+
+#[test]
+fn plan_is_an_account_error_when_the_provider_is_disabled() {
+    // Arrange / Act
+    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+        p["disabled"] = true.into();
+    });
+    // Assert
+    assert_eq!(stage, Stage::Account);
+    assert!(cause.contains("disabled"), "{cause}");
+}
+
+#[test]
+fn plan_says_there_is_no_repository_condition_when_the_provider_has_none() {
+    // Arrange / Act
+    let (_, cause) = drift(provider(""), |p| {
+        p.as_object_mut().unwrap().remove("attributeCondition");
+    });
+    // Assert
+    assert_eq!(cause, "the provider github has no repository condition");
+}
+
+#[test]
+fn plan_is_an_account_error_when_the_pool_is_deleted() {
+    // Arrange
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport
+        .then_json(200, serde_json::json!({"state": "DELETED"}));
+    // Act
+    let error = rig.cloud.plan(&bootstrap(github())).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Account);
+    assert!(error.cause().contains("deleted"), "{}", error.cause());
+    assert!(!error.fix().unwrap_or_default().contains(" \u{2014} "));
+}
+
+#[test]
+fn apply_is_an_account_error_and_sets_nothing_when_the_bindings_are_not_a_list() {
+    // Arrange
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport.then_json(200, serde_json::json!({}));
+    rig.transport
+        .then_json(200, provider("assertion.repository == \"acme/app\""));
+    rig.transport
+        .then_json(200, serde_json::json!({"etag": "e"}));
+    let request = bootstrap(github());
+    let plan = plan_with(&rig, &request);
+    rig.transport
+        .then_json(200, serde_json::json!({"etag": "e", "bindings": "oops"}));
+    // Act
+    let failed = rig.cloud.apply(&request, &plan).unwrap_err();
+    // Assert
+    assert_eq!(failed.error.stage(), Stage::Account);
+    assert!(
+        rig.transport
+            .sent()
+            .iter()
+            .all(|request| !line(request).ends_with(":setIamPolicy"))
+    );
 }

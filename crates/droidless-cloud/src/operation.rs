@@ -55,7 +55,7 @@ fn parse(response: &Response) -> Result<Operation> {
 fn followable(name: &str) -> bool {
     let on_the_path = name.starts_with("operations/")
         || (name.starts_with("projects/") && name.contains("/operations/"));
-    on_the_path && !name.contains(['?', '#']) && !name.contains("..") && !name.contains("//")
+    on_the_path && !name.contains(['?', '#', '%']) && !name.contains("..") && !name.contains("//")
 }
 
 impl Cloud {

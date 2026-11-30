@@ -77,11 +77,25 @@ fn has_member(policy: &serde_json::Value, member: &str) -> bool {
         .is_some_and(|members| members.iter().any(|m| m.as_str() == Some(member)))
 }
 
-/// `policy` with `member` in the binding of `ROLE`; the rest, the `etag` included, as it was.
-fn with_member(mut policy: serde_json::Value, member: &str) -> serde_json::Value {
-    if !policy.is_object() {
-        policy = serde_json::json!({});
+/// Refuses a policy whose bindings are not a list: droidless would have to guess to change it.
+fn check_policy(policy: &serde_json::Value) -> Result<()> {
+    let listed = policy.is_object()
+        && policy
+            .get("bindings")
+            .is_none_or(serde_json::Value::is_array);
+    if listed {
+        Ok(())
+    } else {
+        Err(account_error(
+            "the service account's IAM policy is not in the shape droidless can change",
+            "check its permissions in the Google Cloud console, then run the command again",
+        ))
     }
+}
+
+/// `policy` with `member` in the binding of `ROLE`; the rest, the `etag` and `version` included,
+/// as it was. The policy has passed `check_policy`.
+fn with_member(mut policy: serde_json::Value, member: &str) -> serde_json::Value {
     let bindings = policy
         .as_object_mut()
         .map(|fields| {
@@ -113,7 +127,15 @@ impl Cloud {
         readable: bool,
         account_there: bool,
     ) -> Result<Vec<Step>> {
-        let pool_there = readable && self.read(&pool_url(project))?.is_some();
+        let pool = if readable {
+            self.read(&pool_url(project))?
+        } else {
+            None
+        };
+        if let Some(response) = &pool {
+            check_pool(response)?;
+        }
+        let pool_there = pool.is_some();
         let mut steps = vec![step(
             if pool_there { NONE } else { CREATE },
             format!("identity pool {POOL}"),
@@ -154,12 +176,15 @@ impl Cloud {
     }
 
     fn policy(&self, project: &str, email: &str, settling: bool) -> Result<serde_json::Value> {
-        self.send_ok(
-            &format!("{}:getIamPolicy", account_url(project, email)),
-            serde_json::json!({}),
-            settling,
-        )?
-        .json()
+        let policy = self
+            .send_ok(
+                &format!("{}:getIamPolicy", account_url(project, email)),
+                serde_json::json!({"options": {"requestedPolicyVersion": 3}}),
+                settling,
+            )?
+            .json()?;
+        check_policy(&policy)?;
+        Ok(policy)
     }
 
     /// A `POST` whose non-2xx answer is `api_error`; a 404 is tried again when `settling`.
@@ -286,9 +311,50 @@ impl Cloud {
     }
 }
 
-/// Refuses a provider that is bound to another repository: that is for a person to change.
+const DRIFT_FIX: &str = "remove it in the Cloud console, or use that repository";
+
+fn gone(thing: &str, answer: &serde_json::Value) -> Result<()> {
+    let state = answer.get("state").and_then(serde_json::Value::as_str);
+    if state.is_some_and(|state| state != "ACTIVE") {
+        return Err(account_error(format!("the {thing} is deleted"), DRIFT_FIX));
+    }
+    if answer.get("disabled").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Err(account_error(format!("the {thing} is disabled"), DRIFT_FIX));
+    }
+    Ok(())
+}
+
+/// Refuses a pool that is deleted or disabled.
+fn check_pool(response: &Response) -> Result<()> {
+    gone(&format!("identity pool {POOL}"), &response.json()?)
+}
+
+/// Trusts an existing provider only when it is the one droidless would make: active, GitHub's
+/// issuer, the two claims mapped, and the condition naming this repository. Anything else is for
+/// a person to change.
 fn check_serves(response: &Response, repository: &str) -> Result<()> {
     let answer = response.json()?;
+    let thing = format!("provider {PROVIDER}");
+    gone(&thing, &answer)?;
+    let issuer = answer
+        .pointer("/oidc/issuerUri")
+        .and_then(serde_json::Value::as_str);
+    if issuer != Some(ISSUER) {
+        return Err(account_error(
+            format!("the {thing} trusts another issuer"),
+            DRIFT_FIX,
+        ));
+    }
+    let mapping = serde_json::json!({
+        "google.subject": "assertion.sub",
+        "attribute.repository": "assertion.repository",
+    });
+    if answer.get("attributeMapping") != Some(&mapping) {
+        return Err(account_error(
+            format!("the {thing} has another mapping of claims"),
+            DRIFT_FIX,
+        ));
+    }
     let found = answer
         .get("attributeCondition")
         .and_then(serde_json::Value::as_str)
@@ -296,13 +362,19 @@ fn check_serves(response: &Response, repository: &str) -> Result<()> {
     if found == condition(repository) {
         return Ok(());
     }
+    if found.is_empty() {
+        return Err(account_error(
+            format!("the {thing} has no repository condition"),
+            DRIFT_FIX,
+        ));
+    }
     let other = found
         .strip_prefix(CONDITION_PREFIX)
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(found);
     Err(account_error(
-        format!("the provider {PROVIDER} already serves {other}"),
-        "remove it in the Cloud console, or use that repository",
+        format!("the {thing} already serves {other}"),
+        DRIFT_FIX,
     ))
 }
 

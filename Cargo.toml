@@ -8,7 +8,6 @@ edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/fmsouza/droidless"
-homepage = "https://github.com/fmsouza/droidless"
 authors = ["Fred Souza <1396615+fmsouza@users.noreply.github.com>"]
 keywords = ["android", "google-play", "cli", "release", "ci"]
 categories = ["command-line-utilities", "development-tools"]
@@ -18,8 +17,6 @@ categories = ["command-line-utilities", "development-tools"]
 [workspace.dependencies]
 # The library every front end builds on.
 droidless-core = { version = "0.0.0", path = "crates/droidless-core" }
-# Shared test doubles and fixtures for the other crates' tests.
-droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 # Command-line parsing for the droidless binary.
 clap = { version = "4", features = ["derive"] }
 # Typed (de)serialisation of config and API payloads.

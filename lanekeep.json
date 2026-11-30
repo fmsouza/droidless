@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fmsouza/lanekeep/main/schema/lanekeep.schema.json",
+  "include": ["crates/**/*.rs", "**/Cargo.toml", ".github/**/*.yml"],
+  "exclude": ["**/target/**", "lanekeep/**", ".lanekeep/**"],
+  "namespaces": ["droidless"],
+  "severity": { "lanekeep/parse": "error" },
+  "timeouts": { "global": 180000 },
+  "suppressions": { "forbidFileScope": true, "unused": "error" },
+  "rules": [
+    { "rule": "lanekeep/no-unwrap", "options": { "allow": ["**/*_test.rs", "crates/*/tests/**"] } },
+    { "rule": "lanekeep/no-glob-import", "options": { "allow": ["super::*"] } },
+    { "rule": "lanekeep/no-assertionless-test", "options": {} },
+    {
+      "rule": "lanekeep/no-restricted-calls",
+      "options": {
+        "restrictions": [
+          { "call": "*SystemTime::now", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "take time from a `Clock`" },
+          { "call": "*Instant::now", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "take time from a `Clock`" },
+          { "call": "*thread::sleep", "from": ["!crates/droidless-core/src/time.rs"], "reason": "sleep through a `Sleeper`" },
+          { "call": "*env::var*", "from": ["!crates/droidless-core/src/env.rs"], "reason": "the environment is read in one place" },
+          { "call": "*env::vars*", "from": ["!crates/droidless-core/src/env.rs"], "reason": "the environment is read in one place" },
+          { "call": "*env::args*", "from": ["!crates/droidless-cli/src/main.rs"], "reason": "arguments enter in `main`" },
+          { "call": "*process::Command::*", "from": ["!crates/droidless-core/src/process.rs"], "reason": "processes go through a `ProcessRunner`" },
+          { "call": "*process::exit", "reason": "return an `ExitCode` from `main`" }
+        ]
+      }
+    },
+    { "rule": "./lanekeep/rules/test-naming.rule.ts", "options": {} },
+    "./lanekeep/rules/test-aaa.rule.ts",
+    "./lanekeep/rules/approved-dependencies.rule.ts",
+    { "rule": "./lanekeep/rules/unsafe-confined.rule.ts", "options": { "allow": ["crates/droidless-sys/**"] } },
+    "./lanekeep/rules/secret-fields.rule.ts",
+    "./lanekeep/rules/actions-pinned.rule.ts"
+  ]
+}

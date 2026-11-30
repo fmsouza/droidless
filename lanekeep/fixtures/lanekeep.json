@@ -1,0 +1,13 @@
+{
+  "include": ["cases/**/*.rs", "cases/**/*.yml", "cases/**/*.toml"],
+  "exclude": [],
+  "namespaces": ["droidless"],
+  "rules": [
+    { "rule": "./.lk-rules/test-naming.rule.ts", "options": {} },
+    "./.lk-rules/test-aaa.rule.ts",
+    "./.lk-rules/approved-dependencies.rule.ts",
+    { "rule": "./.lk-rules/unsafe-confined.rule.ts", "options": { "allow": ["**/droidless-sys/**"] } },
+    "./.lk-rules/secret-fields.rule.ts",
+    "./.lk-rules/actions-pinned.rule.ts"
+  ]
+}

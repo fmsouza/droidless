@@ -4,6 +4,8 @@
 
 mod client;
 mod endpoint;
+#[cfg(target_os = "linux")]
+mod keyring;
 mod launch;
 #[cfg(windows)]
 mod pipe;
@@ -14,6 +16,8 @@ mod wire;
 
 pub use client::AgentClient;
 pub use endpoint::Endpoint;
+#[cfg(target_os = "linux")]
+pub use keyring::KernelKeyring;
 pub use launch::{LeaseGuard, start, start_lease};
 pub use server::serve;
 pub use state::{AgentSettings, AgentState, GrantKey, Refusal, Tick};

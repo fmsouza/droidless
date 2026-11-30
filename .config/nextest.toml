@@ -1,0 +1,7 @@
+# Every kernel keyring test shares the session keyring, and `forget` empties it: one at a time.
+[test-groups]
+kernel-keyring = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'package(droidless-agent) and test(/^keyring::/)'
+test-group = 'kernel-keyring'

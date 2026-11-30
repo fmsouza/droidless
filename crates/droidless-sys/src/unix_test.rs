@@ -34,12 +34,8 @@ fn connect_and_wait(path: &str) {
     let _ = stream.read(&mut byte);
 }
 
-/// A listener at a fresh path, and a child started from `test` that connects to it.
-fn connected_child(test: &str) -> (tempfile::TempDir, UnixStream, Child) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("s");
-    let listener = UnixListener::bind(&path).unwrap();
-    let mut child = child(test, path.to_str().unwrap()).spawn().unwrap();
+/// The next connection on `listener`; fails if `child` ends before it connects.
+fn accept_from(listener: &UnixListener, child: &mut Child) -> UnixStream {
     listener.set_nonblocking(true).unwrap();
     let stream = loop {
         match listener.accept() {
@@ -54,7 +50,17 @@ fn connected_child(test: &str) -> (tempfile::TempDir, UnixStream, Child) {
         }
     };
     stream.set_nonblocking(false).unwrap();
-    (dir, stream, child)
+    stream
+}
+
+/// A listener at a fresh path, and a child started from `test` that connects to it.
+fn connected_child(test: &str) -> (tempfile::TempDir, UnixListener, UnixStream, Child) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s");
+    let listener = UnixListener::bind(&path).unwrap();
+    let mut child = child(test, path.to_str().unwrap()).spawn().unwrap();
+    let stream = accept_from(&listener, &mut child);
+    (dir, listener, stream, child)
 }
 
 /// Lets the child of `connected_child` go, and waits for it.
@@ -135,15 +141,26 @@ fn peer_is_this_process_when_both_ends_are_ours() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn peer_is_pinned_by_its_pid_when_the_kernel_lacks_so_peerpidfd() {
+fn peer_is_unsupported_when_the_kernel_lacks_so_peerpidfd() {
     // Arrange
-    let (ours, _theirs) = UnixStream::pair().unwrap();
+    let missing = io::Error::from_raw_os_error(libc::ENOPROTOOPT);
+    let other = io::Error::from_raw_os_error(libc::EBADF);
     // Act
-    let (uid, pid, process) = crate::linux::pin_by_pidfd_open(&ours).unwrap();
+    let missing = crate::linux::peerpidfd_error(missing);
+    let other = crate::linux::peerpidfd_error(other);
     // Assert
-    assert_eq!(uid, user_id());
-    assert_eq!(u32::try_from(pid).unwrap(), std::process::id());
-    assert!(process.still_there().unwrap());
+    assert_eq!(missing.kind(), io::ErrorKind::Unsupported);
+    assert_eq!(other.raw_os_error(), Some(libc::EBADF));
+}
+
+#[test]
+fn start_time_is_known_when_the_process_belongs_to_root() {
+    // Arrange
+    let init = 1;
+    // Act
+    let started = super::os::start_time(init);
+    // Assert
+    assert!(started.unwrap() > 0);
 }
 
 #[test]
@@ -154,7 +171,7 @@ fn terminal_is_another_one_when_a_child_starts_in_its_own_session() {
     }
     let (ours, _theirs) = UnixStream::pair().unwrap();
     let our_terminal = peer(&ours).unwrap().terminal().unwrap();
-    let (_dir, stream, child) =
+    let (_dir, _listener, stream, child) =
         connected_child("terminal_is_another_one_when_a_child_starts_in_its_own_session");
     let child_pid = u64::from(child.id());
     // Act
@@ -172,7 +189,8 @@ fn still_there_is_false_when_the_peer_has_exited() {
     if let Some(path) = role() {
         return connect_and_wait(&path);
     }
-    let (_dir, stream, child) = connected_child("still_there_is_false_when_the_peer_has_exited");
+    let (_dir, _listener, stream, child) =
+        connected_child("still_there_is_false_when_the_peer_has_exited");
     let pinned = peer(&stream).unwrap();
     assert!(pinned.still_there().unwrap(), "the child is still running");
     release(stream, child);
@@ -182,6 +200,33 @@ fn still_there_is_false_when_the_peer_has_exited() {
     // Assert
     assert!(!there.unwrap());
     assert!(terminal.is_err(), "{terminal:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn still_there_is_false_when_the_peer_has_closed_its_end() {
+    // Arrange
+    const TEST: &str = "still_there_is_false_when_the_peer_has_closed_its_end";
+    if let Some(path) = role() {
+        let mut first = UnixStream::connect(&path).unwrap();
+        let _ = first.read(&mut [0u8; 1]);
+        drop(first);
+        return connect_and_wait(&path);
+    }
+    let (_dir, listener, mut closed, mut child) = connected_child(TEST);
+    let pinned = peer(&closed).unwrap();
+    closed.write_all(b"x").unwrap();
+    let held = accept_from(&listener, &mut child);
+    let mut rest = Vec::new();
+    closed.read_to_end(&mut rest).unwrap();
+    // Act
+    let there = pinned.still_there();
+    // Assert
+    release(held, child);
+    assert!(
+        !there.unwrap(),
+        "a peer that closed its end has nobody to serve"
+    );
 }
 
 #[cfg(target_os = "linux")]

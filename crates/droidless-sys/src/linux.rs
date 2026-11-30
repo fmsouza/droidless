@@ -47,8 +47,9 @@ pub(crate) fn set_non_dumpable() -> io::Result<()> {
     }
 }
 
-/// Pins the peer of `stream` with `SO_PEERPIDFD` (Linux 6.5), or by its PID where the kernel lacks
-/// that option.
+/// Pins the peer of `stream` with `SO_PEERPIDFD` (Linux 6.5): a pidfd for the process that
+/// connected, taken from the socket itself. A kernel without that option cannot pin a peer against
+/// PID reuse (`SO_PEERCRED` only gives the PID cached at connect), so it is refused.
 pub(crate) fn pin(stream: &UnixStream) -> io::Result<(u32, libc::pid_t, Process)> {
     let socket = stream.as_raw_fd();
     let credentials = peer_credentials(socket)?;
@@ -65,45 +66,25 @@ pub(crate) fn pin(stream: &UnixStream) -> io::Result<(u32, libc::pid_t, Process)
         )
     };
     if got == -1 {
-        let error = io::Error::last_os_error();
-        return match error.raw_os_error() {
-            Some(libc::ENOPROTOOPT) => pin_by_pidfd_open(stream),
-            _ => Err(error),
-        };
+        return Err(peerpidfd_error(io::Error::last_os_error()));
     }
     // SAFETY: the kernel just opened `pidfd` for us and nothing else owns it.
     let pidfd = unsafe { OwnedFd::from_raw_fd(pidfd) };
     Ok((credentials.uid, credentials.pid, Process { pidfd }))
 }
 
-/// Pins the peer of `stream` by its PID: `SO_PEERCRED`, then `pidfd_open` on that PID, then
-/// `SO_PEERCRED` again, which must name the same PID.
-pub(crate) fn pin_by_pidfd_open(stream: &UnixStream) -> io::Result<(u32, libc::pid_t, Process)> {
-    let socket = stream.as_raw_fd();
-    let before = peer_credentials(socket)?;
-    // SAFETY: pidfd_open takes a PID and flags and touches no memory.
-    let opened = unsafe { libc::syscall(libc::SYS_pidfd_open, before.pid, 0) };
-    if opened == -1 {
-        let error = io::Error::last_os_error();
-        return Err(match error.raw_os_error() {
-            Some(libc::ENOSYS | libc::EPERM) => io::Error::new(
-                io::ErrorKind::Unsupported,
-                "this kernel cannot pin a process: pidfd_open needs Linux 5.3 or later, and must \
-                 not be blocked",
-            ),
-            _ => error,
-        });
+/// What a failed `SO_PEERPIDFD` read means: `ENOPROTOOPT` is a kernel older than 6.5, which
+/// cannot pin a peer, so `Unsupported`; any other error is returned as it is.
+pub(crate) fn peerpidfd_error(error: io::Error) -> io::Error {
+    if error.raw_os_error() == Some(libc::ENOPROTOOPT) {
+        io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this kernel cannot pin the process at the other end of a socket: SO_PEERPIDFD needs \
+             Linux 6.5 or later",
+        )
+    } else {
+        error
     }
-    let opened = RawFd::try_from(opened).map_err(io::Error::other)?;
-    // SAFETY: the kernel just opened `opened` for us and nothing else owns it.
-    let pidfd = unsafe { OwnedFd::from_raw_fd(opened) };
-    let after = peer_credentials(socket)?;
-    if after.pid != before.pid {
-        return Err(io::Error::other(
-            "the process at the other end of the socket changed while it was pinned",
-        ));
-    }
-    Ok((before.uid, before.pid, Process { pidfd }))
 }
 
 /// The start time of `pid`, in clock ticks after boot: field 22 of `/proc/<pid>/stat`.

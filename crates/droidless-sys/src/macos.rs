@@ -55,8 +55,9 @@ unsafe extern "C" {
     fn CFRelease(object: *const c_void);
 }
 
-/// What holds the peer: the socket, and the audit token it had when pinned. The token names the
-/// process by PID and PID version, which together are never reused.
+/// What holds the peer: the socket, and the audit token it gave when pinned. `LOCAL_PEERTOKEN` is
+/// not saved at connect: each read names the process that last used the other end, live. The
+/// token names a process by PID and PID version, which together are never reused.
 #[derive(Debug)]
 pub(crate) struct Process {
     socket: UnixStream,
@@ -65,14 +66,21 @@ pub(crate) struct Process {
 
 impl Process {
     /// The socket's token read again is the same, and the process that has the token's PID now
-    /// has the token's PID version: it is the process that connected, and it has not exited.
-    /// Once the peer has closed its end the socket has no token to read again; the pinned one
-    /// then answers alone, as a pidfd does on Linux.
+    /// has the token's PID version: the pinned process still holds the other end, and it has not
+    /// exited. A token that cannot be read again means nobody is there to serve: `ENOTCONN` (the
+    /// other end is closed), `EINVAL` (the last process to use it has exited) or `ESRCH`.
     pub(crate) fn still_there(&self) -> io::Result<bool> {
         match peer_token(self.socket.as_raw_fd()) {
             Ok(token) if token != self.identity => return Ok(false),
             Ok(_) => {}
-            Err(error) if error.raw_os_error() == Some(libc::ENOTCONN) => {}
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(libc::ENOTCONN | libc::EINVAL | libc::ESRCH)
+                ) =>
+            {
+                return Ok(false);
+            }
             Err(error) => return Err(error),
         }
         let pid = token_word(&self.identity, TOKEN_PID)?;
@@ -84,7 +92,8 @@ impl Process {
     }
 }
 
-/// Pins the peer of `stream` by the whole audit token of its socket (`LOCAL_PEERTOKEN`).
+/// Pins the process that last used the other end of `stream`, by the whole audit token
+/// `LOCAL_PEERTOKEN` gives now.
 pub(crate) fn pin(stream: &UnixStream) -> io::Result<(u32, libc::pid_t, Process)> {
     let token = peer_token(stream.as_raw_fd())?;
     let uid = token_word(&token, TOKEN_EUID)?;
@@ -100,33 +109,50 @@ pub(crate) fn pin(stream: &UnixStream) -> io::Result<(u32, libc::pid_t, Process)
     ))
 }
 
-/// The start time of `pid`, in microseconds since the epoch, from `proc_pidinfo`.
+/// `struct kinfo_proc` from `<sys/sysctl.h>`, as bytes: only `kp_proc.p_starttime` is read, a
+/// `struct timeval` at offset 0 (`tv_sec` an `i64` at 0, `tv_usec` an `i32` at 8).
+#[repr(C, align(8))]
+struct KinfoProc([u8; 648]);
+
+/// The start time of `pid`, in microseconds since the epoch, from `sysctl` `KERN_PROC_PID`. Unlike
+/// `proc_pidinfo`, it answers for a process of another user, such as the root `login` that leads
+/// a Terminal session.
 pub(crate) fn start_time(pid: libc::pid_t) -> io::Result<u64> {
-    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
-    let size = libc::c_int::try_from(size_of::<libc::proc_bsdinfo>()).map_err(io::Error::other)?;
-    // SAFETY: `info` is valid for `size` bytes of writes.
+    let mut name = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    let mut info = KinfoProc([0; 648]);
+    let mut len = size_of::<KinfoProc>();
+    // SAFETY: `name` holds the 4 integers the count says; `info` is valid for `len` bytes of
+    // writes and `len` is valid to write to; no new value is set.
     let got = unsafe {
-        libc::proc_pidinfo(
-            pid,
-            libc::PROC_PIDTBSDINFO,
+        libc::sysctl(
+            name.as_mut_ptr(),
+            4,
+            (&raw mut info).cast(),
+            &mut len,
+            std::ptr::null_mut(),
             0,
-            info.as_mut_ptr().cast(),
-            size,
         )
     };
-    if got != size {
-        let error = io::Error::last_os_error();
-        return Err(if error.raw_os_error() == Some(0) {
-            io::Error::other(format!("no information on process {pid}"))
-        } else {
-            error
-        });
+    if got == -1 {
+        return Err(io::Error::last_os_error());
     }
-    // SAFETY: proc_pidinfo filled all `size` bytes, and every bit pattern is a valid proc_bsdinfo.
-    let info = unsafe { info.assume_init() };
-    info.pbi_start_tvsec
-        .checked_mul(1_000_000)
-        .and_then(|micros| micros.checked_add(info.pbi_start_tvusec))
+    if len != size_of::<KinfoProc>() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("there is no process {pid}"),
+        ));
+    }
+    let field = |range: std::ops::Range<usize>| {
+        info.0
+            .get(range)
+            .ok_or_else(|| io::Error::other("short kinfo_proc"))
+    };
+    let secs = i64::from_ne_bytes(field(0..8)?.try_into().map_err(io::Error::other)?);
+    let micros = i32::from_ne_bytes(field(8..12)?.try_into().map_err(io::Error::other)?);
+    u64::try_from(secs)
+        .ok()
+        .zip(u64::try_from(micros).ok())
+        .and_then(|(secs, micros)| secs.checked_mul(1_000_000)?.checked_add(micros))
         .ok_or_else(|| io::Error::other(format!("process {pid} has no valid start time")))
 }
 

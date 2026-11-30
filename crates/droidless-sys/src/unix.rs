@@ -12,7 +12,8 @@ use crate::linux as os;
 use crate::macos as os;
 
 /// The process at the other end of a socket, held so that a later check names that very process
-/// even if its PID has been reused: on Linux by a pidfd, on macOS by the socket's audit token.
+/// even if its PID has been reused: on Linux by a pidfd, on macOS by an audit token (PID and PID
+/// version) checked against the socket again on each use.
 #[derive(Debug)]
 pub struct PinnedPeer {
     uid: u32,
@@ -20,10 +21,13 @@ pub struct PinnedPeer {
     process: os::Process,
 }
 
-/// Pins the process that connected `stream`: its user, its PID, and what holds that process.
+/// Pins the process at the other end of `stream`: its user, its PID, and what holds that process.
 ///
-/// On Linux before 5.3 (no `pidfd_open`), or where it is blocked, this is
-/// [`io::ErrorKind::Unsupported`].
+/// On Linux before 6.5 (no `SO_PEERPIDFD`) this is [`io::ErrorKind::Unsupported`]: such a kernel
+/// gives only a PID, which cannot be pinned against reuse.
+///
+/// On macOS the socket names the last process that used the other end, read live, not the one
+/// that connected; pin after reading the first request, so the pin is the sender of that request.
 pub fn peer(stream: &UnixStream) -> io::Result<PinnedPeer> {
     let (uid, pid, process) = os::pin(stream)?;
     Ok(PinnedPeer { uid, pid, process })
@@ -38,6 +42,9 @@ impl PinnedPeer {
 
     /// The peer's session: the PID of its leader and that leader's start time. Fails when the
     /// peer has gone, since the session read could then be another process's.
+    ///
+    /// On macOS call it after the request has been read: the socket is checked again to still
+    /// name the pinned process, and it names whichever process last used the other end.
     pub fn terminal(&self) -> io::Result<(u64, u64)> {
         // SAFETY: getsid takes a PID and touches no memory.
         let leader = unsafe { libc::getsid(self.pid) };
@@ -55,7 +62,8 @@ impl PinnedPeer {
         Ok((leader, started))
     }
 
-    /// Whether the very process that connected is still running.
+    /// Whether the pinned process is still running (and, on macOS, still the one at the other end
+    /// of the socket). A macOS peer that has closed its end is not there.
     pub fn still_there(&self) -> io::Result<bool> {
         self.process.still_there()
     }

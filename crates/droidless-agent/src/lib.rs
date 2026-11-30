@@ -2,6 +2,7 @@
 //! This crate has the wire format of its protocol, its pure in-memory state, its server, and the
 //! client that starts it and asks it.
 
+mod cache;
 mod client;
 mod endpoint;
 #[cfg(target_os = "linux")]
@@ -14,6 +15,7 @@ mod state;
 mod stream;
 mod wire;
 
+pub use cache::{CacheDeps, Places, places, places_with};
 pub use client::AgentClient;
 pub use endpoint::Endpoint;
 #[cfg(target_os = "linux")]

@@ -12,19 +12,26 @@ function globToRe(glob: string): RegExp {
   return new RegExp('^' + esc.replace(/\u0000/g, '.*') + '$');
 }
 
+function isComment(ctx: RuleContext, node: Node): boolean {
+  const k = ctx.kind(node);
+  return k === 'line_comment' || k === 'block_comment';
+}
+
 function previousComment(ctx: RuleContext, node: Node): string {
-  // Walk up to the statement that holds the unsafe block, then look at the sibling before it.
+  // Walk up to the statement that holds the unsafe block, then read the run of comments right
+  // before it: a `// SAFETY:` comment may take several lines.
   let cur: Node | undefined = node;
   for (let depth = 0; cur !== undefined && depth < 4; depth += 1) {
     const parent = ctx.parent(cur);
     if (parent === undefined) break;
     const sibs = ctx.namedChildren(parent);
-    const idx = sibs.indexOf(cur);
-    if (idx > 0) {
-      const prev = sibs[idx - 1];
-      const k = ctx.kind(prev);
-      if (k === 'line_comment' || k === 'block_comment') return ctx.text(prev) ?? '';
+    let idx = sibs.indexOf(cur);
+    const run: string[] = [];
+    while (idx > 0 && isComment(ctx, sibs[idx - 1])) {
+      run.unshift(ctx.text(sibs[idx - 1]) ?? '');
+      idx -= 1;
     }
+    if (run.length > 0) return run.join('\n');
     cur = parent;
   }
   return '';

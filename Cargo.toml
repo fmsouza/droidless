@@ -35,7 +35,7 @@ serde-saphyr = { version = "2.2", default-features = false, features = ["deseria
 tempfile = "3"
 # Reads a passphrase from the terminal without echo.
 rpassword = "7"
-# Raw system calls: file locks, peer credentials and process ids.
+# Raw system calls: peer credentials, pidfd, rlimits, mlock, setsid.
 libc = "0.2"
 # Authenticated encryption of the file secret store.
 aes-gcm = "0.11"

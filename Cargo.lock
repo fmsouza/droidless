@@ -195,6 +195,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-sys"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "windows-sys",
+]
+
+[[package]]
 name = "droidless-testkit"
 version = "0.0.0"
 dependencies = [

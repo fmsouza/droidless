@@ -14,6 +14,25 @@ if [ -z "$builtin_calls" ] || [ "$builtin_calls" = null ] || [ "$builtin_calls" 
   echo "FAIL lanekeep.json: the restrictions of lanekeep/no-restricted-calls and restricted-macro-calls.rule.ts differ; keep the two lists identical" >&2
   exit 1
 fi
+# droidless-sys cannot inherit the workspace lints (`forbid(unsafe_code)` cannot be lifted), so it
+# copies them; the copy must equal the workspace's apart from the three lines that allow `unsafe`
+# and make each use of it explicit and documented.
+python3 -I - "$here/../Cargo.toml" "$here/../crates/droidless-sys/Cargo.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    workspace = tomllib.load(f)["workspace"]["lints"]
+with open(sys.argv[2], "rb") as f:
+    crate = tomllib.load(f).get("lints")
+want = {
+    "rust": {**workspace["rust"], "unsafe_code": "allow", "unsafe_op_in_unsafe_fn": "deny"},
+    "clippy": {**workspace["clippy"], "undocumented_unsafe_blocks": "deny"},
+}
+if crate != want:
+    print("FAIL crates/droidless-sys/Cargo.toml: its [lints] must equal the workspace's apart from "
+          "unsafe_code = \"allow\", unsafe_op_in_unsafe_fn = \"deny\" and "
+          "clippy::undocumented_unsafe_blocks = \"deny\"", file=sys.stderr)
+    sys.exit(1)
+PY
 fixtures="$here/fixtures"
 rm -rf "$fixtures/.lk-rules" && cp -R "$here/rules" "$fixtures/.lk-rules"
 trap 'rm -rf "$fixtures/.lk-rules" "$fixtures/.lanekeep"' EXIT

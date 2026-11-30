@@ -22,7 +22,7 @@ const APPROVED = new Set([
   'tempfile',
   // Reads a passphrase from the terminal without echo.
   'rpassword',
-  // Raw system calls: file locks, peer credentials and process ids.
+  // Raw system calls: peer credentials, pidfd, rlimits, mlock, setsid.
   'libc',
   // Authenticated encryption of the file secret store.
   'aes-gcm',

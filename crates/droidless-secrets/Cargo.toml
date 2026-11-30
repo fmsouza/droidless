@@ -27,6 +27,11 @@ droidless-sys.workspace = true
 base64.workspace = true
 sha2.workspace = true
 
+# The D-Bus client for the Secret Service: the user ID it authenticates with, and wiped buffers.
+[target.'cfg(target_os = "linux")'.dependencies]
+droidless-sys.workspace = true
+zeroize.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
 security-framework.workspace = true
@@ -36,3 +41,6 @@ security-framework.workspace = true
 base64.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
+# The D-Bus client is tested on every unix system.
+droidless-sys.workspace = true
+zeroize.workspace = true

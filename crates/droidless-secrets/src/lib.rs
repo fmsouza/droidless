@@ -6,6 +6,16 @@ mod chunks;
 pub mod contract;
 #[cfg(windows)]
 mod credential_manager;
+// The Secret Service's transport. Its wire format is tested on every unix system.
+#[cfg(any(target_os = "linux", all(unix, test)))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the Secret Service adapter will be its first user"
+    )
+)]
+mod dbus;
 #[cfg(target_os = "macos")]
 mod keychain;
 #[cfg(any(test, feature = "contract"))]

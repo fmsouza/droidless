@@ -1,5 +1,6 @@
 //! The droidless library: the logic behind every command.
 
+mod dirs;
 mod env;
 mod error;
 pub mod fs;
@@ -9,8 +10,10 @@ mod output;
 mod process;
 mod random;
 mod secret;
+mod text;
 mod time;
 
+pub use dirs::Dirs;
 pub use env::Env;
 pub use error::{Error, Result, Stage};
 pub use interaction::Interaction;
@@ -22,4 +25,5 @@ pub use process::{
 };
 pub use random::{OsRandom, Random};
 pub use secret::Secret;
+pub use text::{parse_date, parse_duration, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};

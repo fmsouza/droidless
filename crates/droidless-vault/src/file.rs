@@ -100,22 +100,43 @@ impl VaultFile {
 
     /// Every entry, from the clear metadata; opens no secret. An entry of a newer format is listed.
     pub fn entries(&self) -> Result<Vec<Entry>> {
+        self.each_entry()
+            .into_iter()
+            .map(|(_, read)| read)
+            .collect()
+    }
+
+    /// Every entry's stored name beside its reading, so that one unreadable entry hides no other.
+    #[must_use]
+    pub fn each_entry(&self) -> Vec<(&str, Result<Entry>)> {
         self.doc
             .entries
             .iter()
-            .map(|stored| {
-                let name = EntryName::parse(&stored.name).map_err(|_| {
-                    Error::new(
-                        Stage::Config,
-                        "the secret store holds an entry whose name is not valid",
-                    )
-                    .with_fix("restore the secret store from a backup")
-                })?;
-                let metadata = Metadata::from_description(&stored.metadata)?;
-                Ok(Entry { name, metadata })
-            })
+            .map(|stored| (stored.name.as_str(), read_entry(stored)))
             .collect()
     }
+
+    /// The entry stored under `name`, from its clear metadata; `None` when there is none.
+    #[must_use]
+    pub fn entry(&self, name: &EntryName) -> Option<Result<Entry>> {
+        self.doc
+            .entries
+            .iter()
+            .find(|stored| stored.name == name.as_str())
+            .map(read_entry)
+    }
+}
+
+fn read_entry(stored: &StoredEntry) -> Result<Entry> {
+    let name = EntryName::parse(&stored.name).map_err(|_| {
+        Error::new(
+            Stage::Config,
+            "the secret store holds an entry whose name is not valid",
+        )
+        .with_fix("restore the secret store from a backup")
+    })?;
+    let metadata = Metadata::from_description(&stored.metadata)?;
+    Ok(Entry { name, metadata })
 }
 
 impl StoredKdf {

@@ -25,4 +25,6 @@ serde_json.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+droidless-secrets = { workspace = true, features = ["contract"] }
 droidless-testkit.workspace = true
+tempfile.workspace = true

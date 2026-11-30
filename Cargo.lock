@@ -357,6 +357,7 @@ dependencies = [
  "scrypt",
  "serde",
  "serde_json",
+ "tempfile",
  "zeroize",
 ]
 

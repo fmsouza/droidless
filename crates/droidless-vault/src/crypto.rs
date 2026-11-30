@@ -205,7 +205,7 @@ fn wrong_passphrase() -> Error {
     .with_fix("try again")
 }
 
-fn ensure_writable(file: &VaultFile) -> Result<()> {
+pub(crate) fn ensure_writable(file: &VaultFile) -> Result<()> {
     if file.writable() {
         return Ok(());
     }

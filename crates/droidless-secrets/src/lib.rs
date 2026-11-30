@@ -15,7 +15,10 @@ mod helper;
 mod keychain;
 #[cfg(any(test, feature = "contract"))]
 mod memory;
+mod migrate;
 mod model;
+mod rescue;
+mod resolve;
 // A Linux adapter; it is tested against a scripted service on every unix system.
 #[cfg(any(target_os = "linux", all(unix, test)))]
 mod secret_service;
@@ -29,7 +32,10 @@ pub use helper::HelperStore;
 pub use keychain::KeychainStore;
 #[cfg(any(test, feature = "contract"))]
 pub use memory::MemoryStore;
+pub use migrate::{MigrateReport, migrate};
 pub use model::{Adapter, Entry, EntryName, Kind, Metadata, StoreStatus};
+pub use rescue::store_or_rescue;
+pub use resolve::{Resolved, Resolver, Source};
 #[cfg(any(target_os = "linux", all(unix, test)))]
 pub use secret_service::SecretServiceStore;
 pub use store::{SecretStore, check_value_size};

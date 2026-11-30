@@ -34,7 +34,10 @@ pub fn migrate(
             Stage::Config,
             format!("{target} already has {}", clashes.join(", ")),
         )
-        .with_fix("remove them there first"));
+        .with_fix(format!(
+            "remove each from {target} with droidless secrets rm NAME --store {target}, then try \
+             again"
+        )));
     }
     let mut report = MigrateReport {
         from: from.adapter().label().to_owned(),
@@ -94,11 +97,11 @@ fn removal_stopped(entry: &Entry, report: &MigrateReport, cause: &str, rest: &[S
         ),
     )
     .with_fix(format!(
-        "still in {}: {}; every entry is in {} already, so remove the rest from {} by hand",
-        report.from,
+        "still in {from}: {}; every entry is in {} already, so remove the rest with droidless \
+         secrets rm NAME --store {from}",
         rest.join(", "),
         report.to,
-        report.from
+        from = report.from,
     ))
 }
 
@@ -150,8 +153,8 @@ fn stopped(entry: &Entry, target: &str, source: &str, cause: &str, copied: &[Str
         format!("nothing was removed from {source} and nothing was copied to {target}")
     } else {
         format!(
-            "nothing was removed from {source}; the copies in {target} ({}) stay there, and \
-             you can remove them by hand or with `droidless secrets rm`",
+            "nothing was removed from {source}; the copies in {target} ({}) stay there: remove \
+             each with droidless secrets rm NAME --store {target}",
             copied.join(", ")
         )
     };

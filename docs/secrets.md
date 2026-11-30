@@ -54,18 +54,20 @@ something, `--dry-run` shows what would change and changes nothing.
 | `secrets passwd` | Changes the vault's passphrase. See [what it does and does not do](security.md#the-vault-file). | `droidless secrets passwd` |
 | `secrets import NAME --file PATH` | Stores the file's content. `--kind`, `--expires YYYY-MM-DD` and `--field KEY=VALUE` (repeatable) record what it is. Asks before replacing an entry. Offers to delete the file; `--delete-file` does it. | `droidless secrets import DROIDLESS_UPLOAD_KEYSTORE --file upload.jks --delete-file` |
 | `secrets export NAME --out PATH` | Writes the secret, in clear, to a new file (mode 0600). It never overwrites a file. Delete the copy when you are done. | `droidless secrets export DROIDLESS_SERVICE_ACCOUNT --out /tmp/key.json` |
-| `secrets rm NAME` | Removes an entry, after asking (`--yes` skips the question). It cannot be recovered. | `droidless secrets rm OLD_PASSWORD` |
+| `secrets rm NAME [--store ADAPTER]` | Removes an entry, after asking (`--yes` skips the question). It cannot be recovered. `--store` removes it from that adapter instead of the store in use. | `droidless secrets rm OLD_PASSWORD` |
 | `secrets migrate --to ADAPTER` | Copies every entry to another store, reads each copy back, then asks whether to remove the originals (`--yes` removes them without asking; under `--no-input` without `--yes` it exits 23). Records the new store as the one in use. Stops if the target already has an entry of the same name. | `droidless secrets migrate --to vault` |
 | `unlock [--for 8h] [--idle 2h]` | Asks the vault's passphrase once and keeps the key for this terminal. See [Staying unlocked](#staying-unlocked). | `droidless unlock --for 2h` |
 | `lock` | Ends every unlock held. | `droidless lock` |
 | `session -- COMMAND` | Runs a command with the vault unlocked for it alone. | `droidless session -- ./release.sh` |
 
-`import`, `export`, `rm` and `migrate` act on the store in use. `--developer ID` adds `@ID` to a
-name that has none (see [names](#kinds-and-names)).
+`import`, `export`, `rm` and `migrate` act on the store in use; `rm --store` acts on the adapter it
+names. `--developer ID` adds `@ID` to a name that has none (see [names](#kinds-and-names)).
 
-After `secrets migrate`, `droidless secrets rm` reaches only the store now in use. If you chose to
-keep the originals, or removing them failed, remove what is left with the old store's own tool
-(Keychain Access, `cmdkey`, `secret-tool`, or the helper's), or run `droidless secrets rm NAME` once the old store is the one in use again.
+`secrets migrate` can leave entries in a store that is not the one in use: the originals you chose
+to keep, the ones whose removal failed, or the copies made before a copy failed. It names each of
+them and the command that removes it from the store that holds it, such as
+`droidless secrets rm NAME --store keychain`. A plain `droidless secrets rm NAME` would act on the
+store in use instead.
 
 ### What `--json` prints
 

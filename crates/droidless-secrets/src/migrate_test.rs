@@ -114,7 +114,10 @@ fn migrate_removes_nothing_when_a_copy_fails() {
     assert!(text.contains("B"), "{text}");
     assert!(text.contains("the target is full"), "{text}");
     assert!(text.contains("vault"), "{text}");
-    assert!(text.contains("droidless secrets rm"), "{text}");
+    assert!(
+        text.contains("droidless secrets rm NAME --store vault"),
+        "{text}"
+    );
     assert_eq!(names(&from), ["A", "B", "C"]);
     assert_eq!(names(&to), ["A"]);
 }
@@ -161,7 +164,8 @@ fn migrate_is_a_config_error_when_the_target_has_the_name() {
     let dry = migrate(&from, &to, true, &mut confirm).unwrap_err();
     let wet = migrate(&from, &to, false, &mut confirm).unwrap_err();
     // Assert
-    let want = "[config] vault already has B, C — remove them there first";
+    let want = "[config] vault already has B, C — remove each from vault with droidless secrets \
+                rm NAME --store vault, then try again";
     assert_eq!(dry.to_string(), want);
     assert_eq!(wet.to_string(), want);
     assert_eq!(names(&to), ["B", "C", "D"]);
@@ -311,6 +315,10 @@ fn migrate_names_what_was_removed_and_what_is_left_when_a_removal_fails_part_way
     );
     assert!(text.contains("already removed: A"), "{text}");
     assert!(text.contains("still in keychain: B, C"), "{text}");
+    assert!(
+        text.contains("droidless secrets rm NAME --store keychain"),
+        "{text}"
+    );
     assert_eq!(names(&from), ["B", "C"]);
     assert_eq!(names(&to), ["A", "B", "C"]);
 }

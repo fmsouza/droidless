@@ -180,6 +180,17 @@ impl Home {
 
     /// A run whose standard input holds `typed`.
     fn run_typing(&self, args: &[&str], terminal: bool, typed: &str) -> Ran {
+        self.run_seams(args, terminal, typed, self.seams())
+    }
+
+    /// A run whose system store is `system` in place of the home's own.
+    fn run_against(&self, system: Arc<dyn SecretStore>, args: &[&str]) -> Ran {
+        let mut seams = self.seams();
+        seams.system_store = Some(system);
+        self.run_seams(args, true, "", seams)
+    }
+
+    fn run_seams(&self, args: &[&str], terminal: bool, typed: &str, seams: Seams) -> Ran {
         let mut argv = vec![OsString::from("droidless")];
         argv.extend(args.iter().map(OsString::from));
         let (messages, captured) = Messages::capture();
@@ -188,7 +199,7 @@ impl Home {
         let code = run_with(
             argv,
             &self.env,
-            self.seams(),
+            seams,
             Io {
                 input: &mut input,
                 out: &mut out,
@@ -1320,4 +1331,128 @@ fn migrate_names_the_backend_to_set_before_it_asks_when_the_config_names_another
     let hint = ran.messages.find("set secrets.backend to vault").unwrap();
     let question = ran.messages.find("Remove the 2 entries").unwrap();
     assert!(hint < question, "{}", ran.messages);
+}
+
+#[test]
+fn rm_removes_from_the_store_named_when_it_is_not_the_one_in_use() {
+    // Arrange
+    let home = Home::new(&[PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    home.system_with(&["NAME"]);
+    let label = system_adapter(Os::current()).label();
+    // Act
+    let ran = home.run(
+        &["--yes", "--json", "secrets", "rm", "NAME", "--store", label],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["removed"], true);
+    assert!(home.system.list().unwrap().is_empty());
+    assert_eq!(home.vault_with(&[PASS]).list().unwrap().len(), 1);
+    assert!(home.asker.asked().is_empty());
+}
+
+#[test]
+fn rm_is_a_usage_error_when_the_store_is_not_an_adapter() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    // Act
+    let ran = home.run(
+        &["--yes", "secrets", "rm", "NAME", "--store", "nowhere"],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[usage] \"nowhere\" is not an adapter"),
+        "{}",
+        ran.messages
+    );
+}
+
+/// The system store, except that the value read back for one name is not the one put.
+#[derive(Debug)]
+struct GarblesOne {
+    inner: Arc<MemoryStore>,
+    name: &'static str,
+}
+
+impl SecretStore for GarblesOne {
+    fn adapter(&self) -> Adapter {
+        self.inner.adapter()
+    }
+    fn get(&self, name: &EntryName) -> droidless_core::Result<Option<(Entry, Secret)>> {
+        let found = self.inner.get(name)?;
+        if name.as_str() != self.name {
+            return Ok(found);
+        }
+        Ok(found.map(|(entry, _)| (entry, Secret::from("garbled".to_owned()))))
+    }
+    fn put(&self, entry: &Entry, secret: &Secret) -> droidless_core::Result<()> {
+        self.inner.put(entry, secret)
+    }
+    fn remove(&self, name: &EntryName) -> droidless_core::Result<bool> {
+        self.inner.remove(name)
+    }
+    fn list(&self) -> droidless_core::Result<Vec<Entry>> {
+        self.inner.list()
+    }
+    fn status(&self) -> droidless_core::Result<droidless_secrets::StoreStatus> {
+        self.inner.status()
+    }
+}
+
+/// The command the fix of a failed `migrate` names for `name`, as arguments after `droidless`.
+fn printed_rm(messages: &str, name: &str) -> Vec<String> {
+    let start = messages.find("droidless secrets rm NAME").unwrap();
+    let command: Vec<&str> = messages[start..].split_whitespace().take(6).collect();
+    command[1..]
+        .iter()
+        .map(|word| word.trim_end_matches([',', '.']))
+        .map(|word| if word == "NAME" { name } else { word })
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn migrate_names_a_fix_that_keeps_the_originals_when_a_copy_fails() {
+    // Arrange
+    let home = Home::new(&[PASS, PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["A", "B", "C"]);
+    let label = system_adapter(Os::current()).label();
+    let garbling = Arc::new(GarblesOne {
+        inner: home.system.clone(),
+        name: "C",
+    });
+    let failed = home.run_against(garbling, &["--yes", "secrets", "migrate", "--to", label]);
+    assert_eq!(failed.code, 10, "{}", failed.messages);
+    // Act
+    let removed: Vec<Ran> = ["A", "B", "C"]
+        .iter()
+        .map(|name| {
+            let mut args = vec!["--yes".to_owned()];
+            args.extend(printed_rm(&failed.messages, name));
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            home.run(&args, false)
+        })
+        .collect();
+    let left_in_target = home.system.list().unwrap().len();
+    let left_in_vault = home.vault_with(&[]).list().unwrap().len();
+    let again = home.run(&["--yes", "secrets", "migrate", "--to", label], true);
+    // Assert
+    for ran in &removed {
+        assert_eq!(ran.code, 0, "{}", ran.messages);
+    }
+    assert_eq!(left_in_target, 0);
+    assert_eq!(left_in_vault, 3);
+    assert_eq!(again.code, 0, "{}", again.messages);
+    assert_eq!(home.system.list().unwrap().len(), 3);
+    let name = EntryName::parse("C").unwrap();
+    let (_, value) = home.system.get(&name).unwrap().unwrap();
+    assert_eq!(value.expose(), b"s3cret");
 }

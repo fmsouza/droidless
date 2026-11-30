@@ -149,6 +149,9 @@ pub(crate) struct ExportArgs {
 pub(crate) struct RmArgs {
     /// The entry's name
     pub(crate) name: String,
+    /// The adapter to remove it from, when it is not the store in use
+    #[arg(long, value_name = "ADAPTER")]
+    pub(crate) store: Option<String>,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

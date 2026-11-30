@@ -341,10 +341,14 @@ pub(crate) fn export(context: &mut Context<'_>, args: &ExportArgs) -> Result<()>
     )
 }
 
-/// Removes a stored secret, after asking.
+/// Removes a stored secret, after asking: from the store in use, or from the adapter `--store`
+/// names, such as the one a `migrate` left copies in.
 pub(crate) fn rm(context: &mut Context<'_>, args: &RmArgs) -> Result<()> {
     let name = entry_name(context, &args.name)?;
-    let (store, _) = context.store()?;
+    let store = match args.store.as_deref() {
+        Some(label) => context.open(adapter_named(label)?)?,
+        None => context.store()?.0,
+    };
     if !store.list()?.iter().any(|entry| entry.name == name) {
         return Err(no_entry(&name));
     }
@@ -377,10 +381,7 @@ pub(crate) fn rm(context: &mut Context<'_>, args: &RmArgs) -> Result<()> {
 /// Moves every entry to another adapter. The entries are in the remembered store when it is not
 /// the one chosen, else in the chosen one.
 pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<()> {
-    let target = Adapter::from_label(&args.to).ok_or_else(|| {
-        Error::new(Stage::Usage, format!("\"{}\" is not an adapter", args.to))
-            .with_fix("use keychain, credential-manager, secret-service, vault or helper")
-    })?;
+    let target = adapter_named(&args.to)?;
     let (chosen_store, choice) = context.store()?;
     let chosen = choice.adapter;
     let (source, from) = match remembered(&context.dirs)? {
@@ -442,8 +443,8 @@ pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<(
     }
     if !report.kept.is_empty() {
         context.ui.message(&format!(
-            "The originals stay in {from_label}: {}. Remove them with droidless secrets rm NAME \
-             once {from_label} is the store in use, or with {from_label}'s own tool.",
+            "The originals stay in {from_label}: {}. Remove each with droidless secrets rm NAME \
+             --store {from_label}.",
             report.kept.join(", ")
         ));
     }
@@ -453,6 +454,14 @@ pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<(
         report.removed.len()
     );
     context.ui.result(&human, &report_document(&report, false)?)
+}
+
+/// The adapter a `--to` or `--store` option names.
+fn adapter_named(label: &str) -> Result<Adapter> {
+    Adapter::from_label(label).ok_or_else(|| {
+        Error::new(Stage::Usage, format!("\"{label}\" is not an adapter"))
+            .with_fix("use keychain, credential-manager, secret-service, vault or helper")
+    })
 }
 
 fn report_document(

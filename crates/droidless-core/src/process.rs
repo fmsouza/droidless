@@ -507,6 +507,10 @@ impl ProcessRunner for SystemProcessRunner {
             }
         };
         process.stdout(streams()).stderr(streams());
+        // On Windows a detached child still inherits every inheritable handle of this process
+        // (std passes `bInheritHandles = TRUE`). The core makes no Win32 call, so the caller of a
+        // `Null` spawn makes this process's standard handles not inheritable first: the agent's
+        // launch does, through `droidless_sys::windows::stop_inheriting_standard_handles`.
         #[cfg(windows)]
         if command.streams == Streams::Null {
             use std::os::windows::process::CommandExt;

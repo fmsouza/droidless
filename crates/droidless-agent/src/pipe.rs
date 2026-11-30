@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use droidless_core::{Error, Result, Stage};
-use droidless_sys::windows::pipe::{PipeListener, PipeStream, logon_id, same_user};
+use droidless_sys::windows::pipe::{PipeListener, PipeStream, Process};
 
 use crate::state::GrantKey;
 use crate::stream::{Caller, Listener, Stream};
@@ -19,33 +19,35 @@ pub(crate) struct NamedPipe {
     pinned: OnceLock<Pinned>,
 }
 
-/// The client, as `caller` first found it.
-#[derive(Debug, Clone, Copy)]
+/// The client, as `caller` first found it, held open: its PID cannot name another process while
+/// this lives, even after it exits.
+#[derive(Debug)]
 struct Pinned {
-    pid: u32,
+    process: Process,
     same_user: bool,
     /// The logon session; 0 for another user, whose token is not read.
     logon: u64,
 }
 
 impl NamedPipe {
-    fn pinned(&self) -> Result<Pinned> {
+    fn pinned(&self) -> Result<&Pinned> {
         if let Some(pinned) = self.pinned.get() {
-            return Ok(*pinned);
+            return Ok(pinned);
         }
         let pid = self.stream.client_process().map_err(|e| unpinned(&e))?;
-        let same_user = same_user(pid).map_err(|e| unpinned(&e))?;
+        let process = Process::open(pid).map_err(|e| unpinned(&e))?;
+        let same_user = process.same_user().map_err(|e| unpinned(&e))?;
         let logon = if same_user {
-            logon_id(pid).map_err(|e| unpinned(&e))?
+            process.logon_id().map_err(|e| unpinned(&e))?
         } else {
             0
         };
         let pinned = Pinned {
-            pid,
+            process,
             same_user,
             logon,
         };
-        Ok(*self.pinned.get_or_init(|| pinned))
+        Ok(self.pinned.get_or_init(|| pinned))
     }
 }
 
@@ -63,12 +65,16 @@ impl Stream for NamedPipe {
         })
     }
 
-    /// A process that cannot be opened, or whose logon session is another, is not there.
+    /// The process held since `caller` has not exited, and is still in the same logon session.
+    /// One whose state cannot be read is not there.
     fn still_there(&self) -> Result<bool> {
-        Ok(self
-            .pinned
-            .get()
-            .is_some_and(|pinned| logon_id(pinned.pid).is_ok_and(|logon| logon == pinned.logon)))
+        Ok(self.pinned.get().is_some_and(|pinned| {
+            pinned.process.running().unwrap_or(false)
+                && pinned
+                    .process
+                    .logon_id()
+                    .is_ok_and(|logon| logon == pinned.logon)
+        }))
     }
 
     fn set_read_timeout(&self, timeout: Duration) -> io::Result<()> {

@@ -131,12 +131,11 @@ fn caller_is_this_user_in_this_logon_session_when_the_client_is_this_process() {
     // Arrange
     let endpoint = lease();
     let listener = NamedPipeListener::bind(&endpoint.path).unwrap();
-    let name = endpoint.path.to_str().unwrap().to_string();
-    let client = std::thread::spawn(move || {
-        droidless_sys::windows::pipe::PipeStream::connect(&name).unwrap()
-    });
+    // The client connects to the instance `bind` made, so `accept` finds it there and does not
+    // wait.
+    let _client =
+        droidless_sys::windows::pipe::PipeStream::connect(endpoint.path.to_str().unwrap()).unwrap();
     let stream = listener.accept().unwrap();
-    let _client = client.join().unwrap();
     let pid = std::process::id();
     // Act
     let caller = stream.caller().unwrap();

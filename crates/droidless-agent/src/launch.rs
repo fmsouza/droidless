@@ -210,8 +210,28 @@ fn spawn(endpoint: &Endpoint, launch: &Launch<'_>, lease: bool) -> Result<()> {
         command = command.arg("--lease");
     }
     command.cwd = Some(PathBuf::from("/"));
+    #[cfg(windows)]
+    stop_inheriting_standard_handles()?;
     // The child is not waited for: it outlives this process.
     launch.runner.spawn(&command).map(drop)
+}
+
+/// On Windows every inheritable handle of this process goes to the agent: std's `CreateProcessW`
+/// passes `bInheritHandles = TRUE`, and `Null` streams replace only the child's own standard
+/// handles. Inheriting this process's standard output would keep a pipe that a parent reads to
+/// its end open for as long as the agent runs, so they are made not inheritable first. Other
+/// children are unaffected: std gives each child a duplicate of them, not the handles themselves
+/// (see `droidless_sys::windows::stop_inheriting_standard_handles`). It is done here, not in
+/// `droidless-core`'s runner, because the core depends on no other crate and makes no Win32 call.
+#[cfg(windows)]
+fn stop_inheriting_standard_handles() -> Result<()> {
+    droidless_sys::windows::stop_inheriting_standard_handles().map_err(|e| {
+        Error::new(
+            Stage::Config,
+            format!("the unlock agent cannot be started apart from this terminal: {e}"),
+        )
+        .with_fix("unlock for each command instead")
+    })
 }
 
 /// Tries `reach` every `TRY_EVERY`, at most `TRIES` times and for at most `START_WAIT`, until it

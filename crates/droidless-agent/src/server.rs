@@ -80,7 +80,8 @@ pub(crate) fn serve_with(
     let listener = NamedPipeListener::bind(&endpoint.path)?;
     let agent = Agent::new(settings, endpoint.lease, &listener, clock, tick, timeouts);
     // Every thread is joined before this returns. The stop wipes the keys at once; each thread
-    // then notices it within `STEP`, or the write it is blocked in within `STEP`.
+    // then notices it within `STEP`, or once the write it is blocked in ends, within the write
+    // timeout.
     thread::scope(|scope| {
         let served = thread::Builder::new()
             .spawn_scoped(scope, || agent.tick_until_stopped(sleeper, tick))
@@ -430,9 +431,12 @@ impl Drop for LeaseConnection<'_, '_> {
     }
 }
 
-/// Reads and writes that wait in short steps, and give up at `deadline` (of `Clock::monotonic`),
-/// when there is one. A read gives up once the agent has stopped; a write still sends what it can
-/// at once, so the answer to the request that stopped the agent goes out, but no longer waits.
+/// Reads that wait in short steps, and writes that wait once, each giving up at `deadline` (of
+/// `Clock::monotonic`) when there is one. A read gives up once the agent has stopped. A write is
+/// never retried after it timed out: it may have sent part of a frame (on Windows a cancelled
+/// pipe write does not say reliably how much), so the timeout ends the connection. A stopping
+/// agent therefore still sends the answer to the request that stopped it, and waits for a stalled
+/// write until its deadline at most.
 struct Patient<'s, 'a> {
     stream: &'s mut dyn Stream,
     agent: &'s Agent<'a>,
@@ -440,16 +444,23 @@ struct Patient<'s, 'a> {
 }
 
 impl Patient<'_, '_> {
-    /// How long the next wait may be; `TimedOut` once the deadline has passed.
-    fn wait(&self) -> io::Result<Duration> {
+    /// What is left until the deadline; `None` without one. `TimedOut` once it has passed.
+    fn left(&self) -> io::Result<Option<Duration>> {
         let Some(deadline) = self.deadline else {
-            return Ok(self.agent.poll);
+            return Ok(None);
         };
         let left = deadline.saturating_sub(self.agent.clock.monotonic());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        Ok(left.min(self.agent.poll))
+        Ok(Some(left))
+    }
+
+    /// How long the next step of a read may wait; `TimedOut` once the deadline has passed.
+    fn wait(&self) -> io::Result<Duration> {
+        Ok(self
+            .left()?
+            .map_or(self.agent.poll, |left| left.min(self.agent.poll)))
     }
 
     fn stopping(&self) -> io::Result<()> {
@@ -484,14 +495,22 @@ impl Read for Patient<'_, '_> {
 }
 
 impl Write for Patient<'_, '_> {
+    /// One write, waiting until the deadline (the write timeout when there is none). A write
+    /// that ran out of time is `TimedOut` and is not tried again. A partial write is not a
+    /// timeout: `write_all` goes on with the rest, within the same deadline.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        loop {
-            let wait = self.wait()?;
-            self.stream.set_write_timeout(wait)?;
-            match self.stream.write(buf) {
-                Err(e) if waited(&e) => self.stopping()?,
-                other => return other,
+        let wait = self.left()?.unwrap_or(self.agent.timeouts.write);
+        self.stream.set_write_timeout(wait)?;
+        match self.stream.write(buf) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                Err(io::ErrorKind::TimedOut.into())
             }
+            other => other,
         }
     }
 

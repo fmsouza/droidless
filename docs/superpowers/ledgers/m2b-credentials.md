@@ -74,3 +74,5 @@ Ruling: the transport's errors name `request.url.path()`, so a purchase token in
 Task 8: complete (commits 1226a3c..269ce18, review clean after 1 round)
 Task 9: dispatched (BASE 6d78b8b, sonnet).
 Carry-over to Task 22: put the Credential Manager's 64 KiB value limit into the design spec (program-log ruling).
+Rebase: after #2 merged, `m2/credentials` was rebased onto `main` (`git rebase --onto origin/main 889b6b2`), with no conflicts and `just check` green. Hashes above this line are from before the rebase; they live on the local branch `backup/m2-credentials-pre-rebase`. Find the same commit after the rebase by its subject in `git log`. Task 9's commit e92fedb is now 197a1fb.
+Task 9: implementer DONE (e92fedb → 197a1fb). Reviewer dispatched (sonnet) on review-5c4d31f..e92fedb.diff.

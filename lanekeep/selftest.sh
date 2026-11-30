@@ -30,7 +30,8 @@ for kind in ("bad", "good"):
         rels = [os.path.relpath(f, fixtures) for f in files]
         hits = set().union(*(by_file.get(r, set()) for r in rels))
         said = [m for r in rels for m in messages.get((r, rule), [])]
-        expect_path = path + ".expect"
+        case = name if os.path.isdir(path) else os.path.splitext(name)[0]
+        expect_path = os.path.join(root, case + ".expect")
         expected = open(expect_path).read().strip() if os.path.exists(expect_path) else None
         label = f"cases/{kind}/{name}"
         if kind == "bad" and rule not in hits:

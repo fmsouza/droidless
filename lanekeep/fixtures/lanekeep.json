@@ -3,6 +3,20 @@
   "exclude": [],
   "namespaces": ["droidless"],
   "rules": [
+    {
+      "rule": "./.lk-rules/restricted-imports.rule.ts",
+      "options": {
+        "restrictions": [
+          { "path": "std::time::Instant", "renamed": true, "from": ["!**/restricted-imports.allowed/**"], "reason": "take time from a `Clock`" },
+          { "path": "std::thread::sleep", "from": ["!**/restricted-imports.allowed/**"], "reason": "sleep through a `Sleeper`" },
+          { "path": "std::env::var*", "reason": "the environment is read in one place" },
+          { "path": "std::env::args*", "reason": "arguments enter in `main`" },
+          { "path": "std::process::Command", "reason": "processes go through a `ProcessRunner`" },
+          { "path": "std::process::exit", "reason": "return an `ExitCode` from `main`" },
+          { "path": "std::process", "renamed": true, "reason": "a renamed module hides its restricted calls" }
+        ]
+      }
+    },
     { "rule": "./.lk-rules/test-naming.rule.ts", "options": {} },
     "./.lk-rules/test-aaa.rule.ts",
     "./.lk-rules/approved-dependencies.rule.ts",

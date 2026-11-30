@@ -10,10 +10,6 @@ use crate::registry::Prompts;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Settings {
     pub(crate) mode: OutputMode,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the handlers of Tasks 28 to 30")
-    )]
     pub(crate) interaction: Interaction,
     #[cfg_attr(
         not(test),

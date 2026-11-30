@@ -78,7 +78,7 @@ fn exit_is_64_not_implemented_when_a_stubbed_command_is_given() {
     let dir = TempDir::new().unwrap();
     let mut out = Vec::new();
     // Act
-    let (code, messages) = run_args(&["secrets", "status"], &scratch(&dir), &mut out);
+    let (code, messages) = run_args(&["lock"], &scratch(&dir), &mut out);
     // Assert
     assert_eq!(code, 64);
     assert!(messages.starts_with("[usage] not implemented yet — "));

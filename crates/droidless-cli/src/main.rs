@@ -1,13 +1,6 @@
 mod app;
 mod cli;
 mod commands;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the handlers of Tasks 28 to 30 use the store, the vault and the questions"
-    )
-)]
 mod context;
 mod registry;
 mod settings;

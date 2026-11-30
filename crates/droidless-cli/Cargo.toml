@@ -24,6 +24,7 @@ droidless-vault = { workspace = true }
 droidless-agent = { workspace = true }
 droidless-sys = { workspace = true }
 clap = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }

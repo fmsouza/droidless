@@ -2,19 +2,29 @@
 
 use droidless_core::{Error, Result, Stage};
 
-use crate::cli::{AgentArgs, Commands};
+use crate::cli::{AgentArgs, Commands, SecretsCommand};
 use crate::context::Context;
+
+mod secrets;
 
 /// Run a parsed command.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage while the command is not implemented.
-pub(crate) fn run(command: &Commands, _context: &mut Context<'_>) -> Result<()> {
+pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
     match command {
-        Commands::Store(_) | Commands::Unlock(_) | Commands::Lock | Commands::Session(_) => {
-            Err(not_implemented())
-        }
+        Commands::Store(store) => match &store.command {
+            SecretsCommand::Status => secrets::status(context),
+            SecretsCommand::List => secrets::list(context),
+            SecretsCommand::Init(args) => secrets::init(context, args),
+            SecretsCommand::Passwd(args) => secrets::passwd(context, args),
+            SecretsCommand::Import(_)
+            | SecretsCommand::Export(_)
+            | SecretsCommand::Rm(_)
+            | SecretsCommand::Migrate(_) => Err(not_implemented()),
+        },
+        Commands::Unlock(_) | Commands::Lock | Commands::Session(_) => Err(not_implemented()),
         Commands::Agent(args) => agent(args),
     }
 }
@@ -29,7 +39,7 @@ pub(crate) fn agent(_args: &AgentArgs) -> Result<()> {
     Err(not_implemented())
 }
 
-fn not_implemented() -> Error {
+pub(super) fn not_implemented() -> Error {
     Error::new(Stage::Usage, "not implemented yet")
         .with_fix("use a droidless release that has this command")
 }

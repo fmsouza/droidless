@@ -79,9 +79,20 @@ pub(crate) struct Context<'a> {
     pub(crate) dirs: Dirs,
     pub(crate) config: UserConfig,
     pub(crate) ui: Ui<'a>,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read through `developer`, which later commands use"
+        )
+    )]
     pub(crate) global: &'a GlobalArgs,
     pub(crate) settings: Settings,
     pub(crate) seams: Seams,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read through `confirm`, which later commands use")
+    )]
     input: &'a mut dyn BufRead,
     /// The command's registry path.
     path: &'static str,
@@ -129,6 +140,13 @@ impl<'a> Context<'a> {
     ///
     /// Fails in the `run` stage for a command registered as never prompting, and in the `input`
     /// stage when asking is not allowed.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "status, list, init and passwd ask no yes/no question; later commands do"
+        )
+    )]
     pub(crate) fn confirm(&mut self, question: &str) -> Result<bool> {
         may_prompt(self.path)?;
         self.ui
@@ -136,6 +154,13 @@ impl<'a> Context<'a> {
     }
 
     /// The developer account: `--developer`, else the config's.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "status, list, init and passwd need no developer account; later commands do"
+        )
+    )]
     pub(crate) fn developer(&self) -> Option<&str> {
         self.global
             .developer
@@ -253,6 +278,13 @@ impl<'a> Context<'a> {
     /// # Errors
     ///
     /// Fails in the `run` stage when the running program could not be found.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only a command that starts an agent needs it; unlock and session do"
+        )
+    )]
     pub(crate) fn program(&self) -> Result<PathBuf> {
         self.seams.program.clone().map_err(|cause| {
             Error::new(Stage::Run, cause)
@@ -261,6 +293,13 @@ impl<'a> Context<'a> {
     }
 
     /// Finds a secret in the environment, then in the chosen store.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only commands that read a secret by name need it; later commands do"
+        )
+    )]
     pub(crate) fn resolver(&self) -> Resolver<'_> {
         Resolver::new(self.env, move || self.store().map(|(store, _)| store))
     }

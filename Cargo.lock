@@ -336,6 +336,7 @@ dependencies = [
  "droidless-sys",
  "droidless-testkit",
  "droidless-vault",
+ "serde_json",
  "tempfile",
 ]
 

@@ -201,7 +201,7 @@ impl<'a> Context<'a> {
                  migrate --to vault",
             ));
         }
-        Ok(self.vault_store())
+        self.vault_store()
     }
 
     /// The store of `adapter`, whether or not it is the chosen one. The vault is one instance
@@ -214,7 +214,7 @@ impl<'a> Context<'a> {
     pub(crate) fn open(&self, adapter: Adapter) -> Result<Arc<dyn SecretStore>> {
         self.check_open()?;
         match adapter {
-            Adapter::Vault => Ok(self.vault_store()),
+            Adapter::Vault => Ok(self.vault_store()?),
             Adapter::Helper => {
                 let name = self.config.store.helper.as_deref().ok_or_else(|| {
                     Error::new(Stage::Config, "secrets.helper is not set")
@@ -316,7 +316,7 @@ impl<'a> Context<'a> {
         // `choose` reads the vault only when neither the config nor the state file decides.
         let vault_has_entries = self.config.store.backend == Backend::Auto
             && held.is_none()
-            && self.vault_store().has_entries()?;
+            && self.vault_store()?.has_entries()?;
         let probe = |adapter| self.probe(adapter);
         let choice = choose(
             self.config.store.backend,
@@ -412,6 +412,8 @@ impl<'a> Context<'a> {
         Arc::new(droidless_secrets::SecretServiceStore::new(
             self.env.clone(),
             self.settings.interaction,
+            Arc::clone(&self.seams.clock),
+            self.seams.user_id,
         ))
     }
 
@@ -422,7 +424,12 @@ impl<'a> Context<'a> {
     /// The command's one vault, made on first use with the places as its key cache. Every
     /// passphrase it asks goes through the registry check first. It is the vault whether or not
     /// it is the store chosen, for a command that creates it as a target.
-    pub(crate) fn vault_store(&self) -> Arc<VaultStore> {
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `config` stage when the store is closed by `DROIDLESS_NO_SECRET_STORE=1`.
+    pub(crate) fn vault_store(&self) -> Result<Arc<VaultStore>> {
+        self.check_open()?;
         let vault = self.vault.get_or_init(|| {
             let interaction = self.settings.interaction;
             Arc::new(VaultStore::new(
@@ -447,7 +454,7 @@ impl<'a> Context<'a> {
                 },
             ))
         });
-        Arc::clone(vault)
+        Ok(Arc::clone(vault))
     }
 }
 

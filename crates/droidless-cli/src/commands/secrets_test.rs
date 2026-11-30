@@ -388,6 +388,48 @@ fn list_is_a_sorted_array_of_entries_when_asked_as_json() {
 }
 
 #[test]
+fn list_shows_the_named_adapters_entries_when_store_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["B"]);
+    home.vault(&["A"]);
+    // Act
+    let ran = home.run(&["--json", "secrets", "list", "--store", "vault"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let document = ran.json();
+    let names: Vec<&str> = document["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["A"]);
+    assert!(home.asker.asked().is_empty());
+}
+
+#[test]
+fn list_is_a_usage_error_when_the_adapter_is_unknown() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    // Act
+    let ran = home.run(&["secrets", "list", "--store", "nowhere"], true);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[usage] \"nowhere\" is not an adapter"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
 fn init_creates_the_vault_and_remembers_it_when_no_system_store_answers() {
     // Arrange
     let home = Home::new(&[PASS, PASS]);
@@ -484,6 +526,23 @@ fn passwd_changes_nothing_when_it_is_a_dry_run() {
         .vault_with(&[PASS])
         .get(&EntryName::parse("P").unwrap());
     assert!(opened.unwrap().is_some());
+}
+
+#[test]
+fn passwd_dry_run_is_exit_10_when_the_passphrase_is_wrong() {
+    // Arrange
+    let home = Home::new(&["wrong passphrase"]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["P"]);
+    let before = fs::read(&home.location().file()).unwrap();
+    // Act
+    let ran = home.run(&["--json", "secrets", "passwd", "--dry-run"], true);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(ran.out.is_empty(), "{}", ran.out);
+    assert_eq!(fs::read(&home.location().file()).unwrap(), before);
+    let name = EntryName::parse("P").unwrap();
+    assert!(home.vault_with(&[PASS]).get(&name).unwrap().is_some());
 }
 
 #[test]
@@ -1387,6 +1446,65 @@ fn rm_is_a_usage_error_when_the_store_is_not_an_adapter() {
         "{}",
         ran.messages
     );
+}
+
+#[test]
+fn rm_is_a_config_error_when_the_named_adapter_is_another_systems() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    let other = [Adapter::Keychain, Adapter::CredentialManager]
+        .into_iter()
+        .find(|adapter| *adapter != system_adapter(Os::current()))
+        .unwrap();
+    // Act
+    let ran = home.run(
+        &["--yes", "secrets", "rm", "NAME", "--store", other.label()],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("is not this system's"),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.vault_with(&[PASS]).list().unwrap().len(), 1);
+}
+
+#[test]
+fn rm_removes_the_developers_entry_from_the_named_adapter_when_both_options_are_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["A", "A@123"]);
+    // Act
+    let ran = home.run(
+        &[
+            "--yes",
+            "--json",
+            "--developer",
+            "123",
+            "secrets",
+            "rm",
+            "--store",
+            "vault",
+            "A",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["name"], "A@123");
+    let names: Vec<String> = home
+        .vault_with(&[])
+        .list()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.name.as_str().to_owned())
+        .collect();
+    assert_eq!(names, ["A"]);
 }
 
 /// The system store, except that the value read back for one name is not the one put.

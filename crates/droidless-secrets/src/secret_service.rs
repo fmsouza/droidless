@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
-use droidless_core::{Env, SystemClock};
+use droidless_core::{Clock, Env};
 use droidless_core::{Error, Interaction, Result, Secret, Stage};
 
 use crate::dbus::{Bus, Call, Match, Value};
@@ -60,13 +60,13 @@ impl fmt::Debug for SecretServiceStore {
 }
 
 impl SecretServiceStore {
-    /// A store on the session bus `env` names. The keyring's unlock window is opened only when
-    /// `interaction` allows asking.
+    /// A store on the session bus `env` names, which `user_id` owns. The keyring's unlock window
+    /// is opened only when `interaction` allows asking.
     #[cfg(target_os = "linux")]
     #[must_use]
-    pub fn new(env: Env, interaction: Interaction) -> Self {
+    pub fn new(env: Env, interaction: Interaction, clock: Arc<dyn Clock>, user_id: u32) -> Self {
         Self::over(
-            Box::new(move || Bus::session(&env, Arc::new(SystemClock), CALL_TIMEOUT)),
+            Box::new(move || Bus::session(&env, user_id, Arc::clone(&clock), CALL_TIMEOUT)),
             interaction,
         )
     }

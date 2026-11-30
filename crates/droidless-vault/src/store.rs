@@ -114,6 +114,21 @@ impl VaultStore {
         self.key_for(&file)
     }
 
+    /// Asks the passphrase and checks it against the vault, whatever unlock is held, then holds
+    /// the key it opens. A vault this droidless may not write is refused first, as `passwd` would.
+    pub fn check_passphrase(&self) -> Result<()> {
+        let file = self.load()?.ok_or_else(no_store)?;
+        ensure_writable(&file)?;
+        let passphrase = self
+            .deps
+            .interaction
+            .passphrase(PROMPT, &*self.deps.asker)?;
+        self.asked.store(true, Ordering::SeqCst);
+        let key = unwrap_key(&file, &passphrase)?;
+        *self.held() = Some(key);
+        Ok(())
+    }
+
     /// The vault's id; `None` when there is no vault.
     pub fn id(&self) -> Result<Option<String>> {
         Ok(self.load()?.map(|file| file.id().to_string()))

@@ -40,12 +40,20 @@ pub(crate) struct StoreArgs {
     pub(crate) command: SecretsCommand,
 }
 
+/// `droidless secrets list`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ListArgs {
+    /// List the entries of this adapter instead of the one in use
+    #[arg(long, value_name = "ADAPTER")]
+    pub(crate) store: Option<String>,
+}
+
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum SecretsCommand {
     /// Which adapter holds the secrets, and why
     Status,
     /// The names of the stored secrets
-    List,
+    List(ListArgs),
     /// Create the vault
     Init(DryRun),
     /// Change the vault's passphrase

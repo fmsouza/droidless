@@ -92,8 +92,13 @@ impl Subscription {
 }
 
 impl Bus {
-    /// Connects to the session bus; each method call then has `timeout` to be answered.
-    pub(crate) fn session(env: &Env, clock: Arc<dyn Clock>, timeout: Duration) -> Result<Self> {
+    /// Connects to the session bus as `user_id`; each method call then has `timeout` to be answered.
+    pub(crate) fn session(
+        env: &Env,
+        user_id: u32,
+        clock: Arc<dyn Clock>,
+        timeout: Duration,
+    ) -> Result<Self> {
         let stream = match address(env)? {
             Address::Configured(socket) => connect(&socket).map_err(|error| {
                 Error::new(
@@ -104,7 +109,7 @@ impl Bus {
             })?,
             Address::Default(path) => connect(&Socket::Path(path)).map_err(|_| no_bus())?,
         };
-        Self::over(stream, droidless_sys::user_id(), clock, timeout)
+        Self::over(stream, user_id, clock, timeout)
     }
 
     /// Authenticates as `user_id` over `stream` and says `Hello` to the bus. Authentication and

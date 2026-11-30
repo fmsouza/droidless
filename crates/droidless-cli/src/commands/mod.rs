@@ -21,7 +21,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
     match command {
         Commands::Store(store) => match &store.command {
             SecretsCommand::Status => secrets::status(context),
-            SecretsCommand::List => secrets::list(context),
+            SecretsCommand::List(args) => secrets::list(context, args),
             SecretsCommand::Init(args) => secrets::init(context, args),
             SecretsCommand::Passwd(args) => secrets::passwd(context, args),
             SecretsCommand::Import(args) => secrets::import(context, args),

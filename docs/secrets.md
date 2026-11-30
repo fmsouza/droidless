@@ -12,7 +12,7 @@ command does this yet.
 ```sh
 droidless secrets status                          # which store holds the secrets, and why
 droidless secrets import DROIDLESS_SERVICE_ACCOUNT --file key.json
-droidless secrets list                            # names, kinds and dates; never a value
+droidless secrets list [--store ADAPTER]          # names, kinds and dates; never a value
 droidless unlock                                  # asks the vault's passphrase once, per terminal
 ```
 
@@ -50,7 +50,7 @@ something, `--dry-run` shows what would change and changes nothing.
 | Command | What it does | Example |
 |---|---|---|
 | `secrets status` | Which store holds the secrets and why; where it is; how many entries; whether the vault is locked; what the screen lock does; each unlock held. Asks nothing. | `droidless secrets status` |
-| `secrets list` | Every entry's name, kind, creation date and fields. Never a value, and no passphrase. | `droidless secrets list --json` |
+| `secrets list [--store ADAPTER]` | Every entry's name, kind, creation date and fields, in the store in use or in the adapter `--store` names. Never a value, and no passphrase. | `droidless secrets list --json` |
 | `secrets init` | Creates the vault and asks its passphrase twice (8 characters at least; it cannot be recovered). For a system store or a helper it only checks that the store answers. | `droidless secrets init` |
 | `secrets passwd` | Changes the vault's passphrase. See [what it does and does not do](security.md#the-vault-file). | `droidless secrets passwd` |
 | `secrets import NAME --file PATH` | Stores the file's content. `--kind`, `--expires YYYY-MM-DD` and `--field KEY=VALUE` (repeatable) record what it is. Asks before replacing an entry. Offers to delete the file; `--delete-file` does it. | `droidless secrets import DROIDLESS_UPLOAD_KEYSTORE --file upload.jks --delete-file` |
@@ -61,8 +61,8 @@ something, `--dry-run` shows what would change and changes nothing.
 | `lock` | Ends every unlock held. | `droidless lock` |
 | `session -- COMMAND` | Runs a command with the vault unlocked for it alone. | `droidless session -- ./release.sh` |
 
-`import`, `export`, `rm` and `migrate` act on the store in use; `rm --store` acts on the adapter it
-names. `--developer ID` adds `@ID` to a name that has none (see [names](#kinds-and-names)).
+`import`, `export`, `rm` and `migrate` act on the store in use; `list --store` and `rm --store` act
+on the adapter they name. `--developer ID` adds `@ID` to a name that has none (see [names](#kinds-and-names)).
 
 `secrets migrate` can leave entries in a store that is not the one in use: the originals you chose
 to keep, the ones whose removal failed, or the copies made before a copy failed. It names each of

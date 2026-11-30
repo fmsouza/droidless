@@ -43,7 +43,7 @@ fn session_is_a_config_error_when_the_bus_address_is_not_a_unix_socket() {
         .iter()
         .map(|address| {
             let env = Env::from_pairs([("DBUS_SESSION_BUS_ADDRESS", *address)]);
-            Bus::session(&env, Arc::new(SystemClock), Duration::from_secs(1))
+            Bus::session(&env, 1000, Arc::new(SystemClock), Duration::from_secs(1))
                 .unwrap_err()
                 .to_string()
         })
@@ -433,7 +433,8 @@ fn session_is_a_config_error_naming_the_wait_when_the_bus_does_not_answer() {
     let address = format!("unix:path={},guid=0123", socket.display());
     let env = Env::from_pairs([("DBUS_SESSION_BUS_ADDRESS", address.as_str())]);
     // Act
-    let error = Bus::session(&env, Arc::new(SystemClock), Duration::from_secs(1)).unwrap_err();
+    let error =
+        Bus::session(&env, 1000, Arc::new(SystemClock), Duration::from_secs(1)).unwrap_err();
     // Assert
     assert!(silent.join().unwrap().starts_with(b"\0AUTH EXTERNAL "));
     assert_eq!(
@@ -457,7 +458,7 @@ fn session_is_a_config_error_when_no_bus_is_configured_or_listening() {
     let errors: Vec<String> = envs
         .iter()
         .map(|env| {
-            Bus::session(env, Arc::new(SystemClock), Duration::from_secs(1))
+            Bus::session(env, 1000, Arc::new(SystemClock), Duration::from_secs(1))
                 .unwrap_err()
                 .to_string()
         })
@@ -483,7 +484,7 @@ fn session_connects_and_says_hello_when_the_address_is_an_abstract_socket() {
     let address = format!("tcp:host=x,port=1;unix:abstract={name},guid=0123");
     let env = Env::from_pairs([("DBUS_SESSION_BUS_ADDRESS", address.as_str())]);
     // Act
-    let session = Bus::session(&env, Arc::new(SystemClock), Duration::from_secs(5));
+    let session = Bus::session(&env, 1000, Arc::new(SystemClock), Duration::from_secs(5));
     // Assert
     assert!(session.is_ok(), "{session:?}");
     assert_eq!(bus.join().unwrap().as_deref(), Some("Hello"));

@@ -733,6 +733,20 @@ fn store_is_a_config_error_naming_the_variable_when_the_secret_store_is_closed()
 }
 
 #[test]
+fn vault_store_is_a_config_error_when_the_secret_store_is_closed() {
+    // Arrange
+    let home = Home::with_vars(&[], &[("DROIDLESS_NO_SECRET_STORE", "1")]);
+    // Act
+    let (vault, _) = with_context(&home, &global(), "secrets migrate", |context| {
+        context.vault_store().map(drop)
+    });
+    // Assert
+    let error = vault.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(error.to_string(), CLOSED);
+}
+
+#[test]
 fn open_is_a_config_error_for_every_adapter_when_the_secret_store_is_closed() {
     // Arrange
     let home = Home::with_vars(&[], &[("DROIDLESS_NO_SECRET_STORE", "1")]);

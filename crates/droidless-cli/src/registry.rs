@@ -33,7 +33,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
     match command {
         Commands::Store(store) => match store.command {
             SecretsCommand::Status => "secrets status",
-            SecretsCommand::List => "secrets list",
+            SecretsCommand::List(_) => "secrets list",
             SecretsCommand::Init(_) => "secrets init",
             SecretsCommand::Passwd(_) => "secrets passwd",
             SecretsCommand::Import(_) => "secrets import",

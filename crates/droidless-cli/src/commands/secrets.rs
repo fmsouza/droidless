@@ -13,7 +13,7 @@ use droidless_secrets::{
 use droidless_vault::{Held, KeyCache, Place};
 use serde_json::json;
 
-use crate::cli::{DryRun, ExportArgs, ImportArgs, MigrateArgs, RmArgs};
+use crate::cli::{DryRun, ExportArgs, ImportArgs, ListArgs, MigrateArgs, RmArgs};
 use crate::context::Context;
 
 /// Which adapter holds the secrets and why, and what is known of it without asking anything.
@@ -55,9 +55,13 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
     context.ui.result(&human, &document)
 }
 
-/// The stored secrets: names and metadata, never a value.
-pub(crate) fn list(context: &mut Context<'_>) -> Result<()> {
-    let (store, _) = context.store()?;
+/// The stored secrets: names and metadata, never a value. Those of the store in use, or of the
+/// adapter `--store` names.
+pub(crate) fn list(context: &mut Context<'_>, args: &ListArgs) -> Result<()> {
+    let store = match args.store.as_deref() {
+        Some(label) => context.open(adapter_named(label)?)?,
+        None => context.store()?.0,
+    };
     let entries = store.list()?;
     let mut lines = Vec::new();
     let mut documents = Vec::new();
@@ -172,7 +176,7 @@ pub(crate) fn passwd(context: &mut Context<'_>, args: &DryRun) -> Result<()> {
     }
     let vault = context.vault()?;
     if args.dry_run {
-        vault.data_key()?;
+        vault.check_passphrase()?;
         return context.ui.result(
             "The passphrase is right; nothing was changed.",
             &json!({ "changed": false, "dryRun": true }),
@@ -412,7 +416,7 @@ pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<(
     }
     let to = context.open(target)?;
     if target == Adapter::Vault && !args.dry.dry_run {
-        let vault = context.vault_store();
+        let vault = context.vault_store()?;
         if vault.id()?.is_none() {
             vault.init()?;
         }

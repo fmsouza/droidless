@@ -664,3 +664,17 @@ fn get_asks_no_more_when_the_passphrase_was_wrong() {
     assert_eq!(second.stage(), Stage::Config);
     assert_eq!(asker.asked().len(), 1);
 }
+
+#[test]
+fn check_passphrase_asks_when_the_key_is_already_held() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    made_in(&dir);
+    let (vault, asker) = vault_in(&dir, &[PASS, PASS]);
+    vault.data_key().unwrap();
+    // Act
+    vault.check_passphrase().unwrap();
+    // Assert
+    assert_eq!(asker.asked().len(), 2);
+    assert!(vault.asked());
+}

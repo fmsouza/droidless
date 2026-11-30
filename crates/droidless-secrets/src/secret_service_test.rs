@@ -666,8 +666,9 @@ fn contract_passes_when_run_against_the_system_store() {
         no_input: true,
         terminal: false,
     };
-    let store = SecretServiceStore::new(env.clone(), interaction);
-    let other = SecretServiceStore::new(env, interaction);
+    let (clock, user_id) = (Arc::new(SystemClock), droidless_sys::user_id());
+    let store = SecretServiceStore::new(env.clone(), interaction, clock.clone(), user_id);
+    let other = SecretServiceStore::new(env, interaction, clock, user_id);
     store.probe().unwrap();
     // Act
     contract::run(&store);

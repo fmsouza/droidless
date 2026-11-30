@@ -65,16 +65,53 @@ fn store_or_rescue_saves_the_secret_to_a_private_file_and_names_it_when_the_stor
     assert_eq!(fs::read(&path).unwrap(), b"s3cret-value");
     #[cfg(unix)]
     assert_eq!(fs::owner_and_mode(&path).unwrap().unwrap().1, 0o600);
+    let last = if cfg!(windows) {
+        ""
+    } else {
+        " before you log out or restart: that directory is emptied then"
+    };
     assert_eq!(
         text,
         format!(
             "[config] the memory store refuses to put; the secret was saved to {p} — run \
-             droidless secrets import DROIDLESS_SERVICE_ACCOUNT@1 --file {p} --kind service-account",
+             droidless secrets import DROIDLESS_SERVICE_ACCOUNT@1 --file {p} --kind service-account{last}",
             p = path.display()
         )
     );
     assert!(!text.contains("s3cret-value"));
     assert!(!text.contains("turn fail_puts off"));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn rescue_says_the_file_will_not_last_when_it_is_in_the_runtime_directory() {
+    // Arrange
+    let root = TempDir::new().unwrap();
+    let dirs = dirs(&root, true);
+    fs::create_private_dir(dirs.runtime.as_ref().unwrap()).unwrap();
+    let secret = Secret::new(b"v".to_vec());
+    // Act
+    let error =
+        store_or_rescue(&failing_store(), &entry(), &secret, &dirs, &FixedRandom).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert!(text.contains("before you log out or restart"), "{text}");
+    assert!(text.contains("that directory is emptied then"), "{text}");
+}
+
+#[test]
+fn rescue_says_nothing_of_logging_out_when_the_file_is_under_the_data_directory() {
+    // Arrange
+    let root = TempDir::new().unwrap();
+    let dirs = dirs(&root, false);
+    let secret = Secret::new(b"v".to_vec());
+    // Act
+    let error =
+        store_or_rescue(&failing_store(), &entry(), &secret, &dirs, &FixedRandom).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert!(!text.contains("log out"), "{text}");
+    assert!(text.ends_with("--kind service-account"), "{text}");
 }
 
 #[test]

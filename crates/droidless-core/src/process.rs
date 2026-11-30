@@ -175,8 +175,8 @@ pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
 }
 
 /// What a platform adds around a real child: `pre_spawn` adjusts it before it starts (for `Tool`
-/// and `Only` children only), and `kill_tree` stops it and what it started when it overruns its
-/// timeout.
+/// and `Only` children, and for every child whose streams are `Null`, which is how a detached
+/// child is spawned), and `kill_tree` stops it and what it started when it overruns its timeout.
 #[derive(Debug, Clone, Copy)]
 pub struct ProcessHooks {
     pub pre_spawn: fn(&mut std::process::Command),
@@ -359,7 +359,11 @@ impl SystemProcessRunner {
             (None, Streams::Inherited) => Stdio::inherit(),
             (None, Streams::Captured | Streams::Null) => Stdio::null(),
         });
-        if matches!(command.env_policy, EnvPolicy::Tool | EnvPolicy::Only(_)) {
+        // A detached child (`Null` streams, as on Windows below) gets the hook whatever its
+        // environment: it is what puts the child in a session of its own.
+        if matches!(command.env_policy, EnvPolicy::Tool | EnvPolicy::Only(_))
+            || command.streams == Streams::Null
+        {
             (self.hooks.pre_spawn)(&mut process);
         }
         process

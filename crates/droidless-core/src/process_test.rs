@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::*;
 use crate::{Os, Stage};
@@ -331,6 +331,27 @@ fn spawn_returns_at_once_and_kill_stops_the_child_when_it_would_sleep_for_second
         .unwrap();
     // Assert
     assert_ne!(child.id(), 0);
+    assert!(child.kill().is_ok());
+    assert!(child.wait().is_ok());
+}
+
+static SPAWN_HOOKED: AtomicBool = AtomicBool::new(false);
+
+#[test]
+fn spawn_applies_the_pre_spawn_hook_when_the_streams_are_null_and_the_env_empty() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| SPAWN_HOOKED.store(true, Ordering::SeqCst),
+        kill_tree: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = long_command()
+        .env_policy(EnvPolicy::Empty)
+        .streams(Streams::Null);
+    // Act
+    let mut child = runner.spawn(&command).unwrap();
+    // Assert
+    assert!(SPAWN_HOOKED.load(Ordering::SeqCst));
     assert!(child.kill().is_ok());
     assert!(child.wait().is_ok());
 }

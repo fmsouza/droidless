@@ -57,3 +57,8 @@ Task 6: fix round 1/5 (1 Important + 1 folded minor addressed, 0 open; commits 5
 Task 6: minor (deferred): dropped-server port can be reused under parallel tests; the proxy child test has no explicit Command timeout.
 Task 6: complete (commits fbe7129..3c6feda, review clean after 1 round)
 Task 7: dispatched (BASE 3c6feda, sonnet).
+Task 7: DONE_WITH_CONCERNS c034665 (machete scans fixture manifests → ignored=[ureq] metadata; extra .expect; import fixture green before the rule).
+Task 7: review spec ✅, 1 Important: http-confined misses the dotted form `ureq.workspace = true`. Ruling: fix round 1 matches `name.` and `name =`, with a bad fixture; fold minors: machete scoped to `crates` (justfile + ci.yml) instead of fixture metadata; bad fixtures for rustls, a std::net import and the three call entries — cost: none.
+Task 7: fix round 1/5 (1 Important + 2 folded minors addressed, 0 open; commits c034665..df24417).
+Task 7: minor (deferred): no bad fixture for webpki-roots / rustls-pki-types.
+Task 7: complete (commits ae3ecd8..df24417, review clean after 1 round)

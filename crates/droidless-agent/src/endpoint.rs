@@ -32,10 +32,18 @@ impl Endpoint {
 
     /// `<agent dir>/lease-<8 lower-case hex>.sock`, its directory created 0700 and checked private.
     pub fn lease(dirs: &Dirs, user_id: u32, random: &dyn Random) -> Result<Self> {
-        let mut suffix = [0_u8; 4];
-        random.fill(&mut suffix)?;
-        let hex: String = suffix.iter().map(|byte| format!("{byte:02x}")).collect();
-        Self::prepared(dirs, user_id, format!("lease-{hex}.sock"), true)
+        Self::prepared(dirs, user_id, lease_name(random)?, true)
+    }
+
+    /// Another lease in the same directory, under a new random name.
+    #[cfg(unix)]
+    pub(crate) fn another_lease(&self, random: &dyn Random) -> Result<Self> {
+        let endpoint = Self {
+            path: self.path.with_file_name(lease_name(random)?),
+            lease: true,
+        };
+        check_length(&endpoint.path)?;
+        Ok(endpoint)
     }
 
     /// The lease named by `DROIDLESS_SESSION`, when it is set. Nothing is checked here: whoever
@@ -78,6 +86,14 @@ impl Endpoint {
         endpoint.check(user_id)?;
         Ok(endpoint)
     }
+}
+
+/// `lease-<8 lower-case hex>.sock`.
+fn lease_name(random: &dyn Random) -> Result<String> {
+    let mut suffix = [0_u8; 4];
+    random.fill(&mut suffix)?;
+    let hex: String = suffix.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("lease-{hex}.sock"))
 }
 
 /// `<runtime>/droidless-agent`; else `/run/user/<uid>/droidless-agent` when that directory exists;

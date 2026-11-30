@@ -1,9 +1,13 @@
 //! Starting the agent: in the background for the terminal, or as a lease that ends with its guard.
 
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use droidless_core::{Command, EnvPolicy, Error, ProcessRunner, Result, Sleeper, Stage, Streams};
+use droidless_core::{
+    Clock, Command, EnvPolicy, Error, ProcessRunner, Random, Result, Sleeper, Stage, Streams,
+    SystemClock, fs,
+};
 
 use crate::client::{AgentClient, Connection};
 use crate::endpoint::Endpoint;
@@ -12,8 +16,15 @@ use crate::wire::LEASE_HELLO;
 
 /// How long to wait between two tries to reach a starting agent.
 const TRY_EVERY: Duration = Duration::from_millis(50);
-/// How many tries before the agent counts as not started: 5 s in all.
+/// Most tries before the agent counts as not started: 5 s of waits in all.
 const TRIES: u32 = 100;
+/// How long a starting agent may take, by `Clock::monotonic`, whatever each try took.
+const START_WAIT: Duration = Duration::from_secs(5);
+/// How long one try waits for the agent's greeting.
+const TRY_WAIT: Duration = Duration::from_millis(200);
+/// How many other names a lease tries when its socket's path is taken.
+const LEASE_NAMES: usize = 3;
+const BUG: &str = "this is a bug in droidless; please report it";
 
 /// The lease's own connection, opened first: dropping it closes it, and the lease agent ends.
 #[derive(Debug)]
@@ -21,8 +32,19 @@ pub struct LeaseGuard {
     _connection: Connection,
 }
 
-/// The agent at `endpoint`: the one that already answers there, else a new one started from
-/// `program` and waited for.
+/// What starting an agent needs.
+#[derive(Debug)]
+pub(crate) struct Launch<'a> {
+    pub settings: AgentSettings,
+    pub program: &'a Path,
+    pub runner: &'a dyn ProcessRunner,
+    pub sleeper: &'a dyn Sleeper,
+    pub clock: &'a dyn Clock,
+    pub user_id: u32,
+}
+
+/// The terminal's agent at `endpoint`: the one that already answers there, else a new one started
+/// from `program` and waited for. `settings.lease` is not read: this agent is never a lease.
 pub fn start(
     endpoint: &Endpoint,
     settings: AgentSettings,
@@ -31,49 +53,115 @@ pub fn start(
     sleeper: &dyn Sleeper,
     user_id: u32,
 ) -> Result<AgentClient> {
-    let client = AgentClient::new(endpoint.clone(), user_id);
-    if client.running() {
-        return Ok(client);
-    }
-    spawn(endpoint, settings, program, runner, user_id, false)?;
-    wait_for(sleeper, || {
-        Connection::open(endpoint, user_id, b"").map(|_| ())
-    })?;
-    Ok(client)
+    let launch = Launch {
+        settings,
+        program,
+        runner,
+        sleeper,
+        clock: &SystemClock,
+        user_id,
+    };
+    start_with(endpoint, &launch)
 }
 
-/// A new lease agent at `endpoint`, started from `program`, and its guard: the agent's first
-/// connection, opened as soon as it answers. The agent ends when the guard is dropped.
+pub(crate) fn start_with(endpoint: &Endpoint, launch: &Launch<'_>) -> Result<AgentClient> {
+    if endpoint.lease {
+        return Err(Error::new(
+            Stage::Config,
+            format!(
+                "a terminal's unlock agent cannot be started at a lease's socket ({})",
+                endpoint.path.display()
+            ),
+        )
+        .with_fix(BUG));
+    }
+    let greet = || Connection::open(endpoint, launch.user_id, b"", TRY_WAIT).map(drop);
+    if greet().is_some() {
+        return Ok(AgentClient::new(endpoint.clone(), launch.user_id));
+    }
+    spawn(endpoint, launch, false)?;
+    wait_for(launch, greet)?;
+    Ok(AgentClient::new(endpoint.clone(), launch.user_id))
+}
+
+/// A new lease agent, started from `program`, and its guard: the agent's first connection, opened
+/// as soon as it answers. The agent ends when the guard is dropped. When `endpoint`'s path is
+/// taken, the lease takes another name in the same directory: the client says which.
+/// `settings.lease` is not read: this agent is always a lease.
 pub fn start_lease(
     endpoint: &Endpoint,
     settings: AgentSettings,
     program: &Path,
     runner: &dyn ProcessRunner,
     sleeper: &dyn Sleeper,
+    random: &dyn Random,
     user_id: u32,
 ) -> Result<(AgentClient, LeaseGuard)> {
-    spawn(endpoint, settings, program, runner, user_id, true)?;
-    let connection = wait_for(sleeper, || Connection::open(endpoint, user_id, LEASE_HELLO))?;
+    let launch = Launch {
+        settings,
+        program,
+        runner,
+        sleeper,
+        clock: &SystemClock,
+        user_id,
+    };
+    if !endpoint.lease {
+        return Err(Error::new(
+            Stage::Config,
+            format!(
+                "a lease cannot be started at a terminal's socket ({})",
+                endpoint.path.display()
+            ),
+        )
+        .with_fix(BUG));
+    }
+    let endpoint = free_lease(endpoint, random, user_id)?;
+    spawn(&endpoint, &launch, true)?;
+    let connection = wait_for(&launch, || {
+        Connection::open(&endpoint, user_id, LEASE_HELLO, TRY_WAIT)
+    })?;
     Ok((
-        AgentClient::new(endpoint.clone(), user_id),
+        AgentClient::new(endpoint, user_id),
         LeaseGuard {
             _connection: connection,
         },
     ))
 }
 
-/// Starts `program __agent …` detached: no streams, an empty environment, `/` as its directory.
-/// The agent leaves the terminal's session as it starts.
-fn spawn(
-    endpoint: &Endpoint,
-    settings: AgentSettings,
-    program: &Path,
-    runner: &dyn ProcessRunner,
-    user_id: u32,
-    lease: bool,
-) -> Result<()> {
+/// `endpoint`, or another lease in its directory, whose path is free: nothing is there, or a
+/// socket nothing answers on (the agent replaces it).
+fn free_lease(endpoint: &Endpoint, random: &dyn Random, user_id: u32) -> Result<Endpoint> {
     endpoint.check(user_id)?;
-    let mut command = Command::new(text(program)?)
+    let mut candidate = endpoint.clone();
+    let mut picked = 0;
+    loop {
+        if is_free(&candidate.path) {
+            return Ok(candidate);
+        }
+        if picked == LEASE_NAMES {
+            let dir = endpoint.path.parent().unwrap_or_else(|| Path::new("/"));
+            return Err(Error::new(
+                Stage::Config,
+                format!("no free name for a lease's socket in {}", dir.display()),
+            )
+            .with_fix("remove the lease-*.sock files nothing uses there, then try again"));
+        }
+        picked += 1;
+        candidate = candidate.another_lease(random)?;
+    }
+}
+
+fn is_free(path: &Path) -> bool {
+    !fs::exists(path) || (fs::is_socket(path) && UnixStream::connect(path).is_err())
+}
+
+/// Starts `program __agent …` with no streams, an empty environment and `/` as its directory.
+/// `Null` streams make it a detached spawn: a runner with an `own_session` hook starts it in a
+/// session of its own, and the agent also leaves the terminal's session as it starts.
+fn spawn(endpoint: &Endpoint, launch: &Launch<'_>, lease: bool) -> Result<()> {
+    endpoint.check(launch.user_id)?;
+    let settings = launch.settings;
+    let mut command = Command::new(text(launch.program)?)
         .arg("__agent")
         .arg("--endpoint")
         .arg(text(&endpoint.path)?)
@@ -92,15 +180,20 @@ fn spawn(
     }
     command.cwd = Some(PathBuf::from("/"));
     // The child is not waited for: it outlives this process.
-    runner.spawn(&command).map(drop)
+    launch.runner.spawn(&command).map(drop)
 }
 
-/// Tries `reach` every `TRY_EVERY`, `TRIES` times, until it gives something.
-fn wait_for<T>(sleeper: &dyn Sleeper, mut reach: impl FnMut() -> Option<T>) -> Result<T> {
+/// Tries `reach` every `TRY_EVERY`, at most `TRIES` times and for at most `START_WAIT`, until it
+/// gives something.
+fn wait_for<T>(launch: &Launch<'_>, mut reach: impl FnMut() -> Option<T>) -> Result<T> {
+    let deadline = launch.clock.monotonic().saturating_add(START_WAIT);
     for _ in 0..TRIES {
-        sleeper.sleep(TRY_EVERY);
+        launch.sleeper.sleep(TRY_EVERY);
         if let Some(reached) = reach() {
             return Ok(reached);
+        }
+        if launch.clock.monotonic() >= deadline {
+            break;
         }
     }
     Err(Error::new(Stage::Config, "the unlock agent did not start")

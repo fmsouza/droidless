@@ -36,22 +36,33 @@ impl AgentClient {
         Self { endpoint, user_id }
     }
 
+    /// Where the agent listens.
+    #[must_use]
+    pub fn endpoint(&self) -> &Endpoint {
+        &self.endpoint
+    }
+
     /// Whether an agent of this user answers at the endpoint.
     #[must_use]
     pub fn running(&self) -> bool {
-        Connection::open(&self.endpoint, self.user_id, b"").is_some()
+        self.open(&self.endpoint).is_some()
     }
 
-    /// The terminal's agent and every lease in the same directory, the endpoint's own first.
+    fn open(&self, endpoint: &Endpoint) -> Option<Connection> {
+        Connection::open(endpoint, self.user_id, b"", ANSWER_WAIT)
+    }
+
+    /// The terminal's agent and every lease in the same directory, the endpoint's own first. None
+    /// when the directory is absent; an error when it is not private to this user.
     fn every_agent(&self) -> Result<Vec<Endpoint>> {
-        if self.endpoint.check(self.user_id).is_err() {
-            return Ok(Vec::new());
-        }
         let dir = self
             .endpoint
             .path
             .parent()
             .unwrap_or_else(|| Path::new("/"));
+        if !fs::check_private(dir, self.user_id)? {
+            return Ok(Vec::new());
+        }
         let mut paths: Vec<PathBuf> = vec![self.endpoint.path.clone(), dir.join(TERMINAL_SOCKET)];
         paths.extend(fs::list(dir)?.into_iter().filter(|path| is_lease(path)));
         let mut agents: Vec<Endpoint> = Vec::new();
@@ -63,23 +74,12 @@ impl AgentClient {
         }
         Ok(agents)
     }
-
-    /// Asks `request` of every agent; one that does not answer, or refuses, is skipped.
-    fn ask_every_agent(&self, request: &Frame) -> Result<Vec<Frame>> {
-        Ok(self
-            .every_agent()?
-            .iter()
-            .filter_map(|agent| Connection::open(agent, self.user_id, b""))
-            .filter_map(|mut connection| connection.ask(request).ok())
-            .filter(|answer| answer.code == Code::Ok)
-            .collect())
-    }
 }
 
 impl KeyCache for AgentClient {
     /// `None` when no agent answers, or when it refuses: it holds no key for this terminal.
     fn get(&self, store_id: &str) -> Result<Option<Secret>> {
-        let Some(mut connection) = Connection::open(&self.endpoint, self.user_id, b"") else {
+        let Some(mut connection) = self.open(&self.endpoint) else {
             return Ok(None);
         };
         let request = Frame {
@@ -98,7 +98,7 @@ impl KeyCache for AgentClient {
 
     fn put(&self, store_id: &str, data_key: &Secret, hold: Hold) -> Result<Held> {
         self.endpoint.check(self.user_id)?;
-        let Some(mut connection) = Connection::open(&self.endpoint, self.user_id, b"") else {
+        let Some(mut connection) = self.open(&self.endpoint) else {
             return Err(Error::new(Stage::Config, "the unlock agent is not running")
                 .with_fix("run droidless unlock"));
         };
@@ -118,28 +118,52 @@ impl KeyCache for AgentClient {
             })
     }
 
-    /// Locks the terminal's agent and every lease; how many unlocks they ended.
+    /// Locks the terminal's agent and every lease; how many unlocks they ended. A socket with no
+    /// agent of this user behind it is skipped. An agent that answered its greeting and then did
+    /// not lock is an error, once every other agent has been asked.
     fn forget(&self) -> Result<usize> {
         let request = Frame {
             code: Code::Lock,
             body: Secret::new(Vec::new()),
         };
-        Ok(self
-            .ask_every_agent(&request)?
-            .iter()
-            .filter_map(|answer| decode_count(&answer.body).ok())
-            .sum())
+        let mut forgotten = 0_usize;
+        let mut failed = None;
+        for agent in self.every_agent()? {
+            let Some(mut connection) = self.open(&agent) else {
+                continue;
+            };
+            let count = connection
+                .ask(&request)
+                .ok()
+                .filter(|answer| answer.code == Code::Ok)
+                .and_then(|answer| decode_count(&answer.body).ok());
+            match count {
+                Some(count) => forgotten = forgotten.saturating_add(count),
+                None => failed = failed.or(Some(agent.path)),
+            }
+        }
+        match failed {
+            None => Ok(forgotten),
+            Some(path) => Err(Error::new(
+                Stage::Config,
+                format!("the unlock agent at {} did not lock", path.display()),
+            )
+            .with_fix("run droidless lock again")),
+        }
     }
 
-    /// What the terminal's agent and every lease hold.
+    /// What the terminal's agent and every lease hold. An agent that does not answer is skipped.
     fn held(&self) -> Result<Vec<Held>> {
         let request = Frame {
             code: Code::Status,
             body: Secret::new(Vec::new()),
         };
         Ok(self
-            .ask_every_agent(&request)?
+            .every_agent()?
             .iter()
+            .filter_map(|agent| self.open(agent))
+            .filter_map(|mut connection| connection.ask(&request).ok())
+            .filter(|answer| answer.code == Code::Ok)
             .filter_map(|answer| decode_held(&answer.body).ok())
             .flatten()
             .collect())
@@ -155,15 +179,31 @@ fn is_lease(path: &Path) -> bool {
 
 /// Why a `Put` was refused, as an error.
 fn refused(refusal: Option<Refusal>) -> Error {
-    let cause = match refusal {
+    const LOCK_FIRST: &str = "run droidless lock, then try again";
+    let (cause, fix) = match refusal {
         // The agent renews a store only under the key it holds: another key is an older one.
-        Some(Refusal::NotGranted) => "the unlock agent holds an older key for this vault",
-        Some(Refusal::Full) => "the unlock agent holds as many unlocks as it can",
-        Some(Refusal::TooLarge) => "the vault's key is too large for the unlock agent",
-        Some(Refusal::TooLong) => "the unlock agent holds an unlock for less time than asked",
-        Some(Refusal::NotHeld) | None => "the unlock agent refused to hold the unlock",
+        Some(Refusal::NotGranted) => (
+            "the unlock agent holds an older key for this vault",
+            LOCK_FIRST,
+        ),
+        Some(Refusal::Full) => (
+            "the unlock agent holds as many unlocks as it can",
+            LOCK_FIRST,
+        ),
+        Some(Refusal::TooLarge) => (
+            "the vault's key is too large for the unlock agent",
+            "this is a bug in droidless; please report it",
+        ),
+        Some(Refusal::TooLong) => (
+            "the hold asked for is longer than the unlock agent's maximum",
+            "ask for a shorter time with --for, or run droidless lock so the next unlock starts \
+             an agent with the configured maximum",
+        ),
+        Some(Refusal::NotHeld) | None => {
+            ("the unlock agent refused to hold the unlock", LOCK_FIRST)
+        }
     };
-    Error::new(Stage::Config, cause).with_fix("run droidless lock, then try again")
+    Error::new(Stage::Config, cause).with_fix(fix)
 }
 
 /// One conversation with an agent, opened with a `Hello` it answered.
@@ -175,15 +215,21 @@ pub(crate) struct Connection {
 impl Connection {
     /// Connects to the agent at `endpoint` and greets it with `hello`. `None`, with nothing sent,
     /// unless the socket's directory is private to `user_id` and the process at the other end runs
-    /// as `user_id`; `None` too when it does not answer `Welcome`.
-    pub(crate) fn open(endpoint: &Endpoint, user_id: u32, hello: &[u8]) -> Option<Self> {
+    /// as `user_id`; `None` too when it does not answer `Welcome`. Each read and write waits
+    /// `wait` at most.
+    pub(crate) fn open(
+        endpoint: &Endpoint,
+        user_id: u32,
+        hello: &[u8],
+        wait: Duration,
+    ) -> Option<Self> {
         endpoint.check(user_id).ok()?;
         let stream = UnixStream::connect(&endpoint.path).ok()?;
         if peer(&stream).ok()?.uid() != user_id {
             return None;
         }
-        stream.set_read_timeout(Some(ANSWER_WAIT)).ok()?;
-        stream.set_write_timeout(Some(ANSWER_WAIT)).ok()?;
+        stream.set_read_timeout(Some(wait)).ok()?;
+        stream.set_write_timeout(Some(wait)).ok()?;
         let mut connection = Self { stream };
         let welcome = connection
             .ask(&Frame {

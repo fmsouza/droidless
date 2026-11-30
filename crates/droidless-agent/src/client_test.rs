@@ -1,19 +1,23 @@
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use droidless_core::{
-    Clock, Dirs, EnvPolicy, Result, Secret, Sleeper, Stage, Streams, SystemClock, ThreadSleeper,
+    Child, Clock, Command, Dirs, EnvPolicy, Output, ProcessRunner, Random, Result, Secret, Sleeper,
+    Stage, Streams, SystemClock, ThreadSleeper,
 };
 use droidless_testkit::{RecordingSleeper, ScriptedProcessRunner, SequenceRandom};
 use droidless_vault::{Hold, KeyCache, Place};
 
 use super::*;
-use crate::launch::{start, start_lease};
+use crate::launch::{Launch, start, start_lease, start_with};
 use crate::server::{Timeouts, serve_with};
 use crate::state::AgentSettings;
+use crate::wire::{Code, Frame, read_frame, write_frame};
 
 const TICK: Duration = Duration::from_millis(20);
 const TIMEOUTS: Timeouts = Timeouts {
@@ -125,6 +129,93 @@ fn slept_in_all(sleeper: &RecordingSleeper) -> Duration {
     sleeper.slept().iter().sum()
 }
 
+/// A directory under `runtime` that others may enter.
+fn open_dir(runtime: &tempfile::TempDir) -> PathBuf {
+    let open = runtime.path().join("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+    open
+}
+
+/// An agent that greets one connection, reads one request, and hangs up without an answer.
+fn greets_then_hangs_up(endpoint: &Endpoint) -> JoinHandle<()> {
+    let listener = UnixListener::bind(&endpoint.path).unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read_frame(&mut stream, 1 << 20).unwrap();
+        let welcome = Frame {
+            code: Code::Welcome,
+            body: Secret::new(Vec::new()),
+        };
+        write_frame(&mut stream, &welcome).unwrap();
+        let _ = read_frame(&mut stream, 1 << 20);
+    })
+}
+
+/// A runner whose spawn, instead of running `droidless __agent`, serves the endpoint it names on
+/// a thread.
+#[derive(Debug, Default)]
+struct ServingRunner {
+    scripted: ScriptedProcessRunner,
+    agents: Mutex<Vec<JoinHandle<Result<()>>>>,
+}
+
+impl ServingRunner {
+    fn agent(&self) -> JoinHandle<Result<()>> {
+        self.agents.lock().unwrap().pop().unwrap()
+    }
+}
+
+impl ProcessRunner for ServingRunner {
+    fn run(&self, command: &Command) -> Result<Output> {
+        self.scripted.run(command)
+    }
+
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        let child = self.scripted.spawn(command)?;
+        let at = command.args.iter().position(|arg| arg == "--endpoint");
+        let path = PathBuf::from(&command.args[at.unwrap() + 1]);
+        let lease = command.args.iter().any(|arg| arg == "--lease");
+        let agent = serve_on_a_thread(&Endpoint { path, lease });
+        self.agents.lock().unwrap().push(agent);
+        Ok(child)
+    }
+}
+
+/// A random source that always gives zeros, and counts how often it was asked.
+#[derive(Debug, Default)]
+struct Zeros(AtomicUsize);
+
+impl Random for Zeros {
+    fn fill(&self, bytes: &mut [u8]) -> Result<()> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        bytes.fill(0);
+        Ok(())
+    }
+}
+
+/// A clock whose monotonic time jumps a second each time it is read.
+#[derive(Debug, Default)]
+struct Jumping(Mutex<Duration>);
+
+impl Clock for Jumping {
+    fn now(&self) -> SystemTime {
+        SystemClock.now()
+    }
+
+    fn monotonic(&self) -> Duration {
+        let mut time = self.0.lock().unwrap();
+        *time += Duration::from_secs(1);
+        *time
+    }
+}
+
+/// The `--endpoint` a recorded command was given.
+fn endpoint_arg(command: &Command) -> PathBuf {
+    let at = command.args.iter().position(|arg| arg == "--endpoint");
+    PathBuf::from(&command.args[at.unwrap() + 1])
+}
+
 #[test]
 fn get_returns_the_key_when_the_same_terminal_put_it() {
     // Arrange
@@ -162,10 +253,7 @@ fn get_is_none_when_no_agent_runs() {
 fn get_is_none_when_the_socket_directory_is_open_to_others() {
     // Arrange
     let (runtime, _dirs) = runtime();
-    let open = runtime.path().join("open");
-    std::fs::create_dir(&open).unwrap();
-    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = open.join("lease-00000000.sock");
+    let path = open_dir(&runtime).join("lease-00000000.sock");
     let listener = UnixListener::bind(&path).unwrap();
     listener.set_nonblocking(true).unwrap();
     let client = AgentClient::new(Endpoint { path, lease: true }, user());
@@ -348,15 +436,14 @@ fn the_agent_ends_when_the_lease_guard_is_dropped() {
     // Arrange
     let (_runtime, dirs) = runtime();
     let endpoint = lease(&dirs);
-    // The spawn is scripted: the agent it would start is this thread's.
-    let agent = serve_on_a_thread(&endpoint);
-    let runner = ScriptedProcessRunner::new();
+    let runner = ServingRunner::default();
     let (client, guard) = start_lease(
         &endpoint,
         settings(true),
         Path::new(PROGRAM),
         &runner,
         &ThreadSleeper,
+        &SequenceRandom::new(),
         user(),
     )
     .unwrap();
@@ -364,10 +451,245 @@ fn the_agent_ends_when_the_lease_guard_is_dropped() {
     // Act
     drop(guard);
     // Assert
+    let agent = runner.agent();
     assert!(ends_within(&agent, Duration::from_secs(2)));
     agent.join().unwrap().unwrap();
-    let ran = runner.ran();
+    let ran = runner.scripted.ran();
     assert_eq!(ran.len(), 1);
     assert_eq!(ran[0].args.last().map(String::as_str), Some("--lease"));
+    assert_eq!(client.endpoint(), &endpoint);
     assert!(client.get(STORE).unwrap().is_none());
+}
+
+#[test]
+fn forget_is_an_error_when_an_agent_answers_but_does_not_lock() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = terminal(&dirs);
+    let fake = greets_then_hangs_up(&endpoint);
+    let client = AgentClient::new(endpoint, user());
+    // Act
+    let error = client.forget().unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.to_string().contains("did not lock"), "{error}");
+    assert!(
+        error.to_string().contains(" — run droidless lock again"),
+        "{error}"
+    );
+    fake.join().unwrap();
+}
+
+#[test]
+fn forget_and_held_are_errors_when_the_agent_directory_is_open_to_others() {
+    // Arrange
+    let (runtime, _dirs) = runtime();
+    let path = open_dir(&runtime).join("agent.sock");
+    let client = AgentClient::new(Endpoint { path, lease: false }, user());
+    // Act
+    let forgotten = client.forget();
+    let held = client.held();
+    // Assert
+    assert_eq!(forgotten.unwrap_err().stage(), Stage::Config);
+    assert_eq!(held.unwrap_err().stage(), Stage::Config);
+}
+
+#[test]
+fn forget_is_zero_when_the_agent_directory_is_missing() {
+    // Arrange
+    let (runtime, _dirs) = runtime();
+    let path = runtime.path().join("missing").join("agent.sock");
+    let client = AgentClient::new(Endpoint { path, lease: false }, user());
+    // Act
+    let forgotten = client.forget().unwrap();
+    // Assert
+    assert_eq!(forgotten, 0);
+    assert!(client.held().unwrap().is_empty());
+}
+
+#[test]
+fn forget_skips_a_stale_lease_socket_when_nothing_listens_on_it() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = terminal(&dirs);
+    let stale = endpoint.path.with_file_name("lease-0badf00d.sock");
+    drop(UnixListener::bind(&stale).unwrap());
+    let client = AgentClient::new(endpoint, user());
+    // Act
+    let forgotten = client.forget().unwrap();
+    // Assert
+    assert_eq!(forgotten, 0);
+    assert!(droidless_core::fs::is_socket(&stale));
+}
+
+#[test]
+fn put_is_a_config_error_naming_the_maximum_when_the_hold_is_longer() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = terminal(&dirs);
+    let agent = serve_on_a_thread(&endpoint);
+    let client = answering(&endpoint);
+    let too_long = Hold {
+        duration: 8 * 24 * HOUR,
+        ..hold()
+    };
+    // Act
+    let error = client.put(STORE, &key(), too_long).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] the hold asked for is longer than the unlock agent's maximum — ask for a \
+         shorter time with --for, or run droidless lock so the next unlock starts an agent with \
+         the configured maximum"
+    );
+    stopped(&client, agent);
+}
+
+#[test]
+fn put_is_a_config_error_asking_for_a_report_when_the_key_is_too_large() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = terminal(&dirs);
+    let agent = serve_on_a_thread(&endpoint);
+    let client = answering(&endpoint);
+    let huge = Secret::new(vec![7; 128 * 1024 + 1]);
+    // Act
+    let error = client.put(STORE, &huge, hold()).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] the vault's key is too large for the unlock agent — this is a bug in \
+         droidless; please report it"
+    );
+    stopped(&client, agent);
+}
+
+#[test]
+fn start_is_a_config_error_and_spawns_nothing_when_the_endpoint_is_a_lease() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let runner = ScriptedProcessRunner::new();
+    // Act
+    let error = start(
+        &lease(&dirs),
+        settings(false),
+        Path::new(PROGRAM),
+        &runner,
+        &RecordingSleeper::new(),
+        user(),
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.cause().contains("lease"), "{error}");
+    assert!(error.to_string().contains("please report it"), "{error}");
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn start_lease_is_a_config_error_and_spawns_nothing_when_the_endpoint_is_a_terminals() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let runner = ScriptedProcessRunner::new();
+    // Act
+    let error = start_lease(
+        &terminal(&dirs),
+        settings(true),
+        Path::new(PROGRAM),
+        &runner,
+        &RecordingSleeper::new(),
+        &SequenceRandom::new(),
+        user(),
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.cause().contains("terminal"), "{error}");
+    assert!(error.to_string().contains("please report it"), "{error}");
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn start_lease_picks_another_name_when_the_lease_path_is_taken() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let taken = lease(&dirs);
+    std::fs::write(&taken.path, b"in the way").unwrap();
+    let runner = ScriptedProcessRunner::new();
+    // Act
+    let started = start_lease(
+        &taken,
+        settings(true),
+        Path::new(PROGRAM),
+        &runner,
+        &RecordingSleeper::new(),
+        &SequenceRandom::new(),
+        user(),
+    );
+    // Assert
+    assert!(started.is_err());
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 1);
+    let chosen = endpoint_arg(&ran[0]);
+    assert_ne!(chosen, taken.path);
+    assert_eq!(chosen.parent(), taken.path.parent());
+    let name = chosen.file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.starts_with("lease-") && name.ends_with(".sock"),
+        "{name}"
+    );
+}
+
+#[test]
+fn start_lease_is_a_config_error_when_three_other_names_are_taken_too() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let path = terminal(&dirs).path.with_file_name("lease-00000000.sock");
+    std::fs::write(&path, b"in the way").unwrap();
+    let random = Zeros::default();
+    let runner = ScriptedProcessRunner::new();
+    // Act
+    let error = start_lease(
+        &Endpoint { path, lease: true },
+        settings(true),
+        Path::new(PROGRAM),
+        &runner,
+        &RecordingSleeper::new(),
+        &random,
+        user(),
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.cause().contains("no free name"), "{error}");
+    assert_eq!(random.0.load(Ordering::SeqCst), 3);
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn start_ends_in_bounded_time_when_the_endpoint_accepts_but_never_answers() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = terminal(&dirs);
+    let _silent = UnixListener::bind(&endpoint.path).unwrap();
+    // Act
+    let starting = std::thread::spawn(move || {
+        let runner = ScriptedProcessRunner::new();
+        let launch = Launch {
+            settings: settings(false),
+            program: Path::new(PROGRAM),
+            runner: &runner,
+            sleeper: &RecordingSleeper::new(),
+            clock: &Jumping::default(),
+            user_id: user(),
+        };
+        start_with(&endpoint, &launch).map(drop)
+    });
+    // Assert
+    assert!(
+        ends_within(&starting, Duration::from_secs(3)),
+        "start did not give up within 3 s"
+    );
+    let error = starting.join().unwrap().unwrap_err();
+    assert_eq!(error.cause(), "the unlock agent did not start");
 }

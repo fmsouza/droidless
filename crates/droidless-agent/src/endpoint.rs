@@ -135,6 +135,14 @@ impl Endpoint {
 
     #[cfg(unix)]
     fn prepared(dirs: &Dirs, user_id: u32, name: String, lease: bool) -> Result<Self> {
+        let endpoint = Self::placed(dirs, user_id, name, lease)?;
+        endpoint.prepare(user_id)?;
+        Ok(endpoint)
+    }
+
+    /// The endpoint at its path, with nothing created: its directory may not exist.
+    #[cfg(unix)]
+    fn placed(dirs: &Dirs, user_id: u32, name: String, lease: bool) -> Result<Self> {
         let run_user = Path::new("/run/user").join(user_id.to_string());
         let dir = agent_dir(dirs.runtime.as_deref(), user_id, fs::is_dir(&run_user));
         let endpoint = Self {
@@ -142,9 +150,26 @@ impl Endpoint {
             lease,
         };
         check_length(&endpoint.path)?;
-        fs::create_private_dir(&dir)?;
-        endpoint.check(user_id)?;
         Ok(endpoint)
+    }
+
+    /// `terminal`, but its directory is not created and not checked, so asking for the endpoint
+    /// leaves nothing behind. `prepare` makes it ready to bind. On Windows it is `terminal`.
+    pub(crate) fn terminal_unprepared(dirs: &Dirs, user_id: u32) -> Result<Self> {
+        #[cfg(unix)]
+        return Self::placed(dirs, user_id, TERMINAL_SOCKET.to_string(), false);
+        #[cfg(windows)]
+        return Self::terminal(dirs, user_id);
+    }
+
+    /// Creates the directory 0700 and checks it private. On Windows there is nothing to create.
+    pub(crate) fn prepare(&self, user_id: u32) -> Result<()> {
+        #[cfg(unix)]
+        {
+            let dir = self.path.parent().unwrap_or_else(|| Path::new("/"));
+            fs::create_private_dir(dir)?;
+        }
+        self.check(user_id)
     }
 }
 

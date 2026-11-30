@@ -23,6 +23,7 @@ pub use keyring::KernelKeyring;
 pub use launch::{LeaseGuard, start, start_lease};
 pub use server::serve;
 pub use state::{AgentSettings, AgentState, GrantKey, Refusal, Tick};
+pub use stream::kernel_pins_callers;
 pub use wire::{
     Code, Frame, LEASE_HELLO, PROTOCOL, decode_count, decode_get, decode_held, decode_join,
     decode_key, decode_put, decode_refusal, encode_count, encode_get, encode_held, encode_join,

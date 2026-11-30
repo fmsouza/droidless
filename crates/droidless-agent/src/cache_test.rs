@@ -347,6 +347,42 @@ fn start_agent_notes_the_keyring_when_the_agent_directory_cannot_be_made() {
 }
 
 #[test]
+fn get_creates_no_agent_directory_when_no_agent_runs() {
+    // Arrange
+    let (runtime, dirs) = runtime();
+    let keyring = Fake::keyring();
+    let places = places_pinned(
+        &dirs,
+        &plain(),
+        never_starts(),
+        as_cache(&keyring),
+        None,
+        true,
+    );
+    // Act
+    let found = places.get(STORE).unwrap();
+    let held = places.held().unwrap();
+    let forgotten = places.forget().unwrap();
+    // Assert
+    assert!(found.is_none());
+    assert!(held.is_empty());
+    assert_eq!(forgotten, 0);
+    assert!(!runtime.path().join("droidless-agent").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn places_hold_somewhere_when_the_real_probes_run_on_a_plain_environment() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    // Act
+    let places = places(&dirs, &plain(), never_starts());
+    // Assert
+    assert_eq!(places.none(), None);
+    assert!(places.get(STORE).unwrap().is_none());
+}
+
+#[test]
 fn start_agent_spawns_nothing_when_a_holder_is_set() {
     // Arrange
     let (_runtime, dirs) = runtime();

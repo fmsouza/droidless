@@ -14,7 +14,7 @@ use droidless_testkit::{RecordingSleeper, ScriptedProcessRunner, SequenceRandom}
 use droidless_vault::{Hold, KeyCache, Place};
 
 use super::*;
-use crate::launch::{Launch, start, start_lease, start_with};
+use crate::launch::{Launch, start, start_lease, start_lease_with, start_with};
 use crate::server::{Timeouts, serve_with};
 use crate::state::AgentSettings;
 use crate::wire::{Code, Frame, read_frame, write_frame};
@@ -716,6 +716,7 @@ fn start_ends_in_bounded_time_when_the_endpoint_accepts_but_never_answers() {
             sleeper: &RecordingSleeper::new(),
             clock: &Jumping::default(),
             user_id: user(),
+            pinned: true,
         };
         start_with(&endpoint, &launch).map(drop)
     });
@@ -726,4 +727,55 @@ fn start_ends_in_bounded_time_when_the_endpoint_accepts_but_never_answers() {
     );
     let error = starting.join().unwrap().unwrap_err();
     assert_eq!(error.cause(), "the unlock agent did not start");
+}
+
+const UNPINNED_ERROR: &str = "the unlock agent cannot run here: the kernel cannot tell which \
+    terminal asks (Linux 6.5 or later is needed)";
+
+#[test]
+fn start_lease_is_a_config_error_and_spawns_nothing_when_the_kernel_cannot_pin_callers() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = lease(&dirs);
+    let runner = ScriptedProcessRunner::new();
+    let launch = Launch {
+        settings: settings(true),
+        program: Path::new(PROGRAM),
+        runner: &runner,
+        sleeper: &RecordingSleeper::new(),
+        clock: &SystemClock,
+        user_id: user(),
+        pinned: false,
+    };
+    // Act
+    let error = start_lease_with(&endpoint, &launch, &SequenceRandom::new()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert_eq!(error.cause(), UNPINNED_ERROR);
+    assert!(error.to_string().ends_with(
+        " — run droidless unlock instead, which holds the unlock in the kernel keyring"
+    ));
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn start_is_a_config_error_and_spawns_nothing_when_the_kernel_cannot_pin_callers() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = terminal(&dirs);
+    let runner = ScriptedProcessRunner::new();
+    let launch = Launch {
+        settings: settings(false),
+        program: Path::new(PROGRAM),
+        runner: &runner,
+        sleeper: &RecordingSleeper::new(),
+        clock: &SystemClock,
+        user_id: user(),
+        pinned: false,
+    };
+    // Act
+    let error = start_with(&endpoint, &launch).map(drop).unwrap_err();
+    // Assert
+    assert_eq!(error.cause(), UNPINNED_ERROR);
+    assert!(runner.ran().is_empty());
 }

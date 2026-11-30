@@ -17,6 +17,7 @@ use droidless_sys::windows::pipe::PipeStream;
 use crate::client::{AgentClient, Connection};
 use crate::endpoint::Endpoint;
 use crate::state::AgentSettings;
+use crate::stream::{UNPINNED, kernel_pins_callers};
 use crate::wire::LEASE_HELLO;
 
 /// How long to wait between two tries to reach a starting agent.
@@ -49,6 +50,8 @@ pub(crate) struct Launch<'a> {
     pub sleeper: &'a dyn Sleeper,
     pub clock: &'a dyn Clock,
     pub user_id: u32,
+    /// Whether the kernel can pin the agent's callers; `kernel_pins_callers()` outside tests.
+    pub pinned: bool,
 }
 
 /// The terminal's agent at `endpoint`: the one that already answers there, else a new one started
@@ -68,6 +71,7 @@ pub fn start(
         sleeper,
         clock: &SystemClock,
         user_id,
+        pinned: kernel_pins_callers(),
     };
     start_with(endpoint, &launch)
 }
@@ -87,6 +91,7 @@ pub(crate) fn start_with(endpoint: &Endpoint, launch: &Launch<'_>) -> Result<Age
     if greet().is_some() {
         return Ok(AgentClient::new(endpoint.clone(), launch.user_id));
     }
+    ensure_pinning(launch)?;
     spawn(endpoint, launch, false)?;
     wait_for(launch, greet)?;
     Ok(AgentClient::new(endpoint.clone(), launch.user_id))
@@ -112,7 +117,17 @@ pub fn start_lease(
         sleeper,
         clock: &SystemClock,
         user_id,
+        pinned: kernel_pins_callers(),
     };
+    start_lease_with(endpoint, &launch, random)
+}
+
+pub(crate) fn start_lease_with(
+    endpoint: &Endpoint,
+    launch: &Launch<'_>,
+    random: &dyn Random,
+) -> Result<(AgentClient, LeaseGuard)> {
+    let user_id = launch.user_id;
     if !endpoint.lease {
         return Err(Error::new(
             Stage::Config,
@@ -123,9 +138,10 @@ pub fn start_lease(
         )
         .with_fix(BUG));
     }
+    ensure_pinning(launch)?;
     let endpoint = free_lease(endpoint, random, user_id)?;
-    spawn(&endpoint, &launch, true)?;
-    let connection = wait_for(&launch, || {
+    spawn(&endpoint, launch, true)?;
+    let connection = wait_for(launch, || {
         Connection::open(&endpoint, user_id, LEASE_HELLO, TRY_WAIT)
     })?;
     Ok((
@@ -134,6 +150,19 @@ pub fn start_lease(
             _connection: connection,
         },
     ))
+}
+
+/// Fails, before anything is spawned, where the kernel cannot pin the agent's callers: the agent
+/// would end as it starts, and the caller would wait out its tries for nothing.
+fn ensure_pinning(launch: &Launch<'_>) -> Result<()> {
+    if launch.pinned {
+        return Ok(());
+    }
+    Err(Error::new(
+        Stage::Config,
+        format!("the unlock agent cannot run here: {UNPINNED}"),
+    )
+    .with_fix("run droidless unlock instead, which holds the unlock in the kernel keyring"))
 }
 
 /// `endpoint`, or another lease beside it, whose path is free: nothing is there, or a socket

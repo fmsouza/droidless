@@ -188,12 +188,38 @@ impl Listener for UnixSocketListener {
     }
 }
 
+/// Why no agent runs where the kernel cannot pin the process at the other end of a socket.
+pub(crate) const UNPINNED: &str =
+    "the kernel cannot tell which terminal asks (Linux 6.5 or later is needed)";
+
+/// Asks the kernel about the process at the other end of a socket pair.
+#[cfg(unix)]
+fn pin_probe() -> io::Result<()> {
+    let (ours, _theirs) = UnixStream::pair()?;
+    peer(&ours).map(drop)
+}
+
 /// Fails where the kernel cannot pin the process at the other end of a socket: no agent may run
 /// there.
 #[cfg(unix)]
 pub(crate) fn check_pinning() -> Result<()> {
-    let (ours, _theirs) = UnixStream::pair().map_err(|e| unpinned(&e))?;
-    peer(&ours).map(drop).map_err(|e| unpinned(&e))
+    pin_probe().map_err(|e| unpinned(&e))
+}
+
+/// Whether the kernel can pin the callers of an agent. False only where it says it cannot (Linux
+/// before 6.5, with no `SO_PEERPIDFD`): any other failure is left for the agent to report. On
+/// Windows a pipe pins its client, so always true. A command that starts an agent, or a lease,
+/// asks first and does not spawn one that would end as it starts.
+#[cfg(unix)]
+#[must_use]
+pub fn kernel_pins_callers() -> bool {
+    !matches!(pin_probe(), Err(e) if e.kind() == io::ErrorKind::Unsupported)
+}
+
+#[cfg(not(unix))]
+#[must_use]
+pub fn kernel_pins_callers() -> bool {
+    true
 }
 
 #[cfg(unix)]

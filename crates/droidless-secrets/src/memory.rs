@@ -15,6 +15,7 @@ pub struct MemoryStore {
     adapter: Adapter,
     entries: Mutex<BTreeMap<EntryName, (Entry, Secret)>>,
     fail_puts: AtomicBool,
+    fail_removes: AtomicBool,
     answering: AtomicBool,
 }
 
@@ -25,6 +26,7 @@ impl MemoryStore {
             adapter,
             entries: Mutex::new(BTreeMap::new()),
             fail_puts: AtomicBool::new(false),
+            fail_removes: AtomicBool::new(false),
             answering: AtomicBool::new(true),
         }
     }
@@ -32,6 +34,11 @@ impl MemoryStore {
     /// While on, `put` fails with a config error.
     pub fn fail_puts(&self, on: bool) {
         self.fail_puts.store(on, Ordering::SeqCst);
+    }
+
+    /// While on, `remove` fails with a config error.
+    pub fn fail_removes(&self, on: bool) {
+        self.fail_removes.store(on, Ordering::SeqCst);
     }
 
     /// While off, `status` reports the store unavailable and every other call fails.
@@ -71,6 +78,12 @@ impl SecretStore for MemoryStore {
     }
 
     fn remove(&self, name: &EntryName) -> Result<bool> {
+        if self.fail_removes.load(Ordering::SeqCst) {
+            return Err(
+                Error::new(Stage::Config, "the memory store refuses removes")
+                    .with_fix("let it remove again"),
+            );
+        }
         Ok(self.guard()?.remove(name).is_some())
     }
 

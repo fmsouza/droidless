@@ -310,9 +310,16 @@ pub(crate) fn import(context: &mut Context<'_>, args: &ImportArgs) -> Result<()>
 pub(crate) fn export(context: &mut Context<'_>, args: &ExportArgs) -> Result<()> {
     let name = entry_name(context, &args.name)?;
     let (store, _) = context.store()?;
-    let (_, secret) = store.get(&name)?.ok_or_else(|| no_entry(&name))?;
     let out = args.out.display().to_string();
+    if fs::exists(&args.out) {
+        return Err(
+            Error::new(Stage::Config, format!("{out} exists")).with_fix("choose another path")
+        );
+    }
     if args.dry.dry_run {
+        if !store.list()?.iter().any(|entry| entry.name == name) {
+            return Err(no_entry(&name));
+        }
         if fs::exists(&args.out) {
             return Err(
                 Error::new(Stage::Config, format!("{out} exists")).with_fix("choose another path")
@@ -323,6 +330,7 @@ pub(crate) fn export(context: &mut Context<'_>, args: &ExportArgs) -> Result<()>
             &json!({ "dryRun": true, "name": name.as_str(), "out": out }),
         );
     }
+    let (_, secret) = store.get(&name)?.ok_or_else(|| no_entry(&name))?;
     fs::write_new_private(&args.out, secret.expose())?;
     context.ui.message(&format!(
         "The copy in {out} is in clear; delete it when you are done with it."
@@ -386,6 +394,21 @@ pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<(
         )
         .with_fix("name another adapter"));
     }
+    let interaction = context.settings.interaction;
+    if !args.dry.dry_run && !interaction.yes && (interaction.no_input || !interaction.terminal) {
+        let held = from.list()?.len();
+        if held > 0 {
+            return Err(Error::new(
+                Stage::Input,
+                format!(
+                    "this would ask: Remove the {held} entries from {}, now that {} has them?",
+                    source.label(),
+                    target.label()
+                ),
+            )
+            .with_fix("pass --yes"));
+        }
+    }
     let to = context.open(target)?;
     if target == Adapter::Vault && !args.dry.dry_run {
         let vault = context.vault_store();
@@ -394,12 +417,17 @@ pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<(
         }
     }
     let (from_label, to_label) = (source.label(), target.label());
+    let mut recorded = false;
+    // Every copy has been read back when this is asked, so the target holds the entries from
+    // here on, whatever the removal does.
     let mut ask = |entries: &[Entry]| {
+        record(context, target)?;
+        recorded = true;
         let question = format!(
             "Remove the {} entries from {from_label}, now that {to_label} has them?",
             entries.len()
         );
-        declined_when_not_asked(context.confirm(&question))
+        context.confirm(&question)
     };
     let report = move_all(&*from, &*to, args.dry.dry_run, &mut ask)?;
     if args.dry.dry_run {
@@ -409,34 +437,14 @@ pub(crate) fn migrate(context: &mut Context<'_>, args: &MigrateArgs) -> Result<(
         );
         return context.ui.result(&human, &report_document(&report, true)?);
     }
-    remember(
-        &context.dirs,
-        target,
-        context.seams.clock.now(),
-        &*context.seams.random,
-    )
-    .map_err(|error| {
-        Error::new(
-            Stage::Config,
-            format!(
-                "the entries were moved to {to_label}, but droidless could not record that it \
-                 holds them ({})",
-                error.cause()
-            ),
-        )
-        .with_fix(format!("set secrets.backend in config.yml to {to_label}"))
-    })?;
+    if !recorded {
+        record(context, target)?;
+    }
     if !report.kept.is_empty() {
         context.ui.message(&format!(
-            "The originals stay in {from_label}; pass --yes to remove them, or remove them there \
-             yourself."
-        ));
-    }
-    let backend = context.config.store.backend;
-    if backend != Backend::Auto && backend.label() != to_label {
-        context.ui.message(&format!(
-            "config.yml names {}; set secrets.backend to {to_label} so droidless uses it.",
-            backend.label()
+            "The originals stay in {from_label}: {}. Remove them with droidless secrets rm NAME \
+             once {from_label} is the store in use, or with {from_label}'s own tool.",
+            report.kept.join(", ")
         ));
     }
     let human = format!(
@@ -464,18 +472,40 @@ fn report_document(
     Ok(document)
 }
 
-/// A question that cannot be asked, under `--no-input` or with no terminal, is a no: migrate
-/// has copied everything by then, and the originals stay. Any other failure stays one.
-fn declined_when_not_asked(answer: Result<bool>) -> Result<bool> {
-    match answer {
-        Err(error) if error.stage() == Stage::Input => Ok(false),
-        other => other,
+/// Records that `target` holds the entries, and says what to set when the config names another
+/// adapter: the next command would otherwise open the store the entries left.
+fn record(context: &mut Context<'_>, target: Adapter) -> Result<()> {
+    let label = target.label();
+    let backend = context.config.store.backend;
+    if backend != Backend::Auto && backend.label() != label {
+        context.ui.message(&format!(
+            "config.yml names {}; set secrets.backend to {label} so droidless uses it.",
+            backend.label()
+        ));
     }
+    remember(
+        &context.dirs,
+        target,
+        context.seams.clock.now(),
+        &*context.seams.random,
+    )
+    .map_err(|error| {
+        Error::new(
+            Stage::Config,
+            format!(
+                "the entries were copied to {label}, but droidless could not record that it holds \
+                 them ({})",
+                error.cause()
+            ),
+        )
+        .with_fix(format!("set secrets.backend in config.yml to {label}"))
+    })
 }
 
-/// The name as typed, with the developer account appended when it names none.
+/// The name as typed, with the `--developer` account appended when it names none. The config's
+/// developer is not used: it would make an entry stored without one unreachable.
 fn entry_name(context: &Context<'_>, text: &str) -> Result<EntryName> {
-    match context.developer() {
+    match context.global.developer.as_deref() {
         Some(developer) if !text.contains('@') => EntryName::parse(&format!("{text}@{developer}")),
         _ => EntryName::parse(text),
     }
@@ -525,8 +555,15 @@ struct KeyType {
 /// Refuses a file that is not a Google service account key. The error names the path, never
 /// the contents.
 fn check_service_account(path: &Path, secret: &Secret) -> Result<()> {
-    let is_key = serde_json::from_slice::<KeyType>(secret.expose())
-        .is_ok_and(|key| matches!(key.kind.as_str(), "service_account" | "external_account"));
+    // Only an object is parsed: a serde error about any other value would quote it.
+    let object = secret
+        .expose()
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        == Some(&b'{');
+    let is_key = object
+        && serde_json::from_slice::<KeyType>(secret.expose())
+            .is_ok_and(|key| matches!(key.kind.as_str(), "service_account" | "external_account"));
     if is_key {
         return Ok(());
     }
@@ -544,13 +581,23 @@ fn delete_source(context: &mut Context<'_>, args: &ImportArgs) -> Result<bool> {
     let interaction = context.settings.interaction;
     let delete = if args.delete_file {
         true
-    } else if interaction.terminal && !interaction.no_input {
+    } else if interaction.terminal && !interaction.no_input && !interaction.yes {
         context.confirm(&format!("Delete {path}, now that it is in the store?"))?
     } else {
         false
     };
     if delete {
-        fs::remove(&args.file)?;
+        fs::remove(&args.file).map_err(|error| {
+            Error::new(
+                Stage::Config,
+                format!(
+                    "the entry {} was stored, but {path} could not be deleted ({})",
+                    args.name,
+                    error.cause()
+                ),
+            )
+            .with_fix("delete the file by hand")
+        })?;
     } else if !args.delete_file {
         context.ui.message(&format!(
             "{path} still holds the secret in clear; delete it, or import with --delete-file."

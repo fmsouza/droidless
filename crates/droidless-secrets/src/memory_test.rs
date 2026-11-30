@@ -97,3 +97,16 @@ fn probe_is_a_config_error_naming_the_adapter_when_the_store_does_not_answer() {
     assert_eq!(error.stage(), Stage::Config);
     assert_eq!(error.cause(), "the keychain store does not answer");
 }
+
+#[test]
+fn remove_fails_with_a_config_error_and_keeps_the_entry_when_removes_are_made_to_fail() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Vault);
+    store.put(&entry("A"), &Secret::new(vec![1])).unwrap();
+    store.fail_removes(true);
+    // Act
+    let error = store.remove(&EntryName::parse("A").unwrap()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert_eq!(store.list().unwrap().len(), 1);
+}

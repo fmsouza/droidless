@@ -32,7 +32,7 @@ const KDF: KdfParams = KdfParams {
 
 /// A scratch home: its directories, the passphrases the user will type and a system store.
 struct Home {
-    _dir: TempDir,
+    dir: TempDir,
     env: Env,
     dirs: Dirs,
     user: u32,
@@ -70,7 +70,7 @@ impl Home {
             .unwrap()
             .map_or(0, |(uid, _)| uid);
         Self {
-            _dir: dir,
+            dir,
             env,
             dirs,
             user,
@@ -81,7 +81,7 @@ impl Home {
 
     /// A file under the scratch home, written with `content`.
     fn file(&self, name: &str, content: &str) -> PathBuf {
-        let path = self._dir.path().join(name);
+        let path = self.dir.path().join(name);
         std::fs::write(&path, content).unwrap();
         path
     }
@@ -175,11 +175,16 @@ impl Home {
     }
 
     fn run(&self, args: &[&str], terminal: bool) -> Ran {
+        self.run_typing(args, terminal, "")
+    }
+
+    /// A run whose standard input holds `typed`.
+    fn run_typing(&self, args: &[&str], terminal: bool, typed: &str) -> Ran {
         let mut argv = vec![OsString::from("droidless")];
         argv.extend(args.iter().map(OsString::from));
         let (messages, captured) = Messages::capture();
         let mut out = Vec::new();
-        let mut input = Cursor::new(Vec::new());
+        let mut input = Cursor::new(typed.as_bytes().to_vec());
         let code = run_with(
             argv,
             &self.env,
@@ -1061,14 +1066,258 @@ fn migrate_is_a_usage_error_when_the_adapter_is_unknown() {
 }
 
 #[test]
-fn removal_is_declined_when_asking_is_not_allowed() {
+fn import_keeps_the_file_when_yes_is_given_on_a_terminal() {
     // Arrange
-    let refused = Err(droidless_core::Error::new(Stage::Input, "this would ask"));
-    let broken = Err(droidless_core::Error::new(Stage::Run, "broken"));
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let key = home.file("key.json", KEY);
     // Act
-    let declined = declined_when_not_asked(refused);
-    let failed = declined_when_not_asked(broken);
+    let ran = home.run_typing(
+        &[
+            "--yes",
+            "--json",
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&key),
+        ],
+        true,
+        "y\n",
+    );
     // Assert
-    assert!(!declined.unwrap());
-    assert_eq!(failed.unwrap_err().exit_code(), 2);
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["deletedFile"], false);
+    assert!(key.exists());
+    assert!(!ran.messages.contains("Delete "), "{}", ran.messages);
+}
+
+#[test]
+fn import_deletes_the_file_when_a_person_types_y_at_a_terminal() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let key = home.file("key.json", KEY);
+    // Act
+    let ran = home.run_typing(
+        &[
+            "--json",
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&key),
+        ],
+        true,
+        "y\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["deletedFile"], true);
+    assert!(!key.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn import_says_the_entry_is_stored_when_the_file_cannot_be_deleted() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let folder = home.dir.path().join("locked");
+    std::fs::create_dir(&folder).unwrap();
+    let key = folder.join("key.json");
+    std::fs::write(&key, KEY).unwrap();
+    std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
+    // Act
+    let ran = home.run(
+        &[
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&key),
+            "--delete-file",
+        ],
+        false,
+    );
+    // Assert
+    std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    assert_ne!(ran.code, 0);
+    assert!(ran.messages.contains("was stored"), "{}", ran.messages);
+    assert!(
+        ran.messages.contains("delete the file by hand"),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.system.list().unwrap().len(), 1);
+}
+
+#[test]
+fn import_is_a_config_error_without_echoing_when_the_file_is_a_json_string() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let file = home.file("bad.json", "\"hunter22\"");
+    // Act
+    let ran = home.run(
+        &[
+            "secrets",
+            "import",
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "--file",
+            &display(&file),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("is not a service account key"),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains("hunter22"));
+}
+
+#[test]
+fn rm_reaches_the_plain_entry_when_the_config_names_a_developer() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "developer: \"123\"\nsecrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["NAME"]);
+    // Act
+    let ran = home.run(&["--yes", "--json", "secrets", "rm", "NAME"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["name"], "NAME");
+    assert!(home.system.list().unwrap().is_empty());
+}
+
+#[test]
+fn export_decrypts_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    let out = home.file("unused", "").with_file_name("copy.txt");
+    // Act
+    let ran = home.run(
+        &[
+            "secrets",
+            "export",
+            "NAME",
+            "--out",
+            &display(&out),
+            "--dry-run",
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.asker.asked().is_empty());
+}
+
+/// Two entries in the system store, remembered as the one that holds them.
+fn migrating_home(answers: &[&str], config: &str) -> Home {
+    let home = Home::new(answers);
+    home.config(config);
+    home.system_with(&["ONE", "TWO"]);
+    remember(
+        &home.dirs,
+        system_adapter(Os::current()),
+        UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        &SequenceRandom::new(),
+    )
+    .unwrap();
+    home
+}
+
+#[test]
+fn migrate_remembers_the_target_when_the_removal_fails_part_way() {
+    // Arrange
+    let home = migrating_home(&[PASS, PASS], "secrets:\n  backend: vault\n");
+    home.system.fail_removes(true);
+    // Act
+    let ran = home.run(&["--yes", "secrets", "migrate", "--to", "vault"], true);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert_eq!(home.system.list().unwrap().len(), 2);
+    assert_eq!(home.vault_with(&[PASS]).list().unwrap().len(), 2);
+    assert_eq!(remembered(&home.dirs).unwrap(), Some(Adapter::Vault));
+}
+
+#[test]
+fn migrate_is_exit_23_and_copies_nothing_when_it_is_run_with_no_input() {
+    // Arrange
+    let home = migrating_home(&[], "secrets:\n  backend: vault\n");
+    // Act
+    let ran = home.run(&["--no-input", "secrets", "migrate", "--to", "vault"], true);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("this would ask: Remove the 2 entries from"),
+        "{}",
+        ran.messages
+    );
+    assert!(!home.location().dir.exists());
+    assert_eq!(home.system.list().unwrap().len(), 2);
+    assert_eq!(
+        remembered(&home.dirs).unwrap(),
+        Some(system_adapter(Os::current()))
+    );
+}
+
+#[test]
+fn migrate_keeps_the_originals_and_names_the_way_to_remove_them_when_a_person_declines() {
+    // Arrange
+    let home = migrating_home(&[PASS, PASS], "secrets:\n  backend: vault\n");
+    // Act
+    let ran = home.run_typing(
+        &["--json", "secrets", "migrate", "--to", "vault"],
+        true,
+        "n\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["kept"], serde_json::json!(["ONE", "TWO"]));
+    assert_eq!(json["removed"], serde_json::json!([]));
+    assert_eq!(home.system.list().unwrap().len(), 2);
+    assert!(
+        ran.messages.contains("droidless secrets rm"),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains("--yes"), "{}", ran.messages);
+    assert_eq!(remembered(&home.dirs).unwrap(), Some(Adapter::Vault));
+}
+
+#[test]
+fn migrate_names_the_backend_to_set_before_it_asks_when_the_config_names_another() {
+    // Arrange
+    let label = system_adapter(Os::current()).label();
+    let home = migrating_home(&[PASS, PASS], &format!("secrets:\n  backend: {label}\n"));
+    // Act
+    let ran = home.run_typing(&["secrets", "migrate", "--to", "vault"], true, "n\n");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let hint = ran.messages.find("set secrets.backend to vault").unwrap();
+    let question = ran.messages.find("Remove the 2 entries").unwrap();
+    assert!(hint < question, "{}", ran.messages);
 }

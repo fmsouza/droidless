@@ -136,6 +136,13 @@ impl<'a> Context<'a> {
     }
 
     /// The developer account: `--developer`, else the config's.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the secrets commands take only --developer; the commands that talk to Play use this"
+        )
+    )]
     pub(crate) fn developer(&self) -> Option<&str> {
         self.global
             .developer

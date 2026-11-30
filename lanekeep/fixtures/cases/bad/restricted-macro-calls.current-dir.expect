@@ -1,0 +1,1 @@
+calling 'std::env::current_dir' inside a macro

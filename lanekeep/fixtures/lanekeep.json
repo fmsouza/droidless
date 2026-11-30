@@ -10,6 +10,10 @@
           { "path": "std::time::Instant", "renamed": true, "from": ["!**/restricted-imports.allowed/**"], "reason": "take time from a `Clock`" },
           { "path": "std::thread::sleep", "from": ["!**/restricted-imports.allowed/**"], "reason": "sleep through a `Sleeper`" },
           { "path": "std::env::var*", "reason": "the environment is read in one place" },
+          { "path": "std::env::home_dir", "reason": "the environment is read in one place" },
+          { "path": "std::env::temp_dir", "reason": "the environment is read in one place" },
+          { "path": "std::env::current_dir", "reason": "the environment is read in one place" },
+          { "path": "std::env::set_current_dir", "reason": "the environment is read in one place" },
           { "path": "std::env::args*", "reason": "arguments enter in `main`" },
           { "path": "std::process::Command", "reason": "processes go through a `ProcessRunner`" },
           { "path": "std::process::exit", "reason": "return an `ExitCode` from `main`" },
@@ -25,6 +29,11 @@
       "rule": "./.lk-rules/restricted-macro-calls.rule.ts",
       "options": {
         "restrictions": [
+          { "call": "*env::var*", "reason": "the environment is read in one place" },
+          { "call": "*env::home_dir", "reason": "the environment is read in one place" },
+          { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
+          { "call": "*env::current_dir", "reason": "the environment is read in one place" },
+          { "call": "*env::set_current_dir", "reason": "the environment is read in one place" },
           { "call": "*io::stdout", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" }
@@ -35,6 +44,11 @@
       "rule": "lanekeep/no-restricted-calls",
       "options": {
         "restrictions": [
+          { "call": "*env::var*", "reason": "the environment is read in one place" },
+          { "call": "*env::home_dir", "reason": "the environment is read in one place" },
+          { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
+          { "call": "*env::current_dir", "reason": "the environment is read in one place" },
+          { "call": "*env::set_current_dir", "reason": "the environment is read in one place" },
           { "call": "*io::stdout", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" }

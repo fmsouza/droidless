@@ -392,3 +392,168 @@ fn the_helper_gets_a_cut_down_environment_and_a_timeout_when_it_runs() {
     assert_eq!(command.env_policy, EnvPolicy::Only(wanted));
     assert_eq!(command.timeout, Some(Duration::from_secs(120)));
 }
+
+/// Another `root/links` directory whose only entry is a symlink to the helper in `root/bin`;
+/// `PATH` is the links directory. `target_dir_mode` is the mode of the target's directory.
+#[cfg(unix)]
+fn linked(file_mode: u32, target_dir_mode: u32) -> Install {
+    let mut install = install("#!/bin/sh\n", file_mode);
+    let links = install.root.path().join("links");
+    std::fs::create_dir(&links).unwrap();
+    set_mode(&links, 0o755);
+    std::os::unix::fs::symlink(install.bin.join(PROGRAM), links.join(PROGRAM)).unwrap();
+    set_mode(&install.bin, target_dir_mode);
+    install.env = Env::from_pairs([("PATH", links.to_str().unwrap())]);
+    install
+}
+
+#[cfg(unix)]
+#[test]
+fn new_runs_the_resolved_target_when_the_helper_is_a_symlink_to_a_safe_file() {
+    // Arrange
+    let install = linked(0o755, 0o755);
+    let helper = Arc::new(FakeHelper::default());
+    let target = std::fs::canonicalize(install.bin.join(PROGRAM)).unwrap();
+    let store = fake_store(&install, &helper);
+    // Act
+    store.list().unwrap();
+    // Assert
+    assert_eq!(helper.ran()[0].program, target.to_str().unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_is_a_config_error_naming_the_target_when_the_link_points_at_a_writable_file() {
+    // Arrange
+    let install = linked(0o757, 0o755);
+    let target = std::fs::canonicalize(install.bin.join(PROGRAM)).unwrap();
+    // Act
+    let error = store_over(&install, Arc::new(FakeHelper::default())).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert!(text.contains("can be changed by others"), "{text}");
+    assert!(text.contains(target.to_str().unwrap()), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn new_is_a_config_error_when_the_link_points_into_a_group_writable_directory() {
+    // Arrange
+    let install = linked(0o755, 0o775);
+    // Act
+    let error = store_over(&install, Arc::new(FakeHelper::default())).unwrap_err();
+    // Assert
+    assert!(
+        error.to_string().contains("can be changed by others"),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn new_finds_the_helper_when_the_path_directory_is_a_symlink_to_a_safe_directory() {
+    // Arrange
+    let mut install = install("#!/bin/sh\n", 0o755);
+    let alias = install.root.path().join("alias");
+    std::os::unix::fs::symlink(&install.bin, &alias).unwrap();
+    install.env = Env::from_pairs([("PATH", alias.to_str().unwrap())]);
+    // Act
+    let store = store_over(&install, Arc::new(FakeHelper::default()));
+    // Assert
+    assert!(store.is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_is_a_config_error_when_the_link_is_dangling() {
+    // Arrange
+    let install = linked(0o755, 0o755);
+    std::fs::remove_file(install.bin.join(PROGRAM)).unwrap();
+    // Act
+    let error = store_over(&install, Arc::new(FakeHelper::default())).unwrap_err();
+    // Assert
+    assert!(error.to_string().contains("is not on PATH"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn new_skips_a_directory_and_a_plain_file_when_a_later_path_entry_has_the_helper() {
+    // Arrange
+    let mut install = install("#!/bin/sh\n", 0o755);
+    let root = install.root.path();
+    let (plain, directory) = (root.join("plain"), root.join("directory"));
+    std::fs::create_dir(&plain).unwrap();
+    std::fs::write(plain.join(PROGRAM), "#!/bin/sh\n").unwrap();
+    set_mode(&plain.join(PROGRAM), 0o644);
+    std::fs::create_dir_all(directory.join(PROGRAM)).unwrap();
+    let path = format!(
+        "{}:{}:{}",
+        plain.display(),
+        directory.display(),
+        install.bin.display()
+    );
+    install.env = Env::from_pairs([("PATH", path.as_str())]);
+    let helper = Arc::new(FakeHelper::default());
+    let store = fake_store(&install, &helper);
+    // Act
+    store.list().unwrap();
+    // Assert
+    let wanted = std::fs::canonicalize(install.bin.join(PROGRAM)).unwrap();
+    assert_eq!(helper.ran()[0].program, wanted.to_str().unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_runs_the_first_helper_when_two_path_directories_both_have_one() {
+    // Arrange
+    let mut install = install("#!/bin/sh\n", 0o755);
+    let second = install.root.path().join("second");
+    std::fs::create_dir(&second).unwrap();
+    set_mode(&second, 0o755);
+    std::fs::write(second.join(PROGRAM), "#!/bin/sh\n").unwrap();
+    set_mode(&second.join(PROGRAM), 0o755);
+    let path = format!("{}:{}", install.bin.display(), second.display());
+    install.env = Env::from_pairs([("PATH", path.as_str())]);
+    let helper = Arc::new(FakeHelper::default());
+    let store = fake_store(&install, &helper);
+    // Act
+    store.list().unwrap();
+    // Assert
+    let wanted = std::fs::canonicalize(install.bin.join(PROGRAM)).unwrap();
+    assert_eq!(helper.ran()[0].program, wanted.to_str().unwrap());
+}
+
+#[test]
+fn get_is_a_config_error_that_quotes_nothing_when_the_description_does_not_parse() {
+    // Arrange
+    let helper = Arc::new(FakeHelper::default());
+    let description =
+        r#"{"created":1,"developer":null,"expires":null,"fields":{},"kind":"s3cret"}"#;
+    let answer =
+        json!({"ServerURL": "droidless:A@1", "Username": description, "Secret": "b64:AAH/"});
+    helper.queue(output(0, answer.to_string().as_bytes(), b""));
+    let install = install("#!/bin/sh\n", 0o755);
+    let store = fake_store(&install, &helper);
+    // Act
+    let error = store.get(&EntryName::parse("A@1").unwrap()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(!error.to_string().contains("s3cret"), "{error}");
+}
+
+#[test]
+fn put_and_list_keep_the_description_when_it_has_quotes_backslashes_and_controls() {
+    // Arrange
+    let helper = Arc::new(FakeHelper::default());
+    let install = install("#!/bin/sh\n", 0o755);
+    let store = fake_store(&install, &helper);
+    let mut awkward = entry("A@1", 5);
+    awkward.metadata.fields =
+        BTreeMap::from([("k\"\\".to_string(), "say \"hi\"\\ \u{1}\t\n".to_string())]);
+    // Act
+    store.put(&awkward, &Secret::new(vec![1])).unwrap();
+    let listed = store.list().unwrap();
+    // Assert
+    assert_eq!(listed, [awkward.clone()]);
+    assert_eq!(listed[0].metadata.describe(), awkward.metadata.describe());
+}

@@ -78,7 +78,8 @@ fn not_understood(shown: &str, verb: &str, what: &str) -> Error {
     .with_fix("use a helper made for droidless, or choose another store with secrets.backend")
 }
 
-/// The first `file` in an absolute directory of `PATH`.
+/// The first `file` in an absolute directory of `PATH` that is a runnable regular file, after
+/// following links.
 fn find(env: &Env, file: &str) -> Option<PathBuf> {
     let separator = if env.os() == Os::Windows { ';' } else { ':' };
     env.get("PATH")?
@@ -86,24 +87,54 @@ fn find(env: &Env, file: &str) -> Option<PathBuf> {
         .map(Path::new)
         .filter(|directory| directory.is_absolute())
         .map(|directory| directory.join(file))
-        .find(|candidate| fs::exists(candidate))
+        .find(|candidate| fs::is_executable_file(candidate))
 }
 
-/// Refuses a path that someone other than `user_id` or root owns, or the group or others can write.
-fn check_not_changeable(path: &Path, user_id: u32, helper: &Path) -> Result<()> {
+fn changeable(helper: &Path) -> Error {
+    Error::new(
+        Stage::Config,
+        format!("the helper {} can be changed by others", helper.display()),
+    )
+    .with_fix("make it and its directory writable by you alone")
+}
+
+/// Whether `user_id` or root owns `path`, and, when `mode_too`, the group and others cannot write
+/// it. `owner_and_mode` looks at a link itself, not at what it points to.
+fn is_safe(path: &Path, user_id: u32, mode_too: bool) -> Result<bool> {
     // windows: there is no owner or mode to read, and `owner_and_mode` reports none, so nothing is
     // checked there.
     let Some((owner, mode)) = fs::owner_and_mode(path)? else {
-        return Ok(());
+        return Ok(true);
     };
-    if (owner != user_id && owner != 0) || mode & 0o022 != 0 {
-        return Err(Error::new(
-            Stage::Config,
-            format!("the helper {} can be changed by others", helper.display()),
-        )
-        .with_fix("make it and its directory writable by you alone"));
+    Ok((owner == user_id || owner == 0) && (!mode_too || mode & 0o022 == 0))
+}
+
+/// Checks a path the way a link needs: who owns the link itself (a link's mode means nothing, it
+/// is 0777 on Linux), then the owner and mode of what it resolves to.
+fn check_through(path: &Path, user_id: u32, helper: &Path) -> Result<PathBuf> {
+    let resolved = fs::canonicalize(path)?;
+    if resolved != path && !is_safe(path, user_id, false)? {
+        return Err(changeable(helper));
     }
-    Ok(())
+    if !is_safe(&resolved, user_id, true)? {
+        return Err(changeable(helper));
+    }
+    Ok(resolved)
+}
+
+/// Resolves the helper found in a `PATH` directory and refuses it when others could change it:
+/// the `PATH` directory (who may replace a link), the link, the file it resolves to and that
+/// file's directory. The resolved path is what runs, so a link swapped later redirects nothing.
+fn resolve_helper(found: &Path, user_id: u32) -> Result<PathBuf> {
+    let program = fs::canonicalize(found)?;
+    if let Some(path_directory) = found.parent() {
+        check_through(path_directory, user_id, &program)?;
+    }
+    check_through(found, user_id, &program)?;
+    if let Some(directory) = program.parent() {
+        check_through(directory, user_id, &program)?;
+    }
+    Ok(program)
 }
 
 fn is_helper_name(name: &str) -> bool {
@@ -111,6 +142,11 @@ fn is_helper_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+}
+
+/// What `get` and `erase` are given: the credential's `ServerURL`.
+fn name_request(name: &EntryName) -> Secret {
+    Secret::from(format!("{PREFIX}{}", name.as_str()))
 }
 
 /// The object a helper answers `get` with.
@@ -151,10 +187,7 @@ impl HelperStore {
                  with secrets.backend",
             )
         })?;
-        check_not_changeable(&program, user_id, &program)?;
-        if let Some(directory) = program.parent() {
-            check_not_changeable(directory, user_id, &program)?;
-        }
+        let program = resolve_helper(&program, user_id)?;
         Ok(Self {
             shown,
             program,
@@ -193,7 +226,7 @@ impl HelperStore {
 
     /// The helper's answer to `get`, or `None` when it has no such credential.
     fn fetch(&self, name: &EntryName) -> Result<Option<Output>> {
-        let request = Secret::from(format!("{PREFIX}{}", name.as_str()));
+        let request = name_request(name);
         let output = self.exec("get", Some(&request))?;
         let said_missing = [&output.stdout, &output.stderr]
             .iter()
@@ -267,7 +300,9 @@ impl SecretStore for HelperStore {
         let stored: Stored = serde_json::from_slice(&output.stdout).map_err(|_| {
             not_understood(&self.shown, "get", "something that is not a credential")
         })?;
-        let metadata = Metadata::from_description(&stored.description)?;
+        // The description is the helper's text: its parse error would quote it.
+        let metadata = Metadata::from_description(&stored.description)
+            .map_err(|_| not_understood(&self.shown, "get", "a description that does not parse"))?;
         let encoded = stored
             .secret
             .expose()
@@ -298,7 +333,7 @@ impl SecretStore for HelperStore {
         if self.fetch(name)?.is_none() {
             return Ok(false);
         }
-        let request = Secret::from(format!("{PREFIX}{}", name.as_str()));
+        let request = name_request(name);
         self.call("erase", Some(&request))?;
         Ok(true)
     }

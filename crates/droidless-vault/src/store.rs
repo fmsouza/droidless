@@ -84,14 +84,23 @@ impl VaultStore {
             .passphrase(PROMPT, &*self.deps.asker)?;
         self.asked.store(true, Ordering::SeqCst);
         let key = unwrap_key(&file, &passphrase)?;
+        // Held at once, so that a new passphrase that is not confirmed leaves this store readable.
+        *self.held() = Some(key.clone());
         let new = self.deps.interaction.new_passphrase(&*self.deps.asker)?;
         self.update(|file| {
             *file = rewrap(file, &key, &new, self.deps.kdf, &*self.deps.random)?;
             Ok(true)
         })?;
-        *self.held() = Some(key);
         if let Some(cache) = &self.deps.cache {
-            cache.forget()?;
+            // The data key is unchanged, so a held unlock still opens the vault: say so.
+            cache.forget().map_err(|_| {
+                Error::new(
+                    Stage::Config,
+                    "the passphrase was changed, but the unlock held for this store could not \
+                     be dropped",
+                )
+                .with_fix("run droidless lock")
+            })?;
         }
         Ok(())
     }

@@ -188,6 +188,8 @@ struct FakeCache {
     key: Mutex<Option<Secret>>,
     gets: AtomicUsize,
     forgets: AtomicUsize,
+    /// While set, `forget` fails as an unreachable agent would.
+    forget_fails: bool,
 }
 
 impl FakeCache {
@@ -218,6 +220,12 @@ impl KeyCache for FakeCache {
 
     fn forget(&self) -> Result<usize> {
         self.forgets.fetch_add(1, Ordering::SeqCst);
+        if self.forget_fails {
+            return Err(droidless_core::Error::new(
+                Stage::Config,
+                "the agent did not answer",
+            ));
+        }
         Ok(usize::from(self.key.lock().unwrap().take().is_some()))
     }
 
@@ -293,6 +301,52 @@ fn change_passphrase_forgets_the_held_unlock_when_it_succeeds() {
     assert_eq!(
         old.get(&entry("A").name).unwrap_err().stage(),
         Stage::Config
+    );
+}
+
+#[test]
+fn change_passphrase_says_the_passphrase_changed_when_the_held_unlock_cannot_be_dropped() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    made_in(&dir);
+    let cache = Arc::new(FakeCache {
+        forget_fails: true,
+        ..FakeCache::default()
+    });
+    let new = "a new passphrase";
+    let (vault, _) = cached_vault_in(&dir, cache.clone(), &[PASS, new, new]);
+    // Act
+    let error = vault.change_passphrase().unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] the passphrase was changed, but the unlock held for this store could not be \
+         dropped — run droidless lock"
+    );
+    let (reader, _) = vault_in(&dir, &[new]);
+    assert_eq!(
+        reader.get(&entry("A").name).unwrap().unwrap().1.expose(),
+        b"one"
+    );
+}
+
+#[test]
+fn change_passphrase_leaves_the_store_readable_when_the_new_passphrase_is_not_confirmed() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    made_in(&dir);
+    let (vault, asker) = vault_in(&dir, &[PASS, "a new passphrase", "another one"]);
+    let error = vault.change_passphrase().unwrap_err();
+    // Act
+    let read = vault.get(&entry("A").name);
+    // Assert
+    assert_eq!(error.exit_code(), 23);
+    assert_eq!(read.unwrap().unwrap().1.expose(), b"one");
+    assert_eq!(asker.asked().len(), 3);
+    let (old, _) = vault_in(&dir, &[PASS]);
+    assert_eq!(
+        old.get(&entry("A").name).unwrap().unwrap().1.expose(),
+        b"one"
     );
 }
 

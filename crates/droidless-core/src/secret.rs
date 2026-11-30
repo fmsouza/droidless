@@ -18,12 +18,12 @@ impl Secret {
         Self(Zeroizing::new(bytes))
     }
 
-    /// The raw bytes. Call this only where the credential is actually used.
     /// Takes over a buffer that is already wiped on drop.
     pub(crate) fn from_zeroizing(bytes: Zeroizing<Vec<u8>>) -> Self {
         Self(bytes)
     }
 
+    /// The raw bytes. Call this only where the credential is actually used.
     pub fn expose(&self) -> &[u8] {
         &self.0
     }

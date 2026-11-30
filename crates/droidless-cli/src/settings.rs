@@ -13,7 +13,10 @@ pub(crate) struct Settings {
     pub(crate) interaction: Interaction,
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "read by the handlers of Tasks 28 to 30")
+        expect(
+            dead_code,
+            reason = "--verbose is accepted, but no command has more to say yet"
+        )
     )]
     pub(crate) verbose: bool,
 }

@@ -119,8 +119,9 @@ impl KeyCache for AgentClient {
     }
 
     /// Locks the terminal's agent and every lease; how many unlocks they ended. A socket with no
-    /// agent of this user behind it is skipped. An agent that answered its greeting and then did
-    /// not lock is an error, once every other agent has been asked.
+    /// agent of this user behind it is skipped, and so is one that refuses with no reason: it is
+    /// stopping. An agent that answered its greeting and then did not lock is an error, once every
+    /// other agent has been asked.
     fn forget(&self) -> Result<usize> {
         let request = Frame {
             code: Code::Lock,
@@ -135,8 +136,13 @@ impl KeyCache for AgentClient {
             let count = connection
                 .ask(&request)
                 .ok()
-                .filter(|answer| answer.code == Code::Ok)
-                .and_then(|answer| decode_count(&answer.body).ok());
+                .and_then(|answer| match answer.code {
+                    Code::Ok => decode_count(&answer.body).ok(),
+                    // Only an agent that is stopping refuses a `Lock` with no reason, and it has
+                    // wiped its keys already.
+                    Code::Refused if answer.body.expose().is_empty() => Some(0),
+                    _ => None,
+                });
             match count {
                 Some(count) => forgotten = forgotten.saturating_add(count),
                 None => failed = failed.or(Some(agent.path)),

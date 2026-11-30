@@ -139,16 +139,25 @@ fn open_dir(runtime: &tempfile::TempDir) -> PathBuf {
 
 /// An agent that greets one connection, reads one request, and hangs up without an answer.
 fn greets_then_hangs_up(endpoint: &Endpoint) -> JoinHandle<()> {
+    greets_then_answers(endpoint, None)
+}
+
+/// An agent that greets one connection, reads one request, answers it with `code` and an empty
+/// body when one is given, and hangs up.
+fn greets_then_answers(endpoint: &Endpoint, code: Option<Code>) -> JoinHandle<()> {
     let listener = UnixListener::bind(&endpoint.path).unwrap();
     std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        read_frame(&mut stream, 1 << 20).unwrap();
-        let welcome = Frame {
-            code: Code::Welcome,
+        let empty = |code| Frame {
+            code,
             body: Secret::new(Vec::new()),
         };
-        write_frame(&mut stream, &welcome).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        read_frame(&mut stream, 1 << 20).unwrap();
+        write_frame(&mut stream, &empty(Code::Welcome)).unwrap();
         let _ = read_frame(&mut stream, 1 << 20);
+        if let Some(code) = code {
+            write_frame(&mut stream, &empty(code)).unwrap();
+        }
     })
 }
 
@@ -478,6 +487,31 @@ fn forget_is_an_error_when_an_agent_answers_but_does_not_lock() {
         "{error}"
     );
     fake.join().unwrap();
+}
+
+#[test]
+fn forget_counts_a_bare_refusal_as_nothing_locked_when_that_agent_is_stopping() {
+    // Arrange
+    let (_runtime, dirs) = runtime();
+    let endpoint = terminal(&dirs);
+    let agent = serve_on_a_thread(&endpoint);
+    let client = answering(&endpoint);
+    client.put(STORE, &key(), hold()).unwrap();
+    let stopping = endpoint.path.with_file_name("lease-5709913c.sock");
+    let fake = greets_then_answers(
+        &Endpoint {
+            path: stopping,
+            lease: true,
+        },
+        Some(Code::Refused),
+    );
+    // Act
+    let forgotten = client.forget().unwrap();
+    // Assert
+    assert_eq!(forgotten, 1);
+    fake.join().unwrap();
+    assert!(ends_within(&agent, Duration::from_secs(2)));
+    agent.join().unwrap().unwrap();
 }
 
 #[test]

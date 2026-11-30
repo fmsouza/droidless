@@ -125,4 +125,4 @@ Carry-over to the final review: split context.rs (754 lines) into a `context/api
 Task 14: complete (commits ba64717..3007232, review clean)
 Ruling: Task 15's organisation-policy fix holds a second " — "; it becomes `your organisation forbids keys; use --github <owner/repo> for workload identity instead` — rule 8 — wording only.
 Ruling: Task 15's failed-operation error `[account] <subject>: <error.message>` has no fix; it gets `check it in the Google Cloud console, then run the command again` — rule 8 — wording only.
-Task 15: dispatched (BASE PLACEHOLDER, sonnet).
+Task 15: dispatched (BASE 50ea4c8, sonnet).

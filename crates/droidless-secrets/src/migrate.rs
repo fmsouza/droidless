@@ -48,36 +48,58 @@ pub fn migrate(
         return Ok(report);
     }
     for entry in &entries {
-        copy_one(from, to, entry)
-            .map_err(|cause| stopped(entry, target, &report.from, &cause, &report.copied))?;
+        if let Err(failure) = copy_one(from, to, entry) {
+            // A copy whose `put` went through is in the target, whatever the read-back said.
+            let mut left = report.copied.clone();
+            if failure.put_done {
+                left.push(entry.name.as_str().to_owned());
+            }
+            return Err(stopped(entry, target, &report.from, &failure.cause, &left));
+        }
         report.copied.push(entry.name.as_str().to_owned());
     }
     if entries.is_empty() {
         return Ok(report);
     }
     if confirm_removal(&entries)? {
-        for entry in &entries {
-            from.remove(&entry.name).map_err(|cause| {
-                Error::new(
-                    Stage::Config,
-                    format!(
-                        "could not remove {} from {}: {}",
-                        entry.name.as_str(),
-                        report.from,
-                        cause.cause()
-                    ),
-                )
-                .with_fix(format!(
-                    "every entry is in {target} already; remove the rest from {} by hand",
-                    report.from
-                ))
-            })?;
-            report.removed.push(entry.name.as_str().to_owned());
+        for (index, entry) in entries.iter().enumerate() {
+            let result = from.remove(&entry.name);
+            match result {
+                Ok(true) => report.removed.push(entry.name.as_str().to_owned()),
+                Ok(false) => {}
+                Err(cause) => {
+                    let rest = names(entries.get(index..).unwrap_or_default());
+                    return Err(removal_stopped(entry, &report, cause.cause(), &rest));
+                }
+            }
         }
     } else {
         report.kept = names(&entries);
     }
     Ok(report)
+}
+
+fn removal_stopped(entry: &Entry, report: &MigrateReport, cause: &str, rest: &[String]) -> Error {
+    let removed = if report.removed.is_empty() {
+        "none".to_owned()
+    } else {
+        report.removed.join(", ")
+    };
+    Error::new(
+        Stage::Config,
+        format!(
+            "could not remove {} from {}: {cause}; already removed: {removed}",
+            entry.name.as_str(),
+            report.from
+        ),
+    )
+    .with_fix(format!(
+        "still in {}: {}; every entry is in {} already, so remove the rest from {} by hand",
+        report.from,
+        rest.join(", "),
+        report.to,
+        report.from
+    ))
 }
 
 fn names(entries: &[Entry]) -> Vec<String> {
@@ -87,21 +109,38 @@ fn names(entries: &[Entry]) -> Vec<String> {
         .collect()
 }
 
+/// Why a copy stopped, and whether its `put` had gone through by then.
+struct CopyFailure {
+    cause: String,
+    put_done: bool,
+}
+
 /// Copies one entry, then reads it back from the target and compares value and metadata.
 fn copy_one(
     from: &dyn SecretStore,
     to: &dyn SecretStore,
     entry: &Entry,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), CopyFailure> {
+    let before = |cause: String| CopyFailure {
+        cause,
+        put_done: false,
+    };
+    let after = |cause: String| CopyFailure {
+        cause,
+        put_done: true,
+    };
     let (found, secret) = from
         .get(&entry.name)
-        .map_err(|e| e.cause().to_owned())?
-        .ok_or("it is gone from the old store")?;
-    to.put(&found, &secret).map_err(|e| e.cause().to_owned())?;
-    let copy = to.get(&entry.name).map_err(|e| e.cause().to_owned())?;
+        .map_err(|e| before(e.cause().to_owned()))?
+        .ok_or_else(|| before("it is gone from the old store".to_owned()))?;
+    to.put(&found, &secret)
+        .map_err(|e| before(e.cause().to_owned()))?;
+    let copy = to
+        .get(&entry.name)
+        .map_err(|e| after(e.cause().to_owned()))?;
     match copy {
         Some((copied, value)) if copied == found && value.expose() == secret.expose() => Ok(()),
-        _ => Err("the copy differs from the original".to_owned()),
+        _ => Err(after("the copy differs from the original".to_owned())),
     }
 }
 

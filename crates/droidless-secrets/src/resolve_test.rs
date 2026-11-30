@@ -211,3 +211,33 @@ fn as_password_drops_one_line_ending_when_the_file_ends_with_it() {
     assert_eq!(results[2].expose(), b"pw\n");
     assert_eq!(results[3].expose(), b"pw");
 }
+
+#[test]
+fn resolve_reads_the_store_when_the_file_variable_is_empty() {
+    // Arrange
+    let store = store_with(&[("K", "from store")]);
+    let env = env(&[("K_FILE", "")]);
+    let resolver = Resolver::new(&env, || Ok(Arc::clone(&store) as Arc<dyn SecretStore>));
+    // Act
+    let resolved = resolver.resolve("K", None).unwrap().unwrap();
+    // Assert
+    assert_eq!(resolved.secret.expose(), b"from store");
+    assert_eq!(resolved.source, Source::Store(entry("K").name));
+}
+
+#[test]
+fn resolve_is_a_config_error_when_the_file_is_over_the_stores_limit() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("big");
+    fs::write(&path, vec![7_u8; crate::store::VALUE_MAX + 1]).unwrap();
+    let env = env(&[("K_FILE", path.to_str().unwrap())]);
+    let resolver = Resolver::new(&env, || panic!("the store must stay closed"));
+    // Act
+    let error = resolver.resolve("K", None).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert_eq!(error.exit_code(), 10);
+    assert!(text.contains(&path.display().to_string()), "{text}");
+    assert!(text.contains("is larger than 1048576 bytes"), "{text}");
+}

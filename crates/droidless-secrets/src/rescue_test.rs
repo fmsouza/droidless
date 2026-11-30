@@ -96,12 +96,37 @@ fn store_or_rescue_writes_to_a_private_rescued_directory_when_there_is_no_runtim
 }
 
 #[test]
-fn store_or_rescue_says_the_secret_is_lost_when_the_rescue_file_cannot_be_written() {
+fn store_or_rescue_writes_under_the_data_directory_when_the_runtime_directory_is_missing() {
     // Arrange
     let root = TempDir::new().unwrap();
     let dirs = dirs(&root, true);
+    let secret = Secret::new(b"v".to_vec());
+    let path = dirs
+        .data
+        .join("rescued")
+        .join("droidless-rescued-DROIDLESS_SERVICE_ACCOUNT@1-abcd0123");
+    // Act
+    let error =
+        store_or_rescue(&failing_store(), &entry(), &secret, &dirs, &FixedRandom).unwrap_err();
+    // Assert
+    assert_eq!(fs::read(&path).unwrap(), b"v");
+    assert!(error.to_string().contains(&path.display().to_string()));
+    assert!(!fs::exists(dirs.runtime.as_ref().unwrap()));
+}
+
+#[test]
+fn store_or_rescue_says_the_secret_is_lost_when_no_directory_can_be_made() {
+    // Arrange
+    let root = TempDir::new().unwrap();
+    let blocker = root.path().join("blocker");
+    fs::write_new_private(&blocker, b"a file, not a directory").unwrap();
+    let dirs = Dirs {
+        config: root.path().join("config"),
+        data: blocker.join("data"),
+        state: root.path().join("state"),
+        runtime: Some(root.path().join("run")),
+    };
     let secret = Secret::new(b"s3cret-value".to_vec());
-    // The runtime directory was never created.
     // Act
     let error =
         store_or_rescue(&failing_store(), &entry(), &secret, &dirs, &FixedRandom).unwrap_err();
@@ -109,7 +134,9 @@ fn store_or_rescue_says_the_secret_is_lost_when_the_rescue_file_cannot_be_writte
     let text = error.to_string();
     assert_eq!(error.exit_code(), 10);
     assert!(
-        text.starts_with("[config] the memory store refuses to put; the secret could not be saved anywhere and is lost"),
+        text.starts_with(
+            "[config] the memory store refuses to put; the secret could not be saved anywhere and is lost"
+        ),
         "{text}"
     );
     assert!(text.ends_with(" — create a new one"), "{text}");

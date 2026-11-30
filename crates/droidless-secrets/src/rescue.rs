@@ -38,9 +38,11 @@ pub fn store_or_rescue(
     }
 }
 
-/// Writes the value to a new private file, in the runtime directory or else `<data>/rescued`.
+/// Writes the value to a new private file, in the runtime directory when it exists, else `<data>/rescued`.
 fn save(entry: &Entry, secret: &Secret, dirs: &Dirs, random: &dyn Random) -> Result<PathBuf> {
-    let dir = match &dirs.runtime {
+    // The runtime directory is used only where the system provides one; otherwise, and on
+    // Windows where nothing creates it, the rescue directory under the data directory is made.
+    let dir = match dirs.runtime.as_ref().filter(|runtime| fs::is_dir(runtime)) {
         Some(runtime) => runtime.clone(),
         None => {
             let rescued = dirs.data.join("rescued");

@@ -39,15 +39,15 @@ impl Resolved {
 
 type Open<'a> = Box<dyn Fn() -> Result<Arc<dyn SecretStore>> + 'a>;
 
+pub struct Resolver<'a> {
+    env: &'a Env,
+    open: Open<'a>,
+}
+
 impl fmt::Debug for Resolver<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Resolver").finish_non_exhaustive()
     }
-}
-
-pub struct Resolver<'a> {
-    env: &'a Env,
-    open: Open<'a>,
 }
 
 impl<'a> Resolver<'a> {
@@ -70,7 +70,7 @@ impl<'a> Resolver<'a> {
         if let Some(path) = self.env.get(&file_variable).filter(|v| !v.is_empty()) {
             return read_file(&file_variable, PathBuf::from(path)).map(Some);
         }
-        if self.env.get(NO_SECRET_STORE) == Some("1") {
+        if self.env.no_secret_store() {
             return Ok(None);
         }
         self.in_store(base, developer)
@@ -104,8 +104,6 @@ impl<'a> Resolver<'a> {
     }
 }
 
-const NO_SECRET_STORE: &str = "DROIDLESS_NO_SECRET_STORE";
-
 fn find<'e>(entries: &'e [Entry], developer: Option<&str>) -> Option<&'e Entry> {
     entries
         .iter()
@@ -125,8 +123,10 @@ fn several(base: &str, entries: &[Entry]) -> Error {
 fn read_file(variable: &str, path: PathBuf) -> Result<Resolved> {
     let secret = fs::read_secret(&path, crate::store::VALUE_MAX).map_err(|error| {
         let prefix = format!("{}: ", path.display());
-        let cause = error.cause();
-        let os_error = cause.strip_prefix(&prefix).unwrap_or(cause);
+        let Some(os_error) = error.cause().strip_prefix(&prefix) else {
+            // Not a failure of the system: the file is too large, and the error says so.
+            return error;
+        };
         Error::new(
             Stage::Config,
             format!(

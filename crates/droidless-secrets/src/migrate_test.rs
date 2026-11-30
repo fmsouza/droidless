@@ -205,5 +205,125 @@ fn migrate_stops_and_names_the_entry_when_the_copy_differs_from_the_original() {
     assert!(text.contains("A"), "{text}");
     assert!(text.contains("differs"), "{text}");
     assert!(!text.contains("garbled"), "{text}");
+    assert!(text.contains("the copies in vault (A)"), "{text}");
+    assert!(!text.contains("nothing was copied"), "{text}");
     assert_eq!(names(&from), ["A"]);
+    assert_eq!(names(&to.0), ["A"]);
+}
+
+#[test]
+fn migrate_names_the_copy_it_left_when_the_read_back_fails() {
+    // Arrange
+    #[derive(Debug)]
+    struct Unreadable(MemoryStore);
+    impl SecretStore for Unreadable {
+        fn adapter(&self) -> Adapter {
+            self.0.adapter()
+        }
+        fn get(&self, _: &EntryName) -> Result<Option<(Entry, Secret)>> {
+            Err(Error::new(Stage::Config, "the target went away").with_fix("wake it"))
+        }
+        fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {
+            self.0.put(entry, secret)
+        }
+        fn remove(&self, name: &EntryName) -> Result<bool> {
+            self.0.remove(name)
+        }
+        fn list(&self) -> Result<Vec<Entry>> {
+            self.0.list()
+        }
+        fn status(&self) -> Result<StoreStatus> {
+            self.0.status()
+        }
+    }
+    let from = filled(Adapter::Keychain, &["A", "B"]);
+    let to = Unreadable(MemoryStore::new(Adapter::Vault));
+    let mut confirm = |_: &[Entry]| -> Result<bool> { panic!("nothing may be confirmed") };
+    // Act
+    let error = migrate(&from, &to, false, &mut confirm).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert!(
+        text.contains("could not copy A to vault: the target went away"),
+        "{text}"
+    );
+    assert!(text.contains("the copies in vault (A)"), "{text}");
+    assert!(!text.contains("nothing was copied"), "{text}");
+    assert_eq!(names(&from), ["A", "B"]);
+    assert_eq!(names(&to.0), ["A"]);
+}
+
+/// A source whose `remove` fails for one entry and reports "nothing removed" for another.
+#[derive(Debug)]
+struct FlakyRemoval {
+    inner: MemoryStore,
+    fails: &'static str,
+    vanished: &'static str,
+}
+
+impl SecretStore for FlakyRemoval {
+    fn adapter(&self) -> Adapter {
+        self.inner.adapter()
+    }
+    fn get(&self, name: &EntryName) -> Result<Option<(Entry, Secret)>> {
+        self.inner.get(name)
+    }
+    fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {
+        self.inner.put(entry, secret)
+    }
+    fn remove(&self, name: &EntryName) -> Result<bool> {
+        if name.as_str() == self.fails {
+            return Err(Error::new(Stage::Config, "the keychain is locked").with_fix("unlock it"));
+        }
+        let removed = self.inner.remove(name)?;
+        Ok(removed && name.as_str() != self.vanished)
+    }
+    fn list(&self) -> Result<Vec<Entry>> {
+        self.inner.list()
+    }
+    fn status(&self) -> Result<StoreStatus> {
+        self.inner.status()
+    }
+}
+
+fn flaky(names: &[&str], fails: &'static str, vanished: &'static str) -> FlakyRemoval {
+    let inner = filled(Adapter::Keychain, names);
+    FlakyRemoval {
+        inner,
+        fails,
+        vanished,
+    }
+}
+
+#[test]
+fn migrate_names_what_was_removed_and_what_is_left_when_a_removal_fails_part_way() {
+    // Arrange
+    let from = flaky(&["A", "B", "C"], "B", "");
+    let to = MemoryStore::new(Adapter::Vault);
+    let mut confirm = |_: &[Entry]| Ok(true);
+    // Act
+    let error = migrate(&from, &to, false, &mut confirm).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert!(
+        text.starts_with("[config] could not remove B from keychain"),
+        "{text}"
+    );
+    assert!(text.contains("already removed: A"), "{text}");
+    assert!(text.contains("still in keychain: B, C"), "{text}");
+    assert_eq!(names(&from), ["B", "C"]);
+    assert_eq!(names(&to), ["A", "B", "C"]);
+}
+
+#[test]
+fn migrate_does_not_count_an_entry_as_removed_when_remove_reports_nothing_removed() {
+    // Arrange
+    let from = flaky(&["A", "B"], "", "A");
+    let to = MemoryStore::new(Adapter::Vault);
+    let mut confirm = |_: &[Entry]| Ok(true);
+    // Act
+    let report = migrate(&from, &to, false, &mut confirm).unwrap();
+    // Assert
+    assert_eq!(report.removed, texts(&["B"]));
+    assert_eq!(report.copied, texts(&["A", "B"]));
 }

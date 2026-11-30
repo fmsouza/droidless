@@ -30,7 +30,7 @@ An implementer sees one task. These are the names every task may use without a "
 ```rust
 // droidless-core (crate root unless a module is named)
 Error::new(Stage, cause).with_fix(fix); error.stage(); error.cause(); error.exit_code();
-Stage::{Run = 2, Config = 10, Account = 20, Input = 23, Usage = 64, …}      // label(): "account", "config", …
+Stage::{Run, Config, Account, Input, Usage, …}      // exit_code(): Run 2, Config 10, Account 20, Input 23, Usage 64; label(): "account", "config", …
 Secret::new(Vec<u8>); Secret::from(String); secret.expose() -> &[u8];         // Deserialize; Debug and Display print <redacted>
 Env::get(&self, name) -> Option<&str>; env.os() -> Os; env.no_secret_store() -> bool; Env::from_pairs(pairs)
 trait Clock { fn now(&self) -> SystemTime; fn monotonic(&self) -> Duration; }   // SystemClock
@@ -118,17 +118,25 @@ Settled by plan 2a's final review and already in the code: a `session` lease hol
 - The Global Constraints of plan 2a hold, with its section "How every task runs" (tests first and
   failing; implement; the tests named pass with clippy clean; commit).
 - A task marked **CI** has code one machine cannot compile or run. There is no remote yet (the
-  program ledger's ruling): it ends with plan 2a's substitute, recorded in the ledger:
-  `cargo clippy --all-targets --all-features -- -D warnings` for `x86_64-pc-windows-msvc` and
-  `x86_64-unknown-linux-gnu`, and the Linux tests in Docker
-  (`--init --security-opt seccomp=unconfined -e CI=1`). Once a remote exists it ends with a push
-  and four green `test` legs.
-- HTTP only through `droidless-http`: `ureq`, `rustls` and sockets appear in no other crate (Task 7).
-  TLS with rustls only. The transport never follows a redirect.
+  program ledger's ruling). `ring` does not build for Windows or Linux from the Mac, so for any
+  check that builds it, Linux clippy and the Linux tests run natively in Docker
+  (`cargo clippy --all-targets --all-features -- -D warnings`; tests with
+  `--init --security-opt seccomp=unconfined -e CI=1`), and the Windows build of the crates that
+  depend on `ring` (`droidless-http`, `-google-auth`, `-cloud`, `-cli`) is deferred to the owner's
+  first push and listed as not checked, in the ledger and in the acceptance record. Installing
+  `clang-cl` or an MSVC SDK to build it here needs the owner's yes. Crates without `ring` keep plan
+  2a's substitute (clippy for `x86_64-pc-windows-msvc`). Once a remote exists a task ends with a
+  push and four green `test` legs.
+- HTTP only through `droidless-http`: `ureq`, `rustls` and TCP sockets appear only in
+  `droidless-http` and, for the loopback server, `droidless-testkit`; the agent's Unix sockets and
+  named pipes are out of scope (Task 7). TLS with rustls only. The transport never follows a redirect.
 - A token, a key, an assertion, a refresh token or a client secret is a `Secret`, never in an
   error, a trace, `--json` or `--verbose` output. The body of a token endpoint's answer is never quoted.
 - Account failures are `Stage::Account` (exit 20) and name the request, Google's status and
-  reason, and a fix for 401, 403, 404, 409 and 429. A bad credential file is `Stage::Config` (exit 10).
+  reason, and a fix for 401, 403, 404, 409 and 429. A bad credential file is `Stage::Config`
+  (exit 10): a URL inside a federation file or a GitHub variable that `Url::parse` refuses is
+  restaged from `Usage` to `Config` by `Error::restaged` (Task 12). A fix holds no ` — `: the error
+  is `[stage] cause — fix` with one dash.
 - `Transport` and `TokenSource` have `std::fmt::Debug` as a supertrait.
 - No test talks to Google or to anything but `127.0.0.1`. No real key, token or recorded traffic
   is committed; test keys are generated when the tests run. CI uses no Google secret.
@@ -136,7 +144,8 @@ Settled by plan 2a's final review and already in the code: a `session` lease hol
   and one line in `[workspace.dependencies]` with a reason comment.
 - Every new command: the four places of "How a command is added", `--dry-run` if it changes stored
   or remote state, a confirmation if it destroys something, a docs page with examples, the JSON
-  shape and exit codes.
+  shape and exit codes. The docs clause binds at the end of the plan: Task 22 writes the pages, and
+  the reviews of Tasks 17 to 21 do not ask for them.
 - The command tests of Tasks 17 to 21 use `crate::home::Home` (Task 14): `Home::new(answers)`,
   `.with_env(name, value)`, `.config(yaml)`, `.file(name, content)`, `.run(args, terminal) -> Ran { code, out, messages }`,
   `Ran::json()`, `.vault(names)` (a vault made with the passphrase `correct horse`), and its fields `system: Arc<MemoryStore>`,
@@ -170,7 +179,7 @@ Settled by plan 2a's final review and already in the code: a `session` lease hol
 | `crates/droidless-cli/src/commands/{auth,developer,cloud,api}.rs` | Commands |
 | `crates/droidless-testkit/src/{transport,loopback,keys}.rs` | Re-export of `ScriptedTransport`; `LoopbackServer`; generated test keys |
 | `lanekeep/rules/http-confined.rule.ts` | HTTP only through `droidless-http` |
-| `docs/{credentials,cloud,api}.md`, `docs/acceptance-m2.md` | User docs and the acceptance record |
+| `docs/{credentials,cloud,api}.md` | User docs (the acceptance record `docs/acceptance-m2.md` is the owner's, in his own pull request) |
 
 Crate dependencies: `http → core`; `google-auth → core, http`; `cloud → core, http, google-auth`;
 `cli → all`; `testkit → core, secrets, http, google-auth`.
@@ -183,7 +192,10 @@ Crate dependencies: `http → core`; `google-auth → core, http`; `cloud → co
 
 - [ ] **Step 1:** Add, each with its reason comment and on the approved list: `url = "2"`,
   `ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }`,
-  `rsa = { version = "0.10", features = ["sha2"] }`; and
+  `rsa = { version = "0.10", features = ["pkcs1v15"] }` (the defaults `std`, `encoding` and
+  `getrandom` stay; `rsa` 0.10 has no `sha2` feature, and the signer needs `pkcs1v15`); the crate
+  that signs (`droidless-google-auth`, Task 11) declares `sha2 = { workspace = true, features = ["oid"] }`
+  (the workspace's `sha2` has default features off, and RS256's DigestInfo prefix needs `oid`); and
   `[profile.dev.package.rsa] opt-level = 3`, the same for `crypto-bigint` and `crypto-primes`
   (a 2048-bit test key is otherwise made in tens of seconds).
 - [ ] **Step 2:** `cargo deny check`. Expected: four `ok`. If it cannot read ring's licence, add a
@@ -191,14 +203,16 @@ Crate dependencies: `http → core`; `google-auth → core, http`; `cloud → co
   bucketkeep's `deny.toml` does. If it reports an advisory for `rsa`: **stop and ask the owner**;
   the candidate answer is an `ignore` entry with the reason
   `local RS256 signing only, blinded, no decryption oracle`.
-- [ ] **Step 3:** In `spikes/deps`, compile on the four runners (a temporary CI job): a `ureq`
+- [ ] **Step 3:** In `spikes/deps`, compile and run it natively on macOS and in Docker on
+  `linux/amd64` and `linux/arm64` (native gcc, so `ring` builds); the Windows leg cannot be built
+  here (`ring`) and is recorded as not checked until the owner's first push: a `ureq`
   agent with `max_redirects(0)`, `http_status_as_error(false)`, connect and global timeouts, **no
   proxy** (find how ureq 3.5 reads `HTTPS_PROXY` and switch it off explicitly; proxies are not
   supported in this milestone) and a `GET` to `http://127.0.0.1:1` that fails; `url::Url::parse`
   with `host_str`, `port`, `username`; `rsa::RsaPrivateKey::new`, `from_pkcs8_pem`, and a
   `pkcs1v15::SigningKey::<Sha256>` `sign_with_rng` then `verify`. Correct any call name that
-  differs in the task that uses it.
-- [ ] **Step 4:** Delete `spikes/deps` and the job. Commit: `build: admit the crates the google credentials need`.
+  differs in the task that uses it. Its sign-and-verify proves the `rsa` and `sha2` features above.
+- [ ] **Step 4:** Delete `spikes/deps`. Commit: `build: admit the crates the google credentials need`.
 
 ### Task 1: lanekeep: close the holes plan 2a left
 
@@ -238,7 +252,7 @@ of this plan because the HTTP crates put URLs into `format!` strings.
 |---|---|---|
 | `bad/restricted-macro-calls.url-string.rs` | `format!("http://example.test/{}", std::env::var("X").unwrap_or_default())` | reported, `env::var` |
 | `bad/restricted-methods.url-string.rs` | `format!("http://example.test/{:?}", started.elapsed())` | reported, `elapsed` |
-| `bad/restricted-methods.path.rs` | `path.exists()`, `path.metadata()`, `dir.read_dir()` in a file under `crates/droidless-cli/` | three reports |
+| `bad/restricted-methods.path.rs` | `path.exists()`, `path.metadata()`, `dir.read_dir()` | three reports |
 | `bad/no-restricted-calls.ufcs.rs` | `Instant::elapsed(&started)` | reported |
 | `bad/secret-fields.names.rs` | `private_key_pem: String`, `signing_key: Vec<u8>`, `struct APIKey(String);` | three reports |
 | `good/secret-fields.types.rs` | `max_tokens: u32`, `has_password: bool`, `keystore: PathBuf`, `tokens: HashMap<String, Secret>`, `parts: [Secret; 2]` | nothing |
@@ -277,6 +291,10 @@ key Google gives only once (Task 20).
 | `rescue_says_the_file_will_not_last_when_it_is_in_the_runtime_directory` (`rescue_test.rs`, not Windows) | `fail_puts(true)`, `dirs.runtime` an existing `TempDir`: the fix has `before you log out or restart` |
 | `rescue_says_nothing_of_logging_out_when_the_file_is_under_the_data_directory` | `dirs.runtime: None`: the fix ends `--kind service-account` |
 
+Three of these tests (`write_atomic_…`, `write_new_private_…`, `rescue_says_nothing_of_logging_out_…`)
+pass before any code changes: they are coverage of review findings. The implementer reports each as
+"green on first run" with its reason.
+
 - [ ] Tests, implementation.
 - [ ] Commit: `fix(core): sync the directory after a write, and date the rescue file`.
 
@@ -284,7 +302,7 @@ key Google gives only once (Task 20).
 
 From plan 2a's final review (M6, M7, M8, M12, M13) and re-review (N1, N3).
 
-**Files:** Modify `crates/droidless-vault/src/cache.rs`, `store.rs`, `store_test.rs`; `crates/droidless-agent/src/{state,wire,server,cache,endpoint,launch,keyring}.rs` and their `_test.rs`; `crates/droidless-sys/src/{unix,linux}.rs`, `unix_test.rs`; `crates/droidless-cli/src/commands/session.rs`, the `KeyCache` fakes in `crates/droidless-cli/src/commands/{secrets,unlock}_test.rs`; `docs/secrets.md`, `docs/security.md`.
+**Files:** Modify `crates/droidless-vault/src/cache.rs`, `store.rs`, `store_test.rs`; `crates/droidless-agent/src/{state,wire,server,cache,endpoint,launch,keyring}.rs` and their `_test.rs`; `crates/droidless-agent/src/client_test.rs` (its `start_lease(` calls gain `clock`); `crates/droidless-sys/src/{unix,linux}.rs`, `unix_test.rs`; `crates/droidless-cli/src/commands/session.rs`, `crates/droidless-cli/src/context_test.rs` (its `HeldKeys` builds `droidless_vault::Held { … }`), the `KeyCache` fakes in `crates/droidless-cli/src/commands/{secrets,unlock}_test.rs`; `docs/secrets.md`, `docs/security.md`.
 
 **Interfaces:**
 
@@ -304,6 +322,7 @@ pub fn start_lease(endpoint, settings, program, runner, sleeper, clock: &dyn Clo
 pub(crate) fn agent_dir(runtime: Option<(&Path, bool)>, user_id: u32, run_user: bool) -> PathBuf;   // bool: private to this user
 // droidless-sys::unix
 pub fn session_alive(leader: u64, started: u64) -> bool;                  // that process runs and started then
+pub(crate) fn peer_pid(pid: libc::pid_t) -> io::Result<libc::pid_t>;      // moved from linux.rs; refuses a PID of 0 or less
 ```
 
 **Rules:**
@@ -318,8 +337,10 @@ pub fn session_alive(leader: u64, started: u64) -> bool;                  // tha
   a refused `put` leaves no grant. The server calls `prune` after each `tick`, with
   `droidless_sys::unix::session_alive` on Unix and `|_| true` on Windows (a logon session has no
   leader to ask).
-- **N1.** The PID check moves from `linux::pin` to `PinnedPeer::terminal`, which refuses a PID of 0
-  or less (`Unsupported`, `the caller is in another PID namespace`) before `getsid`. So the agent
+- **N1.** `peer_pid` moves from `linux.rs` to `unix.rs`, and `PinnedPeer::terminal` calls it before
+  `getsid` (a PID of 0 or less is `Unsupported`, `the caller is in another PID namespace`); `linux::pin`
+  no longer does. The one existing test moves with it and runs on all Unix; no second test is added
+  (a `PinnedPeer` with PID 0 cannot be built in a test). So the agent
   still refuses such a caller, and a client in a child PID namespace can again read the agent's
   user from `peer(&stream)?.uid()` and reach the host's agent.
 - **M13.** `Endpoint::placed` asks `fs::owner_and_mode(runtime)`: a runtime directory that is not
@@ -338,9 +359,10 @@ pub fn session_alive(leader: u64, started: u64) -> bool;                  // tha
 | `held_marks_only_the_callers_grants_when_two_terminals_ask` (`state_test.rs`) | one `put` by A: `held(A)[0].granted`, `!held(B)[0].granted` |
 | `held_round_trips_the_grant_when_encoded` (`wire_test.rs`); `frame_is_malformed_when_the_code_is_the_old_join` | |
 | `put_leaves_no_grant_when_it_is_refused_as_too_long` (`state_test.rs`) | then 64 good `put`s from other terminals are not `Full` |
-| `prune_drops_the_grants_of_terminals_that_are_gone_when_called` | a closure true for A only: `get(B)` is `NotGranted`, `get(A)` answers |
-| `terminal_is_unsupported_when_the_peer_is_in_another_pid_namespace` (`unix_test.rs`, all Unix) | PIDs 0 and −1; 42 passes the check |
-| `session_alive_is_true_for_this_session_and_false_for_a_wrong_start_time` | |
+| `prune_drops_the_grants_of_terminals_that_are_gone_when_they_have_exited` | a closure true for A only: `get(B)` is `NotGranted`, `get(A)` answers |
+| `peer_pid_is_unsupported_when_the_caller_is_in_another_pid_namespace` (`unix_test.rs`, all Unix; the existing test, now calling `unix::peer_pid`) | PIDs 0 and −1 refused; 42 accepted |
+| `session_alive_is_false_when_the_start_time_is_wrong` | |
+| `session_alive_is_true_when_the_session_is_this_one` | |
 | `agent_dir_carries_the_user_id_when_the_runtime_directory_is_shared` (`endpoint_test.rs`) | `(dir, false)` → `…/droidless-agent-501`; `(dir, true)` → `…/droidless-agent` |
 
 - [ ] Tests, implementation.
@@ -350,7 +372,7 @@ pub fn session_alive(leader: u64, started: u64) -> bool;                  // tha
 
 From plan 2a's final review (M8, M9, `secrets list --store`) and re-review (N2, N3).
 
-**Files:** Modify `crates/droidless-vault/src/store.rs`, `store_test.rs`; `crates/droidless-secrets/src/secret_service.rs`, `dbus/mod.rs`, `dbus/mod_test.rs`; `crates/droidless-cli/src/{cli,registry,context}.rs`, `context_test.rs`, `commands/{mod,secrets}.rs`, `commands/secrets_test.rs`; `docs/secrets.md`.
+**Files:** Modify `crates/droidless-vault/src/store.rs`, `store_test.rs`; `crates/droidless-secrets/src/secret_service.rs`, `secret_service_test.rs` (Linux only: lines 669 and 670 call `SecretServiceStore::new(env, interaction)`), `dbus/mod.rs`, `dbus/mod_test.rs`; `crates/droidless-cli/src/{cli,registry,context}.rs`, `context_test.rs`, `commands/{mod,secrets}.rs`, `commands/secrets_test.rs`; `docs/secrets.md`.
 
 **Interfaces:**
 
@@ -382,12 +404,16 @@ impl Context<'_> { pub(crate) fn vault_store(&self) -> Result<Arc<VaultStore>>; 
 | `check_passphrase_asks_when_the_key_is_already_held` (`store_test.rs`) | `data_key()` then `check_passphrase()`: `asked().len() == 2` |
 | `passwd_dry_run_is_exit_10_when_the_passphrase_is_wrong` (`secrets_test.rs`) | nothing changed |
 | `list_shows_the_named_adapters_entries_when_store_is_given` | the system store in use, a vault holding `A`: `list --store vault` names `A` only |
-| `list_is_a_usage_error_when_the_adapter_is_unknown` | exit 64 |
+| `list_is_a_usage_error_when_the_adapter_is_unknown` | exit 64; the message names the adapter (red until `--store` exists) |
 | `rm_is_a_config_error_when_the_named_adapter_is_another_systems` (N2) | an adapter that is not `system_adapter(Os::current())`: exit 10, `is not this system's` |
 | `rm_removes_the_developers_entry_from_the_named_adapter_when_both_options_are_given` (N2) | `--store vault --developer 123 --yes A` removes `A@123` and leaves `A` |
 | `vault_store_is_a_config_error_when_the_secret_store_is_closed` (`context_test.rs`) | exit 10, names the variable |
 
+`list_is_a_usage_error_…` (its first assertion) and the two N2 `rm` tests pass before the change: they
+are coverage of review findings, reported as "green on first run" with their reason.
+
 - [ ] Tests, implementation; `registry_test` passes (`secrets list` keeps its path).
+- [ ] Run Linux clippy in Docker (`secret_service_test.rs` does not build on the Mac) before the commit.
 - [ ] Commit: `fix(cli): list another store and check the passphrase in a dry run`.
 
 ### Task 5: Requests, responses, hosts and the `Transport` trait
@@ -428,9 +454,10 @@ pub fn api_url(target: &str) -> Result<(Url, &'static str)>;
 ```
 
 `ScriptedTransport` (`Debug`, `Default`; re-exported by the testkit; a unit test inside `droidless-http`
-uses `crate::testing::ScriptedTransport`): `::new()`, `.then(Response)`,
-`.then_json(status, serde_json::Value)`, `.then_failure(Failure)`, `.sent() -> Vec<Request>`; an
-empty queue is `Failure::Refused` with `no scripted response left for <METHOD> <url>`.
+uses `crate::testing::ScriptedTransport`): `::new()`, `.then(&self, Response)`,
+`.then_json(&self, status, serde_json::Value)`, `.then_failure(&self, Failure)` (all take `&self`, a
+`Mutex` inside, as `LoopbackServer::then` does: `Home` holds an `Arc<ScriptedTransport>` and scripts it),
+`.sent() -> Vec<Request>`; an empty queue is `Failure::Refused` with `no scripted response left for <METHOD> <url>`.
 
 **Rules:**
 - `Url::parse`: `https` only; a host; no user or password; no fragment; no port but 443; the host
@@ -450,6 +477,7 @@ empty queue is `Failure::Refused` with `no scripted response left for <METHOD> <
   `/upload/androidpublisher/`; the same prefix check runs on the resolved path of a bare target;
   else `[usage] droidless api accepts only Google Play's API hosts (<the four>)`.
 - `Body::Json` is `application/json`; `SecretForm` is `application/x-www-form-urlencoded`.
+- `Method::parse` ignores case.
 
 **Tests:**
 
@@ -462,7 +490,7 @@ empty queue is `Failure::Refused` with `no scripted response left for <METHOD> <
 | `route_sends_the_request_to_the_loopback_address_given_when_the_test_endpoint_is_set` (feature) | `http://127.0.0.1:4010/oauth2.googleapis.com/token`; and `http://[::1]:4010/…` for that address |
 | `from_env_is_a_config_error_when_the_test_endpoint_is_not_loopback` (feature) | `http://10.0.0.1:80`, `https://127.0.0.1:1`, `http://localhost:1`, `http://127.0.0.1` |
 | `with_query_replaces_the_parameter_when_it_is_already_there` | |
-| `debug_of_a_response_and_a_request_shows_no_body_or_token_when_printed` | |
+| `debug_shows_no_body_or_token_when_a_request_and_response_are_formatted_with_debug` | a request with a bearer and a body, and a response with a body: `Debug` has the method and URL, the status and the body's length, and `<redacted>` for the bearer; not the bearer or the body |
 | `send_returns_the_scripted_responses_and_records_requests_when_called_twice` (`testing_test.rs`) | |
 
 - [ ] Tests, implementation. Features: `testing = []`, `test-endpoint = []`.
@@ -508,7 +536,7 @@ impl LoopbackServer { pub fn then(&self, status: u16, headers: &[(&str, &str)], 
 | `send_returns_a_4xx_as_a_response_when_google_refuses` | |
 | `send_is_refused_before_connecting_when_the_host_is_not_listed` | nothing received |
 | `send_is_refused_when_the_caller_sets_authorization_itself` | |
-| `send_is_a_network_failure_naming_the_host_when_nothing_listens` | a closed port; the text has the host, not the bearer |
+| `send_is_a_network_failure_naming_the_host_when_nothing_listens` | a closed endpoint taken from the testkit: `LoopbackServer::start()`, keep its `endpoint()`, drop the server (no `TcpListener::bind` in this crate, Task 7); the text has the host, not the bearer |
 | `stream_writes_the_body_to_the_sink_when_the_answer_is_2xx`; `stream_returns_the_body_when_the_answer_is_an_error` | 1 MiB; 404 |
 
 - [ ] Tests, implementation. `cargo deny check` still prints four `ok`.
@@ -527,7 +555,7 @@ impl LoopbackServer { pub fn then(&self, status: u16, headers: &[(&str, &str)], 
   `*TcpStream::connect*` (from `!crates/droidless-http/**`, `!crates/droidless-testkit/**`);
   `*TcpListener::bind*` (from `!crates/droidless-testkit/**`); reason
   `HTTP goes through droidless-http's Transport`. In `restricted-imports`: `ureq`, `ureq::*`,
-  `rustls`, `rustls::*`, `std::net::TcpStream`, `std::net::TcpListener`, `std::net::UdpSocket`, with the same carve-outs.
+  `rustls`, `rustls::*`, `std::net::TcpStream`, `std::net::TcpListener`, `std::net::UdpSocket`, each with the carve-outs of its call entry above (`UdpSocket` takes those of `TcpStream`).
 
 - [ ] Write the fixtures (`ureq = { workspace = true }` in a crate named `droidless-play`; `use ureq::Agent;`); the selftest prints `FAIL` for them.
 - [ ] Write the rule and the entries; `just lanekeep` reports nothing and the selftest prints only `ok` lines.
@@ -551,10 +579,11 @@ impl<T: Transport> Transport for Traced<T>;
 **Rules:** per request two lines, `> GET https://host/path?query` and `< 200 1234 bytes 85 ms`
 (from `Clock::monotonic`); a failure is `< failed: <the error>`. Under them, a JSON body of at most
 16 KiB with every value replaced by `"<redacted>"` whose key, lower-cased and without `_` or `-`,
-**ends in** `token`, `secret`, `password`, `passphrase`, `assertion`, `cookie`, `credential`,
-`credentials`, `privatekey`, `privatekeydata`, `keydata`, or **is** `value`; except `pagetoken`
-and `nextpagetoken`. (The vocabulary of the `secret-fields` rule after Task 1: `purchaseToken`,
-`linkedPurchaseToken`, `externalTransactionToken` are covered.) Never traced: the value of an
+**ends in** any word of Task 1's list (`secret`, `secretkey`, `password`, `passphrase`, `token`,
+`cookie`, `datakey`, `apikey`, `privatekey`, `privatekeypem`, `signingkey`, `keystore`, `credential`,
+`assertion`, `keydata`; a plural allowed) or `privatekeydata`, or **is** `value`; except `pagetoken`
+and `nextpagetoken`. (That is the vocabulary of the `secret-fields` rule after Task 1, so the two
+lists are one: `purchaseToken`, `linkedPurchaseToken`, `externalTransactionToken` are covered.) Never traced: the value of an
 `authorization`, `cookie` or `set-cookie` header; a `SecretForm` (shown as
 `<form: grant_type, assertion>`); a body that is not JSON (its length); the value of a query
 parameter whose name follows the same rule or is `key`.
@@ -590,9 +619,9 @@ while nothing was written to the sink.
 |---|---|---|
 | `send_waits_1_2_4_8_seconds_then_gives_the_last_answer_when_google_keeps_failing` | five 503 | `slept() == [1, 2, 4, 8] s`; status 503; 5 sent |
 | `send_returns_at_once_when_the_first_answer_is_fine` | 200 | nothing slept |
-| `send_honours_retry_after_but_never_more_than_a_minute` | 429 `Retry-After: 3`, 429 `Retry-After: 3600`, 200 | `[3 s, 60 s]` |
+| `send_waits_at_most_a_minute_when_retry_after_asks_for_more` | 429 `Retry-After: 3`, 429 `Retry-After: 3600`, 200 | `[3 s, 60 s]` |
 | `send_retries_a_get_when_the_network_failed` | `Network`, 200 | 2 sent |
-| `send_does_not_repeat_a_refusal` | `Refused` | 1 sent; the failure is returned |
+| `send_does_not_repeat_when_the_failure_is_a_refusal` | `Refused` | 1 sent; the failure is returned |
 | `send_does_not_repeat_a_post_when_the_server_failed_with_500`; `send_repeats_a_post_when_it_was_told_to_slow_down`; `send_does_not_retry_when_the_answer_is_a_client_error` | | 1; 2; 1 |
 | `send_does_not_repeat_a_redirect_when_wrapped_in_retrying` (feature `test-endpoint`) | `Retrying<UreqTransport>` against a `LoopbackServer` answering 302 | one request received; nothing slept |
 
@@ -624,24 +653,24 @@ pub fn api_error(request: &Request, response: &Response) -> Error;
 
 | Status | Fix |
 |---|---|
-| 401 | `the credential was refused — check it with droidless auth status` |
-| 403, reason `SERVICE_DISABLED` or `accessNotConfigured` | `the API is not enabled in the Cloud project — run droidless cloud bootstrap` |
-| 403, message naming a quota project, or reason `USER_PROJECT_DENIED` | `your Cloud login has no quota project — set DROIDLESS_GCLOUD_ACCESS_TOKEN to the output of gcloud auth print-access-token` |
-| 403 otherwise, on one of the four `API_HOSTS` | `the account lacks a permission for this (<metadata.permission, when named>) — grant it in Play Console under Users and permissions` |
-| 403 otherwise, on a Cloud host | `your Google Cloud login lacks a permission for this (<metadata.permission>) — ask an owner of the project` |
+| 401 | `the credential was refused; check it with droidless auth status` |
+| 403, reason `SERVICE_DISABLED` or `accessNotConfigured` | `the API is not enabled in the Cloud project; run droidless cloud bootstrap` |
+| 403, message naming a quota project, or reason `USER_PROJECT_DENIED` | `your Cloud login has no quota project; set DROIDLESS_GCLOUD_ACCESS_TOKEN to the output of gcloud auth print-access-token` |
+| 403 otherwise, on one of the four `API_HOSTS` | `the account lacks a permission for this (<metadata.permission, when named>); grant it in Play Console under Users and permissions` |
+| 403 otherwise, on a Cloud host | `your Google Cloud login lacks a permission for this (<metadata.permission>); ask an owner of the project` |
 | 404 | `check the name, and that the account was given access to it` |
 | 409 | `it changed meanwhile — run the command again` |
 | 429 | `Google's quota is used up — wait, then run it again` |
-| 500 and above | `Google failed — run it again later` |
+| 500 and above | `Google failed; run it again later` |
 
 **Tests:**
 
 | Test | Assert |
 |---|---|
-| `api_error_names_the_request_the_status_and_a_fix_when_google_refuses` | `GET …/applications/a/edits/1?x=1`, the body above with `"The caller does not have permission"`, reason `forbidden` → exactly `[account] GET /androidpublisher/v3/applications/a/edits/1 answered 403 PERMISSION_DENIED (forbidden): The caller does not have permission — the account lacks a permission for this — grant it in Play Console under Users and permissions`; exit 20 |
+| `api_error_names_the_request_the_status_and_a_fix_when_google_refuses` | `GET …/applications/a/edits/1?x=1`, the body above with `"The caller does not have permission"`, reason `forbidden` → exactly `[account] GET /androidpublisher/v3/applications/a/edits/1 answered 403 PERMISSION_DENIED (forbidden): The caller does not have permission — the account lacks a permission for this; grant it in Play Console under Users and permissions`; exit 20 |
 | `api_error_has_a_fix_for_each_documented_status_when_asked` | 401, 404, 409, 429, 503 |
 | `api_error_points_at_bootstrap_when_the_api_is_disabled`; `…_names_the_cloud_login_when_a_cloud_host_refuses`; `…_names_the_access_token_variable_when_the_quota_project_is_missing` | |
-| `api_error_quotes_nothing_when_the_body_is_not_googles_error` | `<html>secret=abc</html>`, 502 → `[account] GET /… answered 502 — Google failed — run it again later` |
+| `api_error_quotes_nothing_when_the_body_is_not_googles_error` | `<html>secret=abc</html>`, 502 → `[account] GET /… answered 502 — Google failed; run it again later` |
 | `pages_follows_the_token_and_keeps_the_order_when_there_are_three_pages`; `pages_is_an_account_error_when_the_token_repeats`; `pages_is_the_api_error_when_a_page_is_refused` | |
 
 - [ ] Tests, implementation.
@@ -649,7 +678,7 @@ pub fn api_error(request: &Request, response: &Response) -> Error;
 
 ### Task 11: A service-account key to an access token
 
-**Files:** Create `crates/droidless-google-auth/Cargo.toml`, `src/{lib,token,service_account,jwt}.rs` and their `_test.rs`; `crates/droidless-testkit/src/keys.rs` (it makes its key with `rsa` and `droidless_google_auth::Rng` over `OsRandom`). Modify `Cargo.toml`, the testkit's `Cargo.toml` and `lib.rs`.
+**Files:** Create `crates/droidless-google-auth/Cargo.toml`, `src/{lib,token,service_account,jwt}.rs` and their `_test.rs`; `crates/droidless-testkit/src/keys.rs` (it makes its key with `rsa` and `droidless_google_auth::Rng` over `OsRandom`). Modify `Cargo.toml`, the testkit's `Cargo.toml` and `lib.rs`. The new crate's `Cargo.toml` takes `rsa` and `sha2 = { workspace = true, features = ["oid"] }` (Task 0).
 
 **Consumes** (Task 5): `Transport::send(&Request) -> core::result::Result<Response, Failure>`, `Request::new(Method::Post, Url::parse(TOKEN_URL)?).body(Body::SecretForm(vec![(name, Secret)]))`, `Response::{status, json()}`, `ScriptedTransport`.
 
@@ -671,6 +700,7 @@ pub struct ServiceAccountKey { pub client_email: String, pub private_key_id: Str
 impl ServiceAccountKey { pub fn parse(json: &Secret) -> Result<Self>; }
 pub fn assertion(key: &ServiceAccountKey, scopes: &[&str], now: SystemTime, random: &dyn Random) -> Result<Secret>;
 pub struct Rng<'a>(/* &'a dyn Random, the first failure */);      // jwt.rs: new(&dyn Random); the RNG trait Task 0 found rsa to want; failed() -> Option<Error>
+pub fn oauth_refusal(response: &Response) -> String;    // token.rs, the one formatter Tasks 12 and 13 call: `<error>: <error_description>` from those two JSON keys only, cut at 200 characters
 #[derive(Debug)] pub struct ServiceAccountSource;      // new(key, transport: Arc<dyn Transport>, clock: Arc<dyn Clock>, random: Arc<dyn Random>)
 #[derive(Debug)] pub struct Cached;                    // new(inner: Box<dyn TokenSource>, clock); forget(&self); impl TokenSource
 // testkit: rsa_key_pem(), rsa_public_key_pem() -> &'static str (one 2048-bit key per test process, PKCS#8);
@@ -688,12 +718,14 @@ pub struct Rng<'a>(/* &'a dyn Random, the first failure */);      // jwt.rs: new
   `{"alg":"RS256","kid":"<private_key_id>","typ":"JWT"}`. Claims
   `{"aud":"https://oauth2.googleapis.com/token","exp":<iat + 3600>,"iat":<now, seconds>,"iss":"<client_email>","scope":"<scopes joined by one space>"}`.
   Signature: RSASSA-PKCS1-v1_5 with SHA-256 over the first two parts, made with the randomized
-  signer (`sign_with_rng`, fed from `Random` through `Rng`; the RNG trait cannot fail, so `Rng`
-  keeps the first failure of `fill` and `assertion` returns it in place of the signature).
+  signer (`sign_with_rng`, fed from `Random` through `Rng`). `Rng` follows what Task 0 Step 3 finds:
+  if the RNG trait `rsa` wants cannot fail, `Rng` keeps the first failure of `fill` and `assertion`
+  returns it in place of the signature; if the signer offers a fallible one (`try_sign_with_rng`),
+  the failure is returned from it directly.
 - `token`: `POST TOKEN_URL`, `SecretForm` `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`
   and `assertion`. 200: `access_token`, `expires_at = now + expires_in`. Otherwise
-  `[account] Google refused the service account <client_email> (<error>: <error_description>)`,
-  from those two JSON keys only, cut at 200 characters; for `invalid_grant` the fix
+  `[account] Google refused the service account <client_email> (<oauth_refusal(response)>)`,
+  which takes those two JSON keys only, cut at 200 characters; for `invalid_grant` the fix
   `the key was deleted or this machine's clock is wrong — import a new key with droidless auth service-account import`.
 - `Cached`: one token per sorted scope set, reused until 60 s before `expires_at`; in memory only.
 
@@ -705,7 +737,7 @@ pub struct Rng<'a>(/* &'a dyn Random, the first failure */);      // jwt.rs: new
 | `token_is_an_account_error_that_shows_no_assertion_when_google_echoes_the_request` | 400 `{"error":"invalid_grant","error_description":"Invalid JWT Signature.","echo":"eyJhbGciOi.LEAK"}`: exit 20; the text has `invalid_grant: Invalid JWT Signature.` and the fix, not `LEAK` or `eyJ` |
 | `parse_is_a_config_error_when_the_key_names_another_token_endpoint` | `https://evil.example/token`: exit 10, has `evil.example`; the old Google endpoint: has `make a new key` |
 | `parse_is_a_config_error_when_the_file_is_not_a_service_account_key` | `{}`, `type: "authorized_user"`, a non-PEM key, a 1024-bit key |
-| `debug_of_a_key_shows_no_private_key_when_printed` | |
+| `debug_shows_no_private_key_when_a_key_is_formatted_with_debug` | a key parsed from `service_account_json`: `Debug` exits normally with `<redacted>` and `client_email` in it; neither `PRIVATE KEY` nor the key's base64 |
 | `token_posts_the_assertion_to_googles_endpoint_when_asked` | `Post`, `TOKEN_URL`, the form's two names; `expires_at == now + 3600 s` |
 | `cached_asks_once_when_the_same_scopes_are_wanted_twice`; `cached_asks_again_when_the_token_is_within_a_minute_of_its_end` | `advance(3541 s)` |
 
@@ -715,15 +747,16 @@ pub struct Rng<'a>(/* &'a dyn Random, the first failure */);      // jwt.rs: new
 
 ### Task 12: Workload identity federation
 
-**Files:** Create `crates/droidless-google-auth/src/external_account.rs`, `external_account_test.rs`. Modify `crates/droidless-core/src/text.rs`, `text_test.rs`, `lib.rs` (the re-export).
+**Files:** Create `crates/droidless-google-auth/src/external_account.rs`, `external_account_test.rs`. Modify `crates/droidless-core/src/text.rs`, `text_test.rs`, `lib.rs` (the re-export), `error.rs`, `error_test.rs`.
 
-**Consumes:** Task 11's `TokenSource`, `AccessToken`, `Identity`, `CREDENTIAL_MAX`; Task 10's `api_error(&Request, &Response) -> Error`; `Request::bearer(Secret)`, `Url::with_query`.
+**Consumes:** Task 11's `TokenSource`, `AccessToken`, `Identity`, `CREDENTIAL_MAX`; Task 10's `api_error(&Request, &Response) -> Error`; Task 11's `oauth_refusal(&Response) -> String`; `Request::bearer(Secret)`, `Url::with_query`.
 
 **Interfaces:**
 
 ```rust
 // droidless-core
 #[must_use] pub fn parse_rfc3339(text: &str) -> Option<SystemTime>;      // fractions and a +hh:mm offset accepted
+impl Error { #[must_use] pub fn restaged(self, from: Stage, to: Stage) -> Self; }     // only when the error's stage is `from`; Task 14 consumes it
 // droidless-google-auth
 #[derive(Debug, Clone)] pub struct ExternalAccount { /* sts_audience, subject_audience: Option<String>, subject_token_type, impersonate: Option<String>, source */ }
 impl ExternalAccount {
@@ -760,7 +793,10 @@ impl ExternalAccount {
      `https://www.googleapis.com/auth/cloud-platform` when impersonating, else the scopes asked.
   3. When impersonating: `POST …/serviceAccounts/<email>:generateAccessToken`, bearer the token of
      step 2, body `{"lifetime":"3600s","scope":[…]}`; answer `accessToken`, `expireTime` (RFC 3339).
-- A refusal at step 2: `[account] Google refused the workload identity (<error>: <error_description>)`;
+- Every `Url::parse` failure of a URL read from a federation file (`credential_source.url`,
+  the impersonation URL) or from `ACTIONS_ID_TOKEN_REQUEST_URL` is restaged from `Usage` to
+  `Config` with `Error::restaged(Stage::Usage, Stage::Config)`: a bad credential file is exit 10.
+- A refusal at step 2: `[account] Google refused the workload identity (<oauth_refusal(response)>)`;
   at step 3: `api_error`; both with the fix
   `check the pool's attribute condition and that <email> lets this identity act as it`.
 
@@ -774,6 +810,8 @@ impl ExternalAccount {
 | `parse_is_a_config_error_when_the_file_names_another_endpoint` | another `token_url`; an impersonation URL on another host; a `credential_source.url` on another host; `executable` |
 | `parse_reads_a_token_file_with_a_json_field_when_the_format_says_so` | |
 | `token_is_an_account_error_that_shows_no_token_when_sts_refuses` | |
+| `restaged_changes_only_the_named_stage_when_asked` (`error_test.rs`, moved here from Task 14) | `Config` → `Account` with the same cause and fix; an `Input` error is unchanged |
+| `parse_is_a_config_error_when_a_url_in_the_file_or_the_variable_is_not_a_url` | a `credential_source.url` of `not a url`, and `ACTIONS_ID_TOKEN_REQUEST_URL` of the same: exit 10, not 64 |
 | `parse_rfc3339_reads_googles_timestamps_when_they_are_valid` | `2026-11-30T12:00:00Z`, `…12:00:00.123456789Z`, `…13:00:00+01:00` → one instant; `2026-13-01T00:00:00Z` → `None` |
 
 - [ ] Tests, implementation.
@@ -783,7 +821,7 @@ impl ExternalAccount {
 
 **Files:** Create `crates/droidless-google-auth/src/user.rs`, `user_test.rs`.
 
-**Consumes:** Task 11's `ServiceAccountKey::parse`, `ServiceAccountSource::new(key, transport, clock, random)`, `TOKEN_URL`, `CREDENTIAL_MAX`; Task 12's `ExternalAccount::parse`, `ExternalAccountSource::new(config, transport, clock)`.
+**Consumes:** Task 11's `ServiceAccountKey::parse`, `ServiceAccountSource::new(key, transport, clock, random)`, `TOKEN_URL`, `CREDENTIAL_MAX`, `oauth_refusal`; Task 12's `ExternalAccount::parse`, `ExternalAccountSource::new(config, transport, clock)`.
 
 **Interfaces:** `pub fn person(env: &Env, transport: Arc<dyn Transport>, clock: Arc<dyn Clock>, random: Arc<dyn Random>) -> Result<Option<Box<dyn TokenSource>>>;` (`None`: no login was found).
 
@@ -801,7 +839,7 @@ impl ExternalAccount {
    `service_account` → `ServiceAccountSource`; `external_account` → `ExternalAccountSource`.
 3. Nothing: `Ok(None)`.
 
-A refused refresh: `[account] Google refused your Cloud login (<error>: <error_description>) — run gcloud auth application-default login again`.
+A refused refresh: `[account] Google refused your Cloud login (<oauth_refusal(response)>) — run gcloud auth application-default login again`.
 No metadata server. Nothing is written or kept. `ApiClient` (Task 14) sends `x-goog-user-project`
 when `quota_project()` is `Some`, and Task 10's 403 row is the fix when it is `None`. Whether
 Google wants that header from an `authorized_user` login needs the owner's own Cloud login: it is
@@ -821,15 +859,13 @@ real account.
 This task wires what plan 2a left unused: `Resolver` gets its first caller, and
 `Context::resolver` (renamed), `Context::developer` and `Settings::verbose` lose their `expect(dead_code)`.
 
-**Files:** Create `crates/droidless-google-auth/src/{select,client}.rs` and tests; `crates/droidless-cli/src/home_test.rs`. Modify `crates/droidless-cli/src/{context,settings,main}.rs`, `context_test.rs`, `commands/{secrets,unlock}_test.rs`, the crate's `Cargo.toml`; `crates/droidless-core/src/error.rs`, `error_test.rs`.
+**Files:** Create `crates/droidless-google-auth/src/{select,client}.rs` and tests; `crates/droidless-cli/src/home_test.rs`. Modify `crates/droidless-cli/src/{context,settings,main}.rs`, `context_test.rs`, `commands/{secrets,unlock}_test.rs`, the crate's `Cargo.toml`.
 
-**Consumes:** Task 5's `Transport`, `Hosts::from_env`, `Request`, `Response`; Task 6's `UreqTransport::new(hosts, user_agent)`; Task 8's `Traced::new(inner, sink: Arc<dyn TraceSink>, clock)`; Task 9's `Retrying::new(inner, sleeper)`; Task 11's `TokenSource`, `Cached::new(inner, clock)` with `forget()`, `ServiceAccountKey`, `ServiceAccountSource`; Task 12's `ExternalAccount::{parse, github}`, `ExternalAccountSource`; Task 13's `person(env, transport, clock, random)`.
+**Consumes:** Task 5's `Transport`, `Hosts::from_env`, `Request`, `Response`; Task 6's `UreqTransport::new(hosts, user_agent)`; Task 8's `Traced::new(inner, sink: Arc<dyn TraceSink>, clock)`; Task 9's `Retrying::new(inner, sleeper)`; Task 11's `TokenSource`, `Cached::new(inner, clock)` with `forget()`, `ServiceAccountKey`, `ServiceAccountSource`; Task 12's `ExternalAccount::{parse, github}`, `ExternalAccountSource`; Task 13's `person(env, transport, clock, random)`; Task 12's `Error::restaged(self, from, to)`.
 
 **Interfaces:**
 
 ```rust
-// droidless-core
-impl Error { #[must_use] pub fn restaged(self, from: Stage, to: Stage) -> Self; }     // only when the error's stage is `from`
 // droidless-google-auth
 pub const SERVICE_ACCOUNT: &str = "DROIDLESS_SERVICE_ACCOUNT";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum Origin { Environment, File, Github, Store }   // label(): environment | file | github | store
@@ -891,20 +927,20 @@ pub(crate) struct Ran { pub(crate) code: u8, pub(crate) out: String, pub(crate) 
 
 | Test | Assert |
 |---|---|
-| `send_gets_one_new_token_and_tries_once_more_when_the_token_is_refused` | script: token, 401, token, 401 → the response is the 401; 4 sent ("one retry, never a loop"); `api_error` of it ends `check it with droidless auth status` |
+| `send_gets_one_new_token_and_tries_once_more_when_the_token_is_refused` | script: token, 401, token, 401 → the response is the 401; 4 sent ("one retry, never a loop"); `api_error` of it ends `the credential was refused; check it with droidless auth status` |
 | `send_reuses_the_token_when_two_requests_follow_each_other` | 3 sent |
 | `send_adds_the_quota_project_when_the_source_has_one` | the header on the API request, not on the token request |
-| `send_refuses_githubs_host_before_any_token_is_made` | nothing sent |
+| `send_sends_nothing_when_the_host_is_githubs` | nothing sent; no token made |
 | `api_credential_takes_the_variable_before_federation_and_the_store_when_all_exist` | origins with each removed in turn: `Environment`, `Github`, `Store` |
 | `api_credential_is_an_account_error_naming_both_ways_when_there_is_none` | exit 20 |
 | `api_credential_builds_a_federation_source_when_the_stored_json_is_an_external_account` | |
-| `restaged_changes_only_the_named_stage_when_asked` (`error_test.rs`) | `Config` → `Account` with the same cause and fix; an `Input` error is unchanged |
 | `account_store_answers_exit_20_when_the_store_is_gone` (`context_test.rs`) | the remembered store does not answer: exit 20, the text still names `secrets migrate` |
 | `account_store_answers_exit_20_when_a_put_fails`; `account_store_is_exit_20_when_the_secret_store_is_closed` | `fail_puts(true)`; `DROIDLESS_NO_SECRET_STORE=1`, the text names the variable |
 | `credential_is_found_in_the_variable_when_the_secret_store_is_closed` | `DROIDLESS_NO_SECRET_STORE=1` and `DROIDLESS_SERVICE_ACCOUNT`: origin `Environment`, no store opened |
 | `transport_traces_to_the_messages_when_verbose` | `--verbose`, the seam's transport: one send writes a `> GET ` line to the captured messages; without it, none |
 
-The existing test of `resolver()` in `context_test.rs` keeps its assertions under the new name.
+The existing test `resolver_reads_the_chosen_store_when_no_variable_names_the_secret` in `context_test.rs`
+keeps its assertions under the new name `account_resolver_reads_the_chosen_store_when_no_variable_names_the_secret`.
 
 - [ ] Tests, implementation (`droidless-cli` gains `droidless-http`, `droidless-google-auth`, and the feature `test-endpoint = ["droidless-http/test-endpoint"]`).
 - [ ] Commit: `feat(auth): choose the api credential and refresh a refused token once`.
@@ -987,8 +1023,8 @@ missing; another refusal: `api_error`):
 | `apply_retries_a_404_right_after_a_create_when_iam_has_not_caught_up` | the key request: 404, 404, 200 → `slept` has two 2 s |
 | `apply_points_at_federation_when_the_organisation_forbids_keys` | |
 | `delete_key_is_false_when_google_has_no_such_key` | 404 → `Ok(false)`; 403 → exit 20 |
-| `by_hand_is_all_manual_with_a_console_link_per_step` | no request; every `details` starts `https://console.cloud.google.com/` but the invitation's |
-| `invitation_is_a_web_step_that_is_not_checked_when_built` | |
+| `by_hand_links_every_step_to_the_console_when_there_is_no_cloud_login` | no request; every `details` starts `https://console.cloud.google.com/` but the invitation's |
+| `invitation_is_an_unchecked_web_step_when_made_for_a_developer` | |
 
 - [ ] Tests, implementation.
 - [ ] Commit: `feat(cloud): plan and apply the google cloud bootstrap`.
@@ -1009,7 +1045,10 @@ the service account, three steps:
 | `provider github` | `GET …/workloadIdentityPools/droidless/providers/github` | `POST …/providers?workloadIdentityPoolProviderId=github` with `oidc.issuerUri` `https://token.actions.githubusercontent.com`, `attributeMapping` `{"google.subject":"assertion.sub","attribute.repository":"assertion.repository"}`, `attributeCondition` `assertion.repository == "<repository>"`, then the operation |
 | `grant <repository>` | `POST …/serviceAccounts/<email>:getIamPolicy` | `:setIamPolicy` with the policy read (its `etag` kept) plus `roles/iam.workloadIdentityUser` for `principalSet://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/droidless/attribute.repository/<repository>` |
 
-`<number>` is the project's `name` (`projects/<number>`) from the project read. `Applied.federation`
+`<number>` is the project's `name` (`projects/<number>`) from the project read. When the plan's
+step is `create project`, there is no read to take it from: `apply` takes it from the finished
+create operation's `response.name` (else one `GET` of the project after the create), before the
+pool, the provider and the grant. `Applied.federation`
 is `{ provider: "projects/<number>/locations/global/workloadIdentityPools/droidless/providers/github", service_account: <email> }`.
 An existing provider whose condition names another repository is drift, not changed:
 `[account] the provider github already serves <other> — remove it in the Cloud console, or use that repository`.
@@ -1019,6 +1058,9 @@ An existing provider whose condition names another repository is drift, not chan
 (`attributeCondition == "assertion.repository == \"acme/app\""`);
 `grant_keeps_the_existing_bindings_and_the_etag_when_the_policy_is_set`;
 `grant_is_none_when_the_binding_is_already_there`;
+`apply_takes_the_project_number_from_the_create_when_the_project_is_new_and_github_is_wanted`
+(the create operation answers `response.name` `projects/42`: the provider in `Applied.federation` and
+the `principalSet` name `projects/42`; no `GET` of the project is sent after it);
 `plan_is_an_account_error_when_the_provider_serves_another_repository`;
 `bootstrap_is_a_usage_error_before_any_request_when_the_repository_is_not_owner_slash_name` (`acme`, `acme/app"`, `a/b/c`).
 
@@ -1027,7 +1069,7 @@ An existing provider whose condition names another repository is drift, not chan
 
 ### Task 17: The account commands' tree, and `developer use`
 
-**Files:** Create `crates/droidless-cli/src/commands/{auth,developer,cloud,api}.rs`, `developer_test.rs`. Modify `cli.rs`, `registry.rs`, `commands/mod.rs`; `crates/droidless-core/src/config.rs`, `config_test.rs`.
+**Files:** Create `crates/droidless-cli/src/commands/{auth,developer,cloud,api}.rs`, `developer_test.rs`. Modify `cli.rs`, `registry.rs`, `registry_test.rs`, `commands/mod.rs`; `crates/droidless-core/src/config.rs`, `config_test.rs`.
 
 **Interfaces:**
 
@@ -1050,7 +1092,11 @@ Tasks 18 to 20 give them. Registry rows and `path_of` arms: `auth service-accoun
 `auth status`, `developer use`: `Never`; `auth service-account import`,
 `auth service-account create`, `auth service-account revoke`, `cloud bootstrap`, `api`: `MayAsk`.
 Handlers other than `developer use` are stubs until Tasks 18 to 21:
-`[usage] <path> is not built yet`.
+`[usage] <path> is not built yet`. `registry_test.rs`'s
+`path_of_names_the_registered_path_when_given_each_parsed_command` parses each command with
+`try_parse_from(..).unwrap()`, so it gains arguments for five rows: `developer use` (`ID`),
+`auth service-account import` (`--file f`), `auth service-account create` and `cloud bootstrap`
+(`--project-id p`), `api` (`GET /androidpublisher/v3/x`).
 
 **Rules** (ruling 3). `set_developer` never serialises the config. It reads
 `<config>/config.yml` as text (`fs::read_optional`) and: no file → writes `developer: "<id>"` and a
@@ -1090,6 +1136,9 @@ pub(crate) struct SaImportArgs { #[arg(long, value_name = "PATH")] pub(crate) fi
     #[arg(long)] pub(crate) delete_file: bool, #[command(flatten)] pub(crate) dry: DryRun }
 // commands/secrets.rs: was private and took &ImportArgs
 pub(super) fn delete_source(context: &mut Context<'_>, file: &Path, name: &str, delete_file: bool) -> Result<bool>;
+// plus one pub(super) helper for the store-from-a-file flow that `secrets::import` and `auth::import` share:
+// the replace question, the put through the given store, `delete_source`, and the `name`, `replaced`
+// and `deletedFile` fields of the JSON (its signature is the implementer's)
 ```
 
 **Rules:**
@@ -1099,8 +1148,8 @@ pub(super) fn delete_source(context: &mut Context<'_>, file: &Path, name: &str, 
   token is asked for `https://www.googleapis.com/auth/androidpublisher`; a refusal stops the import.
   The entry is `EntryName::of(SERVICE_ACCOUNT, Some(developer))`, `Kind::ServiceAccount`, fields
   `clientEmail`, `keyId`, `projectId`, `type` (those the file has), put through `account_store()`.
-  Replacing and the file follow `secrets import` as built: an entry of that name is replaced only
-  after `Replace the entry <name>?` (declined: exit 0, nothing stored), and `delete_source` deletes
+  Replacing and the file go through that shared helper, so they follow `secrets import` as built: an
+  entry of that name is replaced only after `Replace the entry <name>?` (declined: exit 0, nothing stored), and `delete_source` deletes
   the file under `--delete-file`, asks at a terminal, and otherwise says the file still holds the
   key. `--dry-run` sends nothing and stores nothing. JSON:
   `{"clientEmail":"…","deletedFile":false,"dryRun":false,"keyId":"…","name":"…","projectId":"…","replaced":false,"verified":true}`.
@@ -1120,7 +1169,7 @@ pub(super) fn delete_source(context: &mut Context<'_>, file: &Path, name: &str, 
 | `import_uses_the_configs_developer_when_the_option_is_absent` | `developer: "123"` in `config.yml` → the entry `…@123` |
 | `import_is_a_config_error_when_the_key_names_another_token_endpoint` | exit 10; nothing sent |
 | `import_is_exit_20_when_the_store_refuses_the_key` | `fail_puts(true)`: `[account]` |
-| `no_stream_shows_the_private_key_when_a_key_is_imported_verbosely` | `--verbose`: neither `out` nor `messages` has `PRIVATE KEY` or the assertion |
+| `no_stream_shows_the_private_key_when_a_key_is_imported_verbosely` | `--verbose`: exit 0; `messages` has `> POST https://oauth2.googleapis.com/token`; neither `out` nor `messages` has `PRIVATE KEY` or the assertion |
 | `list_shows_the_accounts_without_opening_a_secret_when_the_vault_is_locked` | `secrets.backend: vault`, a vault with one account: exit 0, nothing asked |
 
 - [ ] Tests, implementation.
@@ -1128,7 +1177,7 @@ pub(super) fn delete_source(context: &mut Context<'_>, file: &Path, name: &str, 
 
 ### Task 19: `api`
 
-**Files:** Modify `crates/droidless-cli/src/commands/api.rs`, `context.rs`; create `api_test.rs`, `crates/droidless-cli/tests/api.rs`.
+**Files:** Modify `crates/droidless-cli/src/commands/api.rs`, `context.rs`, `crates/droidless-cli/tests/cli.rs`; create `api_test.rs`.
 
 **Consumes:** Task 5's `api_url(target) -> Result<(Url, &'static str)>`, `Method::{parse, changes}`, `Request`, `Body::Json`; Task 10's `pages(send, first, limit)`, `api_error`; Task 14's `Context::api()`, `ApiClient::send`; the testkit's `LoopbackServer` (Task 6) and `service_account_json`.
 
@@ -1146,7 +1195,7 @@ impl Context<'_> { pub(crate) fn read_input(&mut self) -> Result<Vec<u8>>; }    
 2. `--input <file>` is the JSON body (`fs::read`); `-` reads `read_input()`; not JSON: `[usage] <file> is not JSON`.
    `--paginate` is for `GET` only.
 3. A method that changes something: `--dry-run` prints `{"dryRun":true,"method":"POST","url":"…"}`
-   and sends nothing. `DELETE` asks `Send DELETE <path>?` first, through `context.confirm`.
+   and sends nothing; on a `GET` it sends nothing and prints the same document. `DELETE` asks `Send DELETE <path>?` first, through `context.confirm`.
 4. The request goes through `Context::api()` with the scope `api_url` gave.
 5. A 2xx: a JSON body is printed through `render_json` and `ui.text` in both modes (Google's field
    names kept); with `--paginate`, one array of every page's document (limit 1000); an empty body
@@ -1158,41 +1207,49 @@ impl Context<'_> { pub(crate) fn read_input(&mut self) -> Result<Vec<u8>>; }    
 
 | Test | Assert |
 |---|---|
-| `api_refuses_a_foreign_host_before_any_token_is_made` | exit 64; nothing sent |
+| `api_sends_nothing_when_the_host_is_foreign` | exit 64; nothing sent |
 | `api_prints_the_answer_with_sorted_keys_when_google_answers_json` | `{"b":1,"a":2}` → `{\n  "a": 2,\n  "b": 1\n}\n` |
 | `api_sends_the_file_as_the_json_body_when_input_is_given`; `api_reads_the_body_from_its_input_when_input_is_a_dash`; `api_prints_every_page_in_one_array_when_paginating` | |
 | `api_is_exit_20_with_googles_reason_when_refused` | `messages` starts `[account] GET /androidpublisher/v3/`; `out` empty |
 | `api_sends_nothing_when_a_post_is_a_dry_run`; `api_is_exit_23_when_a_delete_would_ask_under_no_input` | |
 | `api_is_a_usage_error_when_the_method_is_unknown_or_paginate_is_not_a_get` | |
 
-`tests/api.rs` (the body is the decision; the file is `#![cfg(feature = "test-endpoint")]`):
+`tests/cli.rs`, as `#[cfg(feature = "test-endpoint")] mod api { … }` beside `mod session`
+(`AGENTS.md`: a test of the built binary lives there; the gate works per module). The body is the decision:
 
 ```rust
-#[test]
-fn api_get_answers_with_the_document_when_run_as_ci_runs_it() {
-    // Arrange
-    let server = LoopbackServer::start();
-    server.then(200, &[("content-type", "application/json")], br#"{"access_token":"t0k","expires_in":3600}"#);
-    server.then(200, &[("content-type", "application/json")], br#"{"id":"1","expiryTimeSeconds":"9"}"#);
-    let home = tempfile::tempdir().unwrap();
-    let key = home.path().join("key.json");
-    std::fs::write(&key, droidless_testkit::service_account_json("sa@p1.iam.gserviceaccount.com")).unwrap();
-    let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
-    droidless.env_clear().env("HOME", home.path()).env("APPDATA", home.path()).env("LOCALAPPDATA", home.path())
-        .env("DROIDLESS_SERVICE_ACCOUNT_FILE", &key).env("DROIDLESS_NO_SECRET_STORE", "1")
-        .env("DROIDLESS_TEST_ENDPOINT", server.endpoint())
-        .args(["--verbose", "api", "GET", "/androidpublisher/v3/applications/com.example/edits/1"]);
-    // Act
-    let output = droidless.output().unwrap();
-    // Assert
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "{\n  \"expiryTimeSeconds\": \"9\",\n  \"id\": \"1\"\n}\n");
-    let received = server.received();
-    assert_eq!(received[0].target, "/oauth2.googleapis.com/token");
-    assert_eq!(received[1].target, "/androidpublisher.googleapis.com/androidpublisher/v3/applications/com.example/edits/1");
-    assert!(received[1].headers.contains(&("authorization".to_string(), "Bearer t0k".to_string())));
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("> GET ") && !stderr.contains("t0k") && !stderr.contains("PRIVATE KEY"));
+#[cfg(feature = "test-endpoint")]
+mod api {
+    use std::process::Command;
+
+    use droidless_testkit::LoopbackServer;
+
+    #[test]
+    fn api_get_answers_with_the_document_when_run_as_ci_runs_it() {
+        // Arrange
+        let server = LoopbackServer::start();
+        server.then(200, &[("content-type", "application/json")], br#"{"access_token":"t0k","expires_in":3600}"#);
+        server.then(200, &[("content-type", "application/json")], br#"{"id":"1","expiryTimeSeconds":"9"}"#);
+        let home = tempfile::tempdir().unwrap();
+        let key = home.path().join("key.json");
+        std::fs::write(&key, droidless_testkit::service_account_json("sa@p1.iam.gserviceaccount.com")).unwrap();
+        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        droidless.env_clear().env("HOME", home.path()).env("APPDATA", home.path()).env("LOCALAPPDATA", home.path())
+            .env("DROIDLESS_SERVICE_ACCOUNT_FILE", &key).env("DROIDLESS_NO_SECRET_STORE", "1")
+            .env("DROIDLESS_TEST_ENDPOINT", server.endpoint())
+            .args(["--verbose", "api", "GET", "/androidpublisher/v3/applications/com.example/edits/1"]);
+        // Act
+        let output = droidless.output().unwrap();
+        // Assert
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "{\n  \"expiryTimeSeconds\": \"9\",\n  \"id\": \"1\"\n}\n");
+        let received = server.received();
+        assert_eq!(received[0].target, "/oauth2.googleapis.com/token");
+        assert_eq!(received[1].target, "/androidpublisher.googleapis.com/androidpublisher/v3/applications/com.example/edits/1");
+        assert!(received[1].headers.contains(&("authorization".to_string(), "Bearer t0k".to_string())));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("> GET ") && !stderr.contains("t0k") && !stderr.contains("PRIVATE KEY"));
+    }
 }
 ```
 
@@ -1205,7 +1262,7 @@ fn api_get_answers_with_the_document_when_run_as_ci_runs_it() {
 
 This task wires `store_or_rescue`.
 
-**Files:** Modify `crates/droidless-cli/src/commands/{cloud,auth}.rs`, `auth_test.rs`; create `cloud_test.rs`.
+**Files:** Modify `crates/droidless-cli/Cargo.toml` (gains `droidless-cloud`), `crates/droidless-cli/src/commands/{cloud,auth}.rs`, `auth_test.rs`; create `cloud_test.rs`.
 
 **Consumes:** Task 15's `Cloud::new(client, sleeper)`, `plan`, `apply` (`Applied`, `Failed`), `delete_key`, `by_hand`, `invitation`, `Bootstrap`, `Wanted`, `Step`, `NewKey`; Task 16's `Applied.federation`; Task 14's `Context::{require_developer, account_store, cloud_login}`, `SERVICE_ACCOUNT`; `Context::vault()` and `VaultStore::data_key()`; `store_or_rescue` (Task 2's text); Task 11's `ServiceAccountKey::parse`.
 
@@ -1266,7 +1323,7 @@ pub(crate) fn run_bootstrap(context: &mut Context<'_>, args: &BootstrapArgs, alw
 | `bootstrap_prints_what_was_done_and_what_is_left_when_google_refuses_a_step` | a 403 on `batchEnable`: exit 20; `messages` has the project as done and the account as left |
 | `bootstrap_prints_the_two_ci_variables_when_github_is_wanted` | |
 | `create_is_a_usage_error_when_github_is_given` | |
-| `revoke_deletes_at_google_then_removes_the_entry_when_confirmed`; `revoke_keeps_the_entry_when_google_refuses`; `revoke_is_exit_23_without_a_terminal_and_no_yes`; `revoke_sends_nothing_when_it_is_a_dry_run` | |
+| `revoke_deletes_at_google_then_removes_the_entry_when_confirmed`; `revoke_keeps_the_entry_when_google_refuses`; `revoke_is_exit_23_when_there_is_no_terminal_and_no_yes`; `revoke_sends_nothing_when_it_is_a_dry_run` | |
 
 - [ ] Tests, implementation (`droidless-cli` gains `droidless-cloud`).
 - [ ] Commit: `feat(cli): bootstrap the cloud project and create or revoke a key`.
@@ -1289,10 +1346,12 @@ pub(crate) fn run_bootstrap(context: &mut Context<'_>, args: &BootstrapArgs, alw
 }
 ```
 
-`credential`: from `DROIDLESS_SERVICE_ACCOUNT` or `_FILE` when set (parsed for its email; origin
-`environment` or `file`); `{"clientEmail":<DROIDLESS_WIF_SERVICE_ACCOUNT>,"kind":"workload-identity","origin":"github"}`
+`credential`: from `DROIDLESS_SERVICE_ACCOUNT` or `_FILE` when set (parsed for its email, a
+`service_account` file by `ServiceAccountKey::parse` and an `external_account` file by
+`ExternalAccount::parse`; origin `environment` or `file`); `{"clientEmail":<DROIDLESS_WIF_SERVICE_ACCOUNT>,"kind":"workload-identity","origin":"github"}`
 when `DROIDLESS_WIF_PROVIDER` is set; else the metadata of the entry `Resolver` would pick
-(`…@<developer>`, then the bare name), read from `list()`; else `null`. `held` is
+(`…@<developer>`, then the bare name; with no developer set, the Resolver's own choice: the bare
+name, else the only one, else "several"), read from `list()`; else `null`. `held` is
 `places().held()`, empty when the agent cannot be asked, as in `secrets status`. `session` is
 `null` until milestone 6. `store.locked` is true only for a vault whose `status().locked` is not
 `Some(false)`. Under `DROIDLESS_NO_SECRET_STORE=1`, `store` is `null` and `account_store()` is
@@ -1304,14 +1363,15 @@ fact; with no credential,
 (`origin == "store"`, `store.locked == true`, nothing sent, nothing asked);
 `status_prefers_the_variable_when_ci_gives_the_key` (`DROIDLESS_NO_SECRET_STORE=1`:
 `origin == "file"`, `store == null`); `status_says_how_to_get_a_credential_when_there_is_none`;
-`status_shows_no_key_material_when_printed`.
+`status_shows_no_key_material_when_the_store_holds_a_key` (exit 0; `credential.clientEmail` is in
+`out`; neither stream has `PRIVATE KEY`).
 
 - [ ] Tests, implementation.
 - [ ] Commit: `feat(cli): say which credential and unlock are in use`.
 
 ### Task 22: Docs, the roadmap line and the acceptance record
 
-**Files:** Create `docs/credentials.md`, `docs/cloud.md`, `docs/api.md`, `docs/acceptance-m2.md`. Modify `docs/security.md`, `docs/secrets.md`, `docs/config.md`, `docs/README.md`, `docs/architecture.md`, `AGENTS.md`, `docs/superpowers/plans/2026-11-30-roadmap.md`.
+**Files:** Create `docs/credentials.md`, `docs/cloud.md`, `docs/api.md`. This task does not create `docs/acceptance-m2.md`: the owner's acceptance pull request does, and links it from `docs/README.md`. Modify `docs/security.md`, `docs/secrets.md`, `docs/config.md`, `docs/README.md`, `docs/architecture.md`, `AGENTS.md`, `docs/superpowers/plans/2026-11-30-roadmap.md`.
 
 - [ ] **`docs/credentials.md`** ("you" form, short sentences): the three credentials of the spec
   and where each is kept; `auth service-account import`, `list`, `create`, `revoke`, `auth status`,
@@ -1353,9 +1413,10 @@ fact; with no credential,
 - [ ] `just check` passes. Commit: `docs: explain credentials, the cloud bootstrap and the api command`.
   The pull request `feat: add google credentials, the cloud bootstrap and the api command` is the
   owner's to open, with the rest of the stack, once a remote exists. He merges it.
-- [ ] **The owner, by hand, on his Mac, after the merge: the acceptance run of milestone 2.**
+- [ ] **The owner, by hand, after the merge (on his Mac, except the `xss-lock` half of item 7, which
+  needs a Linux desktop or VM): the acceptance run of milestone 2.**
   Prerequisite: a service account invited to the developer account with access to the test app.
-  Record each line in `docs/acceptance-m2.md` (the scope line, a `# | Criterion | Result` table,
+  Record each line in `docs/acceptance-m2.md`, which his pull request creates (the scope line, a `# | Criterion | Result` table,
   the steps run, what was not checked), in its own pull request
   `docs: record the milestone 2 acceptance run`, linked from `docs/README.md`:
   1. CI: `test` and `system-store` green on four runners. This is the first run of the Linux legs
@@ -1374,5 +1435,7 @@ fact; with no credential,
      `docs/credentials.md`); or the line `federation has never run against Google`, and the
      sentence stays.
   7. From plan 2a's review, recorded as checked or not: the `xss-lock` recipe of
-     `docs/security.md`; that the Keychain asks again after an upgrade of droidless.
-  8. Not checked: Windows against the real account (milestone 10).
+     `docs/security.md`, checked on a Linux desktop or VM, or recorded as "not checked"; that the
+     Keychain asks again after an upgrade of droidless (on the Mac).
+  8. Not checked: Windows against the real account (milestone 10); and, until the first push, the
+     Windows build of the crates that depend on `ring` (`droidless-http`, `-google-auth`, `-cloud`, `-cli`).

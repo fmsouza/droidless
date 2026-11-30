@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fmsouza/lanekeep/main/schema/lanekeep.schema.json",
-  "include": ["crates/**/*.rs", "**/Cargo.toml", ".github/**/*.yml"],
+  "include": ["crates/**/*.rs", "**/Cargo.toml", ".github/**/*.yml", ".github/**/*.yaml"],
   "exclude": ["**/target/**", "lanekeep/**", ".lanekeep/**"],
   "namespaces": ["droidless"],
   "severity": { "lanekeep/parse": "error" },

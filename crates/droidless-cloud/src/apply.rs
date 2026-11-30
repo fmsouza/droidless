@@ -1,0 +1,212 @@
+//! Making what a plan says is missing.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use droidless_core::{Error, Result, Secret, Stage};
+use droidless_http::{Method, api_error};
+
+use crate::plan::{IAM, RESOURCE_MANAGER, SERVICE_USAGE};
+use crate::{APIS, Applied, Bootstrap, Cloud, Failed, NewKey, Plan, Step, account_error};
+
+const FORBIDS_KEYS: &str =
+    "your organisation forbids keys; use --github <owner/repo> for workload identity instead";
+const POLICY: &str = "iam.disableServiceAccountKeyCreation";
+
+/// What `apply` carries from one step to the next.
+struct Run {
+    /// Whether a step of this run changed something, so a 404 may be IAM catching up.
+    changed: bool,
+    key: Option<NewKey>,
+}
+
+impl Cloud {
+    /// Makes the steps of `plan` that change something, in order, and stops at the first failure.
+    ///
+    /// # Errors
+    ///
+    /// Returns what was done and what is left, and the error that stopped it.
+    pub fn apply(
+        &self,
+        request: &Bootstrap,
+        plan: &Plan,
+    ) -> core::result::Result<Applied, Box<Failed>> {
+        let mut run = Run {
+            changed: false,
+            key: None,
+        };
+        let mut done = Vec::new();
+        for (index, step) in plan.steps.iter().enumerate() {
+            if matches!(step.action, "none" | "manual") {
+                continue;
+            }
+            if let Err(error) = self.make(request, plan, step, &mut run) {
+                let left = plan
+                    .steps
+                    .iter()
+                    .skip(index)
+                    .filter(|step| step.action != "none")
+                    .cloned()
+                    .collect();
+                return Err(Box::new(Failed { done, left, error }));
+            }
+            run.changed = true;
+            done.push(step.clone());
+        }
+        let left = plan
+            .steps
+            .iter()
+            .filter(|step| step.action == "manual")
+            .cloned()
+            .collect();
+        Ok(Applied {
+            done,
+            left,
+            key: run.key,
+            federation: None,
+        })
+    }
+
+    fn make(&self, request: &Bootstrap, plan: &Plan, step: &Step, run: &mut Run) -> Result<()> {
+        let project = &plan.project;
+        if step.subject.starts_with("project ") {
+            let mut body = serde_json::json!({"projectId": project, "displayName": "droidless"});
+            if let (Some(parent), Some(fields)) = (&request.parent, body.as_object_mut()) {
+                fields.insert(String::from("parent"), parent.clone().into());
+            }
+            let started = self.call(
+                Method::Post,
+                &format!("{RESOURCE_MANAGER}/projects"),
+                Some(body),
+            )?;
+            self.finish(RESOURCE_MANAGER, &started, &step.subject)
+        } else if step.subject == "apis" {
+            let ids: Vec<&str> = step
+                .details
+                .split(", ")
+                .filter(|api| APIS.contains(api))
+                .collect();
+            let started = self.call(
+                Method::Post,
+                &format!("{SERVICE_USAGE}/projects/{project}/services:batchEnable"),
+                Some(serde_json::json!({ "serviceIds": ids })),
+            )?;
+            self.finish(SERVICE_USAGE, &started, &step.subject)
+        } else if step.subject.starts_with("service account ") {
+            let (request, response) = self.attempt(
+                Method::Post,
+                &format!("{IAM}/projects/{project}/serviceAccounts"),
+                Some(serde_json::json!({
+                    "accountId": request.account_id,
+                    "serviceAccount": {"displayName": "droidless"},
+                })),
+                run.changed,
+            )?;
+            if response.ok() {
+                Ok(())
+            } else {
+                Err(api_error(&request, &response))
+            }
+        } else if step.subject == "key" {
+            run.key = Some(self.create_key(project, &plan.service_account, run.changed)?);
+            Ok(())
+        } else {
+            Err(Error::new(
+                Stage::Usage,
+                format!(
+                    "the plan has a step droidless does not know: {}",
+                    step.subject
+                ),
+            )
+            .with_fix("report this as a bug"))
+        }
+    }
+
+    fn create_key(&self, project: &str, email: &str, settling: bool) -> Result<NewKey> {
+        let (request, response) = self.attempt(
+            Method::Post,
+            &format!("{IAM}/projects/{project}/serviceAccounts/{email}/keys"),
+            Some(serde_json::json!({
+                "keyAlgorithm": "KEY_ALG_RSA_2048",
+                "privateKeyType": "TYPE_GOOGLE_CREDENTIALS_FILE",
+            })),
+            settling,
+        )?;
+        if !response.ok() {
+            let error = api_error(&request, &response);
+            return Err(if forbids_keys(&response.body) {
+                Error::new(Stage::Account, error.cause()).with_fix(FORBIDS_KEYS)
+            } else {
+                error
+            });
+        }
+        new_key(&response.body)
+    }
+
+    /// Deletes a key of the service account `email`; `false` when Google had no such key.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `account` stage when Google refuses.
+    pub fn delete_key(&self, project: &str, email: &str, key_id: &str) -> Result<bool> {
+        let (request, response) = self.attempt(
+            Method::Delete,
+            &format!("{IAM}/projects/{project}/serviceAccounts/{email}/keys/{key_id}"),
+            None,
+            false,
+        )?;
+        match response.status {
+            404 => Ok(false),
+            _ if response.ok() => Ok(true),
+            _ => Err(api_error(&request, &response)),
+        }
+    }
+}
+
+/// Whether Google's refusal is an organisation policy against keys.
+fn forbids_keys(body: &[u8]) -> bool {
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return false;
+    };
+    let error = body.get("error");
+    let text = |key: &str| {
+        error
+            .and_then(|error| error.get(key))
+            .and_then(serde_json::Value::as_str)
+    };
+    text("status") == Some("FAILED_PRECONDITION")
+        || text("message").is_some_and(|message| message.contains(POLICY))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MadeKey {
+    name: String,
+    private_key_data: Secret,
+}
+
+/// The key Google made, with its file a `Secret` from the moment it is decoded. Nothing of the
+/// answer is quoted when it is not the shape it should be.
+fn new_key(body: &[u8]) -> Result<NewKey> {
+    let bad = || {
+        account_error(
+            "Google's answer for the new key holds no key file droidless can read",
+            "check the service account's keys in the Google Cloud console, then run the command again",
+        )
+    };
+    let made: MadeKey = serde_json::from_slice(body).map_err(|_| bad())?;
+    let file = STANDARD
+        .decode(made.private_key_data.expose())
+        .map_err(|_| bad())?;
+    let id = made.name.rsplit('/').next().unwrap_or_default();
+    if id.is_empty() {
+        return Err(bad());
+    }
+    Ok(NewKey {
+        json: Secret::new(file),
+        id: id.to_string(),
+    })
+}
+
+#[cfg(test)]
+#[path = "apply_test.rs"]
+mod tests;

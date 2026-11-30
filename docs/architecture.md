@@ -38,7 +38,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), tracing with redaction, retry and rate limit, paging, resumable and multipart upload |
 | `droidless-google-auth` | yes | Service-account JWT to access token, workload identity federation, Application Default Credentials |
 | `droidless-play` | not yet | Play Developer API: generated types, the edit lifecycle, Reporting API, report buckets |
-| `droidless-cloud` | not yet | Resource Manager, Service Usage, IAM, Pub/Sub: only what bootstrap needs |
+| `droidless-cloud` | yes | Resource Manager, Service Usage, IAM: the bootstrap's plan and apply, and the Play invitation step |
 | `droidless-browser` | not yet | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
 | `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |
 | `droidless-secrets` | yes | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |

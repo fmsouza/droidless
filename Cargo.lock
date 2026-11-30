@@ -443,6 +443,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-cloud"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "droidless-core",
+ "droidless-google-auth",
+ "droidless-http",
+ "droidless-testkit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "droidless-core"
 version = "0.0.0"
 dependencies = [

@@ -58,8 +58,8 @@ GitHub's Windows runner after that.
 |---|---|---|---|---|
 | M0, the Console spike | `spike/console` (worktree `.worktrees/spike`, never pushed) | [plan](plans/2026-11-30-m0-console-spike.md) | none | Tasks 1–2 done; 3–7 need the owner's sign-in |
 | M1, the foundation | `build/foundation` | [plan](plans/2026-11-30-m1-foundation.md) | [ledger](ledgers/m1-foundation.md) | merged into `main` ([#1](https://github.com/fmsouza/droidless/pull/1)) |
-| M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | complete; [pull request #2](https://github.com/fmsouza/droidless/pull/2), rebased onto `main` |
-| M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | in progress; its ledger names the task |
+| M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | merged into `main` ([#2](https://github.com/fmsouza/droidless/pull/2)) |
+| M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | in progress; its ledger names the task; [pull request #3](https://github.com/fmsouza/droidless/pull/3) (draft) |
 | M3, M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 

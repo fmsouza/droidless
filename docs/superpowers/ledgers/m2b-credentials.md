@@ -72,3 +72,5 @@ Task 8: minor (deferred): two impl blocks and spelled-out Result; sync test pars
 Task 8: fix round 1 re-review: both fixed, no new findings.
 Ruling: the transport's errors name `request.url.path()`, so a purchase token in a path reaches errors and the `< failed:` trace line — carried to Task 10 (errors name the request), whose dispatch must use the tracer's `shown_path` for any path in an error — a purchase token in an error until then.
 Task 8: complete (commits 1226a3c..269ce18, review clean after 1 round)
+Task 9: dispatched (BASE 6d78b8b, sonnet).
+Carry-over to Task 22: put the Credential Manager's 64 KiB value limit into the design spec (program-log ruling).

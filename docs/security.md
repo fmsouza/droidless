@@ -162,7 +162,8 @@ or the secrets from the environment).
   wall clock ran 30 seconds ahead, the machine slept, and `unlock.lockOnSleep` drops every key.
 - **A wall clock set back lengthens a hold.** An unlock ends at a wall-clock time, so setting the
   clock back by an hour keeps it for an hour more. Setting it forward ends it early.
-- **A `session` lease** holds for `unlock.duration` with no idle limit, and ends when the command returns.
+- **A `session` lease** holds for `unlock.maximum` with no idle limit, and ends when the command
+  returns. `unlock.duration` is for a person at a terminal; a script is not cut by it mid-run.
   It also ends on sleep and, on macOS, on screen lock, as any unlock does: a release left running
   while the machine sleeps or behind a locked screen fails at its next droidless command.
 - **`droidless lock`** ends every unlock at once, and the agent exits when it holds nothing.

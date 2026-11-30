@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use droidless_core::{EnvPolicy, Os, Output, Streams};
 use droidless_secrets::system_adapter;
 use droidless_testkit::ScriptedProcessRunner;
@@ -118,4 +120,19 @@ fn session_asks_nothing_when_there_is_no_vault_yet() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(home.asker.asked().is_empty());
     assert_eq!(home.runner.ran().len(), 1);
+}
+
+#[test]
+fn session_holds_the_key_for_the_maximum_when_the_config_sets_a_shorter_duration() {
+    // Arrange
+    let home = locked_home(0);
+    home.config("secrets:\n  backend: vault\nunlock:\n  duration: 15m\n  maximum: 2d\n");
+    // Act
+    let ran = home.run(&["session", "--", "true"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let puts = home.holder.as_ref().unwrap().puts();
+    assert_eq!(puts.len(), 1, "{puts:?}");
+    assert_eq!(puts[0].1.duration, Duration::from_secs(2 * 24 * 3_600));
+    assert_eq!(puts[0].1.idle, None);
 }

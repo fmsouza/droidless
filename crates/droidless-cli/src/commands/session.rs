@@ -41,8 +41,10 @@ pub(crate) fn session(context: &mut Context<'_>, args: &SessionArgs) -> Result<(
         &id,
         &key,
         Hold {
-            duration: context.config.unlock.duration,
-            // Idle time is for a person at a terminal; a script is as long as it runs.
+            // `unlock.duration` and the idle time are for a person at a terminal. A lease already
+            // ends with its command, on `lock`, on sleep and on screen lock; the clock is only the
+            // backstop for a command that hangs, so a long release is not cut mid-run.
+            duration: context.config.unlock.maximum,
             idle: None,
             typed_at,
         },

@@ -176,9 +176,9 @@ droidless session -- ./release.sh
 
 `session` asks the passphrase once, starts an agent for this command alone, and runs the command
 with your own environment and streams. Every droidless command inside finds the unlock through
-`DROIDLESS_SESSION`. The lease holds for `unlock.duration` with no idle limit, and ends when the
-command returns. A script that runs longer than `unlock.duration` asks the passphrase again. The
-lease also ends when the machine sleeps (`unlock.lockOnSleep`) and, on macOS, when the screen locks
+`DROIDLESS_SESSION`. The lease holds for `unlock.maximum` with no idle limit, and ends when the
+command returns, so `unlock.duration` does not cut a long release short. A command that hangs keeps
+the key until `unlock.maximum`, unless `droidless lock` ends it first. The lease also ends when the machine sleeps (`unlock.lockOnSleep`) and, on macOS, when the screen locks
 (`unlock.lockOnScreenLock`): a release left running behind a locked screen fails at its next
 droidless command. On Unix the command cannot write a core dump: it inherits droidless's limit of 0.
 `session` does nothing special when the system's store or a helper is in use, when the vault does not exist yet, or when it runs

@@ -107,6 +107,15 @@ fn serve_on_a_thread(
     clock: Arc<dyn Clock>,
     tick: Duration,
 ) -> JoinHandle<Result<()>> {
+    serve_timed(endpoint, clock, tick, TIMEOUTS)
+}
+
+fn serve_timed(
+    endpoint: &Endpoint,
+    clock: Arc<dyn Clock>,
+    tick: Duration,
+    timeouts: Timeouts,
+) -> JoinHandle<Result<()>> {
     let endpoint = endpoint.clone();
     std::thread::spawn(move || {
         serve_with(
@@ -115,20 +124,24 @@ fn serve_on_a_thread(
             &*clock,
             &ThreadSleeper,
             tick,
-            TIMEOUTS,
+            timeouts,
             droidless_sys::user_id(),
         )
     })
 }
 
 fn start_with(lease: bool, clock: Arc<dyn Clock>, tick: Duration) -> Running {
+    start_timed(lease, clock, tick, TIMEOUTS)
+}
+
+fn start_timed(lease: bool, clock: Arc<dyn Clock>, tick: Duration, timeouts: Timeouts) -> Running {
     let (runtime, dirs) = runtime();
     let endpoint = if lease {
         Endpoint::lease(&dirs, droidless_sys::user_id(), &SequenceRandom::new()).unwrap()
     } else {
         Endpoint::terminal(&dirs, droidless_sys::user_id()).unwrap()
     };
-    let handle = serve_on_a_thread(&endpoint, clock, tick);
+    let handle = serve_timed(&endpoint, clock, tick, timeouts);
     Running {
         handle,
         endpoint,
@@ -144,9 +157,12 @@ fn start(lease: bool) -> Running {
 fn connect(endpoint: &Endpoint) -> UnixStream {
     for _ in 0..200 {
         if let Ok(stream) = UnixStream::connect(&endpoint.path) {
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            // macOS refuses the option, as `InvalidInput`, on a socket whose peer has already
+            // closed it: as the agent does at once to a connection over its limit. Such a read
+            // ends at once, so it needs no timeout.
+            if let Err(e) = stream.set_read_timeout(Some(Duration::from_secs(5))) {
+                assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
+            }
             return stream;
         }
         ThreadSleeper.sleep(Duration::from_millis(10));
@@ -181,6 +197,25 @@ fn ends_within(handle: &JoinHandle<Result<()>>, limit: Duration) -> bool {
         ThreadSleeper.sleep(Duration::from_millis(5));
     }
     handle.is_finished()
+}
+
+/// A connection the agent greets once it has a free slot: tried again until it does, or until
+/// `limit` of `Clock::monotonic` has passed, waiting on the agent and not on a fixed sleep.
+fn greeted_when_free(endpoint: &Endpoint, limit: Duration) -> UnixStream {
+    let clock = SystemClock;
+    let start = clock.monotonic();
+    loop {
+        let mut stream = connect(endpoint);
+        let welcome = ask(&mut stream, &frame(Code::Hello, Secret::new(Vec::new())));
+        if welcome.is_ok_and(|welcome| welcome.code == Code::Welcome) {
+            return stream;
+        }
+        assert!(
+            clock.monotonic() - start < limit,
+            "the agent never freed a slot"
+        );
+        ThreadSleeper.sleep(Duration::from_millis(5));
+    }
 }
 
 /// Ends an agent that holds nothing: a `Lock` leaves nothing held.
@@ -636,8 +671,12 @@ fn a_connection_is_dropped_when_it_takes_no_answer_within_the_write_timeout() {
 
 #[test]
 fn a_connection_is_closed_at_once_when_32_are_already_open() {
-    // Arrange
-    let running = start(false);
+    // Arrange: an idle limit no slow machine reaches, so no open connection is closed for being idle.
+    let patient = Timeouts {
+        idle: Duration::from_secs(600),
+        ..TIMEOUTS
+    };
+    let running = start_timed(false, Arc::new(SystemClock), TICK, patient);
     let open: Vec<_> = (0..32).map(|_| greeted(&running.endpoint, b"")).collect();
     let mut extra = connect(&running.endpoint);
     // Act
@@ -645,8 +684,10 @@ fn a_connection_is_closed_at_once_when_32_are_already_open() {
     // Assert
     assert!(answer.is_err(), "the 33rd connection was answered");
     drop(open);
-    ThreadSleeper.sleep(TICK * 5);
-    stop(running);
+    let mut last = greeted_when_free(&running.endpoint, Duration::from_secs(10));
+    let _ = ask(&mut last, &empty(Code::Lock));
+    assert!(ends_within(&running.handle, Duration::from_secs(5)));
+    running.handle.join().unwrap().unwrap();
 }
 
 #[test]

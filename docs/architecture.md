@@ -27,7 +27,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |
 | `droidless-secrets` | not yet | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |
 | `droidless-vault` | not yet | The encrypted file store: the adapter used where the system has no store |
-| `droidless-agent` | not yet | The unlock agent of the vault, and its client |
+| `droidless-agent` | yes | The unlock agent of the vault, and its client |
 | `droidless-manifest` | not yet | `droidless.yml`, overlays, `play/`: model, reader, writer, validator |
 | `droidless-store` | not yet | `store pull`, `push`, the plan and its diff; `provision`; the release pre-flight |
 | `droidless-artifact` | not yet | Reads `.aab` and `.apk`: manifest, version, SDK levels, permissions, ABIs, 16 KB alignment, signer certificates |

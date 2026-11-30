@@ -312,6 +312,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-agent"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-vault",
+ "zeroize",
+]
+
+[[package]]
 name = "droidless-cli"
 version = "0.0.0"
 dependencies = [

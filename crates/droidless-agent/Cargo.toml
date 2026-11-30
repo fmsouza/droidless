@@ -1,0 +1,19 @@
+[package]
+name = "droidless-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The unlock agent of the vault: its wire format and its state."
+
+[lints]
+workspace = true
+
+[dependencies]
+droidless-core.workspace = true
+droidless-vault.workspace = true
+zeroize.workspace = true

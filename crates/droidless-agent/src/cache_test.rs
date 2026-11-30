@@ -56,12 +56,15 @@ fn never_starts() -> CacheDeps {
     deps(Arc::new(ScriptedProcessRunner::new()))
 }
 
-/// A runtime directory under `/tmp`: the macOS `TMPDIR` is long enough to crowd a socket path.
+/// A runtime directory: on Unix under `/tmp`, as the macOS `TMPDIR` is long enough to crowd a
+/// socket path; on Windows, whose agent listens on a pipe, in the usual temporary directory.
 fn runtime() -> (tempfile::TempDir, Dirs) {
-    let runtime = tempfile::Builder::new()
-        .prefix("dl-")
-        .tempdir_in("/tmp")
-        .unwrap();
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("dl-");
+    #[cfg(unix)]
+    let runtime = builder.tempdir_in("/tmp").unwrap();
+    #[cfg(not(unix))]
+    let runtime = builder.tempdir().unwrap();
     let dirs = Dirs {
         config: runtime.path().join("config"),
         data: runtime.path().join("data"),
@@ -319,6 +322,9 @@ fn start_agent_says_why_when_the_kernel_cannot_pin_callers_and_no_keyring_exists
     );
 }
 
+// The agent's directory is a Unix one: on Windows the agent listens on a pipe and reads no
+// runtime directory, so there is none to fail.
+#[cfg(unix)]
 #[test]
 fn start_agent_notes_the_keyring_when_the_agent_directory_cannot_be_made() {
     // Arrange
@@ -344,6 +350,31 @@ fn start_agent_notes_the_keyring_when_the_agent_directory_cannot_be_made() {
             .starts_with("the unlock agent cannot run here (")
     );
     assert!(runner.ran().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn start_agent_starts_the_agent_when_the_runtime_directory_is_a_file_on_windows() {
+    // Arrange
+    let (runtime, mut dirs) = runtime();
+    let file = runtime.path().join("a-file");
+    std::fs::write(&file, b"x").unwrap();
+    dirs.runtime = Some(file);
+    let keyring = Fake::keyring();
+    let runner = Arc::new(ScriptedProcessRunner::new());
+    let mut places = places_pinned(
+        &dirs,
+        &plain(),
+        deps(Arc::clone(&runner) as Arc<dyn ProcessRunner>),
+        as_cache(&keyring),
+        None,
+        true,
+    );
+    // Act
+    let note = places.start_agent().unwrap();
+    // Assert
+    assert_eq!(note.as_deref(), Some(NO_AGENT));
+    assert_eq!(runner.ran().len(), 1);
 }
 
 #[test]

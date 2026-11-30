@@ -15,5 +15,10 @@ workspace = true
 
 [dependencies]
 droidless-core.workspace = true
+droidless-sys.workspace = true
 droidless-vault.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+droidless-testkit.workspace = true
+tempfile.workspace = true

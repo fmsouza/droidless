@@ -220,6 +220,28 @@ fn is_dir_is_true_only_for_a_directory_when_asked_about_a_directory_a_file_and_n
 
 #[cfg(unix)]
 #[test]
+fn is_socket_is_true_only_for_a_socket_when_asked_about_a_socket_a_link_a_file_and_nothing() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("s.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let link = dir.path().join("link");
+    symlink(&socket, &link).unwrap();
+    let file = dir.path().join("file");
+    write_new_private(&file, b"x").unwrap();
+    // Act
+    let answers = [
+        is_socket(&socket),
+        is_socket(&link),
+        is_socket(&file),
+        is_socket(&dir.path().join("absent")),
+    ];
+    // Assert
+    assert_eq!(answers, [true, false, false, false]);
+}
+
+#[cfg(unix)]
+#[test]
 fn create_private_dir_makes_a_0700_directory_when_parents_are_missing() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

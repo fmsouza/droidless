@@ -72,6 +72,22 @@ pub fn exists(path: &Path) -> bool {
     sys::symlink_metadata(path).is_ok()
 }
 
+/// Whether the path itself, not followed if it is a symlink, is a Unix socket. Always false on
+/// systems without them.
+#[must_use]
+pub fn is_socket(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        sys::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_socket())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// The absolute path of `path` with every symlink resolved; it must exist.
 pub fn canonicalize(path: &Path) -> Result<PathBuf> {
     sys::canonicalize(path).map_err(|e| failure(path, &e))

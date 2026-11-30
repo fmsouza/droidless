@@ -316,7 +316,10 @@ name = "droidless-agent"
 version = "0.0.0"
 dependencies = [
  "droidless-core",
+ "droidless-sys",
+ "droidless-testkit",
  "droidless-vault",
+ "tempfile",
  "zeroize",
 ]
 

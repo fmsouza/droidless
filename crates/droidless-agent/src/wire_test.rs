@@ -1,4 +1,5 @@
 use droidless_core::Stage;
+use droidless_vault::{Held, Hold};
 
 use super::*;
 
@@ -130,4 +131,191 @@ fn debug_shows_no_body_when_a_frame_is_formatted() {
     assert!(shown.contains("Put"));
     assert!(shown.contains("15"));
     assert!(!shown.contains("hunter2"));
+}
+
+fn whole_seconds(secs: u64) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)
+}
+
+fn sample_hold(idle: Option<u64>) -> Hold {
+    Hold {
+        duration: std::time::Duration::from_secs(8 * 3_600),
+        idle: idle.map(std::time::Duration::from_secs),
+        typed_at: whole_seconds(1_700_000_000),
+    }
+}
+
+fn sample_held(store_id: &str, idle_until: Option<u64>, lease: bool) -> Held {
+    Held {
+        store_id: store_id.to_string(),
+        place: droidless_vault::Place::Agent,
+        until: 1_700_028_800,
+        idle_until,
+        lease,
+    }
+}
+
+#[test]
+fn encode_put_lays_out_each_field_in_order_when_given_a_store_a_key_and_a_hold() {
+    // Arrange
+    let key = Secret::new(b"k3y".to_vec());
+
+    // Act
+    let body = encode_put("ab", &key, sample_hold(Some(7_200))).unwrap();
+
+    // Assert
+    let mut expected = vec![0, 0, 0, 2, b'a', b'b', 0, 0, 0, 3, b'k', b'3', b'y'];
+    expected.extend_from_slice(&28_800_u64.to_be_bytes());
+    expected.push(1);
+    expected.extend_from_slice(&7_200_u64.to_be_bytes());
+    expected.extend_from_slice(&1_700_000_000_u64.to_be_bytes());
+    assert_eq!(body.expose(), expected.as_slice());
+}
+
+#[test]
+fn decode_put_gives_back_what_encode_put_wrote_when_round_tripped() {
+    // Arrange
+    let key = Secret::new(vec![0, 1, 2, 255]);
+    let cases = [sample_hold(Some(7_200)), sample_hold(None)];
+
+    // Act
+    let decoded: Vec<_> = cases
+        .iter()
+        .map(|hold| decode_put(&encode_put("store-1", &key, *hold).unwrap()).unwrap())
+        .collect();
+
+    // Assert
+    for ((store_id, got_key, got_hold), hold) in decoded.iter().zip(cases) {
+        assert_eq!(store_id, "store-1");
+        assert_eq!(got_key.expose(), key.expose());
+        assert_eq!(*got_hold, hold);
+    }
+}
+
+#[test]
+fn decode_get_gives_back_the_store_when_round_tripped() {
+    // Arrange
+    let body = encode_get("store-1").unwrap();
+
+    // Act
+    let store_id = decode_get(&body).unwrap();
+
+    // Assert
+    assert_eq!(body.expose(), b"\x00\x00\x00\x07store-1");
+    assert_eq!(store_id, "store-1");
+}
+
+#[test]
+fn decode_join_gives_back_the_store_and_the_key_when_round_tripped() {
+    // Arrange
+    let key = Secret::new(b"the key".to_vec());
+
+    // Act
+    let (store_id, got) = decode_join(&encode_join("store-1", &key).unwrap()).unwrap();
+
+    // Assert
+    assert_eq!(store_id, "store-1");
+    assert_eq!(got.expose(), b"the key");
+}
+
+#[test]
+fn decode_key_gives_back_the_key_when_round_tripped() {
+    // Arrange
+    let key = Secret::new(b"the key".to_vec());
+
+    // Act
+    let body = encode_key(&key).unwrap();
+    let got = decode_key(&body).unwrap();
+
+    // Assert
+    assert_eq!(body.expose(), b"\x00\x00\x00\x07the key");
+    assert_eq!(got.expose(), b"the key");
+}
+
+#[test]
+fn decode_held_gives_back_every_unlock_when_round_tripped() {
+    // Arrange
+    let held = vec![
+        sample_held("one", Some(1_700_007_200), false),
+        sample_held("two", None, true),
+    ];
+
+    // Act
+    let got = decode_held(&encode_held(&held).unwrap()).unwrap();
+    let none = decode_held(&encode_held(&[]).unwrap()).unwrap();
+
+    // Assert
+    assert_eq!(got, held);
+    assert!(none.is_empty());
+}
+
+#[test]
+fn decode_count_gives_back_the_count_when_round_tripped() {
+    // Arrange
+    let body = encode_count(3);
+
+    // Act
+    let count = decode_count(&body).unwrap();
+
+    // Assert
+    assert_eq!(body.expose(), 3_u64.to_be_bytes());
+    assert_eq!(count, 3);
+}
+
+#[test]
+fn decode_refusal_gives_back_each_refusal_when_round_tripped() {
+    // Arrange
+    let all = [
+        Refusal::NotGranted,
+        Refusal::NotHeld,
+        Refusal::Full,
+        Refusal::TooLarge,
+        Refusal::TooLong,
+    ];
+
+    // Act
+    let got: Vec<_> = all
+        .iter()
+        .map(|refusal| decode_refusal(&encode_refusal(Some(*refusal))))
+        .collect();
+    let unknown = decode_refusal(&encode_refusal(None));
+
+    // Assert
+    assert_eq!(got, all.map(Some));
+    assert_eq!(unknown, None);
+}
+
+#[test]
+fn decoding_is_a_config_error_when_the_body_is_short_long_or_not_text() {
+    // Arrange
+    let whole = encode_get("store-1").unwrap();
+    let mut long = whole.expose().to_vec();
+    long.push(0);
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("short length", vec![0, 0]),
+        ("short field", whole.expose().get(..6).unwrap().to_vec()),
+        ("trailing bytes", long),
+        ("not UTF-8", vec![0, 0, 0, 2, 0xff, 0xfe]),
+        ("huge length", vec![0xff, 0xff, 0xff, 0xff]),
+    ];
+
+    // Act
+    let errors: Vec<_> = cases
+        .iter()
+        .map(|(what, body)| (*what, decode_get(&Secret::new(body.clone())).unwrap_err()))
+        .collect();
+    let bad_flag = decode_held(&Secret::new({
+        let mut body = 1_u32.to_be_bytes().to_vec();
+        body.extend_from_slice(&[0, 0, 0, 1, b'x']);
+        body.extend_from_slice(&0_u64.to_be_bytes());
+        body.push(7);
+        body
+    }));
+
+    // Assert
+    for (what, err) in errors {
+        assert_eq!(err.stage(), Stage::Config, "{what}");
+        assert!(err.to_string().contains("malformed"), "{what}");
+    }
+    assert!(bad_flag.is_err());
 }

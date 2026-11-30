@@ -48,3 +48,12 @@ Task 5: Ruling: rule 8 binds over the plan text — every error gets a fix, the 
 Task 5: minor (deferred): http://127.0.0.1:80 refused with a misleading cause.
 Task 5: fix round 1/5 (1 Important + 5 folded minors addressed, 0 open; commits a4ede46..144c109).
 Task 5: complete (commits 6c8d2ee..144c109, review clean after 1 round)
+Task 6: dispatched (BASE fbe7129, sonnet). Windows build of ring checked by draft PR #3's CI.
+Task 6: DONE_WITH_CONCERNS 5079118 (linux-gnu cross clippy can't build ring → Docker covers Linux; loopback tests written after the server; LoopbackServer::start -> io::Result; Authorization-set refusal Stage::Run).
+Task 6: review spec ❌, 1 Important: nothing proves .proxy(None) — dropping it passes every test while ureq would send bearers to HTTPS_PROXY.
+Task 6: Ruling: fix round 1: a test re-runs the test binary with HTTP_PROXY/HTTPS_PROXY/ALL_PROXY pointing at a second LoopbackServer and asserts the request reaches the target and the proxy gets nothing; fold minor: loopback write timeout; "nothing listens" uses the drop-a-server endpoint — cost: none.
+Task 6: minor (deferred): transport timeouts are constants, not config.
+Task 6: fix round 1/5 (1 Important + 1 folded minor addressed, 0 open; commits 5079118..3c6feda).
+Task 6: minor (deferred): dropped-server port can be reused under parallel tests; the proxy child test has no explicit Command timeout.
+Task 6: complete (commits fbe7129..3c6feda, review clean after 1 round)
+Task 7: dispatched (BASE 3c6feda, sonnet).

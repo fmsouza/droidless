@@ -153,6 +153,28 @@ fn peer_is_unsupported_when_the_kernel_lacks_so_peerpidfd() {
     assert_eq!(other.raw_os_error(), Some(libc::EBADF));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn peer_pid_is_unsupported_when_the_caller_is_in_another_pid_namespace() {
+    // Arrange
+    let outside = 0;
+    let negative = -1;
+    let inside = 42;
+    // Act
+    let outside = crate::linux::peer_pid(outside);
+    let negative = crate::linux::peer_pid(negative);
+    let inside = crate::linux::peer_pid(inside);
+    // Assert
+    let outside = outside.unwrap_err();
+    assert_eq!(outside.kind(), io::ErrorKind::Unsupported);
+    assert_eq!(
+        outside.to_string(),
+        "the caller is in another PID namespace"
+    );
+    assert_eq!(negative.unwrap_err().kind(), io::ErrorKind::Unsupported);
+    assert_eq!(inside.unwrap(), 42);
+}
+
 #[test]
 fn start_time_is_known_when_the_process_belongs_to_root() {
     // Arrange

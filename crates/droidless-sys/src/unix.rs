@@ -24,7 +24,8 @@ pub struct PinnedPeer {
 /// Pins the process at the other end of `stream`: its user, its PID, and what holds that process.
 ///
 /// On Linux before 6.5 (no `SO_PEERPIDFD`) this is [`io::ErrorKind::Unsupported`]: such a kernel
-/// gives only a PID, which cannot be pinned against reuse.
+/// gives only a PID, which cannot be pinned against reuse. So is a Linux peer in another PID
+/// namespace, whose PID the kernel gives as 0.
 ///
 /// On macOS the socket names the last process that used the other end, read live, not the one
 /// that connected; pin after reading the first request, so the pin is the sender of that request.

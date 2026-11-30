@@ -138,7 +138,8 @@ fn parse_is_a_config_error_before_deriving_when_the_kdf_is_out_of_range() {
         assert_eq!(error.stage(), Stage::Config);
         assert_eq!(
             error.to_string(),
-            "[config] the secret store's key derivation parameters are out of range",
+            "[config] the secret store's key derivation parameters are out of range \
+             — the file is damaged or was not written by droidless; restore it from a backup",
             "{text}"
         );
     }

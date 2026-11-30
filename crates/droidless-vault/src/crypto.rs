@@ -194,6 +194,7 @@ pub(crate) fn kdf_out_of_range() -> Error {
         Stage::Config,
         "the secret store's key derivation parameters are out of range",
     )
+    .with_fix("the file is damaged or was not written by droidless; restore it from a backup")
 }
 
 fn wrong_passphrase() -> Error {

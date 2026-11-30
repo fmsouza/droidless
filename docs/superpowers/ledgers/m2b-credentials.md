@@ -82,3 +82,5 @@ Task 9: complete (commits 197a1fb..197a1fb after rebase, review clean)
 Ruling: Task 10's fixes for 409 and 429 hold " — " against rule 8; they become `it changed meanwhile; run the command again` and `Google's quota is used up; wait, then run it again` — the rule and error_test bind over the plan — none.
 Ruling: Task 10's paging error has no fix; it gets `run it again, and report it if it happens again` — rule 8 needs one — wording only.
 Task 10: dispatched (BASE 45dd30f, sonnet), with the path-token carry-over: `shown_path` used for every path in an error, including ureq_transport.rs.
+Task 10: implementer DONE_WITH_CONCERNS (f4dac2e): added a generic fix for other statuses. Reviewer dispatched (sonnet).
+Rebase fallout: the Windows-only test from #2 (0dbcbfe) still called `places_pinned`, which Task 3 renamed to `places_with`; renamed in the test (controller, one word; Windows cross clippy cannot build ring, so GitHub CI checks it). PR #3 title shortened to 65 characters for `committed`.

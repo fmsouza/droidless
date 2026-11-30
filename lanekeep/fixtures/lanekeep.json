@@ -42,6 +42,8 @@
           { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
           { "call": "*env::current_dir", "reason": "the environment is read in one place" },
           { "call": "*env::set_current_dir", "reason": "the environment is read in one place" },
+          { "call": "*env::VarError*", "reason": "the environment is read in one place" },
+          { "call": "*env::Foo::bar", "reason": "the environment is read in one place" },
           { "call": "std::fs::*", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "files go through droidless_core::fs" },
           { "call": "*io::stdout", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },

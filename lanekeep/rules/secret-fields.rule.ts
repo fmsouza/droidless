@@ -39,8 +39,13 @@ export function isSecretType(ty: string): boolean {
 const snakeCase = (name: string): string =>
   name.replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
 
-/** `Duration`, a number, `bool` or a path holds nothing secret, behind any references. */
-const isPlainType = (ty: string): boolean => PLAIN_TYPE_RE.test(ty.replace(/^(?:&(?:'\w+ )?(?:mut )?)+/, ''));
+/** `Duration`, a number, `bool` or a path holds nothing secret, behind any references or an `Option`. */
+const isPlainType = (ty: string): boolean => {
+  const bare = ty.replace(/^(?:&(?:'\w+ )?(?:mut )?)+/, '');
+  if (PLAIN_TYPE_RE.test(bare)) return true;
+  const option = /^(?:std::option::)?Option<(.*)>$/.exec(bare);
+  return option !== null && isPlainType(option[1]);
+};
 
 const holdsSecret = (name: string): boolean => !PUBLIC_NAMES.has(name) && SECRET_NAME_RE.test(name);
 

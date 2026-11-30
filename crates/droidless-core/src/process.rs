@@ -1,6 +1,7 @@
 //! Running child processes through a seam, with a scrubbed environment.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -8,13 +9,31 @@ use std::process::Stdio;
 use crate::{Env, Error, Result, Stage};
 
 /// A program to run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Command {
     pub program: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub cwd: Option<PathBuf>,
     pub stdin: Option<Vec<u8>>,
+}
+
+/// Program, arguments and directory are shown (arguments never carry secrets); the
+/// environment by name only, and stdin by its length.
+impl fmt::Debug for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        let mut s = f.debug_struct("Command");
+        s.field("program", &self.program)
+            .field("args", &self.args)
+            .field("env", &names)
+            .field("cwd", &self.cwd);
+        match &self.stdin {
+            Some(bytes) => s.field("stdin", &format_args!("Some(<{} bytes>)", bytes.len())),
+            None => s.field("stdin", &format_args!("None")),
+        };
+        s.finish()
+    }
 }
 
 impl Command {
@@ -42,11 +61,22 @@ impl Command {
 }
 
 /// What a finished process produced. `status` is -1 when it ended without an exit code.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Output {
     pub status: i32,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+/// The status is shown; the streams by their length only, since a tool may print a secret.
+impl fmt::Debug for Output {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Output")
+            .field("status", &self.status)
+            .field("stdout", &format_args!("<{} bytes>", self.stdout.len()))
+            .field("stderr", &format_args!("<{} bytes>", self.stderr.len()))
+            .finish()
+    }
 }
 
 pub trait ProcessRunner: Send + Sync {
@@ -76,7 +106,7 @@ pub fn child_env(parent: &Env, command: &Command) -> Vec<(String, String)> {
     vars.into_iter().collect()
 }
 
-/// Runs real processes.
+/// Runs real processes. Its `Debug` goes through `Env`'s, which shows names only.
 #[derive(Debug, Clone)]
 pub struct SystemProcessRunner {
     parent: Env,

@@ -36,3 +36,18 @@ fn no_input_is_a_config_error_when_the_value_is_unknown() {
     assert!(error.to_string().contains("DROIDLESS_NO_INPUT"));
     assert!(error.to_string().contains("yes"));
 }
+
+#[test]
+fn debug_hides_values_when_env_holds_a_secret() {
+    // Arrange
+    let env = Env::from_pairs([("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", "s3cr3t-value")]);
+    // Act
+    let shown = format!("{env:?}");
+    // Assert
+    assert!(!shown.contains("s3cr3t-value"), "{shown}");
+    assert!(
+        shown.contains("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD"),
+        "{shown}"
+    );
+    assert!(shown.contains("<redacted>"), "{shown}");
+}

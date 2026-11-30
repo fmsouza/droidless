@@ -1,15 +1,27 @@
 //! The process environment, read once and passed around as a value.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use crate::{Error, Result, Stage};
 
 const NO_INPUT: &str = "DROIDLESS_NO_INPUT";
 
 /// A snapshot of environment variables.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Env {
     vars: BTreeMap<String, String>,
+}
+
+/// Names only: a value may be a credential.
+impl fmt::Debug for Env {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut vars = f.debug_map();
+        for name in self.vars.keys() {
+            vars.entry(name, &format_args!("<redacted>"));
+        }
+        vars.finish()
+    }
 }
 
 impl Env {

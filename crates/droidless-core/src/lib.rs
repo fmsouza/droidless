@@ -3,6 +3,7 @@
 mod env;
 mod error;
 mod interaction;
+mod os;
 mod output;
 mod process;
 mod secret;
@@ -11,6 +12,7 @@ mod time;
 pub use env::Env;
 pub use error::{Error, Result, Stage};
 pub use interaction::Interaction;
+pub use os::Os;
 pub use output::{OutputMode, Ui, render_json};
 pub use process::{Command, Output, ProcessRunner, SystemProcessRunner, child_env, start_error};
 pub use secret::Secret;

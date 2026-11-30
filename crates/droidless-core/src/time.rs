@@ -2,11 +2,11 @@
 
 use std::time::{Duration, SystemTime};
 
-pub trait Clock: Send + Sync {
+pub trait Clock: Send + Sync + std::fmt::Debug {
     fn now(&self) -> SystemTime;
 }
 
-pub trait Sleeper: Send + Sync {
+pub trait Sleeper: Send + Sync + std::fmt::Debug {
     fn sleep(&self, duration: Duration);
 }
 

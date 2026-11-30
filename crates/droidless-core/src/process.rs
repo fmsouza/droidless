@@ -79,7 +79,7 @@ impl fmt::Debug for Output {
     }
 }
 
-pub trait ProcessRunner: Send + Sync {
+pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
     fn run(&self, command: &Command) -> Result<Output>;
 }
 

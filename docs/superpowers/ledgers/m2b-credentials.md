@@ -37,3 +37,4 @@ Task 3: minor (deferred): server.rs:385 builds a list to test emptiness; no test
 Task 3: fix round 1/5 (1 Important addressed, 0 open; commits e9f7f62..9933643).
 Task 3: complete (commits 129194c..9933643, review clean after 1 round)
 Task 4: dispatched (BASE 9933643, sonnet).
+Task 4: DONE_WITH_CONCERNS a116152 (passwd dry-run test green first: the test cache held nothing — check_passphrase unit test covers M9; dropped secrets' unused droidless-sys dep; launch.rs M8 lines left — not in the brief).

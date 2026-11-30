@@ -1,6 +1,7 @@
 // lanekeep/rules/restricted-macro-calls.rule.ts
 import { defineRule } from 'lanekeep';
 import { appliesTo, matches } from 'lanekeep/patterns';
+import { stripLiterals } from './lib/rust.ts';
 
 /** One forbidden call, in the same shape as a `lanekeep/no-restricted-calls` restriction, so the
  * two lists can be kept identical. */
@@ -23,12 +24,7 @@ export interface RestrictedMacroCallsOptions {
  * comments are dropped first, so a path spelled inside a message is not one, and a raw identifier
  * (`std::r#env::var`, `r#std::env::var`) is read as the name it spells. */
 export function calledPaths(tokens: string): string[] {
-  const code = tokens
-    .replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/r(#*)"[\s\S]*?"\1/g, '""')
-    .replace(/b?"(?:\\[\s\S]|[^"\\])*"/g, '""')
-    .replace(/b?'(?:\\.|[^'\\])'/g, "''")
-    .replace(/\br#(?=[A-Za-z_])/g, '');
+  const code = stripLiterals(tokens);
   const out: string[] = [];
   const path = /(?:::\s*)?((?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*[A-Za-z_][A-Za-z0-9_]*)/g;
   for (let m = path.exec(code); m !== null; m = path.exec(code)) {

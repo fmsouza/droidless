@@ -32,3 +32,14 @@ export function isRustTestContext(ctx: RuleContext, node: Node): boolean {
   }
   return false;
 }
+
+/** Macro tokens with comments blanked, string and char literals emptied, and raw identifiers
+ * (`r#env`) read as the name they spell, so a path or method spelled in a message is not one. */
+export function stripLiterals(tokens: string): string {
+  return tokens
+    .replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/r(#*)"[\s\S]*?"\1/g, '""')
+    .replace(/b?"(?:\\[\s\S]|[^"\\])*"/g, '""')
+    .replace(/b?'(?:\\.|[^'\\])'/g, "''")
+    .replace(/\br#(?=[A-Za-z_])/g, '');
+}

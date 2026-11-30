@@ -80,7 +80,7 @@ impl ServiceAccountKey {
             .with_fix("do not use this file"));
         }
         let private = load(&key.private_key).ok_or_else(bad_private_key)?;
-        if private.size().saturating_mul(8) < MIN_KEY_BITS {
+        if (private.n().bit_width() as usize) < MIN_KEY_BITS {
             return Err(bad_private_key());
         }
         Ok(key)
@@ -170,9 +170,12 @@ impl TokenSource for ServiceAccountSource {
             .get("expires_in")
             .and_then(serde_json::Value::as_u64)
             .ok_or_else(|| self.unreadable())?;
+        let expires_at = now
+            .checked_add(Duration::from_secs(lifetime))
+            .ok_or_else(|| self.unreadable())?;
         Ok(AccessToken {
             token: Secret::from(token.to_string()),
-            expires_at: now + Duration::from_secs(lifetime),
+            expires_at,
         })
     }
 

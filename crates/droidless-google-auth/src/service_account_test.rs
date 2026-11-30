@@ -102,7 +102,10 @@ fn parse_is_a_config_error_when_the_file_is_not_a_service_account_key() {
     let mut rng = Rng::new(&rng_source);
     let small = PrivateKey::new(&mut rng, 1024).unwrap();
     let small_pem = small.to_pkcs8_pem(LineEnding::LF).unwrap().to_string();
+    let almost = PrivateKey::new(&mut rng, 2047).unwrap();
+    let almost_pem = almost.to_pkcs8_pem(LineEnding::LF).unwrap().to_string();
     let cases = [
+        parse_with(|json| json["private_key"] = almost_pem.into()),
         parse_with(|json| *json = serde_json::json!({})),
         parse_with(|json| json["type"] = "authorized_user".into()),
         parse_with(|json| json["private_key"] = "not a pem".into()),
@@ -185,4 +188,19 @@ fn identity_names_the_account_and_the_key_when_asked() {
     assert_eq!(identity.kind, "service-account");
     assert_eq!(identity.identity, EMAIL);
     assert_eq!(identity.key_id.as_deref(), Some("kid1"));
+}
+
+#[test]
+fn token_is_an_account_error_when_the_lifetime_is_too_long_to_add_to_the_time() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    transport.then_json(
+        200,
+        serde_json::json!({"access_token": "ya29.abc", "expires_in": u64::MAX}),
+    );
+    // Act
+    let error = source(&transport, &clock()).token(&["s"]).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Account);
+    assert!(error.to_string().contains("has no access token"));
 }

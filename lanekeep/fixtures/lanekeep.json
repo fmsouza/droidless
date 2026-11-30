@@ -21,8 +21,8 @@
           { "path": "std::io::stdout", "from": ["!**/restricted-imports.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "path": "std::io::stderr", "from": ["!**/restricted-imports.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "path": "std::io::stdin", "from": ["!**/restricted-imports.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" },
-          { "path": "std::fs", "from": ["!**/restricted-imports.allowed/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
-          { "path": "std::fs::*", "from": ["!**/restricted-imports.allowed/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
+          { "path": "std::fs", "from": ["!**/restricted-imports.allowed/**"], "reason": "files go through droidless_core::fs" },
+          { "path": "std::fs::*", "from": ["!**/restricted-imports.allowed/**"], "reason": "files go through droidless_core::fs" },
           { "path": "std::process", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::io", "renamed": true, "reason": "a renamed module hides its restricted calls" }
         ]
@@ -34,13 +34,15 @@
         "restrictions": [
           { "call": "*SystemTime::now", "reason": "take time from a `Clock`" },
           { "call": "*thread::sleep", "reason": "sleep through a `Sleeper`" },
+          { "call": "*Instant::elapsed", "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
+          { "call": "*SystemTime::elapsed", "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
           { "call": "*thread::park_timeout*", "reason": "wait through a `Sleeper`" },
           { "call": "*env::var*", "reason": "the environment is read in one place" },
           { "call": "*env::home_dir", "reason": "the environment is read in one place" },
           { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
           { "call": "*env::current_dir", "reason": "the environment is read in one place" },
           { "call": "*env::set_current_dir", "reason": "the environment is read in one place" },
-          { "call": "std::fs::*", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
+          { "call": "std::fs::*", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "files go through droidless_core::fs" },
           { "call": "*io::stdout", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!**/restricted-macro-calls.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" }
@@ -51,13 +53,15 @@
       "rule": "lanekeep/no-restricted-calls",
       "options": {
         "restrictions": [
+          { "call": "*Instant::elapsed", "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
+          { "call": "*SystemTime::elapsed", "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
           { "call": "*thread::park_timeout*", "reason": "wait through a `Sleeper`" },
           { "call": "*env::var*", "reason": "the environment is read in one place" },
           { "call": "*env::home_dir", "reason": "the environment is read in one place" },
           { "call": "*env::temp_dir", "reason": "the environment is read in one place" },
           { "call": "*env::current_dir", "reason": "the environment is read in one place" },
           { "call": "*env::set_current_dir", "reason": "the environment is read in one place" },
-          { "call": "std::fs::*", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
+          { "call": "std::fs::*", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "files go through droidless_core::fs" },
           { "call": "*io::stdout", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "write through `Ui`; the streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!**/no-restricted-calls.allowed/**"], "reason": "read through a passed reader; the streams are opened in `main`" }
@@ -69,6 +73,16 @@
       "options": {
         "restrictions": [
           { "method": "elapsed", "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
+          { "method": "exists", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "try_exists", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "metadata", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "symlink_metadata", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "read_dir", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "read_link", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "is_file", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "is_dir", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "is_symlink", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "canonicalize", "from": ["!**/restricted-methods.allowed/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
           { "method": "recv_timeout", "from": ["!**/restricted-methods.allowed/**"], "reason": "wait through a Sleeper" },
           { "method": "wait_timeout", "from": ["!**/restricted-methods.allowed/**"], "reason": "wait through a Sleeper" },
           { "method": "park_timeout", "from": ["!**/restricted-methods.allowed/**"], "reason": "wait through a Sleeper" }

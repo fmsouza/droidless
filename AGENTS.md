@@ -57,8 +57,8 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
 10. **Conventional commits.** The pull request title is the history. (`committed`.)
 11. **Every command is registered as prompting or not** in `registry.rs`. (`registry_test.rs`.)
 12. **Files go through `droidless_core::fs`**, which refuses symlinks and writes atomically.
-    (lanekeep `no-restricted-calls` and `droidless/restricted-imports` on `std::fs`; `Path::exists`,
-    `metadata` and `read_dir` are not caught, so review.)
+    (lanekeep `no-restricted-calls` and `droidless/restricted-imports` on `std::fs`;
+    `droidless/restricted-methods` on `Path`'s own `exists`, `metadata`, `read_dir` and the like.)
 
 ## Commands
 

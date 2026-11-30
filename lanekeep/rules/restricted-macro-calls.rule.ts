@@ -21,7 +21,8 @@ export interface RestrictedMacroCallsOptions {
 /** Every path written inside a macro's arguments, called or not: `writeln!(std::io::stdout(), "{}",
  * f(x))` gives `std::io::stdout` and `f`, and `run!(std::time::SystemTime::now)` or
  * `m!((std::thread::sleep)(d))` give the restricted path too. String and char literals and
- * comments are dropped first, so a path spelled inside a message is not one, and a raw identifier
+ * comments are dropped first, so a path spelled inside a message is not one, a path in value position
+ * whose last segment starts with a capital is a type or a variant and is left out, and a raw identifier
  * (`std::r#env::var`, `r#std::env::var`) is read as the name it spells. */
 export function calledPaths(tokens: string): string[] {
   const code = stripLiterals(tokens);
@@ -31,6 +32,11 @@ export function calledPaths(tokens: string): string[] {
     // `.name` is a field or a method, and a number's suffix (`1u8`) is not a path.
     const before = code.slice(0, m.index).trimEnd();
     if (/(?:^|[^.])\.$/.test(before) || /[0-9]$/.test(code.slice(0, m.index))) continue;
+    // A path that is not called and ends in a capital names a type or a variant
+    // (`std::env::VarError::NotPresent`), not a function.
+    const called = /^\s*\(/.test(code.slice(m.index + m[0].length));
+    const last = m[1].split('::').pop()?.trim() ?? '';
+    if (!called && /^[A-Z]/.test(last)) continue;
     out.push(m[1].replace(/\s+/g, ''));
   }
   return out;

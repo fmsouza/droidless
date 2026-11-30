@@ -34,12 +34,13 @@ export function isRustTestContext(ctx: RuleContext, node: Node): boolean {
 }
 
 /** Macro tokens with comments blanked, string and char literals emptied, and raw identifiers
- * (`r#env`) read as the name they spell, so a path or method spelled in a message is not one. */
+ * (`r#env`) read as the name they spell, so a path or method spelled in a message is not one.
+ * One left-to-right scan decides what each stretch is, so `//` inside a string belongs to the
+ * string (`"http://x"`) and a quote inside a comment belongs to the comment. */
 export function stripLiterals(tokens: string): string {
+  const literal =
+    /(b?r(#*)"[\s\S]*?"\2)|(b?"(?:\\[\s\S]|[^"\\])*")|(b?'(?:\\.|[^'\\])')|(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g;
   return tokens
-    .replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/r(#*)"[\s\S]*?"\1/g, '""')
-    .replace(/b?"(?:\\[\s\S]|[^"\\])*"/g, '""')
-    .replace(/b?'(?:\\.|[^'\\])'/g, "''")
+    .replace(literal, (_all, raw, _hashes, str, chr) => (raw !== undefined || str !== undefined ? '""' : chr !== undefined ? "''" : ' '))
     .replace(/\br#(?=[A-Za-z_])/g, '');
 }

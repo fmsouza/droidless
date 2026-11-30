@@ -679,10 +679,12 @@ fn a_connection_is_closed_at_once_when_32_are_already_open() {
     let running = start_timed(false, Arc::new(SystemClock), TICK, patient);
     let open: Vec<_> = (0..32).map(|_| greeted(&running.endpoint, b"")).collect();
     let mut extra = connect(&running.endpoint);
-    // Act
-    let answer = ask(&mut extra, &hello());
-    // Assert
-    assert!(answer.is_err(), "the 33rd connection was answered");
+    // Act: a closed connection may refuse the write; what it must not do is stay open.
+    let _ = write_frame(&mut extra, &hello());
+    let (closed, received) = read_to_close(&mut extra);
+    // Assert: the end or a reset, not the read timeout `connect` set.
+    assert!(closed, "the 33rd connection was left open, not closed");
+    assert_eq!(received, 0, "the 33rd connection was answered");
     drop(open);
     let mut last = greeted_when_free(&running.endpoint, Duration::from_secs(10));
     let _ = ask(&mut last, &empty(Code::Lock));

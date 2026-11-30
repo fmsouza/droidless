@@ -15,6 +15,8 @@ struct Operation {
     name: Option<String>,
     done: bool,
     failure: Option<String>,
+    /// What the finished operation made, `null` when it says nothing.
+    response: serde_json::Value,
 }
 
 fn parse(response: &Response) -> Result<Operation> {
@@ -42,18 +44,29 @@ fn parse(response: &Response) -> Result<Operation> {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false),
         failure,
+        response: body
+            .get("response")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
     })
 }
 
 /// Whether `name` stays on the operations path of the API that sent it.
 fn followable(name: &str) -> bool {
-    name.starts_with("operations/") && !name.contains(['?', '#']) && !name.contains("..")
+    let on_the_path = name.starts_with("operations/")
+        || (name.starts_with("projects/") && name.contains("/operations/"));
+    on_the_path && !name.contains(['?', '#']) && !name.contains("..") && !name.contains("//")
 }
 
 impl Cloud {
     /// Waits for the operation that `response` is, or starts, until it is done. `base` is the
-    /// API's address that an operation's name is appended to.
-    pub(crate) fn finish(&self, base: &str, response: &Response, subject: &str) -> Result<()> {
+    /// API's address that an operation's name is appended to. It returns what the operation made.
+    pub(crate) fn finish(
+        &self,
+        base: &str,
+        response: &Response,
+        subject: &str,
+    ) -> Result<serde_json::Value> {
         let mut operation = parse(response)?;
         let mut polls = 0;
         loop {
@@ -63,7 +76,7 @@ impl Cloud {
                         format!("{subject}: {message}"),
                         "check it in the Google Cloud console, then run the command again",
                     )),
-                    None => Ok(()),
+                    None => Ok(operation.response),
                 };
             }
             let Some(name) = &operation.name else {

@@ -3,6 +3,7 @@
 
 mod apply;
 mod checklist;
+mod federation;
 mod operation;
 mod plan;
 

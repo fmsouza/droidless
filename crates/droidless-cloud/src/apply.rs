@@ -5,18 +5,21 @@ use base64::engine::general_purpose::STANDARD;
 use droidless_core::{Error, Result, Secret, Stage};
 use droidless_http::{Method, api_error};
 
+use crate::federation::project_number;
 use crate::plan::{IAM, RESOURCE_MANAGER, SERVICE_USAGE, check_email, check_key_id, validate};
-use crate::{APIS, Applied, Bootstrap, Cloud, Failed, NewKey, Plan, Step, account_error};
+use crate::{APIS, Applied, Bootstrap, Cloud, Failed, NewKey, Plan, Step, Wanted, account_error};
 
 const FORBIDS_KEYS: &str =
     "your organisation forbids keys; use --github <owner/repo> for workload identity instead";
 const POLICY: &str = "disableServiceAccountKeyCreation";
 
 /// What `apply` carries from one step to the next.
-struct Run {
+pub(crate) struct Run {
     /// Whether a step of this run changed something, so a 404 may be IAM catching up.
-    changed: bool,
+    pub(crate) changed: bool,
     key: Option<NewKey>,
+    /// The project's number, once it is known.
+    pub(crate) number: Option<String>,
 }
 
 impl Cloud {
@@ -50,6 +53,12 @@ impl Cloud {
         let mut run = Run {
             changed: false,
             key: None,
+            number: plan
+                .steps
+                .iter()
+                .find(|step| step.subject.starts_with("project "))
+                .and_then(|step| step.details.strip_prefix("projects/"))
+                .and_then(|number| project_number(&format!("projects/{number}"))),
         };
         let mut done = Vec::new();
         for (index, step) in plan.steps.iter().enumerate() {
@@ -69,17 +78,25 @@ impl Cloud {
             run.changed = true;
             done.push(step.clone());
         }
-        let left = plan
+        let left: Vec<Step> = plan
             .steps
             .iter()
             .filter(|step| step.action == "manual")
             .cloned()
             .collect();
+        let federation = if matches!(request.wanted, Wanted::Github { .. }) {
+            match self.federation(plan, &mut run) {
+                Ok(federation) => Some(federation),
+                Err(error) => return Err(Box::new(Failed { done, left, error })),
+            }
+        } else {
+            None
+        };
         Ok(Applied {
             done,
             left,
             key: run.key,
-            federation: None,
+            federation,
         })
     }
 
@@ -105,7 +122,12 @@ impl Cloud {
             if !started.ok() {
                 return Err(api_error(&made, &started));
             }
-            self.finish(RESOURCE_MANAGER, &started, &step.subject)
+            let made = self.finish(RESOURCE_MANAGER, &started, &step.subject)?;
+            run.number = made
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .and_then(project_number);
+            Ok(())
         } else if step.subject == "apis" {
             let ids: Vec<&str> = step
                 .details
@@ -118,6 +140,7 @@ impl Cloud {
                 Some(serde_json::json!({ "serviceIds": ids })),
             )?;
             self.finish(SERVICE_USAGE, &started, &step.subject)
+                .map(|_| ())
         } else if step.subject.starts_with("service account ") {
             let (request, response) = self.attempt(
                 Method::Post,
@@ -137,6 +160,8 @@ impl Cloud {
         } else if step.subject == "key" {
             run.key = Some(self.create_key(project, &plan.service_account, run.changed)?);
             Ok(())
+        } else if let Some(result) = self.make_federation(request, plan, step, run) {
+            result
         } else {
             Err(Error::new(
                 Stage::Usage,

@@ -3,6 +3,7 @@
 use droidless_core::{Error, Result, Stage};
 use droidless_http::{Method, api_error};
 
+use crate::federation::{check_repository, project_number};
 use crate::{APIS, Bootstrap, Cloud, Plan, Step, Wanted, account_error, invitation};
 
 pub(crate) const RESOURCE_MANAGER: &str = "https://cloudresourcemanager.googleapis.com/v3";
@@ -10,8 +11,8 @@ pub(crate) const SERVICE_USAGE: &str = "https://serviceusage.googleapis.com/v1";
 pub(crate) const IAM: &str = "https://iam.googleapis.com/v1";
 const IAM_API: &str = "iam.googleapis.com";
 
-const NONE: &str = "none";
-const CREATE: &str = "create";
+pub(crate) const NONE: &str = "none";
+pub(crate) const CREATE: &str = "create";
 const ENABLE: &str = "enable";
 
 /// The service account's address.
@@ -22,7 +23,7 @@ pub(crate) fn account_email(request: &Bootstrap) -> String {
     )
 }
 
-fn usage(cause: String, fix: &str) -> Error {
+pub(crate) fn usage(cause: String, fix: &str) -> Error {
     Error::new(Stage::Usage, cause).with_fix(fix)
 }
 
@@ -86,10 +87,14 @@ pub(crate) fn check_key_id(key_id: &str) -> Result<()> {
 /// Refuses a request whose names Google would refuse, before anything is asked of it.
 pub(crate) fn validate(request: &Bootstrap) -> Result<()> {
     check_project(&request.project)?;
-    check_account_id(&request.account_id)
+    check_account_id(&request.account_id)?;
+    if let Wanted::Github { repository } = &request.wanted {
+        check_repository(repository)?;
+    }
+    Ok(())
 }
 
-fn step(action: &'static str, subject: String, details: String, checked: bool) -> Step {
+pub(crate) fn step(action: &'static str, subject: String, details: String, checked: bool) -> Step {
     Step {
         area: "cloud",
         action,
@@ -112,9 +117,23 @@ impl Cloud {
         let project = &request.project;
         let email = account_email(request);
 
-        let project_there = self.project_visible(project)?;
+        let found = self.project_visible(project)?;
+        let project_there = found.is_some();
+        let number = found
+            .as_ref()
+            .and_then(|body| body.get("name"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(project_number);
         let (action, details) = if project_there {
-            (NONE, String::new())
+            (
+                NONE,
+                // The grant is named by the project's number, which `apply` has no other read for.
+                number
+                    .as_ref()
+                    .filter(|_| matches!(request.wanted, Wanted::Github { .. }))
+                    .map(|number| format!("projects/{number}"))
+                    .unwrap_or_default(),
+            )
         } else {
             (
                 CREATE,
@@ -153,13 +172,22 @@ impl Cloud {
             readable,
         ));
 
-        if request.wanted == Wanted::Key {
-            steps.push(step(
+        match &request.wanted {
+            Wanted::Key => steps.push(step(
                 CREATE,
                 String::from("key"),
                 String::from("a JSON key file"),
                 false,
-            ));
+            )),
+            Wanted::Github { repository } => steps.extend(self.federation_steps(
+                project,
+                &email,
+                repository,
+                number.as_deref(),
+                readable,
+                account_there,
+            )?),
+            Wanted::Nothing => {}
         }
         steps.push(invitation(&request.developer, &email));
         Ok(Plan {
@@ -170,14 +198,14 @@ impl Cloud {
         })
     }
 
-    /// Whether the project exists and this login can see it. Resource Manager answers 403, not
+    /// The project's answer when it exists and this login can see it. Resource Manager answers 403, not
     /// 404, for a project it will not show, so both mean there is nothing to build on.
-    fn project_visible(&self, project: &str) -> Result<bool> {
+    fn project_visible(&self, project: &str) -> Result<Option<serde_json::Value>> {
         let url = format!("{RESOURCE_MANAGER}/projects/{project}");
         let (request, response) = self.attempt(Method::Get, &url, None, false)?;
         match response.status {
-            403 | 404 => Ok(false),
-            _ if response.ok() => Ok(true),
+            403 | 404 => Ok(None),
+            _ if response.ok() => Ok(Some(response.json().unwrap_or_default())),
             _ => Err(api_error(&request, &response)),
         }
     }

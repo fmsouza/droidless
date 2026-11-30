@@ -15,6 +15,9 @@ allow = [
     "MIT",
     "Apache-2.0",
     "Unicode-3.0",
+    "ISC",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 
@@ -24,7 +27,19 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 # TLS is rustls only: native-tls and OpenSSL link a system library droidless does not control.
-deny = [{ crate = "native-tls" }, { crate = "openssl" }, { crate = "openssl-sys" }]
+deny = [
+    { crate = "native-tls" },
+    { crate = "openssl" },
+    { crate = "openssl-sys" },
+    # No async runtime, and the static Linux binary links no C D-Bus library.
+    { crate = "tokio" },
+    { crate = "async-std" },
+    { crate = "async-io" },
+    { crate = "smol" },
+    { crate = "zbus" },
+    { crate = "libdbus-sys" },
+    { crate = "dbus" },
+]
 
 [sources]
 unknown-registry = "deny"

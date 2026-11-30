@@ -27,6 +27,32 @@ serde_json = "1"
 zeroize = "1"
 # Runs the built binary in integration tests.
 assert_cmd = "2"
+# Fills a buffer from the operating system's random source (nonces, salts).
+getrandom = "0.4"
+# Reads the YAML files that hold the listing and the config, with unknown fields refused.
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
+# Temporary files and directories, for atomic writes and for tests.
+tempfile = "3"
+# Reads a passphrase from the terminal without echo.
+rpassword = "7"
+# Raw system calls: file locks, peer credentials and process ids.
+libc = "0.2"
+# Authenticated encryption of the file secret store.
+aes-gcm = "0.11"
+# Derives the file secret store's key from its passphrase.
+scrypt = { version = "0.12", default-features = false }
+# Encodes ciphertext and salts as text.
+base64 = "0.23"
+# Hashes used for fingerprints and key derivation inputs.
+sha2 = "0.11"
+# The macOS Keychain, for the keychain secret store.
+security-framework = "3.7"
+# The Linux kernel keyring, for the session secret cache.
+linux-keyutils = "0.2"
+# The Windows Credential Manager, named pipes and tokens.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
+# Fake clock, sleeper and process runner for tests.
+droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

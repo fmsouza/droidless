@@ -21,7 +21,7 @@ mod model;
 mod secret_service;
 mod store;
 
-pub use choice::{Choice, Probe, choose, remember, remembered, system_adapter};
+pub use choice::{Choice, Probe, choose, remember, remembered, state_file, system_adapter};
 #[cfg(windows)]
 pub use credential_manager::CredentialManagerStore;
 pub use helper::HelperStore;

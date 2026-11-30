@@ -1,5 +1,6 @@
 //! Which secret store droidless uses, and the state file that remembers the choice.
 
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use droidless_core::{Backend, Dirs, Error, Os, Random, Result, Stage, fs};
@@ -21,6 +22,12 @@ pub enum Probe {
     Absent(String),
 }
 
+/// Where the choice is remembered: `<state>/secrets-backend.json`.
+#[must_use]
+pub fn state_file(dirs: &Dirs) -> PathBuf {
+    dirs.state.join(STATE_FILE)
+}
+
 const STATE_FILE: &str = "secrets-backend.json";
 
 /// The store to use. The first rule that matches wins; `probe_system` is asked only about a
@@ -30,6 +37,7 @@ pub fn choose(
     os: Os,
     remembered: Option<Adapter>,
     vault_has_entries: bool,
+    state_file: &Path,
     probe_system: &dyn Fn(Adapter) -> Probe,
 ) -> Result<Choice> {
     if let Some(adapter) = named(backend) {
@@ -42,7 +50,7 @@ pub fn choose(
                     home_system(adapter)
                 ),
             )
-            .with_fix("set secrets.backend in config.yml to auto, vault or helper"));
+            .with_fix("set secrets.backend in config.yml to auto or vault"));
         }
         return Ok(Choice {
             adapter,
@@ -51,6 +59,20 @@ pub fn choose(
         });
     }
     if let Some(adapter) = remembered {
+        if adapter.is_system() && adapter != system_adapter(os) {
+            let path = state_file.display();
+            return Err(Error::new(
+                Stage::Config,
+                format!(
+                    "{path} remembers the {} store, which exists only on {}; the file was copied from another system",
+                    adapter.label(),
+                    home_system(adapter)
+                ),
+            )
+            .with_fix(format!(
+                "delete {path}, or set secrets.backend in config.yml to vault"
+            )));
+        }
         if adapter.is_system()
             && let Probe::Absent(why) = probe_system(adapter)
         {
@@ -120,7 +142,8 @@ const fn home_system(adapter: Adapter) -> &'static str {
     match adapter {
         Adapter::Keychain => "macOS",
         Adapter::CredentialManager => "Windows",
-        _ => "Linux",
+        Adapter::SecretService => "Linux",
+        Adapter::Vault | Adapter::Helper => "every system",
     }
 }
 

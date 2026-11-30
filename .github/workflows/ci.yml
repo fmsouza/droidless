@@ -145,7 +145,10 @@ jobs:
       # runtime into a build that is meant to stand alone.
       # Two steps: a failing `cargo tree` must fail the job, and a `!` pipeline would hide that.
       - run: cargo tree -p droidless-cli -e normal --prefix none --target x86_64-unknown-linux-musl > "$RUNNER_TEMP/tree.txt"
-      - run: ! grep -E '^(libdbus-sys|dbus|zbus|tokio|async-io|async-std|smol) ' "$RUNNER_TEMP/tree.txt"
+      - run: |
+          if grep -E '^(libdbus-sys|dbus|zbus|tokio|async-io|async-std|smol) ' "$RUNNER_TEMP/tree.txt"; then
+            echo "droidless-cli would link d-bus or an async runtime"; exit 1
+          fi
       - run: python3 -I scripts/check-doc-links.py --index docs/README.md README.md AGENTS.md CONTRIBUTING.md SECURITY.md $(find docs -name '*.md' | sort)
 
   ci:

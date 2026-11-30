@@ -1,0 +1,30 @@
+[package]
+name = "droidless-vault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The encrypted file secret store: its format, its cryptography and its adapter."
+
+[lints]
+workspace = true
+
+[dependencies]
+droidless-core.workspace = true
+droidless-secrets.workspace = true
+# zeroize: the cipher's expanded key is wiped when the cipher is dropped.
+aes-gcm = { workspace = true, features = ["zeroize"] }
+scrypt.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+droidless-secrets = { workspace = true, features = ["contract"] }
+droidless-testkit.workspace = true
+tempfile.workspace = true

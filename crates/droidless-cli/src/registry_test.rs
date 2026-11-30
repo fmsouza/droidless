@@ -1,0 +1,69 @@
+use super::*;
+use crate::cli::Cli;
+
+#[test]
+fn every_command_is_in_the_registry_and_nothing_else_when_the_tree_is_walked() {
+    // Arrange
+    let mut pending = vec![(String::new(), <Cli as clap::CommandFactory>::command())];
+    let mut leaves = std::collections::BTreeSet::new();
+    // Act
+    while let Some((prefix, command)) = pending.pop() {
+        let mut children = command
+            .get_subcommands()
+            .filter(|c| c.get_name() != "help")
+            .peekable();
+        if children.peek().is_none() && !prefix.is_empty() {
+            leaves.insert(prefix.clone());
+        }
+        for child in children {
+            let path = if prefix.is_empty() {
+                child.get_name().to_string()
+            } else {
+                format!("{prefix} {}", child.get_name())
+            };
+            pending.push((path, child.clone()));
+        }
+    }
+    // Assert
+    let registered: std::collections::BTreeSet<_> = REGISTRY
+        .iter()
+        .map(|(path, _)| (*path).to_string())
+        .collect();
+    assert_eq!(
+        registered, leaves,
+        "register every command as prompting or not in registry.rs"
+    );
+    assert_eq!(
+        registered.len(),
+        REGISTRY.len(),
+        "a command is registered twice"
+    );
+}
+
+#[test]
+fn path_of_names_the_registered_path_when_given_each_parsed_command() {
+    // Arrange
+    let paths: Vec<&str> = REGISTRY.iter().map(|(path, _)| *path).collect();
+    // Act
+    let parsed: Vec<&str> = paths
+        .iter()
+        .map(|path| {
+            let mut args = vec!["droidless"];
+            args.extend(path.split(' '));
+            // The arguments a command cannot be parsed without.
+            args.extend(match *path {
+                "secrets import" => vec!["NAME", "--file", "f"],
+                "secrets export" => vec!["NAME", "--out", "f"],
+                "secrets rm" => vec!["NAME"],
+                "secrets migrate" => vec!["--to", "vault"],
+                "session" => vec!["--", "true"],
+                "__agent" => vec!["--endpoint", "e", "--maximum", "1"],
+                _ => Vec::new(),
+            });
+            let cli = <Cli as clap::Parser>::try_parse_from(args).unwrap();
+            path_of(&cli.command)
+        })
+        .collect();
+    // Assert
+    assert_eq!(parsed, paths);
+}

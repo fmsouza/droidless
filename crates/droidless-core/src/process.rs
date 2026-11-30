@@ -1,12 +1,42 @@
-//! Running child processes through a seam, with a scrubbed environment.
+//! Running child processes through a seam, with an environment policy and a choice of streams.
 
-use std::collections::BTreeMap;
 use std::fmt;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::time::Duration;
 
-use crate::{Env, Error, Result, Stage};
+use zeroize::Zeroizing;
+
+use crate::env::NO_SECRET_STORE;
+use crate::{Env, Error, Os, Result, Secret, Stage};
+
+/// What of droidless's environment a child gets. See [`child_env`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum EnvPolicy {
+    /// A tool droidless drives: everything but secrets, and no secret store.
+    #[default]
+    Tool,
+    /// As `Tool`, but only the named variables of the parent's; a trailing `*` is a prefix.
+    Only(Vec<String>),
+    /// The user's own script under `session`, and nothing else: the parent's as they are.
+    Trusted,
+    /// Exactly the command's own variables.
+    Empty,
+}
+
+/// Where a child's standard streams go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Streams {
+    /// Stdout and stderr are collected into [`Output`]; stdin is the null device.
+    #[default]
+    Captured,
+    /// The child shares droidless's stdin, stdout and stderr.
+    Inherited,
+    /// All three are the null device.
+    Null,
+}
 
 /// A program to run.
 #[derive(Clone, PartialEq, Eq)]
@@ -15,7 +45,13 @@ pub struct Command {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub cwd: Option<PathBuf>,
-    pub stdin: Option<Vec<u8>>,
+    pub stdin: Option<Zeroizing<Vec<u8>>>,
+    pub env_policy: EnvPolicy,
+    pub streams: Streams,
+    /// Names of variables that hold a secret under a name the user chose; each one, and the
+    /// same name with `_FILE`, is kept from the child.
+    pub scrub: Vec<String>,
+    pub timeout: Option<Duration>,
 }
 
 /// Program, arguments and directory are shown (arguments never carry secrets); the
@@ -32,7 +68,11 @@ impl fmt::Debug for Command {
             Some(bytes) => s.field("stdin", &format_args!("Some(<{} bytes>)", bytes.len())),
             None => s.field("stdin", &format_args!("None")),
         };
-        s.finish()
+        s.field("env_policy", &self.env_policy)
+            .field("streams", &self.streams)
+            .field("scrub", &self.scrub)
+            .field("timeout", &self.timeout)
+            .finish()
     }
 }
 
@@ -44,6 +84,10 @@ impl Command {
             env: Vec::new(),
             cwd: None,
             stdin: None,
+            env_policy: EnvPolicy::default(),
+            streams: Streams::default(),
+            scrub: Vec::new(),
+            timeout: None,
         }
     }
 
@@ -58,14 +102,50 @@ impl Command {
         self.env.push((name.into(), value.into()));
         self
     }
+
+    #[must_use]
+    pub fn env_policy(mut self, policy: EnvPolicy) -> Self {
+        self.env_policy = policy;
+        self
+    }
+
+    #[must_use]
+    pub fn streams(mut self, streams: Streams) -> Self {
+        self.streams = streams;
+        self
+    }
+
+    /// Adds names of variables that hold a secret; see [`Command::scrub`](Self#structfield.scrub).
+    #[must_use]
+    pub fn scrub<I, S>(mut self, names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.scrub.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    #[must_use]
+    pub fn timeout(mut self, limit: Duration) -> Self {
+        self.timeout = Some(limit);
+        self
+    }
+
+    /// Feeds the secret to the child on its stdin. The copy is wiped when the command is dropped.
+    #[must_use]
+    pub fn stdin_secret(mut self, secret: &Secret) -> Self {
+        self.stdin = Some(Zeroizing::new(secret.expose().to_vec()));
+        self
+    }
 }
 
 /// What a finished process produced. `status` is -1 when it ended without an exit code.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Output {
     pub status: i32,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
+    pub stdout: Zeroizing<Vec<u8>>,
+    pub stderr: Zeroizing<Vec<u8>>,
 }
 
 /// The status is shown; the streams by their length only, since a tool may print a secret.
@@ -79,81 +159,398 @@ impl fmt::Debug for Output {
     }
 }
 
-pub trait ProcessRunner: Send + Sync {
+/// A child that was started and not waited for.
+pub trait Child: Send + std::fmt::Debug {
+    fn id(&self) -> u32;
+    /// Waits for the child to end; its status is -1 when it ended without an exit code.
+    fn wait(&mut self) -> Result<i32>;
+    fn kill(&mut self) -> Result<()>;
+}
+
+pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
+    /// Runs the command to its end. Its streams are `Captured` or `Inherited`.
     fn run(&self, command: &Command) -> Result<Output>;
+    /// Starts the command and returns at once. Its streams are `Inherited` or `Null`.
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>>;
+}
+
+/// What a platform adds around a real child: `pre_spawn` adjusts it before it starts (for `Tool`
+/// and `Only` children, and for every child whose streams are `Null`, which is how a detached
+/// child is spawned), and `kill_tree` stops it and what it started when it overruns its timeout.
+#[derive(Debug, Clone, Copy)]
+pub struct ProcessHooks {
+    pub pre_spawn: fn(&mut std::process::Command),
+    pub kill_tree: fn(u32),
+}
+
+impl ProcessHooks {
+    /// Nothing before the start; at a timeout only the child itself is killed.
+    const NONE: Self = Self {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+    };
 }
 
 /// The error for a program that could not be started.
+#[doc(hidden)]
 #[must_use]
 pub fn start_error(program: &str, reason: &str) -> Error {
     Error::new(Stage::Run, format!("could not run {program}: {reason}"))
         .with_fix(format!("check that {program} is installed and on PATH"))
 }
 
-/// The environment a child gets: the parent's, minus droidless and Google credentials, then
-/// the command's own variables, which win. A child never opens the secret store.
+/// Refuses a command `run` cannot take: one with its streams on the null device. Every
+/// [`ProcessRunner`] calls it, so a scripted runner refuses what the real one refuses.
+#[doc(hidden)]
+pub fn check_run_streams(command: &Command) -> Result<()> {
+    if command.streams == Streams::Null {
+        return Err(Error::new(
+            Stage::Run,
+            format!(
+                "{} cannot be run with its streams on the null device",
+                command.program
+            ),
+        )
+        .with_fix("spawn it instead, or capture or inherit its streams"));
+    }
+    Ok(())
+}
+
+/// Refuses a command `spawn` cannot take: one with its streams captured. Every
+/// [`ProcessRunner`] calls it, so a scripted runner refuses what the real one refuses.
+#[doc(hidden)]
+pub fn check_spawn_streams(command: &Command) -> Result<()> {
+    if command.streams == Streams::Captured {
+        return Err(Error::new(
+            Stage::Run,
+            format!(
+                "{} cannot be spawned with its streams captured",
+                command.program
+            ),
+        )
+        .with_fix("run it instead, or inherit its streams or send them to the null device"));
+    }
+    Ok(())
+}
+
+/// Variables that hold a secret whatever command runs.
+const SECRET_NAMES: [&str; 5] = [
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_OAUTH_ACCESS_TOKEN",
+    "CLOUDSDK_AUTH_ACCESS_TOKEN",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "ACTIONS_ID_TOKEN_REQUEST_URL",
+];
+const SECRET_PREFIX: &str = "DROIDLESS_";
+
+/// Names compared as `os` compares them: without ASCII case on Windows.
+fn same_name(os: Os, a: &str, b: &str) -> bool {
+    if os == Os::Windows {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+fn has_prefix(os: Os, name: &str, prefix: &str) -> bool {
+    name.get(..prefix.len())
+        .is_some_and(|head| same_name(os, head, prefix))
+}
+
+/// `name` without `suffix`, when it ends in it.
+fn strip_suffix<'a>(os: Os, name: &'a str, suffix: &str) -> Option<&'a str> {
+    let cut = name.len().checked_sub(suffix.len())?;
+    let tail = name.get(cut..)?;
+    same_name(os, tail, suffix)
+        .then(|| name.get(..cut))
+        .flatten()
+}
+
+fn is_secret(os: Os, name: &str, scrub: &[String]) -> bool {
+    has_prefix(os, name, SECRET_PREFIX)
+        || SECRET_NAMES
+            .iter()
+            .any(|secret| same_name(os, name, secret))
+        || scrub.iter().any(|secret| {
+            same_name(os, name, secret)
+                || strip_suffix(os, name, "_FILE").is_some_and(|base| same_name(os, base, secret))
+        })
+}
+
+/// Whether `name` is one of `wanted`, where a trailing `*` makes a prefix.
+fn is_wanted(os: Os, name: &str, wanted: &[String]) -> bool {
+    wanted
+        .iter()
+        .any(|pattern| match pattern.strip_suffix('*') {
+            Some(prefix) => has_prefix(os, name, prefix),
+            None => same_name(os, name, pattern),
+        })
+}
+
+/// The environment a child gets, by the command's [`EnvPolicy`], with names compared as the
+/// parent's system compares them.
+///
+/// `Tool`: the parent's variables minus secrets (the `DROIDLESS_` prefix, Google and CI
+/// credentials, and each name in [`Command::scrub`](Command#structfield.scrub) with its `_FILE`
+/// twin), then the command's own, which win, then `DROIDLESS_NO_SECRET_STORE=1`, so a child
+/// never opens the secret store. `Only`: as `Tool`, of the parent's only those named.
+/// `Trusted`: the parent's as they are, then the command's. `Empty`: exactly the command's.
+/// On Windows a command variable replaces a parent variable whose name differs only in case.
 #[must_use]
 pub fn child_env(parent: &Env, command: &Command) -> Vec<(String, String)> {
-    let mut vars: BTreeMap<String, String> = parent
-        .pairs()
-        .filter(|(name, _)| {
-            !name.starts_with("DROIDLESS_") && *name != "GOOGLE_APPLICATION_CREDENTIALS"
-        })
+    let os = parent.os();
+    let inherited: Vec<(&str, &str)> = match &command.env_policy {
+        EnvPolicy::Tool => parent
+            .pairs()
+            .filter(|(name, _)| !is_secret(os, name, &command.scrub))
+            .collect(),
+        EnvPolicy::Only(wanted) => parent
+            .pairs()
+            .filter(|(name, _)| is_wanted(os, name, wanted) && !is_secret(os, name, &command.scrub))
+            .collect(),
+        EnvPolicy::Trusted => parent.pairs().collect(),
+        EnvPolicy::Empty => Vec::new(),
+    };
+    let marker = match command.env_policy {
+        EnvPolicy::Tool | EnvPolicy::Only(_) => Some((NO_SECRET_STORE, "1")),
+        EnvPolicy::Trusted | EnvPolicy::Empty => None,
+    };
+    let own = command.env.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+    let vars = Env::for_os(os, inherited.into_iter().chain(own).chain(marker));
+    vars.pairs()
         .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-    vars.extend(command.env.iter().cloned());
-    vars.insert("DROIDLESS_NO_SECRET_STORE".to_string(), "1".to_string());
-    vars.into_iter().collect()
+        .collect()
 }
 
 /// Runs real processes. Its `Debug` goes through `Env`'s, which shows names only.
 #[derive(Debug, Clone)]
 pub struct SystemProcessRunner {
     parent: Env,
+    hooks: ProcessHooks,
 }
 
 impl SystemProcessRunner {
     #[must_use]
     pub fn new(parent: Env) -> Self {
-        Self { parent }
+        Self {
+            parent,
+            hooks: ProcessHooks::NONE,
+        }
     }
-}
 
-impl ProcessRunner for SystemProcessRunner {
-    fn run(&self, command: &Command) -> Result<Output> {
-        let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
+    #[must_use]
+    pub fn with_hooks(self, hooks: ProcessHooks) -> Self {
+        Self { hooks, ..self }
+    }
+
+    /// The real command, with its environment, directory, stdin and hooks; stdout and stderr are
+    /// left to the caller.
+    fn prepare(&self, command: &Command) -> std::process::Command {
         let mut process = std::process::Command::new(&command.program);
         process
             .args(&command.args)
             .env_clear()
-            .envs(child_env(&self.parent, command))
-            .stdin(if command.stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .envs(child_env(&self.parent, command));
         if let Some(cwd) = &command.cwd {
             process.current_dir(cwd);
         }
-        let mut child = process.spawn().map_err(fail)?;
-        // Feed stdin from its own thread so a large input cannot deadlock against full output pipes.
-        let writer = match (child.stdin.take(), command.stdin.clone()) {
-            (Some(mut pipe), Some(bytes)) => Some(std::thread::spawn(move || {
-                // A child that exits without reading its input closes the pipe; that is not our error.
-                let _ = pipe.write_all(&bytes);
-            })),
-            _ => None,
+        process.stdin(match (&command.stdin, command.streams) {
+            (Some(_), _) => Stdio::piped(),
+            (None, Streams::Inherited) => Stdio::inherit(),
+            (None, Streams::Captured | Streams::Null) => Stdio::null(),
+        });
+        // A detached child (`Null` streams, as on Windows below) gets the hook whatever its
+        // environment: it is what puts the child in a session of its own.
+        if matches!(command.env_policy, EnvPolicy::Tool | EnvPolicy::Only(_))
+            || command.streams == Streams::Null
+        {
+            (self.hooks.pre_spawn)(&mut process);
+        }
+        process
+    }
+}
+
+/// Feeds stdin from its own thread, so a large input cannot deadlock against full output pipes.
+/// The thread is never joined: a child that does not read its input must not hold droidless.
+fn feed_stdin(child: &mut std::process::Child, command: &Command) {
+    if let (Some(mut pipe), Some(bytes)) = (child.stdin.take(), command.stdin.clone()) {
+        std::thread::spawn(move || {
+            // A child that exits without reading its input closes the pipe; that is not our error.
+            let _ = pipe.write_all(&bytes);
+        });
+    }
+}
+
+/// What the threads around a running child report.
+enum Event {
+    Stdout(Zeroizing<Vec<u8>>),
+    Stderr(Zeroizing<Vec<u8>>),
+    Expired,
+}
+
+/// Reads a pipe to its end on a thread, then reports it. A read error ends the stream early.
+fn read_on_thread<R: Read + Send + 'static>(
+    mut pipe: R,
+    events: Sender<Event>,
+    wrap: fn(Zeroizing<Vec<u8>>) -> Event,
+) {
+    std::thread::spawn(move || {
+        let mut bytes = Zeroizing::new(Vec::new());
+        let _ = pipe.read_to_end(&mut bytes);
+        let _ = events.send(wrap(bytes));
+    });
+}
+
+/// How often a child with a deadline is checked for its end.
+const POLL: Duration = Duration::from_millis(10);
+
+impl ProcessRunner for SystemProcessRunner {
+    fn run(&self, command: &Command) -> Result<Output> {
+        check_run_streams(command)?;
+        let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
+        let mut process = self.prepare(command);
+        let captured = command.streams == Streams::Captured;
+        let (out, err) = if captured {
+            (Stdio::piped(), Stdio::piped())
+        } else {
+            (Stdio::inherit(), Stdio::inherit())
         };
-        let output = child.wait_with_output().map_err(fail)?;
-        if let Some(writer) = writer {
-            let _ = writer.join();
+        let mut child = process.stdout(out).stderr(err).spawn().map_err(fail)?;
+        feed_stdin(&mut child, command);
+
+        let (events, received) = mpsc::channel();
+        if let Some(pipe) = child.stdout.take() {
+            read_on_thread(pipe, events.clone(), Event::Stdout);
+        }
+        if let Some(pipe) = child.stderr.take() {
+            read_on_thread(pipe, events.clone(), Event::Stderr);
+        }
+        // Dropping the cancel side when `run` returns stops the deadline thread early.
+        let (_cancel, cancelled) = mpsc::channel::<()>();
+        if let Some(limit) = command.timeout {
+            let events = events.clone();
+            std::thread::spawn(move || {
+                if cancelled.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+                    let _ = events.send(Event::Expired);
+                }
+            });
+        }
+        drop(events);
+
+        let mut pending = usize::from(captured) * 2;
+        let mut stdout = Zeroizing::new(Vec::new());
+        let mut stderr = Zeroizing::new(Vec::new());
+        let mut status = None;
+        loop {
+            if status.is_none() {
+                status = child.try_wait().map_err(fail)?;
+            }
+            if status.is_some() && pending == 0 {
+                break;
+            }
+            // Without a deadline nothing needs a poll: the end of the readers is enough.
+            let event = if status.is_some() || command.timeout.is_none() {
+                received.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                received.recv_timeout(POLL)
+            };
+            match event {
+                Ok(Event::Stdout(bytes)) => {
+                    stdout = bytes;
+                    pending -= 1;
+                }
+                Ok(Event::Stderr(bytes)) => {
+                    stderr = bytes;
+                    pending -= 1;
+                }
+                Ok(Event::Expired) => {
+                    (self.hooks.kill_tree)(child.id());
+                    let _ = child.kill();
+                    // Reaped on its own thread; the reader threads are abandoned with any
+                    // grandchild that still holds a pipe.
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                    let limit = command.timeout.unwrap_or_default().as_secs_f64();
+                    return Err(Error::new(
+                        Stage::Run,
+                        format!("{} did not finish within {limit} s", command.program),
+                    )
+                    .with_fix(format!("check what {} is waiting for", command.program)));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                // No reader and no deadline is left, so nothing can interrupt a plain wait.
+                Err(RecvTimeoutError::Disconnected) => {
+                    if status.is_none() {
+                        status = Some(child.wait().map_err(fail)?);
+                    }
+                    break;
+                }
+            }
         }
         Ok(Output {
-            status: output.status.code().unwrap_or(-1),
-            stdout: output.stdout,
-            stderr: output.stderr,
+            status: status.and_then(|s| s.code()).unwrap_or(-1),
+            stdout,
+            stderr,
+        })
+    }
+
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        check_spawn_streams(command)?;
+        let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
+        let mut process = self.prepare(command);
+        let streams = || {
+            if command.streams == Streams::Null {
+                Stdio::null()
+            } else {
+                Stdio::inherit()
+            }
+        };
+        process.stdout(streams()).stderr(streams());
+        // On Windows a detached child still inherits every inheritable handle of this process
+        // (std passes `bInheritHandles = TRUE`). The core makes no Win32 call, so the caller of a
+        // `Null` spawn makes this process's standard handles not inheritable first: the agent's
+        // launch does, through `droidless_sys::windows::stop_inheriting_standard_handles`.
+        #[cfg(windows)]
+        if command.streams == Streams::Null {
+            use std::os::windows::process::CommandExt;
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            process.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        }
+        let mut child = process.spawn().map_err(fail)?;
+        feed_stdin(&mut child, command);
+        Ok(Box::new(SystemChild {
+            program: command.program.clone(),
+            child,
+        }))
+    }
+}
+
+/// A real child that was spawned.
+#[derive(Debug)]
+struct SystemChild {
+    program: String,
+    child: std::process::Child,
+}
+
+impl Child for SystemChild {
+    fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    fn wait(&mut self) -> Result<i32> {
+        let status = self
+            .child
+            .wait()
+            .map_err(|e| start_error(&self.program, &e.to_string()))?;
+        Ok(status.code().unwrap_or(-1))
+    }
+
+    fn kill(&mut self) -> Result<()> {
+        self.child.kill().map_err(|e| {
+            Error::new(Stage::Run, format!("could not stop {}: {e}", self.program))
+                .with_fix("stop it from the system's process list")
         })
     }
 }

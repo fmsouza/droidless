@@ -1,4 +1,4 @@
-//! The command line: the shared options every command accepts.
+//! The command line: the shared options every command accepts, and the commands.
 
 use std::path::PathBuf;
 
@@ -11,6 +11,159 @@ use std::path::PathBuf;
 pub(crate) struct Cli {
     #[command(flatten)]
     pub(crate) global: GlobalArgs,
+    #[command(subcommand)]
+    pub(crate) command: Commands,
+}
+
+/// Every command. A new one is registered in `registry.rs` as prompting or not.
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum Commands {
+    /// The secret store, whichever adapter holds it
+    // Named `Store`: a variant named after secrets would have to wrap a `Secret`.
+    #[command(name = "secrets")]
+    Store(StoreArgs),
+    /// Unlock the vault once, for a terminal or a script
+    Unlock(UnlockArgs),
+    /// Lock the vault and stop the agent that holds it
+    Lock,
+    /// Run a script with the vault unlocked
+    Session(SessionArgs),
+    /// The agent that holds the unlocked vault
+    #[command(name = "__agent", hide = true)]
+    Agent(AgentArgs),
+}
+
+/// `droidless secrets …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct StoreArgs {
+    #[command(subcommand)]
+    pub(crate) command: SecretsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum SecretsCommand {
+    /// Which adapter holds the secrets, and why
+    Status,
+    /// The names of the stored secrets
+    List,
+    /// Create the vault
+    Init(DryRun),
+    /// Change the vault's passphrase
+    Passwd(DryRun),
+    /// Store a secret from a file
+    Import(ImportArgs),
+    /// Write a stored secret to a file
+    Export(ExportArgs),
+    /// Remove a stored secret
+    Rm(RmArgs),
+    /// Move every secret to another adapter
+    Migrate(MigrateArgs),
+}
+
+/// `--dry-run`, for a command that changes something.
+#[derive(Debug, clap::Args)]
+pub(crate) struct DryRun {
+    /// Show what would change and change nothing
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+}
+
+/// `droidless unlock`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UnlockArgs {
+    /// How long the unlock lasts, such as 90s, 30m, 8h or 2d; by default the config's
+    #[arg(long = "for", value_name = "DURATION")]
+    pub(crate) duration: Option<String>,
+    /// How long it may go unused before it ends; by default the config's
+    #[arg(long, value_name = "DURATION")]
+    pub(crate) idle: Option<String>,
+}
+
+/// `droidless session`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SessionArgs {
+    /// The command to run, after `--`
+    #[arg(last = true, required = true, value_name = "COMMAND")]
+    pub(crate) command: Vec<String>,
+}
+
+/// `droidless __agent`: everything the agent needs comes as arguments, since it starts with an
+/// empty environment.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AgentArgs {
+    /// Where the agent listens
+    #[arg(long)]
+    pub(crate) endpoint: PathBuf,
+    /// The longest an unlock may last, in seconds
+    #[arg(long)]
+    pub(crate) maximum: u64,
+    /// Do not end an unlock when the machine sleeps
+    #[arg(long)]
+    pub(crate) no_sleep_lock: bool,
+    /// Do not end an unlock when the screen locks
+    #[arg(long)]
+    pub(crate) no_screen_lock: bool,
+    /// The agent of one session: it ends when its first connection closes
+    #[arg(long)]
+    pub(crate) lease: bool,
+}
+
+/// `droidless secrets import`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ImportArgs {
+    /// The entry's name: NAME, or NAME@ and a developer id
+    pub(crate) name: String,
+    /// The file that holds the secret
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: PathBuf,
+    /// What the secret is; by default the name tells
+    #[arg(long, value_name = "KIND")]
+    pub(crate) kind: Option<String>,
+    /// The day the secret ends
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) expires: Option<String>,
+    /// A note kept beside the secret; repeat it for more
+    #[arg(long = "field", value_name = "KEY=VALUE")]
+    pub(crate) fields: Vec<String>,
+    /// Delete the file once the secret is stored
+    #[arg(long)]
+    pub(crate) delete_file: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless secrets export`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ExportArgs {
+    /// The entry's name
+    pub(crate) name: String,
+    /// The new file to write the secret to, in clear
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: PathBuf,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless secrets rm`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RmArgs {
+    /// The entry's name
+    pub(crate) name: String,
+    /// The adapter to remove it from, when it is not the store in use
+    #[arg(long, value_name = "ADAPTER")]
+    pub(crate) store: Option<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless secrets migrate`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct MigrateArgs {
+    /// The adapter to move the secrets to
+    #[arg(long, value_name = "ADAPTER")]
+    pub(crate) to: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// Options shared by every command.

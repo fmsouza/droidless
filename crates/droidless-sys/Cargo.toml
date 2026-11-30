@@ -1,0 +1,46 @@
+[package]
+name = "droidless-sys"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The operating-system calls droidless makes that need unsafe."
+
+# The one crate that may use `unsafe`. `forbid` in the workspace table cannot be lifted, so this
+# copies the workspace's lints with three changes: `unsafe_code`, `unsafe_op_in_unsafe_fn` and
+# `clippy::undocumented_unsafe_blocks`. lanekeep/selftest.sh checks the copy stays equal otherwise.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+mem_forget = "deny"
+exit = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

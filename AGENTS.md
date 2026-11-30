@@ -20,6 +20,13 @@ Spec: `docs/superpowers/specs/2026-11-30-droidless-design.md`. Architecture: `do
 | A test of the built binary | `crates/droidless-cli/tests/cli.rs` |
 | A fake clock, sleeper or process runner | `crates/droidless-testkit/src/{clock,sleeper,process}.rs` |
 | A unit test | the sibling `<name>_test.rs` of the file it tests |
+| An OS call that needs `unsafe` | `crates/droidless-sys/src/{unix,linux,macos,windows}.rs` |
+| A store adapter | `crates/droidless-secrets/src/<name>.rs`; its test must run `contract::run`, checked by that test and review |
+| The encrypted vault | `crates/droidless-vault/src/` |
+| The unlock agent and its client | `crates/droidless-agent/src/` |
+| A command | `crates/droidless-cli/src/commands/<name>.rs`, its arguments in `cli.rs`, and a line in `registry.rs` |
+| A key of the user config | `crates/droidless-core/src/config.rs`, and its row in `docs/config.md` |
+| A file access | `crates/droidless-core/src/fs.rs` (`droidless_core::fs`) |
 
 Other crates are planned in `docs/architecture.md`; add one only when a plan says so.
 
@@ -35,17 +42,23 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
 5. **No panics, no printing outside `Ui`.** No `unwrap`, `expect`, `panic!`, `todo!`, `dbg!`,
    `println!` or `eprintln!` outside tests, and the standard streams open only in `main`.
    (clippy; lanekeep `no-restricted-calls`.)
-6. **Secrets are `droidless_core::Secret` and never come from argv.** A field named like a key,
-   token or password must be a `Secret`; no option is named like one.
-   (lanekeep `secret-fields`; the test in `cli_test.rs`.)
+6. **Secrets are `droidless_core::Secret` and never come from argv.** A field named like a secret,
+   password, passphrase, token, cookie, data key, API key, private key, keystore or credential must
+   be a `Secret`; no option is named like one. (lanekeep `secret-fields`; the test in `cli_test.rs`.)
 7. **Time, sleep, processes and the environment go through their seams.** `Clock`, `Sleeper`,
-   `ProcessRunner`, `env.rs`. Do not import around a restricted call or hide it in a macro.
-   (lanekeep `no-restricted-calls`, `droidless/restricted-imports`, `droidless/restricted-macro-calls`.)
+   `ProcessRunner`, `env.rs`. Measure a span by subtracting two `Clock::monotonic` readings, never
+   with `.elapsed()`. Do not import around a restricted call or hide it in a macro.
+   (lanekeep `no-restricted-calls`, `droidless/restricted-imports`, `droidless/restricted-macro-calls`,
+   `droidless/restricted-methods`.)
 8. **Every error is `[stage] cause — fix`**, with an exit code from the table in the spec.
    (`error_test.rs`.)
 9. **Pinned actions.** Every `uses:` is a 40-character SHA with the tag in a comment.
    (lanekeep `actions-pinned`.)
 10. **Conventional commits.** The pull request title is the history. (`committed`.)
+11. **Every command is registered as prompting or not** in `registry.rs`. (`registry_test.rs`.)
+12. **Files go through `droidless_core::fs`**, which refuses symlinks and writes atomically.
+    (lanekeep `no-restricted-calls` and `droidless/restricted-imports` on `std::fs`; `Path::exists`,
+    `metadata` and `read_dir` are not caught, so review.)
 
 ## Commands
 

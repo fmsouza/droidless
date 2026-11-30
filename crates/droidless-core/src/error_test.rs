@@ -53,3 +53,13 @@ fn display_has_no_dash_when_no_fix_is_given() {
     // Assert
     assert_eq!(text, "[sign] jarsigner was not found");
 }
+
+#[test]
+fn cause_is_the_text_alone_when_the_error_has_a_stage_and_a_fix() {
+    // Arrange
+    let error = Error::new(Stage::Config, "the store refuses").with_fix("unlock it");
+    // Act
+    let cause = error.cause();
+    // Assert
+    assert_eq!(cause, "the store refuses");
+}

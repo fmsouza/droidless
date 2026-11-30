@@ -1,0 +1,46 @@
+[package]
+name = "droidless-secrets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Where droidless keeps its secrets: the store trait, its adapters and their contract suite."
+
+[lints]
+workspace = true
+
+[features]
+# The shared contract suite and the in-memory store, for adapters' tests and the testkit.
+contract = []
+
+[dependencies]
+droidless-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The credential helper's wire format, and the Credential Manager's chunks.
+base64.workspace = true
+# Wipes the buffers a helper's request is built in.
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+droidless-sys.workspace = true
+sha2.workspace = true
+
+# The D-Bus client for the Secret Service: the user ID it authenticates with.
+[target.'cfg(target_os = "linux")'.dependencies]
+droidless-sys.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+security-framework.workspace = true
+
+[dev-dependencies]
+# The chunking scheme is tested on every system, with a fake Credential Manager.
+sha2.workspace = true
+tempfile.workspace = true
+# The D-Bus client is tested on every unix system.
+droidless-sys.workspace = true

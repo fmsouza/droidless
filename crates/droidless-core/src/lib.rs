@@ -1,17 +1,33 @@
 //! The droidless library: the logic behind every command.
 
+mod config;
+mod dirs;
 mod env;
 mod error;
+pub mod fs;
 mod interaction;
+mod os;
 mod output;
+mod passphrase;
 mod process;
+mod random;
 mod secret;
+mod text;
 mod time;
 
+pub use config::{Backend, StoreConfig, UnlockConfig, UserConfig};
+pub use dirs::Dirs;
 pub use env::Env;
 pub use error::{Error, Result, Stage};
 pub use interaction::Interaction;
-pub use output::{OutputMode, Ui, render_json};
-pub use process::{Command, Output, ProcessRunner, SystemProcessRunner, child_env, start_error};
+pub use os::Os;
+pub use output::{Captured, Messages, OutputMode, Ui, render_json};
+pub use passphrase::{PassphraseSource, TtyPassphrase};
+pub use process::{
+    Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Streams, SystemProcessRunner,
+    check_run_streams, check_spawn_streams, child_env, start_error,
+};
+pub use random::{OsRandom, Random};
 pub use secret::Secret;
+pub use text::{parse_date, parse_duration, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};

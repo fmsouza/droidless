@@ -14,6 +14,34 @@ const APPROVED = new Set([
   'zeroize',
   // Runs the built binary in integration tests.
   'assert_cmd',
+  // Fills a buffer from the operating system's random source (nonces, salts).
+  'getrandom',
+  // Reads the YAML files that hold the listing and the config, with unknown fields refused.
+  'serde-saphyr',
+  // Temporary files and directories, for atomic writes and for tests.
+  'tempfile',
+  // Reads a passphrase from the terminal without echo.
+  'rpassword',
+  // Raw system calls: peer credentials, pidfd, rlimits, mlock, setsid.
+  'libc',
+  // Authenticated encryption of the file secret store.
+  'aes-gcm',
+  // Derives the file secret store's key from its passphrase.
+  'scrypt',
+  // Encodes ciphertext and salts, and small values kept inline in the Credential Manager, as text.
+  'base64',
+  // Hashes the Credential Manager's chunked values, so a value torn between two writes is never returned.
+  'sha2',
+  // The macOS Keychain, for the keychain secret store.
+  'security-framework',
+  // Hands the keychain the secret as CFData, so a put is one atomic update.
+  'core-foundation',
+  // The Linux kernel keyring, for the session secret cache.
+  'linux-keyutils',
+  // The Windows Credential Manager, named pipes and tokens.
+  'windows-sys',
+  // Fake clock, sleeper and process runner for tests.
+  'droidless-testkit',
 ]);
 
 /** Tables that declare dependencies: [dependencies], [dev-dependencies], [build-dependencies],

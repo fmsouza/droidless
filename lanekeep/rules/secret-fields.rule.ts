@@ -1,9 +1,35 @@
 // lanekeep/rules/secret-fields.rule.ts
 import { defineRule } from 'lanekeep';
 
-const SECRET_NAME_RE = /(?:^|_)(?:secret|password|passphrase|token|master_key|secret_key|private_key)(?:$|_)/;
+/** A name holds a secret when it ENDS, after the start or an underscore, in one of these words
+ * (plural allowed): `refresh_token` and `cookies` do, `token_uri`, `private_key_id` and
+ * `keystore_path` only mention one. `secret_key` is listed as well, as it ends in `key`. */
+const SECRET_NAME_RE =
+  /(?:^|_)(?:secret|secret_key|password|passphrase|token|cookie|data_key|api_key|private_key|keystore|credential)s?$/;
 /** Field names that look secret but are not (Google API paging tokens are public). */
 const PUBLIC_NAMES = new Set(['page_token', 'next_page_token']);
+/** The one file that defines `Secret` and so names a tuple struct after it. */
+const SECRET_FILE = 'crates/droidless-core/src/secret.rs';
+
+const SECRET_TYPE_RE = /^(?:crate::|droidless_core::)?(?:secret::)?Secret$/;
+const WRAPPER_RE = /^(?:std::(?:sync|boxed)::)?(?:Option|Vec|Mutex|RwLock|OnceLock|Arc|Box)<(.*)>$/;
+
+/** Whitespace as one space, and none around punctuation: `& 'a  Secret` is `&'a Secret`. */
+export const tidyType = (ty: string): string => ty.replace(/\s+/g, ' ').replace(/\s*([<>:,&])\s*/g, '$1').trim();
+
+/** `Secret`, or `Option`, `Vec`, `Mutex`, `RwLock`, `OnceLock`, `Arc` or `Box` around one, behind
+ * any number of references. The type is already tidied. */
+export function isSecretType(ty: string): boolean {
+  const bare = ty.replace(/^(?:&(?:'\w+ )?(?:mut )?)+/, '');
+  if (SECRET_TYPE_RE.test(bare)) return true;
+  const inner = WRAPPER_RE.exec(bare);
+  return inner !== null && isSecretType(inner[1]);
+}
+
+/** `RefreshToken` is `refresh_token`. */
+const snakeCase = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+
+const holdsSecret = (name: string): boolean => !PUBLIC_NAMES.has(name) && SECRET_NAME_RE.test(name);
 
 export default defineRule({
   id: 'droidless/secret-fields',
@@ -12,20 +38,37 @@ export default defineRule({
   card: {
     message: 'A field that holds a secret has type `droidless_core::Secret`, so it is redacted and zeroized',
     remediation:
-      'Change the field type to `droidless_core::Secret` (or `Option<Secret>`). `Secret` prints as `<redacted>` in `Debug` and `Display`, cannot be serialised, and wipes its bytes on drop; a `String` or `Vec<u8>` does none of that and leaks through `Debug`, logs, `--json` output and error messages.',
+      'Change the field type to `droidless_core::Secret` (or `Option<Secret>`, `Vec<Secret>`, or a `Mutex`, `RwLock`, `OnceLock`, `Arc` or `Box` around one). `Secret` prints as `<redacted>` in `Debug` and `Display`, cannot be serialised, and wipes its bytes on drop; a `String` or `Vec<u8>` does none of that and leaks through `Debug`, logs, `--json` output and error messages. A name holds a secret when it ends in secret, password, passphrase, token, cookie, data_key, api_key, private_key, keystore or credential (plural allowed); a tuple struct or tuple variant named like that must wrap one too.',
     examples: {
       bad: 'struct Keystore { store_password: String }',
       good: 'struct Keystore { store_password: Secret }',
     },
   },
   gates: { pathMatches: ['**/*.rs'] },
-  query: `(field_declaration name: (field_identifier) @name type: (_) @ty) @field`,
+  query: `[
+    (field_declaration name: (field_identifier) @name type: (_) @ty) @field
+    (struct_item name: (type_identifier) @tname body: (ordered_field_declaration_list) @tuple) @item
+    (enum_variant name: (identifier) @tname body: (ordered_field_declaration_list) @tuple) @item
+  ]`,
   check(ctx, m) {
-    if (m.name === undefined || m.ty === undefined || m.field === undefined) return;
-    const name = ctx.text(m.name) ?? '';
-    if (PUBLIC_NAMES.has(name) || !SECRET_NAME_RE.test(name)) return;
-    const ty = (ctx.text(m.ty) ?? '').replace(/\s+/g, '');
-    if (/^(?:Option<)?(?:&(?:'\w+)?)?(?:crate::|droidless_core::)?(?:secret::)?Secret>?$/.test(ty)) return;
-    ctx.report(m.field, { message: `field \`${name}: ${ty}\` holds a secret but is not \`droidless_core::Secret\`` });
+    if (m.name !== undefined && m.ty !== undefined && m.field !== undefined) {
+      const name = ctx.text(m.name) ?? '';
+      if (!holdsSecret(name)) return;
+      const ty = tidyType(ctx.text(m.ty) ?? '');
+      if (isSecretType(ty)) return;
+      ctx.report(m.field, { message: `field \`${name}: ${ty}\` holds a secret but is not \`droidless_core::Secret\`` });
+      return;
+    }
+    if (m.tname === undefined || m.tuple === undefined || m.item === undefined) return;
+    if (ctx.filePath.endsWith(SECRET_FILE)) return;
+    const name = ctx.text(m.tname) ?? '';
+    if (!holdsSecret(snakeCase(name))) return;
+    const types = ctx
+      .namedChildren(m.tuple)
+      .filter((c) => !['visibility_modifier', 'attribute_item', 'line_comment', 'block_comment'].includes(ctx.kind(c)))
+      .map((c) => tidyType(ctx.text(c) ?? ''));
+    const bad = types.filter((t) => !isSecretType(t));
+    if (bad.length === 0) return;
+    ctx.report(m.item, { message: `\`${name}(${bad.join(', ')})\` holds a secret but does not wrap \`droidless_core::Secret\`` });
   },
 });

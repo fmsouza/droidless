@@ -27,6 +27,43 @@ serde_json = "1"
 zeroize = "1"
 # Runs the built binary in integration tests.
 assert_cmd = "2"
+# Fills a buffer from the operating system's random source (nonces, salts).
+getrandom = "0.4"
+# Reads the YAML files that hold the listing and the config, with unknown fields refused.
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
+# Temporary files and directories, for atomic writes and for tests.
+tempfile = "3"
+# Reads a passphrase from the terminal without echo.
+rpassword = "7"
+# Raw system calls: peer credentials, pidfd, rlimits, mlock, setsid.
+libc = "0.2"
+# Authenticated encryption of the file secret store.
+aes-gcm = "0.11"
+# Derives the file secret store's key from its passphrase.
+scrypt = { version = "0.12", default-features = false }
+# Encodes ciphertext and salts, and small values kept inline in the Credential Manager, as text.
+base64 = "0.23"
+# Hashes the Credential Manager's chunked values, so a value torn between two writes is never returned.
+sha2 = { version = "0.11", default-features = false }
+# The macOS Keychain, for the keychain secret store.
+security-framework = "3.7"
+# Hands the keychain the secret as `CFData`, so a put changes value and metadata in one call;
+# security-framework does not re-export it, and it is already in the build as its dependency.
+core-foundation = "0.10"
+# The Linux kernel keyring, for the session secret cache.
+linux-keyutils = "0.2"
+# The Windows Credential Manager, named pipes, tokens and the standard handles.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
+# The operating-system calls that need unsafe (the Credential Manager among them).
+droidless-sys = { version = "0.0.0", path = "crates/droidless-sys" }
+# The secret store trait, its adapters and the contract suite they pass.
+droidless-secrets = { version = "0.0.0", path = "crates/droidless-secrets" }
+# The encrypted file secret store: its format, its cryptography and its adapter.
+droidless-vault = { version = "0.0.0", path = "crates/droidless-vault" }
+# The unlock agent and the places an unlock is held in.
+droidless-agent = { version = "0.0.0", path = "crates/droidless-agent" }
+# Fake clock, sleeper and process runner for tests.
+droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -46,6 +83,15 @@ print_stdout = "deny"
 print_stderr = "deny"
 mem_forget = "deny"
 exit = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+
+# Far too slow unoptimised for the tests that use them.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.aes-gcm]
+opt-level = 3
 
 [profile.release]
 # Overflow is a bug; a loud abort beats a silent wrap.

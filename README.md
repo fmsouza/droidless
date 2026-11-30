@@ -7,6 +7,9 @@ manages testing tracks, releases to production, and does all of that in scripts 
 droidless is not released yet. To work on it, read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [documentation](docs/README.md).
 
+droidless keeps your secrets in your system's secret store or in an encrypted file, never in plain
+files: see [the secret store](docs/secrets.md).
+
 ## Google software
 
 droidless contains and distributes no Android SDK and no other Google software. You obtain the

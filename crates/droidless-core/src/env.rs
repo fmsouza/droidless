@@ -2,15 +2,24 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::PathBuf;
 
-use crate::{Error, Result, Stage};
+use crate::{Error, Os, Result, Stage};
 
 const NO_INPUT: &str = "DROIDLESS_NO_INPUT";
+pub(crate) const NO_SECRET_STORE: &str = "DROIDLESS_NO_SECRET_STORE";
 
 /// A snapshot of environment variables.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Env {
+    os: Os,
     vars: BTreeMap<String, String>,
+}
+
+impl Default for Env {
+    fn default() -> Self {
+        Self::from_pairs(std::iter::empty::<(String, String)>())
+    }
 }
 
 /// Names only: a value may be a credential.
@@ -35,27 +44,70 @@ impl Env {
         )
     }
 
+    /// The path of the running program. Read here, with the rest of the environment.
+    pub fn current_program() -> Result<PathBuf> {
+        std::env::current_exe().map_err(|e| {
+            Error::new(
+                Stage::Run,
+                format!("could not find the running program: {e}"),
+            )
+            .with_fix("run droidless from a path the system can resolve")
+        })
+    }
+
     pub fn from_pairs<I, K, V>(pairs: I) -> Self
     where
         I: IntoIterator<Item = (K, V)>,
         K: Into<String>,
         V: Into<String>,
     {
-        Self {
-            vars: pairs
-                .into_iter()
-                .map(|(k, v)| (k.into(), v.into()))
-                .collect(),
+        Self::for_os(Os::current(), pairs)
+    }
+
+    /// Variables as `os` names them: on Windows a name has no case, so two pairs whose names
+    /// differ only in ASCII case are one variable, the last winning with its own spelling.
+    pub fn for_os<I, K, V>(os: Os, pairs: I) -> Self
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        let mut vars = BTreeMap::new();
+        for (name, value) in pairs {
+            let name = name.into();
+            if os == Os::Windows {
+                vars.retain(|k: &String, _| !k.eq_ignore_ascii_case(&name));
+            }
+            vars.insert(name, value.into());
         }
+        Self { os, vars }
+    }
+
+    #[must_use]
+    pub fn os(&self) -> Os {
+        self.os
     }
 
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.vars.get(name).map(String::as_str)
+        if self.os == Os::Windows {
+            self.vars
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.as_str())
+        } else {
+            self.vars.get(name).map(String::as_str)
+        }
     }
 
     pub fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
         self.vars.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Whether secret stores are forbidden: `DROIDLESS_NO_SECRET_STORE` is `1`.
+    #[must_use]
+    pub fn no_secret_store(&self) -> bool {
+        self.get(NO_SECRET_STORE) == Some("1")
     }
 
     /// Whether prompts are disabled, from `DROIDLESS_NO_INPUT`.

@@ -16,3 +16,7 @@ workspace = true
 
 [dependencies]
 droidless-core.workspace = true
+droidless-secrets = { workspace = true, features = ["contract"] }
+
+[dev-dependencies]
+zeroize.workspace = true

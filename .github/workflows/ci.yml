@@ -59,6 +59,59 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo nextest run --workspace --all-features --locked
 
+  # The contract suite against the runner's real secret store: on macOS a temporary default
+  # keychain, on Windows the runner's own Credential Manager (no setup), on Linux a gnome-keyring
+  # Secret Service started for the job on its own session bus.
+  system-store:
+    name: system-store (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    env:
+      DROIDLESS_TEST_SYSTEM_STORE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.140
+      - name: Make a temporary default keychain
+        if: runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/droidless-ci.keychain-db"
+          security create-keychain -p ci "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p ci "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+      - name: Install gnome-keyring
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-daemon libglib2.0-bin
+      - if: runner.os != 'Linux'
+        run: cargo nextest run -p droidless-secrets --locked --all-features --run-ignored only -E 'test(/system_store/)'
+      - name: Run against gnome-keyring on a session bus of its own
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            echo -n ci | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            gdbus wait --session --timeout 30 org.freedesktop.secrets
+            DROIDLESS_TEST_SYSTEM_STORE=1 cargo nextest run -p droidless-secrets --locked --all-features --run-ignored only -E "test(/system_store/)"'
+      - name: Remove the temporary keychain
+        if: always() && runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/droidless-ci.keychain-db"
+          security default-keychain -d user -s login.keychain-db
+          security list-keychains -d user -s login.keychain-db
+          security delete-keychain "$keychain"
+
   # python3 is preinstalled on the ubuntu runners, and the selftest needs it.
   lanekeep:
     runs-on: ubuntu-24.04
@@ -88,11 +141,19 @@ jobs:
       - run: typos
       - run: cargo deny check
       - run: cargo machete
+      # The binary must not link D-Bus or an async runtime: they would pull a system library or a
+      # runtime into a build that is meant to stand alone.
+      # Two steps: a failing `cargo tree` must fail the job, and a `!` pipeline would hide that.
+      - run: cargo tree -p droidless-cli -e normal --prefix none --target x86_64-unknown-linux-musl > "$RUNNER_TEMP/tree.txt"
+      - run: |
+          if grep -E '^(libdbus-sys|dbus|zbus|tokio|async-io|async-std|smol) ' "$RUNNER_TEMP/tree.txt"; then
+            echo "droidless-cli would link d-bus or an async runtime"; exit 1
+          fi
       - run: python3 -I scripts/check-doc-links.py --index docs/README.md README.md AGENTS.md CONTRIBUTING.md SECURITY.md $(find docs -name '*.md' | sort)
 
   ci:
     if: always()
-    needs: [lint, test, lanekeep, hygiene]
+    needs: [lint, test, system-store, lanekeep, hygiene]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

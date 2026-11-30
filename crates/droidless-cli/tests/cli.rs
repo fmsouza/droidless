@@ -42,3 +42,145 @@ fn exit_is_64_when_no_command_is_given() {
     assert_eq!(output.status.code(), Some(64));
     assert!(output.stdout.is_empty());
 }
+
+#[test]
+fn exit_is_64_and_stdout_is_empty_when_json_is_given_without_a_command() {
+    // Arrange
+    let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+    // Act
+    let output = droidless.arg("--json").output().unwrap();
+    // Assert
+    assert_eq!(output.status.code(), Some(64));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.starts_with("[usage] "));
+    assert!(stderr.trim_end().ends_with("— run droidless --help"));
+}
+
+#[test]
+fn exit_is_10_when_the_no_input_variable_is_not_a_boolean() {
+    // Arrange
+    let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+    // Act
+    let output = droidless
+        .env("DROIDLESS_NO_INPUT", "maybe")
+        .args(["--json", "lock"])
+        .output()
+        .unwrap();
+    // Assert
+    assert_eq!(output.status.code(), Some(10));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.starts_with("[config] "));
+    assert!(stderr.contains("DROIDLESS_NO_INPUT"));
+    assert!(stderr.contains("maybe"));
+}
+
+#[test]
+fn help_names_the_secrets_commands_when_asked() {
+    // Arrange
+    let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+    // Act
+    let output = droidless.args(["secrets", "--help"]).output().unwrap();
+    // Assert
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("migrate")
+    );
+}
+
+#[test]
+fn agent_runs_without_a_home_when_it_is_started_with_an_empty_environment() {
+    // Arrange
+    let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+    // Act
+    let output = droidless
+        .env_clear()
+        .args([
+            "__agent",
+            "--endpoint",
+            "/nonexistent/droidless/agent.sock",
+            "--maximum",
+            "60",
+        ])
+        .output()
+        .unwrap();
+    // Assert
+    // It needs no directories: it fails on its own socket, not on a missing HOME.
+    assert_ne!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains("HOME"), "{stderr}");
+}
+
+#[cfg(unix)]
+mod session {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use assert_cmd::Command;
+    use droidless_core::{Interaction, OsRandom, SystemClock};
+    use droidless_testkit::ScriptedPassphrase;
+    use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
+    use tempfile::TempDir;
+
+    #[test]
+    fn session_refuses_before_the_script_runs_when_there_is_no_terminal() {
+        // Arrange
+        let home = TempDir::new().unwrap();
+        let at = |name: &str| home.path().join(name);
+        let env = droidless_core::Env::from_pairs([
+            ("HOME", at("home").display().to_string()),
+            ("XDG_CONFIG_HOME", at("config").display().to_string()),
+            ("XDG_DATA_HOME", at("data").display().to_string()),
+            ("XDG_STATE_HOME", at("state").display().to_string()),
+        ]);
+        let dirs = droidless_core::Dirs::from_env(&env).unwrap();
+        droidless_core::fs::create_private_dir(&dirs.config).unwrap();
+        std::fs::write(
+            dirs.config.join("config.yml"),
+            "secrets:\n  backend: vault\n",
+        )
+        .unwrap();
+        let vault = VaultStore::new(
+            VaultLocation::from_dirs(&dirs),
+            VaultDeps {
+                asker: Arc::new(ScriptedPassphrase::new(["correct horse", "correct horse"])),
+                interaction: Interaction {
+                    yes: false,
+                    no_input: false,
+                    terminal: true,
+                },
+                cache: None,
+                clock: Arc::new(SystemClock),
+                random: Arc::new(OsRandom),
+                kdf: KdfParams {
+                    log_n: 10,
+                    r: 8,
+                    p: 1,
+                },
+                user_id: droidless_sys::user_id(),
+            },
+        );
+        vault.init().unwrap();
+        let marker = home.path().join("ran");
+        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        // Act
+        let output = droidless
+            .env_clear()
+            .envs(env.pairs())
+            .env("PATH", "/usr/bin:/bin")
+            .timeout(Duration::from_secs(60))
+            .args(["session", "--", "sh", "-c", "touch ran"])
+            .current_dir(home.path())
+            .output()
+            .unwrap();
+        // Assert
+        assert_eq!(output.status.code(), Some(23));
+        assert!(!marker.exists());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with("[input] "), "{stderr}");
+    }
+}

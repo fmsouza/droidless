@@ -1,0 +1,187 @@
+//! Unix: the process at the other end of a local socket, sessions and process groups.
+
+use std::io;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::process::Command;
+use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+use crate::linux as os;
+#[cfg(target_os = "macos")]
+use crate::macos as os;
+
+/// The process at the other end of a socket, held so that a later check names that very process
+/// even if its PID has been reused: on Linux by a pidfd, on macOS by an audit token (PID and PID
+/// version) checked against the socket again on each use.
+#[derive(Debug)]
+pub struct PinnedPeer {
+    uid: u32,
+    pid: libc::pid_t,
+    process: os::Process,
+}
+
+/// Pins the process at the other end of `stream`: its user, its PID, and what holds that process.
+///
+/// On Linux before 6.5 (no `SO_PEERPIDFD`) this is [`io::ErrorKind::Unsupported`]: such a kernel
+/// gives only a PID, which cannot be pinned against reuse. So is a Linux peer in another PID
+/// namespace, whose PID the kernel gives as 0.
+///
+/// On macOS the socket names the last process that used the other end, read live, not the one
+/// that connected; pin after reading the first request, so the pin is the sender of that request.
+pub fn peer(stream: &UnixStream) -> io::Result<PinnedPeer> {
+    let (uid, pid, process) = os::pin(stream)?;
+    Ok(PinnedPeer { uid, pid, process })
+}
+
+impl PinnedPeer {
+    /// The peer's effective user id when it connected.
+    #[must_use]
+    pub fn uid(&self) -> u32 {
+        self.uid
+    }
+
+    /// The peer's session: the PID of its leader and that leader's start time. Fails when the
+    /// peer has gone, since the session read could then be another process's.
+    ///
+    /// On macOS call it after the request has been read: the socket is checked again to still
+    /// name the pinned process, and it names whichever process last used the other end.
+    pub fn terminal(&self) -> io::Result<(u64, u64)> {
+        // SAFETY: getsid takes a PID and touches no memory.
+        let leader = unsafe { libc::getsid(self.pid) };
+        if leader == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        let started = os::start_time(leader)?;
+        if !self.still_there()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the process at the other end of the socket has exited",
+            ));
+        }
+        let leader = u64::try_from(leader).map_err(io::Error::other)?;
+        Ok((leader, started))
+    }
+
+    /// Whether the pinned process is still running (and, on macOS, still the one at the other end
+    /// of the socket). A macOS peer that has closed its end is not there.
+    pub fn still_there(&self) -> io::Result<bool> {
+        self.process.still_there()
+    }
+}
+
+/// Starts the child in a new session, with no controlling terminal and its own process group
+/// (which [`kill_group`] ends). On Linux it also gets a new, empty session keyring, so it cannot
+/// read a key droidless put in its own; where the kernel refuses keyctl (Docker's default seccomp
+/// profile), the child keeps the inherited keyring rather than failing to start.
+pub fn own_session(command: &mut Command) {
+    let start = || {
+        // SAFETY: setsid touches no memory; it is async-signal-safe, so it may run between fork
+        // and exec.
+        if unsafe { libc::setsid() } == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        #[cfg(target_os = "linux")]
+        os::join_new_session_keyring()?;
+        Ok(())
+    };
+    // SAFETY: the closure only makes system calls that are async-signal-safe and allocates
+    // nothing (an `io::Error` from an errno is not boxed), which is what `pre_exec` requires of
+    // code run in the forked child.
+    unsafe { command.pre_exec(start) };
+}
+
+/// Puts this process in a new session of its own. For the agent, so it outlives the terminal
+/// that started it.
+pub fn leave_session() -> io::Result<()> {
+    // SAFETY: setsid touches no memory.
+    if unsafe { libc::setsid() } == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// Sends `SIGKILL` to the process group led by `pid`, as started with [`own_session`]. A PID of 0
+/// or 1 does nothing: it would name this process's own group, or every process.
+pub fn kill_group(pid: u32) {
+    let Ok(group) = libc::pid_t::try_from(pid) else {
+        return;
+    };
+    if group <= 1 {
+        return;
+    }
+    // SAFETY: kill takes a PID and a signal and touches no memory.
+    unsafe { libc::kill(-group, libc::SIGKILL) };
+}
+
+/// Whether the process group led by `pid` still has a process: signal 0 to the group is not
+/// refused with `ESRCH`. A process that has ended but is not yet reaped still counts. A PID of 0
+/// or 1 names no group droidless started: false.
+#[must_use]
+pub fn group_has_a_process(pid: u32) -> bool {
+    let Ok(group) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if group <= 1 {
+        return false;
+    }
+    // SAFETY: kill with signal 0 sends nothing and touches no memory; it only checks the group.
+    if unsafe { libc::kill(-group, 0) } == 0 {
+        return true;
+    }
+    io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// Sets the core file size limit, soft and hard, to 0.
+pub(crate) fn disable_core_dumps() -> io::Result<()> {
+    let none = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `none` is a valid rlimit that outlives the call.
+    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn lock_memory(bytes: &[u8]) -> io::Result<()> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    // SAFETY: the pointer and length describe one live allocation; mlock reads no byte of it.
+    if unsafe { libc::mlock(bytes.as_ptr().cast(), bytes.len()) } == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn user_id() -> u32 {
+    // SAFETY: getuid touches no memory and cannot fail.
+    unsafe { libc::getuid() }
+}
+
+/// The time on `clock`; zero if it cannot be read.
+pub(crate) fn clock_time(clock: libc::clockid_t) -> Duration {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is a valid timespec to write to.
+    if unsafe { libc::clock_gettime(clock, &mut now) } == -1 {
+        return Duration::ZERO;
+    }
+    match (u64::try_from(now.tv_sec), u64::try_from(now.tv_nsec)) {
+        (Ok(secs), Ok(nanos)) => Duration::from_secs(secs)
+            .checked_add(Duration::from_nanos(nanos))
+            .unwrap_or(Duration::ZERO),
+        _ => Duration::ZERO,
+    }
+}
+
+#[cfg(test)]
+#[path = "unix_test.rs"]
+mod tests;

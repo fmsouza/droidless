@@ -1,17 +1,30 @@
 mod app;
 mod cli;
+mod commands;
+mod context;
+mod registry;
+mod settings;
 
+use std::io::IsTerminal;
 use std::process::ExitCode;
 
-use droidless_core::Env;
+use droidless_core::{Env, Messages};
 
 fn main() -> ExitCode {
+    // Best effort: a system that refuses leaves the process as it was, and droidless still runs.
+    let _ = droidless_sys::harden_process();
     let args = std::env::args_os().collect();
+    let stdin = std::io::stdin();
+    let terminal = stdin.is_terminal();
     let code = app::run(
         args,
         &Env::from_process(),
-        &mut std::io::stdout().lock(),
-        &mut std::io::stderr().lock(),
+        app::Io {
+            input: &mut stdin.lock(),
+            out: &mut std::io::stdout().lock(),
+            messages: Messages::new(Box::new(std::io::stderr())),
+            terminal,
+        },
     );
     ExitCode::from(code)
 }

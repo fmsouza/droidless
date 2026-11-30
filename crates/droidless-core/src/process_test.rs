@@ -1,5 +1,47 @@
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
 use super::*;
-use crate::Stage;
+use crate::{Os, Stage};
+
+fn owned(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// A parent with only what a real child needs to start: `PATH`, and `SystemRoot` on Windows.
+fn real_parent(extra: &[(&str, &str)]) -> Env {
+    let process = Env::from_process();
+    let mut pairs: Vec<(String, String)> = ["PATH", "SystemRoot"]
+        .into_iter()
+        .filter_map(|name| Some((name.to_string(), process.get(name)?.to_string())))
+        .collect();
+    pairs.extend(owned(extra));
+    Env::from_pairs(pairs)
+}
+
+/// A child that runs for about five seconds.
+fn long_command() -> Command {
+    if cfg!(windows) {
+        Command::new("ping").arg("-n").arg("6").arg("127.0.0.1")
+    } else {
+        Command::new("sleep").arg("5")
+    }
+}
+
+/// A child that prints its environment.
+fn env_command() -> Command {
+    if cfg!(windows) {
+        Command::new("cmd").arg("/C").arg("set")
+    } else {
+        Command::new("env")
+    }
+}
+
+fn names(env: &[(String, String)]) -> Vec<&str> {
+    env.iter().map(|(name, _)| name.as_str()).collect()
+}
 
 #[test]
 fn child_env_drops_droidless_and_google_secrets_when_the_parent_has_them() {
@@ -17,13 +59,12 @@ fn child_env_drops_droidless_and_google_secrets_when_the_parent_has_them() {
     // Assert
     assert_eq!(
         env,
-        [
+        owned(&[
             ("ANDROID_HOME", "/sdk"),
             ("DROIDLESS_NO_SECRET_STORE", "1"),
             ("JAVA_HOME", "/jdk"),
             ("PATH", "/bin")
-        ]
-        .map(|(k, v)| (k.to_string(), v.to_string()))
+        ])
     );
 }
 
@@ -36,6 +77,88 @@ fn child_env_keeps_a_droidless_variable_when_the_command_sets_it() {
     let env = child_env(&parent, &command);
     // Assert
     assert!(env.contains(&("DROIDLESS_X".to_string(), "command".to_string())));
+}
+
+#[test]
+fn child_env_drops_a_secret_whatever_its_case_when_the_system_is_windows() {
+    // Arrange
+    let parent = Env::for_os(
+        Os::Windows,
+        [
+            ("Droidless_Service_Account", "x"),
+            ("Path", "C:\\bin"),
+            ("PATH_EXTRA", "1"),
+        ],
+    );
+    let command = Command::new("tool").env("PATH", "D:\\bin");
+    // Act
+    let env = child_env(&parent, &command);
+    // Assert
+    assert_eq!(
+        env,
+        owned(&[
+            ("DROIDLESS_NO_SECRET_STORE", "1"),
+            ("PATH", "D:\\bin"),
+            ("PATH_EXTRA", "1")
+        ])
+    );
+}
+
+#[test]
+fn child_env_drops_ci_tokens_and_user_named_secrets_when_the_parent_has_them() {
+    // Arrange
+    let parent = Env::for_os(
+        Os::Linux,
+        [
+            ("GOOGLE_APPLICATION_CREDENTIALS", "/k.json"),
+            ("GOOGLE_OAUTH_ACCESS_TOKEN", "a"),
+            ("CLOUDSDK_AUTH_ACCESS_TOKEN", "b"),
+            ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "c"),
+            ("ACTIONS_ID_TOKEN_REQUEST_URL", "https://example.invalid"),
+            ("MY_DEMO_PASSWORD", "d"),
+            ("MY_DEMO_PASSWORD_FILE", "/p"),
+        ],
+    );
+    let command = Command::new("tool").scrub(["MY_DEMO_PASSWORD"]);
+    // Act
+    let env = child_env(&parent, &command);
+    // Assert
+    assert_eq!(env, owned(&[("DROIDLESS_NO_SECRET_STORE", "1")]));
+}
+
+#[test]
+fn child_env_follows_the_policy_when_one_is_set() {
+    // Arrange
+    let parent = Env::for_os(
+        Os::Linux,
+        [
+            ("HOME", "/home/me"),
+            ("XDG_DATA_HOME", "/home/me/.local/share"),
+            ("AWS_SECRET", "a"),
+            ("DROIDLESS_SESSION", "s"),
+        ],
+    );
+    let command = Command::new("tool").env("OWN", "1");
+    let only = EnvPolicy::Only(vec!["HOME".to_string(), "XDG_*".to_string()]);
+    // Act
+    let got = [only, EnvPolicy::Trusted, EnvPolicy::Empty]
+        .map(|policy| child_env(&parent, &command.clone().env_policy(policy)));
+    // Assert
+    assert_eq!(
+        names(&got[0]),
+        ["DROIDLESS_NO_SECRET_STORE", "HOME", "OWN", "XDG_DATA_HOME"]
+    );
+    assert_eq!(
+        names(&got[1]),
+        [
+            "AWS_SECRET",
+            "DROIDLESS_SESSION",
+            "HOME",
+            "OWN",
+            "XDG_DATA_HOME"
+        ]
+    );
+    assert_eq!(names(&got[2]), ["OWN"]);
 }
 
 #[test]
@@ -52,14 +175,219 @@ fn run_is_a_run_error_when_the_program_does_not_exist() {
 }
 
 #[test]
+fn run_gives_the_child_only_the_scrubbed_environment_when_the_test_process_has_more() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[("DROIDLESS_X", "x")]));
+    // Act
+    let output = runner.run(&env_command().env("KEEP", "yes")).unwrap();
+    // Assert
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(output.status, 0, "{printed}");
+    assert!(lines.contains(&"KEEP=yes"), "{printed}");
+    assert!(lines.contains(&"DROIDLESS_NO_SECRET_STORE=1"), "{printed}");
+    assert!(
+        !lines.iter().any(|line| line.starts_with("DROIDLESS_X=")),
+        "{printed}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("CARGO_")),
+        "{printed}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn run_gives_the_child_the_commands_path_when_the_parent_spells_it_path() {
+    // Arrange
+    let process = Env::from_process();
+    let path = process.get("PATH").unwrap_or_default().to_string();
+    let root = process.get("SystemRoot").unwrap_or_default().to_string();
+    let parent = Env::for_os(Os::Windows, [("Path", path.clone()), ("SystemRoot", root)]);
+    let runner = SystemProcessRunner::new(parent);
+    let command = Command::new("cmd")
+        .arg("/C")
+        .arg("echo %PATH%")
+        .env("PATH", format!("{path};C:\\droidless-marker"));
+    // Act
+    let output = runner.run(&command).unwrap();
+    // Assert
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(printed.contains("C:\\droidless-marker"), "{printed}");
+}
+
+#[test]
+fn run_applies_the_pre_spawn_hook_when_the_policy_is_tool_and_not_when_trusted() {
+    // Arrange
+    fn mark(process: &mut std::process::Command) {
+        process.env("DROIDLESS_TEST_HOOKED", "1");
+    }
+    let hooks = ProcessHooks {
+        pre_spawn: mark,
+        kill_tree: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    // Act
+    let tool = runner.run(&env_command()).unwrap();
+    let trusted = runner
+        .run(&env_command().env_policy(EnvPolicy::Trusted))
+        .unwrap();
+    // Assert
+    let hooked = |output: &Output| {
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line == "DROIDLESS_TEST_HOOKED=1")
+    };
+    assert!(hooked(&tool));
+    assert!(!hooked(&trusted));
+}
+
+#[test]
+fn run_is_a_run_error_when_the_child_outlives_its_timeout() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = long_command().timeout(Duration::from_millis(200));
+    // Act
+    let error = runner.run(&command).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+    assert!(error.to_string().contains("did not finish"), "{error}");
+}
+
+static KILLED: AtomicU32 = AtomicU32::new(0);
+
+#[test]
+fn run_calls_the_kill_tree_hook_with_the_pid_when_the_child_outlives_its_timeout() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |pid| KILLED.store(pid, Ordering::SeqCst),
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = long_command().timeout(Duration::from_millis(200));
+    // Act
+    let error = runner.run(&command).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+    assert_ne!(KILLED.load(Ordering::SeqCst), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn run_returns_at_the_timeout_when_a_grandchild_holds_the_pipes() {
+    // Arrange
+    use crate::{Clock, SystemClock};
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("sleep 5 & wait")
+        .timeout(Duration::from_millis(200));
+    // Act
+    let before = SystemClock.now();
+    let result = runner.run(&command);
+    let after = SystemClock.now();
+    // Assert
+    assert!(result.is_err());
+    let waited = after.duration_since(before).unwrap_or_default();
+    assert!(waited < Duration::from_secs(2), "{waited:?}");
+}
+
+#[test]
+fn run_returns_the_status_and_no_output_when_the_streams_are_inherited() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = if cfg!(windows) {
+        Command::new("cmd").arg("/C").arg("exit 7")
+    } else {
+        Command::new("sh").arg("-c").arg("exit 7")
+    };
+    // Act
+    let output = runner.run(&command.streams(Streams::Inherited)).unwrap();
+    // Assert
+    assert_eq!(output.status, 7);
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn run_is_a_run_error_when_the_streams_are_null() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    // Act
+    let error = runner
+        .run(&long_command().streams(Streams::Null))
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+}
+
+#[test]
+fn spawn_returns_at_once_and_kill_stops_the_child_when_it_would_sleep_for_seconds() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    // Act
+    let mut child = runner
+        .spawn(&long_command().streams(Streams::Null))
+        .unwrap();
+    // Assert
+    assert_ne!(child.id(), 0);
+    assert!(child.kill().is_ok());
+    assert!(child.wait().is_ok());
+}
+
+static SPAWN_HOOKED: AtomicBool = AtomicBool::new(false);
+
+#[test]
+fn spawn_applies_the_pre_spawn_hook_when_the_streams_are_null_and_the_env_empty() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| SPAWN_HOOKED.store(true, Ordering::SeqCst),
+        kill_tree: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = long_command()
+        .env_policy(EnvPolicy::Empty)
+        .streams(Streams::Null);
+    // Act
+    let mut child = runner.spawn(&command).unwrap();
+    // Assert
+    assert!(SPAWN_HOOKED.load(Ordering::SeqCst));
+    assert!(child.kill().is_ok());
+    assert!(child.wait().is_ok());
+}
+
+#[test]
+fn spawn_is_a_run_error_when_the_streams_are_captured() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    // Act
+    let error = runner.spawn(&long_command()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+}
+
+#[test]
+fn debug_of_a_command_shows_no_stdin_when_it_carries_a_secret() {
+    // Arrange
+    let command = Command::new("tool").stdin_secret(&Secret::from("s3cret".to_string()));
+    // Act
+    let shown = format!("{command:?}");
+    // Assert
+    assert!(!shown.contains("s3cret"), "{shown}");
+    assert!(shown.contains("Some(<6 bytes>)"), "{shown}");
+}
+
+#[test]
 fn debug_hides_env_values_and_stdin_when_command_holds_a_secret() {
     // Arrange
     let command = Command {
         cwd: Some(PathBuf::from("/work")),
-        stdin: Some(b"s3cr3t-value".to_vec()),
+        stdin: Some(Zeroizing::new(b"s3cr3t-value".to_vec())),
         ..Command::new("gradle")
             .arg("bundleRelease")
             .env("STORE_PASSWORD", "s3cr3t-value")
+            .scrub(["MY_DEMO_PASSWORD"])
+            .timeout(Duration::from_secs(9))
     };
     // Act
     let shown = format!("{command:?}");
@@ -71,6 +399,10 @@ fn debug_hides_env_values_and_stdin_when_command_holds_a_secret() {
         "STORE_PASSWORD",
         "/work",
         "Some(<12 bytes>)",
+        "Tool",
+        "Captured",
+        "MY_DEMO_PASSWORD",
+        "9s",
     ] {
         assert!(shown.contains(part), "{part} missing from {shown}");
     }
@@ -81,8 +413,8 @@ fn debug_hides_streams_when_output_holds_a_secret() {
     // Arrange
     let output = Output {
         status: 3,
-        stdout: b"s3cr3t-value".to_vec(),
-        stderr: b"s3cr3t-value!".to_vec(),
+        stdout: Zeroizing::new(b"s3cr3t-value".to_vec()),
+        stderr: Zeroizing::new(b"s3cr3t-value!".to_vec()),
     };
     // Act
     let shown = format!("{output:?}");

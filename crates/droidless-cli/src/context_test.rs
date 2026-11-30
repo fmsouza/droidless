@@ -165,7 +165,7 @@ impl Home {
             holder: Some(self.holder.clone()),
             pins_callers: || true,
             system_keyring: false,
-            transport: None,
+            transport: Some(Arc::new(ScriptedTransport::new())),
         }
     }
 }

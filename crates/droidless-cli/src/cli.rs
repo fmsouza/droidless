@@ -28,6 +28,14 @@ pub(crate) enum Commands {
     Lock,
     /// Run a script with the vault unlocked
     Session(SessionArgs),
+    /// The service account that signs the Google Play API calls
+    Auth(AuthArgs),
+    /// Which developer account the commands are for
+    Developer(DeveloperArgs),
+    /// The Google Cloud project the service account lives in
+    Cloud(CloudArgs),
+    /// Call the Google Play API with the service account
+    Api(ApiArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
@@ -66,6 +74,131 @@ pub(crate) enum SecretsCommand {
     Rm(RmArgs),
     /// Move every secret to another adapter
     Migrate(MigrateArgs),
+}
+
+/// `droidless auth …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct AuthArgs {
+    #[command(subcommand)]
+    pub(crate) command: AuthCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum AuthCommand {
+    /// The service accounts kept for the developer accounts
+    #[command(name = "service-account", subcommand)]
+    ServiceAccount(ServiceAccountCommand),
+    /// Which credential the API calls would use
+    Status,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ServiceAccountCommand {
+    /// Store a service account's key file
+    Import(SaImportArgs),
+    /// The stored service accounts
+    List,
+    /// Make a service account and its key in a Google Cloud project
+    Create(BootstrapArgs),
+    /// Delete the service account's key
+    Revoke(SaRevokeArgs),
+}
+
+/// `droidless auth service-account import`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SaImportArgs {
+    /// The service account's JSON key file
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: PathBuf,
+    /// Store it without asking Google whether it works
+    #[arg(long)]
+    pub(crate) no_verify: bool,
+    /// Delete the file once the key is stored
+    #[arg(long)]
+    pub(crate) delete_file: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless auth service-account revoke`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SaRevokeArgs {
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless cloud …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct CloudArgs {
+    #[command(subcommand)]
+    pub(crate) command: CloudCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum CloudCommand {
+    /// Set up the Google Cloud project, service account and access
+    Bootstrap(BootstrapArgs),
+}
+
+/// `droidless cloud bootstrap` and `droidless auth service-account create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BootstrapArgs {
+    /// The Google Cloud project
+    #[arg(long, value_name = "ID")]
+    pub(crate) project_id: String,
+    /// The organisation or folder to create the project in
+    #[arg(long, value_name = "PARENT")]
+    pub(crate) parent: Option<String>,
+    /// The service account's name
+    #[arg(long, value_name = "ID", default_value = "droidless")]
+    pub(crate) account_id: String,
+    /// Use workload identity for this GitHub repository instead of a key
+    #[arg(long, value_name = "OWNER/REPO")]
+    pub(crate) github: Option<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless developer …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeveloperArgs {
+    #[command(subcommand)]
+    pub(crate) command: DeveloperCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum DeveloperCommand {
+    /// Make a developer account the default
+    Use(DeveloperUseArgs),
+}
+
+/// `droidless developer use`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeveloperUseArgs {
+    /// The number in your Play Console URL
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless api`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ApiArgs {
+    /// The HTTP method
+    #[arg(value_name = "METHOD")]
+    pub(crate) method: String,
+    /// The path, or the whole URL, of the request
+    #[arg(value_name = "PATH")]
+    pub(crate) target: String,
+    /// Follow the pages of a list answer
+    #[arg(long)]
+    pub(crate) paginate: bool,
+    /// The file whose content is the request body; `-` is standard input
+    #[arg(long, value_name = "FILE")]
+    pub(crate) input: Option<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `--dry-run`, for a command that changes something.

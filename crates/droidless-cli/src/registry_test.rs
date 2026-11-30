@@ -57,6 +57,10 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "secrets rm" => vec!["NAME"],
                 "secrets migrate" => vec!["--to", "vault"],
                 "session" => vec!["--", "true"],
+                "developer use" => vec!["123"],
+                "auth service-account import" => vec!["--file", "f"],
+                "auth service-account create" | "cloud bootstrap" => vec!["--project-id", "p"],
+                "api" => vec!["GET", "/androidpublisher/v3/x"],
                 "__agent" => vec!["--endpoint", "e", "--maximum", "1"],
                 _ => Vec::new(),
             });

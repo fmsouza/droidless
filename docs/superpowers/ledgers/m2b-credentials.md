@@ -146,3 +146,9 @@ Task 16: minor (deferred): the project number travels in the step's details; `ap
 Task 16: fix round 1 dispatched (resume implementer, sonnet).
 Task 16: fix round 1 re-review: all five fixed, no new Critical/Important; new Minor (deferred): `gone` calls any non-ACTIVE state "deleted".
 Task 16: complete (commits c011911..a3a6482, review clean after 1 round)
+Ruling: Task 17's stub error `[usage] <path> is not built yet` gets the fix `this build does not have it yet` — rule 8 — wording only; the stubs go in Tasks 18–21.
+Task 17: dispatched (BASE cb1aabc, sonnet), with the Task 14 carry-over (context tests on a ScriptedTransport seam).
+Task 17: implementer DONE (0b5f523). Reviewer dispatched (sonnet).
+Task 17: review round 0: spec ✅, quality approved, 0 Critical/Important, 6 Minor, 1 ⚠️ (the args' fields are checked by Tasks 18–20, which own them).
+Task 17: minor (deferred): `developer:` with an empty value or a tab before the comment loses the comment; `\"` escapes ignored; an LF line appended to a CRLF file; the "nested key" test is invalid YAML; the import/create/revoke stubs untested; `--dry-run` previews a change the file may refuse (carried to the final review).
+Task 17: complete (commits cb1aabc..0b5f523, review clean)

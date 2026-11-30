@@ -372,3 +372,61 @@ fn write_new_with_keeps_the_existing_file_when_the_path_exists() {
     assert!(result.is_err());
     assert_eq!(read(&path).unwrap(), b"old");
 }
+
+#[cfg(unix)]
+#[test]
+fn canonicalize_gives_the_target_when_the_path_is_a_symlink() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target");
+    write_new_private(&target, b"x").unwrap();
+    let link = dir.path().join("link");
+    symlink(&target, &link).unwrap();
+    // Act
+    let resolved = canonicalize(&link).unwrap();
+    // Assert
+    assert_eq!(resolved, std::fs::canonicalize(&target).unwrap());
+}
+
+#[test]
+fn canonicalize_is_a_config_error_naming_the_path_when_it_does_not_exist() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent");
+    // Act
+    let error = canonicalize(&path).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert!(text.starts_with("[config] "), "{text}");
+    assert!(text.contains(path.to_str().unwrap()), "{text}");
+    assert!(text.contains(" — "), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn is_executable_file_is_true_only_when_a_regular_file_has_an_execute_bit() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let make = |name: &str, mode: u32| {
+        let path = dir.path().join(name);
+        write_new_private(&path, b"x").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        path
+    };
+    let runnable = make("runnable", 0o700);
+    let plain = make("plain", 0o600);
+    let link = dir.path().join("link");
+    symlink(&runnable, &link).unwrap();
+    let dangling = dir.path().join("dangling");
+    symlink(dir.path().join("absent"), &dangling).unwrap();
+    // Act
+    let found = [
+        is_executable_file(&runnable),
+        is_executable_file(&plain),
+        is_executable_file(&link),
+        is_executable_file(&dangling),
+        is_executable_file(dir.path()),
+    ];
+    // Assert
+    assert_eq!(found, [true, false, true, false, false]);
+}

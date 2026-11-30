@@ -49,6 +49,29 @@ pub fn exists(path: &Path) -> bool {
     sys::symlink_metadata(path).is_ok()
 }
 
+/// The absolute path of `path` with every symlink resolved; it must exist.
+pub fn canonicalize(path: &Path) -> Result<PathBuf> {
+    sys::canonicalize(path).map_err(|e| failure(path, &e))
+}
+
+/// Whether `path`, after following symlinks, is a regular file that can be run: on Unix one with
+/// an execute bit. A directory, a dangling link or an absent path is not.
+#[must_use]
+pub fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = sys::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
+}
+
 /// The entries of a directory, sorted; empty when there is no directory.
 pub fn list(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = match sys::read_dir(dir) {

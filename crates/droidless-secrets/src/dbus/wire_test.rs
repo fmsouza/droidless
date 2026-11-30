@@ -1,5 +1,8 @@
 use super::*;
 
+const MALFORMED: &str = "[config] the D-Bus message is malformed \
+                         — check that DBUS_SESSION_BUS_ADDRESS names a D-Bus session bus, then try again";
+
 fn marshalled(value: Value) -> Vec<u8> {
     let mut out = Zeroizing::new(Vec::new());
     marshal(&[value], &mut out);
@@ -59,10 +62,7 @@ fn unmarshal_is_a_config_error_and_never_panics_when_the_bytes_lie() {
         .collect();
     // Assert
     for ((signature, bytes), error) in cases.iter().zip(&errors) {
-        assert_eq!(
-            error, "[config] the D-Bus message is malformed",
-            "{signature} {bytes:02x?}"
-        );
+        assert_eq!(error, MALFORMED, "{signature} {bytes:02x?}");
     }
 }
 
@@ -268,8 +268,8 @@ fn message_length_is_a_config_error_when_the_message_is_over_16_mib() {
         lengths,
         [
             Ok(16 << 20),
-            Err("[config] the D-Bus message is malformed".to_string()),
-            Err("[config] the D-Bus message is malformed".to_string()),
+            Err(MALFORMED.to_string()),
+            Err(MALFORMED.to_string()),
         ]
     );
 }
@@ -292,4 +292,50 @@ fn decode_reads_the_header_and_body_when_the_peer_writes_big_endian() {
         (Kind::MethodReturn, Some(7))
     );
     assert!(matches!(&message.body().unwrap()[..], [Value::U32(42)]));
+}
+
+#[test]
+fn encode_is_a_config_error_when_a_signature_is_over_255_bytes() {
+    // Arrange
+    let long = Value::Struct(vec![Value::Byte(0); 254]);
+    let bodies = [
+        vec![long.clone()],
+        vec![Value::Variant(Box::new(long.clone()))],
+    ];
+    let header = Header::new(Kind::MethodCall, 1);
+    // Act
+    let errors: Vec<String> = bodies
+        .iter()
+        .map(|body| encode(&header, body).unwrap_err().to_string())
+        .collect();
+    // Assert
+    let expected = "[config] a D-Bus message droidless would send has a signature over 255 bytes \
+                    — this is a bug in droidless; please report it";
+    assert_eq!(errors, [expected, expected]);
+}
+
+#[test]
+fn decode_is_a_config_error_when_the_type_or_a_field_code_is_zero() {
+    // Arrange
+    let type_zero = encode(&Header::new(Kind::Other(0), 1), &[]).unwrap();
+    let mut code_zero = vec![b'l', 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0];
+    code_zero.extend([0, 1, b'u', 0, 5, 0, 0, 0]);
+    // Act
+    let errors =
+        [type_zero, Zeroizing::new(code_zero)].map(|bytes| decode(bytes).unwrap_err().to_string());
+    // Assert
+    assert_eq!(errors, [MALFORMED, MALFORMED]);
+}
+
+#[test]
+fn encode_is_a_config_error_with_a_fix_when_the_message_is_over_16_mib() {
+    // Arrange
+    let body = [Value::Bytes(Secret::new(vec![0; 16 << 20]))];
+    // Act
+    let error = encode(&Header::new(Kind::MethodCall, 1), &body).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] a D-Bus message droidless would send is over 16 MiB — store a smaller value"
+    );
 }

@@ -198,8 +198,9 @@ const MAX_ARRAY: usize = 4 << 20;
 /// The longest signature the protocol allows.
 const MAX_SIGNATURE: usize = 255;
 
-fn malformed() -> Error {
+pub(crate) fn malformed() -> Error {
     Error::new(Stage::Config, "the D-Bus message is malformed")
+        .with_fix("check that DBUS_SESSION_BUS_ADDRESS names a D-Bus session bus, then try again")
 }
 
 /// A complete type, parsed from a signature.
@@ -583,6 +584,7 @@ impl Header {
     }
 }
 
+const FIELD_INVALID: u8 = 0;
 const FIELD_PATH: u8 = 1;
 const FIELD_INTERFACE: u8 = 2;
 const FIELD_MEMBER: u8 = 3;
@@ -656,7 +658,7 @@ pub(crate) fn decode(bytes: Zeroizing<Vec<u8>>) -> Result<Message> {
     let [_, kind, _, version] = reader.fixed_order::<4>()?;
     let body_length = reader.length()?;
     let serial = reader.u32()?;
-    if version != 1 || serial == 0 {
+    if version != 1 || kind == 0 || serial == 0 {
         return Err(malformed());
     }
     let mut header = Header::new(Kind::from_code(kind), serial);
@@ -683,7 +685,7 @@ pub(crate) fn decode(bytes: Zeroizing<Vec<u8>>) -> Result<Message> {
             (FIELD_DESTINATION, Value::Str(text)) => header.destination = Some(text),
             (FIELD_SENDER, Value::Str(text)) => header.sender = Some(text),
             (FIELD_SIGNATURE, Value::Signature(text)) => signature = text,
-            (FIELD_PATH..=FIELD_SIGNATURE, _) => return Err(malformed()),
+            (FIELD_INVALID..=FIELD_SIGNATURE, _) => return Err(malformed()),
             _ => {}
         }
     }
@@ -705,8 +707,29 @@ fn field(code: u8, value: Value) -> Value {
     Value::Struct(vec![Value::Byte(code), Value::Variant(Box::new(value))])
 }
 
+/// Whether every signature in `values`, those inside variants included, fits its length byte.
+fn signatures_fit(values: &[Value]) -> bool {
+    values.iter().all(|value| match value {
+        Value::Variant(inner) => {
+            inner.signature().len() <= MAX_SIGNATURE && signatures_fit(std::slice::from_ref(inner))
+        }
+        Value::Array(_, items) | Value::Struct(items) => signatures_fit(items),
+        Value::DictEntry(key, value) => {
+            signatures_fit(std::slice::from_ref(key)) && signatures_fit(std::slice::from_ref(value))
+        }
+        _ => true,
+    })
+}
+
 /// A whole message: the header, then `body` with its signature, little-endian.
 pub(crate) fn encode(header: &Header, body: &[Value]) -> Result<Zeroizing<Vec<u8>>> {
+    if signature_of(body).len() > MAX_SIGNATURE || !signatures_fit(body) {
+        return Err(Error::new(
+            Stage::Config,
+            "a D-Bus message droidless would send has a signature over 255 bytes",
+        )
+        .with_fix("this is a bug in droidless; please report it"));
+    }
     let mut body_bytes = Zeroizing::new(Vec::new());
     marshal(body, &mut body_bytes);
     let text = |code, text: &Option<String>| text.clone().map(|text| field(code, Value::Str(text)));
@@ -744,7 +767,8 @@ pub(crate) fn encode(header: &Header, body: &[Value]) -> Result<Zeroizing<Vec<u8
         return Err(Error::new(
             Stage::Config,
             "a D-Bus message droidless would send is over 16 MiB",
-        ));
+        )
+        .with_fix("store a smaller value"));
     }
     bytes.reserve_exact(body_bytes.len());
     bytes.extend_from_slice(&body_bytes);

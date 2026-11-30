@@ -7,14 +7,16 @@
 mod auth;
 mod wire;
 
+use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
-use droidless_core::{Env, Error, Result, Stage};
+use droidless_core::{Clock, Env, Error, Result, Stage};
 use zeroize::Zeroizing;
 
 pub(crate) use wire::Value;
@@ -37,18 +39,55 @@ pub(crate) struct Call<'a> {
     pub(crate) body: Vec<Value>,
 }
 
+/// A signal: who sends it, from which object, and its interface and name. The sender is a
+/// unique name such as `:1.42`, or a well-known name such as `org.freedesktop.secrets`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Match {
+    pub(crate) sender: String,
+    pub(crate) path: String,
+    pub(crate) interface: String,
+    pub(crate) member: String,
+}
+
 /// A connection to a message bus, authenticated and named.
 #[derive(Debug)]
 pub(crate) struct Bus {
     stream: UnixStream,
     serial: u32,
-    /// The stream's read timeout, named when a read runs out of it.
-    timeout: Option<Duration>,
+    clock: Arc<dyn Clock>,
+    /// How long a method call may take, from sending it to its reply.
+    timeout: Duration,
+    /// Set by a failed read or write, after which the stream may be part-way through a message.
+    broken: bool,
+    subscriptions: Vec<Subscription>,
+    /// Signals subscribed to that arrived while something else was being waited for.
+    pending: VecDeque<Message>,
+}
+
+/// The most signals kept for `wait_signal`; past it the oldest is dropped.
+const MAX_PENDING: usize = 64;
+
+/// A signal subscribed to, with the unique name of its sender.
+#[derive(Debug, Clone)]
+struct Subscription {
+    signal: Match,
+    sender: String,
+}
+
+impl Subscription {
+    fn matches(&self, message: &Message) -> bool {
+        let header = &message.header;
+        header.kind == Kind::Signal
+            && header.sender.as_deref() == Some(self.sender.as_str())
+            && header.path.as_deref() == Some(self.signal.path.as_str())
+            && header.interface.as_deref() == Some(self.signal.interface.as_str())
+            && header.member.as_deref() == Some(self.signal.member.as_str())
+    }
 }
 
 impl Bus {
-    /// Connects to the session bus, with `timeout` on every read and write.
-    pub(crate) fn session(env: &Env, timeout: Duration) -> Result<Self> {
+    /// Connects to the session bus; each method call then has `timeout` to be answered.
+    pub(crate) fn session(env: &Env, clock: Arc<dyn Clock>, timeout: Duration) -> Result<Self> {
         let stream = match address(env)? {
             Address::Configured(socket) => connect(&socket).map_err(|error| {
                 Error::new(
@@ -59,21 +98,30 @@ impl Bus {
             })?,
             Address::Default(path) => connect(&Socket::Path(path)).map_err(|_| no_bus())?,
         };
+        Self::over(stream, droidless_sys::user_id(), clock, timeout)
+    }
+
+    /// Authenticates as `user_id` over `stream` and says `Hello` to the bus. Authentication and
+    /// each method call have `timeout`.
+    pub(crate) fn over(
+        mut stream: UnixStream,
+        user_id: u32,
+        clock: Arc<dyn Clock>,
+        timeout: Duration,
+    ) -> Result<Self> {
         stream
             .set_read_timeout(Some(timeout))
             .and_then(|()| stream.set_write_timeout(Some(timeout)))
-            .map_err(|error| failed(&error, Some(timeout)))?;
-        Self::over(stream, droidless_sys::user_id())
-    }
-
-    /// Authenticates as `user_id` over `stream` and says `Hello` to the bus.
-    pub(crate) fn over(mut stream: UnixStream, user_id: u32) -> Result<Self> {
-        let timeout = stream.read_timeout().ok().flatten();
+            .map_err(|error| failed(&error, timeout))?;
         auth::authenticate(&mut stream, user_id, timeout)?;
         let mut bus = Self {
             stream,
             serial: 0,
+            clock,
             timeout,
+            broken: false,
+            subscriptions: Vec::new(),
+            pending: VecDeque::new(),
         };
         bus.call(&Call {
             destination: BUS_NAME,
@@ -85,12 +133,17 @@ impl Bus {
         Ok(bus)
     }
 
-    /// Calls a method and returns the reply's body. Messages that are not its reply are skipped.
+    /// Calls a method and returns the reply's body, within the bus's timeout counted from now.
+    /// Signals subscribed to that arrive first are kept for `wait_signal`; anything else that is
+    /// not the reply is skipped.
     pub(crate) fn call(&mut self, call: &Call<'_>) -> Result<Vec<Value>> {
+        self.usable()?;
+        let deadline = self.deadline(self.timeout);
         let serial = self.send(call)?;
         loop {
-            let message = self.receive()?;
+            let message = self.receive(deadline, self.timeout)?;
             if message.header.reply_serial != Some(serial) {
+                self.keep(message);
                 continue;
             }
             match message.header.kind {
@@ -101,14 +154,19 @@ impl Bus {
         }
     }
 
-    /// Waits for a signal from `path`, asking the bus first to route it here.
-    pub(crate) fn wait_signal(
-        &mut self,
-        path: &str,
-        interface: &str,
-        member: &str,
-    ) -> Result<Vec<Value>> {
-        let rule = format!("type='signal',path='{path}',interface='{interface}',member='{member}'");
+    /// Asks the bus to route the signals `signal` names here, and returns once it has. From then
+    /// on such a signal is kept, even when it arrives while a method call waits for its reply.
+    /// Subscribe before the call that makes the signal come.
+    pub(crate) fn subscribe(&mut self, signal: &Match) -> Result<()> {
+        let sender = if signal.sender.starts_with(':') {
+            signal.sender.clone()
+        } else {
+            self.name_owner(&signal.sender)?
+        };
+        let rule = format!(
+            "type='signal',sender='{sender}',path='{}',interface='{}',member='{}'",
+            signal.path, signal.interface, signal.member
+        );
         self.call(&Call {
             destination: BUS_NAME,
             path: BUS_PATH,
@@ -116,16 +174,74 @@ impl Bus {
             member: "AddMatch",
             body: vec![Value::Str(rule)],
         })?;
+        self.subscriptions.push(Subscription {
+            signal: signal.clone(),
+            sender,
+        });
+        Ok(())
+    }
+
+    /// The body of the next signal `signal` names, which must have been subscribed to: one kept
+    /// since, else the next to arrive within `budget`.
+    pub(crate) fn wait_signal(&mut self, signal: &Match, budget: Duration) -> Result<Vec<Value>> {
+        self.usable()?;
+        let subscription = self
+            .subscriptions
+            .iter()
+            .find(|subscription| subscription.signal == *signal)
+            .cloned()
+            .ok_or_else(|| {
+                Error::new(
+                    Stage::Config,
+                    "droidless waited for a D-Bus signal it had not subscribed to",
+                )
+                .with_fix("this is a bug in droidless; please report it")
+            })?;
+        if let Some(at) = self
+            .pending
+            .iter()
+            .position(|kept| subscription.matches(kept))
+            && let Some(kept) = self.pending.remove(at)
+        {
+            return kept.body();
+        }
+        let deadline = self.deadline(budget);
         loop {
-            let message = self.receive()?;
-            let header = &message.header;
-            if header.kind == Kind::Signal
-                && header.path.as_deref() == Some(path)
-                && header.interface.as_deref() == Some(interface)
-                && header.member.as_deref() == Some(member)
-            {
+            let message = self.receive(deadline, budget)?;
+            if subscription.matches(&message) {
                 return message.body();
             }
+            self.keep(message);
+        }
+    }
+
+    /// The unique name that owns the well-known `name` now.
+    fn name_owner(&mut self, name: &str) -> Result<String> {
+        let reply = self.call(&Call {
+            destination: BUS_NAME,
+            path: BUS_PATH,
+            interface: BUS_NAME,
+            member: "GetNameOwner",
+            body: vec![Value::Str(name.into())],
+        })?;
+        match reply.into_iter().next() {
+            Some(Value::Str(owner)) => Ok(owner),
+            _ => Err(wire::malformed()),
+        }
+    }
+
+    /// Keeps `message` for `wait_signal` when it is a signal subscribed to; skips it otherwise.
+    /// Past `MAX_PENDING` the oldest kept signal is dropped.
+    fn keep(&mut self, message: Message) {
+        if self
+            .subscriptions
+            .iter()
+            .any(|subscription| subscription.matches(&message))
+        {
+            if self.pending.len() >= MAX_PENDING {
+                self.pending.pop_front();
+            }
+            self.pending.push_back(message);
         }
     }
 
@@ -138,27 +254,62 @@ impl Bus {
         header.member = Some(call.member.into());
         header.destination = Some(call.destination.into());
         let bytes = wire::encode(&header, &call.body)?;
-        self.stream
-            .write_all(&bytes)
-            .map_err(|error| failed(&error, self.timeout))?;
+        if let Err(error) = self.stream.write_all(&bytes) {
+            self.broken = true;
+            return Err(failed(&error, self.timeout));
+        }
         Ok(self.serial)
     }
 
-    /// The next message, read into one buffer of the length its header gives, once checked.
-    fn receive(&mut self) -> Result<Message> {
+    fn usable(&self) -> Result<()> {
+        if self.broken {
+            return Err(Error::new(
+                Stage::Config,
+                "the D-Bus connection is unusable after an earlier error",
+            )
+            .with_fix("open a new connection and try again"));
+        }
+        Ok(())
+    }
+
+    /// The monotonic reading `budget` from now.
+    fn deadline(&self, budget: Duration) -> Duration {
+        self.clock.monotonic().saturating_add(budget)
+    }
+
+    /// The next message, read into one buffer of the length its header gives, once checked. Each
+    /// read may take only what is left before `deadline`; `budget` is named when it runs out.
+    /// Any failure once reading has started leaves the `Bus` broken.
+    fn receive(&mut self, deadline: Duration, budget: Duration) -> Result<Message> {
+        if deadline <= self.clock.monotonic() {
+            return Err(timed_out(budget));
+        }
+        let message = self.read_message(deadline, budget);
+        self.broken |= message.is_err();
+        message
+    }
+
+    fn read_message(&mut self, deadline: Duration, budget: Duration) -> Result<Message> {
         let mut fixed = [0; FIXED];
-        self.read(&mut fixed)?;
+        self.read(&mut fixed, deadline, budget)?;
         let mut bytes = Zeroizing::new(vec![0; wire::message_length(&fixed)?]);
         let (start, rest) = bytes.split_at_mut(FIXED);
         start.copy_from_slice(&fixed);
-        self.read(rest)?;
+        self.read(rest, deadline, budget)?;
         wire::decode(bytes)
     }
 
-    fn read(&mut self, buffer: &mut [u8]) -> Result<()> {
+    fn read(&mut self, buffer: &mut [u8], deadline: Duration, budget: Duration) -> Result<()> {
+        let left = deadline.saturating_sub(self.clock.monotonic());
+        if left.is_zero() {
+            return Err(timed_out(budget));
+        }
+        // macOS refuses a new timeout once the peer has closed, even with its last messages still
+        // to be read; the read then reports the closed connection itself.
+        let _ = self.stream.set_read_timeout(Some(left));
         self.stream
             .read_exact(buffer)
-            .map_err(|error| failed(&error, self.timeout))
+            .map_err(|error| failed(&error, budget))
     }
 }
 
@@ -175,10 +326,12 @@ fn peer_error(message: &Message) -> Error {
             _ => None,
         })
     });
-    match text {
-        Some(text) => Error::new(Stage::Config, format!("{name}: {text}")),
-        None => Error::new(Stage::Config, name),
-    }
+    let cause = match text {
+        Some(text) => format!("{name}: {text}"),
+        None => name.to_string(),
+    };
+    Error::new(Stage::Config, cause)
+        .with_fix("check that the keyring is running and unlocked, then try again")
 }
 
 /// A socket the session bus listens on.
@@ -270,23 +423,38 @@ fn connect(socket: &Socket) -> io::Result<UnixStream> {
     }
 }
 
+/// A wait as it is shown: whole seconds as `n s`, anything else in milliseconds, rounded up.
+fn shown(wait: Duration) -> String {
+    if wait.subsec_nanos() == 0 {
+        format!("{} s", wait.as_secs())
+    } else {
+        let millis = wait.as_nanos().div_ceil(1_000_000);
+        format!("{millis} ms")
+    }
+}
+
+fn timed_out(budget: Duration) -> Error {
+    Error::new(
+        Stage::Config,
+        format!("the D-Bus peer did not answer in {}", shown(budget)),
+    )
+    .with_fix("check that the keyring is running and answering, then try again")
+}
+
 /// A failed read or write: a timeout names how long the peer had.
-fn failed(error: &io::Error, timeout: Option<Duration>) -> Error {
+fn failed(error: &io::Error, timeout: Duration) -> Error {
     match error.kind() {
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => Error::new(
-            Stage::Config,
-            format!(
-                "the D-Bus peer did not answer in {} s",
-                timeout.unwrap_or_default().as_secs()
-            ),
-        )
-        .with_fix("check that the keyring is running and answering, then try again"),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => timed_out(timeout),
         io::ErrorKind::UnexpectedEof => {
             Error::new(Stage::Config, "the D-Bus peer closed the connection")
+                .with_fix("check that the keyring is running, then try again")
         }
         _ => Error::new(
             Stage::Config,
             format!("the D-Bus connection failed ({error})"),
+        )
+        .with_fix(
+            "check that a D-Bus session bus is running (DBUS_SESSION_BUS_ADDRESS), then try again",
         ),
     }
 }

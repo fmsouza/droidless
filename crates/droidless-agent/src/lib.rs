@@ -1,7 +1,12 @@
 //! The unlock agent of the vault: it holds the vault's data key for a while.
-//! This crate has the wire format of its protocol and its pure in-memory state.
+//! This crate has the wire format of its protocol, its pure in-memory state, its server, and the
+//! client that starts it and asks it.
 
+#[cfg(unix)]
+mod client;
 mod endpoint;
+#[cfg(unix)]
+mod launch;
 #[cfg(unix)]
 mod server;
 mod state;
@@ -9,7 +14,11 @@ mod state;
 mod stream;
 mod wire;
 
+#[cfg(unix)]
+pub use client::AgentClient;
 pub use endpoint::Endpoint;
+#[cfg(unix)]
+pub use launch::{LeaseGuard, start, start_lease};
 #[cfg(unix)]
 pub use server::serve;
 pub use state::{AgentSettings, AgentState, GrantKey, Refusal, Tick};

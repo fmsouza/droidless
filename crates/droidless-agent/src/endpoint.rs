@@ -8,7 +8,7 @@ use droidless_core::{Dirs, Env, Error, Random, Result, Stage, fs};
 /// the agent still checks who connects.
 const SESSION_VARIABLE: &str = "DROIDLESS_SESSION";
 const DIR_NAME: &str = "droidless-agent";
-const TERMINAL_SOCKET: &str = "agent.sock";
+pub(crate) const TERMINAL_SOCKET: &str = "agent.sock";
 
 /// The size of `sun_path`: a socket's path must fit in it with its terminating NUL.
 #[cfg(target_os = "macos")]

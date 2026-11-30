@@ -123,7 +123,7 @@ fn several(base: &str, entries: &[Entry]) -> Error {
 
 /// The file's bytes, straight into a `Secret`. The error never quotes them.
 fn read_file(variable: &str, path: PathBuf) -> Result<Resolved> {
-    let secret = fs::read_secret(&path).map_err(|error| {
+    let secret = fs::read_secret(&path, crate::store::VALUE_MAX).map_err(|error| {
         let prefix = format!("{}: ", path.display());
         let cause = error.cause();
         let os_error = cause.strip_prefix(&prefix).unwrap_or(cause);

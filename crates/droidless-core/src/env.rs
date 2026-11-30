@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use crate::{Error, Os, Result, Stage};
 
 const NO_INPUT: &str = "DROIDLESS_NO_INPUT";
+pub(crate) const NO_SECRET_STORE: &str = "DROIDLESS_NO_SECRET_STORE";
 
 /// A snapshot of environment variables.
 #[derive(Clone, PartialEq, Eq)]
@@ -101,6 +102,12 @@ impl Env {
 
     pub fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
         self.vars.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Whether secret stores are forbidden: `DROIDLESS_NO_SECRET_STORE` is `1`.
+    #[must_use]
+    pub fn no_secret_store(&self) -> bool {
+        self.get(NO_SECRET_STORE) == Some("1")
     }
 
     /// Whether prompts are disabled, from `DROIDLESS_NO_INPUT`.

@@ -109,3 +109,29 @@ fn current_program_is_a_path_when_the_system_knows_it() {
     // Assert
     assert!(program.is_ok_and(|p| p.is_absolute()));
 }
+
+#[test]
+fn no_secret_store_is_true_only_when_the_variable_is_one() {
+    // Arrange
+    let cases = [
+        (None, false),
+        (Some(""), false),
+        (Some("0"), false),
+        (Some("true"), false),
+        (Some("1"), true),
+    ];
+    // Act
+    let got: Vec<bool> = cases
+        .iter()
+        .map(|(value, _)| {
+            let pairs: Vec<(&str, &str)> = value
+                .iter()
+                .map(|v| ("DROIDLESS_NO_SECRET_STORE", *v))
+                .collect();
+            Env::from_pairs(pairs).no_secret_store()
+        })
+        .collect();
+    // Assert
+    let want: Vec<bool> = cases.iter().map(|(_, w)| *w).collect();
+    assert_eq!(got, want);
+}

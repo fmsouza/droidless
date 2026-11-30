@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
+use crate::env::NO_SECRET_STORE;
 use crate::{Env, Error, Os, Result, Secret, Stage};
 
 /// What of droidless's environment a child gets. See [`child_env`].
@@ -241,7 +242,6 @@ const SECRET_NAMES: [&str; 5] = [
     "ACTIONS_ID_TOKEN_REQUEST_URL",
 ];
 const SECRET_PREFIX: &str = "DROIDLESS_";
-const NO_SECRET_STORE: &str = "DROIDLESS_NO_SECRET_STORE";
 
 /// Names compared as `os` compares them: without ASCII case on Windows.
 fn same_name(os: Os, a: &str, b: &str) -> bool {

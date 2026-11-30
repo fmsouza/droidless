@@ -164,9 +164,58 @@ fn read_secret_holds_the_bytes_when_the_file_exists() {
     let path = dir.path().join("key");
     write_new_private(&path, b"hunter2").unwrap();
     // Act
-    let secret = read_secret(&path).unwrap();
+    let secret = read_secret(&path, 1024).unwrap();
     // Assert
     assert_eq!(secret.expose(), b"hunter2");
+}
+
+#[test]
+fn read_secret_holds_every_byte_when_the_file_is_exactly_the_most_allowed() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("key");
+    write_new_private(&path, b"1234").unwrap();
+    // Act
+    let secret = read_secret(&path, 4).unwrap();
+    // Assert
+    assert_eq!(secret.expose(), b"1234");
+}
+
+#[test]
+fn read_secret_is_refused_when_the_file_is_one_byte_over_the_most_allowed() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("key");
+    write_new_private(&path, b"12345").unwrap();
+    // Act
+    let error = read_secret(&path, 4).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        text.starts_with(&format!(
+            "[config] {} is larger than 4 bytes — ",
+            path.display()
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("12345"));
+}
+
+#[test]
+fn is_dir_is_true_only_for_a_directory_when_asked_about_a_directory_a_file_and_nothing() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    write_new_private(&file, b"x").unwrap();
+    // Act
+    let answers = [
+        is_dir(dir.path()),
+        is_dir(&file),
+        is_dir(&dir.path().join("absent")),
+    ];
+    // Assert
+    assert_eq!(answers, [true, false, false]);
 }
 
 #[cfg(unix)]

@@ -3,8 +3,10 @@
 //! Every failure is a `[config]` error that names the path and says what the system said.
 
 use std::fs::{self as sys, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+
+use zeroize::Zeroizing;
 
 use crate::{Error, Random, Result, Secret, Stage};
 
@@ -38,9 +40,30 @@ pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-/// The bytes of a file, held as a `Secret`.
-pub fn read_secret(path: &Path) -> Result<Secret> {
-    read(path).map(Secret::new)
+/// The bytes of a file, held as a `Secret`, at most `max` of them. The buffer is reserved whole
+/// before the first read, so it never grows and no copy of the bytes is left behind unwiped; a
+/// file that is larger is refused.
+pub fn read_secret(path: &Path, max: usize) -> Result<Secret> {
+    let file = File::open(path).map_err(|e| failure(path, &e))?;
+    let room = max.saturating_add(1);
+    let mut buffer = Zeroizing::new(Vec::with_capacity(room));
+    file.take(u64::try_from(room).unwrap_or(u64::MAX))
+        .read_to_end(&mut buffer)
+        .map_err(|e| failure(path, &e))?;
+    if buffer.len() > max {
+        return Err(Error::new(
+            Stage::Config,
+            format!("{} is larger than {max} bytes", path.display()),
+        )
+        .with_fix("check that the path names the secret and not another file"));
+    }
+    Ok(Secret::from_zeroizing(buffer))
+}
+
+/// Whether the path, after following symlinks, is a directory.
+#[must_use]
+pub fn is_dir(path: &Path) -> bool {
+    sys::metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
 /// Whether anything is at the path, a dangling symlink included.

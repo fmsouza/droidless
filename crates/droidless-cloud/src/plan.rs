@@ -1,6 +1,7 @@
 //! What the bootstrap would change: every step is read from Google first.
 
 use droidless_core::{Error, Result, Stage};
+use droidless_http::{Method, api_error};
 
 use crate::{APIS, Bootstrap, Cloud, Plan, Step, Wanted, account_error, invitation};
 
@@ -30,22 +31,62 @@ fn plain(text: &str) -> bool {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// Refuses a name that Google would, before anything is asked of it.
-fn validate(request: &Bootstrap) -> Result<()> {
-    if request.project.is_empty() || !plain(&request.project) {
+/// Refuses a project ID that Google would, or that could change a request's path.
+pub(crate) fn check_project(project: &str) -> Result<()> {
+    if project.is_empty() || !plain(project) {
         return Err(usage(
-            format!("{:?} is not a Cloud project ID", request.project),
+            format!("{project:?} is not a Cloud project ID"),
             "use lower-case letters, digits and hyphens",
         ));
     }
-    let length = request.account_id.chars().count();
-    if !(6..=30).contains(&length) || !plain(&request.account_id) {
+    Ok(())
+}
+
+/// Refuses a service account ID that Google would.
+pub(crate) fn check_account_id(account_id: &str) -> Result<()> {
+    let length = account_id.chars().count();
+    if !(6..=30).contains(&length) || !plain(account_id) {
         return Err(usage(
-            format!("{:?} is not a service account ID", request.account_id),
+            format!("{account_id:?} is not a service account ID"),
             "use 6 to 30 lower-case letters, digits and hyphens",
         ));
     }
     Ok(())
+}
+
+/// Refuses an address that is not `<account ID>@<project>.iam.gserviceaccount.com`.
+pub(crate) fn check_email(project: &str, email: &str) -> Result<()> {
+    check_project(project)?;
+    let ours = email
+        .split_once('@')
+        .filter(|(_, host)| *host == format!("{project}.iam.gserviceaccount.com"));
+    match ours {
+        Some((account_id, _)) => check_account_id(account_id),
+        None => Err(usage(
+            format!("{email:?} is not a service account of project {project}"),
+            "use <account>@<project>.iam.gserviceaccount.com",
+        )),
+    }
+}
+
+/// Refuses a key ID that is not 1 to 64 hexadecimal digits.
+pub(crate) fn check_key_id(key_id: &str) -> Result<()> {
+    if key_id.is_empty()
+        || key_id.len() > 64
+        || !key_id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    {
+        return Err(usage(
+            format!("{key_id:?} is not a key ID"),
+            "use the key's ID as Google shows it: hexadecimal digits",
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses a request whose names Google would refuse, before anything is asked of it.
+pub(crate) fn validate(request: &Bootstrap) -> Result<()> {
+    check_project(&request.project)?;
+    check_account_id(&request.account_id)
 }
 
 fn step(action: &'static str, subject: String, details: String, checked: bool) -> Step {
@@ -71,9 +112,7 @@ impl Cloud {
         let project = &request.project;
         let email = account_email(request);
 
-        let project_there = self
-            .read(&format!("{RESOURCE_MANAGER}/projects/{project}"))?
-            .is_some();
+        let project_there = self.project_visible(project)?;
         let (action, details) = if project_there {
             (NONE, String::new())
         } else {
@@ -129,6 +168,18 @@ impl Cloud {
             service_account: email,
             steps,
         })
+    }
+
+    /// Whether the project exists and this login can see it. Resource Manager answers 403, not
+    /// 404, for a project it will not show, so both mean there is nothing to build on.
+    fn project_visible(&self, project: &str) -> Result<bool> {
+        let url = format!("{RESOURCE_MANAGER}/projects/{project}");
+        let (request, response) = self.attempt(Method::Get, &url, None, false)?;
+        match response.status {
+            403 | 404 => Ok(false),
+            _ if response.ok() => Ok(true),
+            _ => Err(api_error(&request, &response)),
+        }
     }
 
     /// The APIs of `APIS` that the project has not enabled.

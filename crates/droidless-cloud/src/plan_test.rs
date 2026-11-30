@@ -116,8 +116,8 @@ fn plan_fails_with_the_account_stage_when_google_refuses_a_read() {
     // Arrange
     let rig = rig();
     rig.transport.then_json(
-        403,
-        serde_json::json!({"error": {"status": "PERMISSION_DENIED", "message": "no"}}),
+        500,
+        serde_json::json!({"error": {"status": "INTERNAL", "message": "no"}}),
     );
     // Act
     let error = rig.cloud.plan(&bootstrap(Wanted::Key)).unwrap_err();
@@ -150,4 +150,22 @@ fn plan_refuses_a_project_id_that_would_change_the_request_when_it_holds_a_slash
     // Assert
     assert_eq!(error.stage(), Stage::Usage);
     assert!(rig.transport.sent().is_empty());
+}
+
+#[test]
+fn plan_creates_the_project_and_skips_the_other_reads_when_google_answers_403_for_it() {
+    // Arrange
+    let rig = rig();
+    rig.transport.then_json(
+        403,
+        serde_json::json!({"error": {"status": "PERMISSION_DENIED", "message": "or it may not exist"}}),
+    );
+    // Act
+    let plan = rig.cloud.plan(&bootstrap(Wanted::Key)).unwrap();
+    // Assert
+    assert_eq!(
+        actions(&plan),
+        ["create", "enable", "create", "create", "manual"]
+    );
+    assert_eq!(rig.transport.sent().len(), 1);
 }

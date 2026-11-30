@@ -45,6 +45,11 @@ fn parse(response: &Response) -> Result<Operation> {
     })
 }
 
+/// Whether `name` stays on the operations path of the API that sent it.
+fn followable(name: &str) -> bool {
+    name.starts_with("operations/") && !name.contains(['?', '#']) && !name.contains("..")
+}
+
 impl Cloud {
     /// Waits for the operation that `response` is, or starts, until it is done. `base` is the
     /// API's address that an operation's name is appended to.
@@ -68,6 +73,12 @@ impl Cloud {
                 )
                 .with_fix("check it in the Google Cloud console, then run the command again"));
             };
+            if !followable(name) {
+                return Err(account_error(
+                    "Google answered an operation droidless cannot follow",
+                    "run the command again",
+                ));
+            }
             if polls == MAX_POLLS {
                 return Err(account_error(
                     format!("Google is still working on {subject}"),

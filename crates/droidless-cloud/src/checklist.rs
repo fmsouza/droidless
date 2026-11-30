@@ -1,6 +1,8 @@
 //! The steps a person does in a web page.
 
-use crate::plan::account_email;
+use droidless_core::Result;
+
+use crate::plan::{account_email, validate};
 use crate::{APIS, Bootstrap, Plan, Step, Wanted};
 
 const CONSOLE: &str = "https://console.cloud.google.com";
@@ -29,8 +31,12 @@ pub fn invitation(developer: &str, email: &str) -> Step {
 
 /// Every step of the bootstrap as a manual one, with its page in the Cloud console: for a person
 /// with no Cloud login for droidless to use.
-#[must_use]
-pub fn by_hand(request: &Bootstrap) -> Plan {
+///
+/// # Errors
+///
+/// Fails in the `usage` stage for a name Google would refuse.
+pub fn by_hand(request: &Bootstrap) -> Result<Plan> {
+    validate(request)?;
     let project = &request.project;
     let email = account_email(request);
     let apis: Vec<String> = APIS
@@ -57,12 +63,12 @@ pub fn by_hand(request: &Bootstrap) -> Plan {
         ));
     }
     steps.push(invitation(&request.developer, &email));
-    Plan {
+    Ok(Plan {
         developer: request.developer.clone(),
         project: project.clone(),
         service_account: email,
         steps,
-    }
+    })
 }
 
 #[cfg(test)]

@@ -5,12 +5,12 @@ use base64::engine::general_purpose::STANDARD;
 use droidless_core::{Error, Result, Secret, Stage};
 use droidless_http::{Method, api_error};
 
-use crate::plan::{IAM, RESOURCE_MANAGER, SERVICE_USAGE};
+use crate::plan::{IAM, RESOURCE_MANAGER, SERVICE_USAGE, check_email, check_key_id, validate};
 use crate::{APIS, Applied, Bootstrap, Cloud, Failed, NewKey, Plan, Step, account_error};
 
 const FORBIDS_KEYS: &str =
     "your organisation forbids keys; use --github <owner/repo> for workload identity instead";
-const POLICY: &str = "iam.disableServiceAccountKeyCreation";
+const POLICY: &str = "disableServiceAccountKeyCreation";
 
 /// What `apply` carries from one step to the next.
 struct Run {
@@ -30,6 +30,23 @@ impl Cloud {
         request: &Bootstrap,
         plan: &Plan,
     ) -> core::result::Result<Applied, Box<Failed>> {
+        let refused = |error| {
+            Box::new(Failed {
+                done: Vec::new(),
+                left: plan
+                    .steps
+                    .iter()
+                    .filter(|step| step.action != "none")
+                    .cloned()
+                    .collect(),
+                error,
+            })
+        };
+        if let Err(error) =
+            validate(request).and_then(|()| check_email(&plan.project, &plan.service_account))
+        {
+            return Err(refused(error));
+        }
         let mut run = Run {
             changed: false,
             key: None,
@@ -73,11 +90,21 @@ impl Cloud {
             if let (Some(parent), Some(fields)) = (&request.parent, body.as_object_mut()) {
                 fields.insert(String::from("parent"), parent.clone().into());
             }
-            let started = self.call(
+            let (made, started) = self.attempt(
                 Method::Post,
                 &format!("{RESOURCE_MANAGER}/projects"),
                 Some(body),
+                false,
             )?;
+            if started.status == 409 {
+                return Err(account_error(
+                    format!("the project ID {project} is taken, or you cannot see it"),
+                    "choose another with --project",
+                ));
+            }
+            if !started.ok() {
+                return Err(api_error(&made, &started));
+            }
             self.finish(RESOURCE_MANAGER, &started, &step.subject)
         } else if step.subject == "apis" {
             let ids: Vec<&str> = step
@@ -101,7 +128,8 @@ impl Cloud {
                 })),
                 run.changed,
             )?;
-            if response.ok() {
+            // 409: it was there already, and the plan could not read it.
+            if response.ok() || response.status == 409 {
                 Ok(())
             } else {
                 Err(api_error(&request, &response))
@@ -148,6 +176,8 @@ impl Cloud {
     ///
     /// Fails in the `account` stage when Google refuses.
     pub fn delete_key(&self, project: &str, email: &str, key_id: &str) -> Result<bool> {
+        check_email(project, email)?;
+        check_key_id(key_id)?;
         let (request, response) = self.attempt(
             Method::Delete,
             &format!("{IAM}/projects/{project}/serviceAccounts/{email}/keys/{key_id}"),
@@ -162,19 +192,10 @@ impl Cloud {
     }
 }
 
-/// Whether Google's refusal is an organisation policy against keys.
+/// Whether Google's refusal names the organisation policy against keys, in its message or its
+/// details. A bare `FAILED_PRECONDITION` is also what a full set of 10 keys answers.
 fn forbids_keys(body: &[u8]) -> bool {
-    let Ok(body) = serde_json::from_slice::<serde_json::Value>(body) else {
-        return false;
-    };
-    let error = body.get("error");
-    let text = |key: &str| {
-        error
-            .and_then(|error| error.get(key))
-            .and_then(serde_json::Value::as_str)
-    };
-    text("status") == Some("FAILED_PRECONDITION")
-        || text("message").is_some_and(|message| message.contains(POLICY))
+    String::from_utf8_lossy(body).contains(POLICY)
 }
 
 #[derive(serde::Deserialize)]
@@ -194,15 +215,17 @@ fn new_key(body: &[u8]) -> Result<NewKey> {
         )
     };
     let made: MadeKey = serde_json::from_slice(body).map_err(|_| bad())?;
-    let file = STANDARD
-        .decode(made.private_key_data.expose())
-        .map_err(|_| bad())?;
+    let file = Secret::new(
+        STANDARD
+            .decode(made.private_key_data.expose())
+            .map_err(|_| bad())?,
+    );
     let id = made.name.rsplit('/').next().unwrap_or_default();
     if id.is_empty() {
         return Err(bad());
     }
     Ok(NewKey {
-        json: Secret::new(file),
+        json: file,
         id: id.to_string(),
     })
 }

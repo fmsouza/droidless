@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
+use droidless_core::Stage;
 use droidless_http::{Body, Request};
 
 use super::*;
@@ -250,7 +251,7 @@ fn apply_points_at_federation_when_the_organisation_forbids_keys() {
     let (request, plan) = existing_plan(&rig, Wanted::Key);
     rig.transport.then_json(
         400,
-        serde_json::json!({"error": {"code": 400, "status": "FAILED_PRECONDITION", "message": "Key creation is not allowed on this service account."}}),
+        serde_json::json!({"error": {"code": 400, "status": "FAILED_PRECONDITION", "message": "Key creation is not allowed on this service account.", "details": [{"violations": [{"type": "constraints/iam.disableServiceAccountKeyCreation"}]}]}}),
     );
     // Act
     let failed = rig.cloud.apply(&request, &plan).unwrap_err();
@@ -350,9 +351,9 @@ fn delete_key_is_false_when_google_has_no_such_key() {
     rig.transport.then_json(200, serde_json::json!({}));
     rig.transport.then_json(403, denied());
     // Act
-    let missing = rig.cloud.delete_key(PROJECT, EMAIL, "k1").unwrap();
-    let deleted = rig.cloud.delete_key(PROJECT, EMAIL, "k1").unwrap();
-    let refused = rig.cloud.delete_key(PROJECT, EMAIL, "k1").unwrap_err();
+    let missing = rig.cloud.delete_key(PROJECT, EMAIL, "a1").unwrap();
+    let deleted = rig.cloud.delete_key(PROJECT, EMAIL, "a1").unwrap();
+    let refused = rig.cloud.delete_key(PROJECT, EMAIL, "a1").unwrap_err();
     // Assert
     assert!(!missing);
     assert!(deleted);
@@ -360,7 +361,150 @@ fn delete_key_is_false_when_google_has_no_such_key() {
     assert_eq!(
         line(&rig.transport.sent()[0]),
         format!(
-            "DELETE https://iam.googleapis.com/v1/projects/{PROJECT}/serviceAccounts/{EMAIL}/keys/k1"
+            "DELETE https://iam.googleapis.com/v1/projects/{PROJECT}/serviceAccounts/{EMAIL}/keys/a1"
         )
     );
+}
+
+#[test]
+fn apply_gives_the_plain_refusal_when_the_account_has_too_many_keys() {
+    // Arrange
+    let rig = rig();
+    let (request, plan) = existing_plan(&rig, Wanted::Key);
+    rig.transport.then_json(
+        400,
+        serde_json::json!({"error": {"code": 400, "status": "FAILED_PRECONDITION", "message": "Precondition check failed."}}),
+    );
+    // Act
+    let failed = rig.cloud.apply(&request, &plan).unwrap_err();
+    // Assert
+    assert_eq!(failed.error.exit_code(), 20);
+    assert!(!failed.error.fix().unwrap().contains("--github"));
+    assert!(failed.error.cause().contains("FAILED_PRECONDITION"));
+}
+
+#[test]
+fn delete_key_refuses_and_sends_nothing_when_the_key_id_would_change_the_path() {
+    // Arrange
+    let rig = rig();
+    // Act
+    let traversal = rig
+        .cloud
+        .delete_key(PROJECT, EMAIL, "../../other@p.iam.gserviceaccount.com");
+    let empty = rig.cloud.delete_key(PROJECT, EMAIL, "");
+    let query = rig.cloud.delete_key(PROJECT, EMAIL, "ab?x=1");
+    let email = rig.cloud.delete_key(PROJECT, "x@y.com/../z", "ab12");
+    let project = rig.cloud.delete_key("p/../q", EMAIL, "ab12");
+    let foreign = rig
+        .cloud
+        .delete_key(PROJECT, "droidless@other.iam.gserviceaccount.com", "ab12");
+    // Assert
+    for refused in [traversal, empty, query, email, project, foreign] {
+        assert_eq!(refused.unwrap_err().stage(), Stage::Usage);
+    }
+    assert!(rig.transport.sent().is_empty());
+}
+
+#[test]
+fn apply_refuses_and_sends_nothing_when_the_plan_was_tampered_with() {
+    // Arrange
+    let rig = rig();
+    let (request, mut plan) = new_project_plan(&rig, Wanted::Key);
+    plan.service_account = String::from("x@evil.com/../../y");
+    let mut other = plan.clone();
+    other.service_account = String::from(EMAIL);
+    other.project = String::from("p?x");
+    // Act
+    let account = rig.cloud.apply(&request, &plan).unwrap_err();
+    let project = rig.cloud.apply(&request, &other).unwrap_err();
+    // Assert
+    assert_eq!(account.error.stage(), Stage::Usage);
+    assert_eq!(project.error.stage(), Stage::Usage);
+    assert_eq!(rig.transport.sent().len(), 1);
+    assert!(account.done.is_empty());
+}
+
+#[test]
+fn apply_says_the_project_id_is_taken_when_google_answers_409_to_the_create() {
+    // Arrange
+    let rig = rig();
+    let (request, plan) = new_project_plan(&rig, Wanted::Key);
+    rig.transport.then_json(
+        409,
+        serde_json::json!({"error": {"status": "ALREADY_EXISTS"}}),
+    );
+    // Act
+    let failed = rig.cloud.apply(&request, &plan).unwrap_err();
+    // Assert
+    assert_eq!(failed.error.exit_code(), 20);
+    assert_eq!(
+        failed.error.cause(),
+        format!("the project ID {PROJECT} is taken, or you cannot see it")
+    );
+    assert_eq!(failed.error.fix(), Some("choose another with --project"));
+}
+
+#[test]
+fn apply_counts_the_service_account_as_done_when_google_says_it_exists() {
+    // Arrange
+    let rig = rig();
+    rig.transport.then_json(200, serde_json::json!({}));
+    let have: Vec<_> = APIS
+        .iter()
+        .copied()
+        .filter(|api| *api != "iam.googleapis.com")
+        .collect();
+    let services: Vec<_> = have
+        .iter()
+        .map(|api| serde_json::json!({"name": format!("projects/1/services/{api}"), "state": "ENABLED"}))
+        .collect();
+    rig.transport
+        .then_json(200, serde_json::json!({ "services": services }));
+    let request = bootstrap(Wanted::Nothing);
+    let plan = rig.cloud.plan(&request).unwrap();
+    rig.transport
+        .then_json(200, serde_json::json!({"done": true}));
+    rig.transport.then_json(
+        409,
+        serde_json::json!({"error": {"status": "ALREADY_EXISTS"}}),
+    );
+    // Act
+    let applied = rig.cloud.apply(&request, &plan).unwrap();
+    // Assert
+    assert_eq!(applied.done.len(), 2);
+}
+
+#[test]
+fn apply_refuses_an_operation_name_when_it_leaves_the_operations_path() {
+    // Arrange
+    let names = [
+        "projects/x",
+        "operations/../../x",
+        "operations/a?b=1",
+        "operations/a#b",
+    ];
+    let rigs: Vec<_> = names
+        .iter()
+        .map(|name| {
+            let rig = rig();
+            let (request, plan) = new_project_plan(&rig, Wanted::Nothing);
+            rig.transport
+                .then_json(200, serde_json::json!({"name": name, "done": false}));
+            (rig, request, plan)
+        })
+        .collect();
+    // Act
+    let failures: Vec<_> = rigs
+        .iter()
+        .map(|(rig, request, plan)| rig.cloud.apply(request, plan).unwrap_err())
+        .collect();
+    // Assert
+    for (failed, (rig, _, _)) in failures.iter().zip(&rigs) {
+        assert_eq!(
+            failed.error.cause(),
+            "Google answered an operation droidless cannot follow"
+        );
+        assert_eq!(failed.error.fix(), Some("run the command again"));
+        assert_eq!(rig.transport.sent().len(), 2);
+    }
 }

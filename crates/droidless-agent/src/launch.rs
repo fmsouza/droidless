@@ -1,13 +1,18 @@
 //! Starting the agent: in the background for the terminal, or as a lease that ends with its guard.
 
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(unix)]
+use droidless_core::fs;
 use droidless_core::{
     Clock, Command, EnvPolicy, Error, ProcessRunner, Random, Result, Sleeper, Stage, Streams,
-    SystemClock, fs,
+    SystemClock,
 };
+#[cfg(windows)]
+use droidless_sys::windows::pipe::PipeStream;
 
 use crate::client::{AgentClient, Connection};
 use crate::endpoint::Endpoint;
@@ -25,6 +30,9 @@ const TRY_WAIT: Duration = Duration::from_millis(200);
 /// How many other names a lease tries when its socket's path is taken.
 const LEASE_NAMES: usize = 3;
 const BUG: &str = "this is a bug in droidless; please report it";
+/// What `CreateFileW` fails with when no pipe has the name (winerror.h).
+#[cfg(windows)]
+const ERROR_FILE_NOT_FOUND: i32 = 2;
 
 /// The lease's own connection, opened first: dropping it closes it, and the lease agent ends.
 #[derive(Debug)]
@@ -128,8 +136,8 @@ pub fn start_lease(
     ))
 }
 
-/// `endpoint`, or another lease in its directory, whose path is free: nothing is there, or a
-/// socket nothing answers on (the agent replaces it).
+/// `endpoint`, or another lease beside it, whose path is free: nothing is there, or a socket
+/// nothing answers on (the agent replaces it). On Windows: no pipe has the name.
 fn free_lease(endpoint: &Endpoint, random: &dyn Random, user_id: u32) -> Result<Endpoint> {
     endpoint.check(user_id)?;
     let mut candidate = endpoint.clone();
@@ -139,25 +147,48 @@ fn free_lease(endpoint: &Endpoint, random: &dyn Random, user_id: u32) -> Result<
             return Ok(candidate);
         }
         if picked == LEASE_NAMES {
-            let dir = endpoint.path.parent().unwrap_or_else(|| Path::new("/"));
-            return Err(Error::new(
-                Stage::Config,
-                format!("no free name for a lease's socket in {}", dir.display()),
-            )
-            .with_fix("remove the lease-*.sock files nothing uses there, then try again"));
+            return Err(no_free_name(endpoint));
         }
         picked += 1;
         candidate = candidate.another_lease(random)?;
     }
 }
 
+#[cfg(unix)]
 fn is_free(path: &Path) -> bool {
     !fs::exists(path) || (fs::is_socket(path) && UnixStream::connect(path).is_err())
 }
 
+/// Free only when connecting finds no pipe of that name; a busy pipe, or one this user may not
+/// open, is taken.
+#[cfg(windows)]
+fn is_free(path: &Path) -> bool {
+    path.to_str().is_some_and(|name| {
+        PipeStream::connect(name).is_err_and(|e| e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND))
+    })
+}
+
+#[cfg(unix)]
+fn no_free_name(endpoint: &Endpoint) -> Error {
+    let dir = endpoint.path.parent().unwrap_or_else(|| Path::new("/"));
+    Error::new(
+        Stage::Config,
+        format!("no free name for a lease's socket in {}", dir.display()),
+    )
+    .with_fix("remove the lease-*.sock files nothing uses there, then try again")
+}
+
+#[cfg(windows)]
+fn no_free_name(endpoint: &Endpoint) -> Error {
+    let _ = endpoint;
+    Error::new(Stage::Config, "no free name for a lease's pipe")
+        .with_fix("run droidless lock to end the leases nothing uses, then try again")
+}
+
 /// Starts `program __agent …` with no streams, an empty environment and `/` as its directory.
 /// `Null` streams make it a detached spawn: a runner with an `own_session` hook starts it in a
-/// session of its own, and the agent also leaves the terminal's session as it starts.
+/// session of its own, and the agent also leaves the terminal's session as it starts. On Windows
+/// the runner starts it with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`.
 fn spawn(endpoint: &Endpoint, launch: &Launch<'_>, lease: bool) -> Result<()> {
     endpoint.check(launch.user_id)?;
     let settings = launch.settings;

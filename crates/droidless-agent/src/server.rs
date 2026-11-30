@@ -11,8 +11,12 @@ use droidless_core::{Clock, Error, Result, Secret, Sleeper, Stage};
 use droidless_sys::{awake_time, screen_locked};
 
 use crate::endpoint::Endpoint;
+#[cfg(windows)]
+use crate::pipe::NamedPipeListener;
 use crate::state::{AgentSettings, AgentState, Refusal, Tick};
-use crate::stream::{Caller, Listener, Stream, UnixSocketListener, check_pinning};
+use crate::stream::{Caller, Listener, Stream};
+#[cfg(unix)]
+use crate::stream::{UnixSocketListener, check_pinning};
 use crate::wire::{
     Code, Frame, LEASE_HELLO, decode_get, decode_join, decode_put, encode_count, encode_held,
     encode_key, encode_refusal, read_frame, write_frame,
@@ -30,8 +34,9 @@ const MAX_CONNECTIONS: usize = 32;
 const STEP: Duration = Duration::from_millis(100);
 
 /// Runs the agent at `endpoint` until nothing is left to hold: the body of the hidden `__agent`
-/// command. The process is hardened first (no core dumps, not dumpable, no debugger) and leaves
-/// the terminal's session. `tick` is how often held keys are checked; 5 s in use.
+/// command. The process is hardened first (no core dumps, not dumpable, no debugger; on Windows
+/// no error dialog) and, on Unix, leaves the terminal's session; on Windows it was started
+/// detached already. `tick` is how often held keys are checked; 5 s in use.
 pub fn serve(
     endpoint: &Endpoint,
     settings: AgentSettings,
@@ -42,6 +47,7 @@ pub fn serve(
     droidless_sys::harden_process().map_err(|e| unhardened(&e))?;
     droidless_sys::deny_attach().map_err(|e| unhardened(&e))?;
     // A process that already leads its own session (started with one) has nothing to leave.
+    #[cfg(unix)]
     let _ = droidless_sys::unix::leave_session();
     serve_with(
         endpoint,
@@ -65,8 +71,13 @@ pub(crate) fn serve_with(
     user_id: u32,
 ) -> Result<()> {
     endpoint.check(user_id)?;
-    check_pinning()?;
-    let listener = UnixSocketListener::bind(&endpoint.path, user_id)?;
+    #[cfg(unix)]
+    let listener = {
+        check_pinning()?;
+        UnixSocketListener::bind(&endpoint.path, user_id)?
+    };
+    #[cfg(windows)]
+    let listener = NamedPipeListener::bind(&endpoint.path)?;
     let agent = Agent::new(settings, endpoint.lease, &listener, clock, tick, timeouts);
     // Every thread is joined before this returns. The stop wipes the keys at once; each thread
     // then notices it within `STEP`, or the write it is blocked in within `STEP`.
@@ -82,6 +93,7 @@ pub(crate) fn serve_with(
                 .with_fix("try again")
             });
         agent.stop();
+        #[cfg(unix)]
         listener.remove();
         served
     })
@@ -496,6 +508,8 @@ fn unhardened(cause: &io::Error) -> Error {
     .with_fix("unlock for each command instead")
 }
 
+// These tests use Unix sockets; the Windows ones are in pipe_test.rs.
 #[cfg(test)]
+#[cfg(unix)]
 #[path = "server_test.rs"]
 mod tests;

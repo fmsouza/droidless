@@ -1,17 +1,26 @@
 //! The agent's client: a `KeyCache` that asks the agent over its socket. Each call opens a
 //! connection of its own, since the agent drops one left idle. The client checks the agent as the
-//! agent checks it: the socket's directory is private to this user and the process at the other
-//! end runs as this user, or nothing is sent.
+//! agent checks it: the socket's directory is private to this user (on Windows: the pipe is named
+//! after this user's SID) and the process at the other end runs as this user, or nothing is sent.
 
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use droidless_core::{Error, Result, Secret, Stage, fs};
+#[cfg(unix)]
+use droidless_core::fs;
+use droidless_core::{Error, Result, Secret, Stage};
+#[cfg(unix)]
 use droidless_sys::unix::peer;
+#[cfg(windows)]
+use droidless_sys::windows::pipe::{PipeStream, same_user};
 use droidless_vault::{Held, Hold, KeyCache};
 
-use crate::endpoint::{Endpoint, TERMINAL_SOCKET};
+use crate::endpoint::Endpoint;
+#[cfg(unix)]
+use crate::endpoint::TERMINAL_SOCKET;
 use crate::state::Refusal;
 use crate::wire::{
     Code, Frame, decode_count, decode_held, decode_key, decode_refusal, encode_get, encode_put,
@@ -54,6 +63,7 @@ impl AgentClient {
 
     /// The terminal's agent and every lease in the same directory, the endpoint's own first. None
     /// when the directory is absent; an error when it is not private to this user.
+    #[cfg(unix)]
     fn every_agent(&self) -> Result<Vec<Endpoint>> {
         let dir = self
             .endpoint
@@ -70,6 +80,18 @@ impl AgentClient {
             if !agents.iter().any(|agent| agent.path == path) {
                 let lease = is_lease(&path);
                 agents.push(Endpoint { path, lease });
+            }
+        }
+        Ok(agents)
+    }
+
+    /// The terminal's pipe and every lease pipe of this user, the endpoint's own first.
+    #[cfg(windows)]
+    fn every_agent(&self) -> Result<Vec<Endpoint>> {
+        let mut agents = vec![self.endpoint.clone()];
+        for pipe in crate::endpoint::every_pipe()? {
+            if !agents.iter().any(|agent| agent.path == pipe.path) {
+                agents.push(pipe);
             }
         }
         Ok(agents)
@@ -177,6 +199,7 @@ impl KeyCache for AgentClient {
 }
 
 /// Whether `path` names a lease's socket: `lease-<…>.sock`.
+#[cfg(unix)]
 fn is_lease(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
@@ -212,17 +235,24 @@ fn refused(refusal: Option<Refusal>) -> Error {
     Error::new(Stage::Config, cause).with_fix(fix)
 }
 
+/// What a connection to the agent runs over.
+#[cfg(unix)]
+type Transport = UnixStream;
+#[cfg(windows)]
+type Transport = PipeStream;
+
 /// One conversation with an agent, opened with a `Hello` it answered.
 #[derive(Debug)]
 pub(crate) struct Connection {
-    stream: UnixStream,
+    stream: Transport,
 }
 
 impl Connection {
     /// Connects to the agent at `endpoint` and greets it with `hello`. `None`, with nothing sent,
     /// unless the socket's directory is private to `user_id` and the process at the other end runs
-    /// as `user_id`; `None` too when it does not answer `Welcome`. Each read and write waits
-    /// `wait` at most.
+    /// as `user_id` (on Windows: the pipe is this user's, and its server process runs as this
+    /// user); `None` too when it does not answer `Welcome`. Each read and write waits `wait` at
+    /// most.
     pub(crate) fn open(
         endpoint: &Endpoint,
         user_id: u32,
@@ -230,10 +260,7 @@ impl Connection {
         wait: Duration,
     ) -> Option<Self> {
         endpoint.check(user_id).ok()?;
-        let stream = UnixStream::connect(&endpoint.path).ok()?;
-        if peer(&stream).ok()?.uid() != user_id {
-            return None;
-        }
+        let stream = connect(endpoint, user_id)?;
         stream.set_read_timeout(Some(wait)).ok()?;
         stream.set_write_timeout(Some(wait)).ok()?;
         let mut connection = Self { stream };
@@ -253,6 +280,24 @@ impl Connection {
     }
 }
 
+/// The connection to `endpoint`, when the process at the other end runs as `user_id`.
+#[cfg(unix)]
+fn connect(endpoint: &Endpoint, user_id: u32) -> Option<Transport> {
+    let stream = UnixStream::connect(&endpoint.path).ok()?;
+    (peer(&stream).ok()?.uid() == user_id).then_some(stream)
+}
+
+/// The connection to `endpoint`, when its server process runs as this user. The server's logon
+/// session is not asked: it checks the client's.
+#[cfg(windows)]
+fn connect(endpoint: &Endpoint, _user_id: u32) -> Option<Transport> {
+    let stream = PipeStream::connect(endpoint.path.to_str()?).ok()?;
+    let server = stream.server_process().ok()?;
+    same_user(server).ok()?.then_some(stream)
+}
+
+// These tests use Unix sockets; the Windows ones are in pipe_test.rs.
 #[cfg(test)]
+#[cfg(unix)]
 #[path = "client_test.rs"]
 mod tests;

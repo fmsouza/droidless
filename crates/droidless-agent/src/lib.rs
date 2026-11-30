@@ -2,24 +2,19 @@
 //! This crate has the wire format of its protocol, its pure in-memory state, its server, and the
 //! client that starts it and asks it.
 
-#[cfg(unix)]
 mod client;
 mod endpoint;
-#[cfg(unix)]
 mod launch;
-#[cfg(unix)]
+#[cfg(windows)]
+mod pipe;
 mod server;
 mod state;
-#[cfg(unix)]
 mod stream;
 mod wire;
 
-#[cfg(unix)]
 pub use client::AgentClient;
 pub use endpoint::Endpoint;
-#[cfg(unix)]
 pub use launch::{LeaseGuard, start, start_lease};
-#[cfg(unix)]
 pub use server::serve;
 pub use state::{AgentSettings, AgentState, GrantKey, Refusal, Tick};
 pub use wire::{

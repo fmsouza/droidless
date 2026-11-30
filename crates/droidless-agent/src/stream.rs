@@ -1,13 +1,19 @@
 //! The connections the agent serves: who is at the other end, as the kernel says, and whether
-//! that process is still there. A Unix socket here; a pipe on Windows (Task 24).
+//! that process is still there. A Unix socket here; a named pipe on Windows, in `pipe.rs`.
 
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::Result;
+#[cfg(unix)]
+use droidless_core::{Error, Stage};
+#[cfg(unix)]
 use droidless_sys::unix::{PinnedPeer, peer};
 
 use crate::state::GrantKey;
@@ -16,9 +22,12 @@ use crate::state::GrantKey;
 pub(crate) trait Stream: Read + Write + Send + std::fmt::Debug {
     /// The process at the other end, from the kernel, pinned against PID reuse. On macOS call it
     /// after the first request has been read: the socket names whoever last used the other end.
+    /// On Windows, the PID the pipe recorded when the client opened it, with its token's user and
+    /// logon session.
     fn caller(&self) -> Result<Caller>;
-    /// Whether the process `caller` pinned is still there (and, on macOS, still at the other end).
-    /// `false` before `caller` was asked.
+    /// Whether the process `caller` pinned is still there (and, on macOS, still at the other end;
+    /// on Windows, a process of that PID still opens and is in the same logon session). `false`
+    /// before `caller` was asked.
     fn still_there(&self) -> Result<bool>;
     /// How long a read waits before it fails with `WouldBlock` or `TimedOut`; never zero.
     fn set_read_timeout(&self, timeout: Duration) -> io::Result<()>;
@@ -36,11 +45,13 @@ pub(crate) struct Caller {
 /// Where the agent takes its connections.
 pub(crate) trait Listener: Send + Sync + std::fmt::Debug {
     fn accept(&self) -> Result<Box<dyn Stream>>;
-    /// Makes a blocked `accept` return, by connecting to the listener itself.
+    /// Makes a blocked `accept` return: on Unix by connecting to the listener itself, on Windows
+    /// by setting the listener's wake event.
     fn wake(&self);
 }
 
 /// A connection over a Unix socket.
+#[cfg(unix)]
 #[derive(Debug)]
 pub(crate) struct UnixSocket {
     stream: UnixStream,
@@ -48,6 +59,7 @@ pub(crate) struct UnixSocket {
     pinned: OnceLock<PinnedPeer>,
 }
 
+#[cfg(unix)]
 impl UnixSocket {
     fn pinned(&self) -> Result<&PinnedPeer> {
         if let Some(pinned) = self.pinned.get() {
@@ -58,6 +70,7 @@ impl UnixSocket {
     }
 }
 
+#[cfg(unix)]
 impl Stream for UnixSocket {
     fn caller(&self) -> Result<Caller> {
         let pinned = self.pinned()?;
@@ -84,12 +97,14 @@ impl Stream for UnixSocket {
     }
 }
 
+#[cfg(unix)]
 impl Read for UnixSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.stream.read(buf)
     }
 }
 
+#[cfg(unix)]
 impl Write for UnixSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.stream.write(buf)
@@ -101,6 +116,7 @@ impl Write for UnixSocket {
 }
 
 /// A listening Unix socket. Its path is removed when the agent stops.
+#[cfg(unix)]
 #[derive(Debug)]
 pub(crate) struct UnixSocketListener {
     listener: UnixListener,
@@ -108,6 +124,7 @@ pub(crate) struct UnixSocketListener {
     user_id: u32,
 }
 
+#[cfg(unix)]
 impl UnixSocketListener {
     /// Binds `path`. A socket already there is replaced only when nothing answers on it; anything
     /// else in the way is left alone and refused.
@@ -149,6 +166,7 @@ impl UnixSocketListener {
     }
 }
 
+#[cfg(unix)]
 impl Listener for UnixSocketListener {
     fn accept(&self) -> Result<Box<dyn Stream>> {
         let (stream, _) = self.listener.accept().map_err(|e| {
@@ -172,11 +190,13 @@ impl Listener for UnixSocketListener {
 
 /// Fails where the kernel cannot pin the process at the other end of a socket: no agent may run
 /// there.
+#[cfg(unix)]
 pub(crate) fn check_pinning() -> Result<()> {
     let (ours, _theirs) = UnixStream::pair().map_err(|e| unpinned(&e))?;
     peer(&ours).map(drop).map_err(|e| unpinned(&e))
 }
 
+#[cfg(unix)]
 fn unpinned(cause: &io::Error) -> Error {
     if cause.kind() == io::ErrorKind::Unsupported {
         Error::new(

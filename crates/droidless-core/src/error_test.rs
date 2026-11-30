@@ -63,3 +63,21 @@ fn cause_is_the_text_alone_when_the_error_has_a_stage_and_a_fix() {
     // Assert
     assert_eq!(cause, "the store refuses");
 }
+
+#[test]
+fn restaged_changes_only_the_named_stage_when_asked() {
+    // Arrange
+    let config = Error::new(Stage::Config, "the file is bad").with_fix("fix the file");
+    let input = Error::new(Stage::Input, "the input is bad").with_fix("fix the input");
+    // Act
+    let moved = config.restaged(Stage::Config, Stage::Account);
+    let kept = input.restaged(Stage::Config, Stage::Account);
+    // Assert
+    assert_eq!(moved.stage(), Stage::Account);
+    assert_eq!(
+        moved.to_string(),
+        "[account] the file is bad — fix the file"
+    );
+    assert_eq!(kept.stage(), Stage::Input);
+    assert_eq!(kept.to_string(), "[input] the input is bad — fix the input");
+}

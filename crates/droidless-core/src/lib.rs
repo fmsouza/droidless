@@ -29,5 +29,5 @@ pub use process::{
 };
 pub use random::{OsRandom, Random};
 pub use secret::Secret;
-pub use text::{parse_date, parse_duration, rfc3339};
+pub use text::{parse_date, parse_duration, parse_rfc3339, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};

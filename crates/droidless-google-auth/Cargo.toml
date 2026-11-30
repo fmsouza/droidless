@@ -28,3 +28,4 @@ sha2 = { workspace = true, features = ["oid"] }
 [dev-dependencies]
 droidless-http = { workspace = true, features = ["testing"] }
 droidless-testkit.workspace = true
+tempfile.workspace = true

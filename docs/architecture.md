@@ -10,6 +10,22 @@ droidless crate, not even for tests. `droidless-cli` sits at the outer edge: it 
 calls the other crates and renders their results, and no crate depends on it.
 `droidless-testkit` holds test doubles and is only ever a dev-dependency.
 
+The secret store adds this line, from the outside in:
+
+```text
+droidless-cli → droidless-agent → droidless-vault → droidless-secrets → droidless-core
+                       └→ droidless-sys                   (also → sys, on Linux and Windows)
+```
+
+`droidless-cli` also uses `droidless-secrets`, `droidless-vault` and `droidless-sys` directly.
+`droidless-core` and `droidless-sys` depend on no other droidless crate. The vault is the only
+adapter outside `droidless-secrets`, so that the trait and the choice of store need no cryptography.
+
+Two system stores go through a reviewed crate, not through `unsafe` of ours: the Linux kernel
+keyring through `linux-keyutils` (in `droidless-agent`), and the macOS Keychain through
+`security-framework` (in `droidless-secrets`). The Windows Credential Manager and the named pipes
+are `droidless-sys`, which has no such crate to lean on.
+
 ## The crates
 
 The table is the one in [the design](superpowers/specs/2026-11-30-droidless-design.md#workspace).
@@ -18,7 +34,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | Crate | Exists | Role |
 |---|---|---|
 | `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config |
-| `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, Windows named pipes, the Linux kernel keyring, and the Keychain and Credential Manager calls if no reviewed crate covers them |
+| `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, the process at the other end of a socket, children in their own session, the time the machine has been awake, the screen lock, the Windows Credential Manager and named pipes |
 | `droidless-http` | not yet | `Transport` trait, the `ureq` transport (never follows a redirect on its own), tracing with redaction, retry and rate limit, paging, resumable and multipart upload |
 | `droidless-google-auth` | not yet | Service-account JWT to access token, workload identity federation, Application Default Credentials |
 | `droidless-play` | not yet | Play Developer API: generated types, the edit lifecycle, Reporting API, report buckets |
@@ -36,3 +52,25 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-build` | not yet | The pipeline stages and the project types |
 | `droidless-cli` | yes | Commands only: argument parsing, calling the crates above, rendering |
 | `droidless-testkit` | yes | Scripted transport, fake clock, sleeper, process runner and browser, a loopback HTTP server for end-to-end tests |
+
+## Child processes
+
+Every program droidless starts goes through `ProcessRunner`
+(`crates/droidless-core/src/process.rs`), with an `EnvPolicy` that says what of droidless's own
+environment it receives, and `Streams` that say where its standard streams go.
+
+| `EnvPolicy` | The child gets | Who uses it |
+|---|---|---|
+| `Tool` (the default) | The parent's variables minus secrets (`DROIDLESS_*`, Google and CI credentials, the names the command scrubs and their `_FILE` twins), the command's own, and `DROIDLESS_NO_SECRET_STORE=1` | Every tool droidless drives |
+| `Only(names)` | As `Tool`, but only the named variables (a trailing `*` makes a prefix) | The credential helper |
+| `Trusted` | The parent's variables as they are, then the command's own | `droidless session`: the user's own script |
+| `Empty` | Exactly the command's own variables | Starting the unlock agent |
+
+| `Streams` | Where they go | Who uses it |
+|---|---|---|
+| `Captured` (the default) | Stdout and stderr are collected into the `Output`; stdin is the null device | Tools and the credential helper |
+| `Inherited` | The child shares droidless's stdin, stdout and stderr | `droidless session` |
+| `Null` | All three are the null device | Starting the unlock agent |
+
+A fourth mode, `Piped`, with `Child::take_stdout` and `take_stdin`, is planned for the milestones
+that stream a child's output. It does not exist yet.

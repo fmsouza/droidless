@@ -4,6 +4,11 @@ droidless is not released yet, so these pages are for people who work on it.
 
 - [The project README](../README.md): what droidless is.
 - [Architecture](architecture.md): the crates and the direction of their dependencies.
+- [The secret store](secrets.md): where your secrets are kept, the `secrets`, `unlock`, `lock` and
+  `session` commands, credential helpers and the vault file.
+- [Security](security.md): who droidless defends against, and what each store and the unlock agent
+  protect.
+- [The user config](config.md): every key of `config.yml`, and the environment variables.
 - [The design](superpowers/specs/2026-11-30-droidless-design.md): what droidless does and why.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:
   [M0, the Console spike](superpowers/plans/2026-11-30-m0-console-spike.md),

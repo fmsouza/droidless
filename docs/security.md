@@ -1,0 +1,204 @@
+# Security
+
+What droidless protects, from whom, and where it stops. For how to use the store, see
+[secrets.md](secrets.md).
+
+## Who droidless defends against
+
+droidless defends your secrets against:
+
+- **Another user of the machine.** Its files and its agent's socket are yours alone.
+- **A program that is not yours, or not in your terminal.** The unlock agent answers only your user,
+  and only the terminal that unlocked.
+- **Build tools and scripts droidless starts.** They get no secret and no way to the store.
+- **A stolen copy of a file** (the vault, a backup, a rescue file you forgot) when it is the vault:
+  it is sealed under your passphrase.
+- **The usual leaks:** a secret on a command line, in the environment of a child, in a log, in a
+  `--json` document, in an error message, in a core dump or in swap.
+
+droidless does **not** defend against:
+
+- **root**, or the administrator, who can read any process and any file.
+- **Malware that runs as you, in your session.** It can do what you can do. The adapters below say
+  what that is for each store.
+- **A weak passphrase** on the vault. An attacker with a copy of the file guesses offline.
+- **Someone who can write the vault file.** See [the vault file](#the-vault-file).
+- **A secret you export, or leave in a file you import from.** Both are in clear. Delete them.
+
+## The stores
+
+### `keychain`
+
+macOS. One generic password per entry, in the default keychain, under the service `droidless`;
+other programs' items are never touched. The secrets are open to the programs that macOS lets in
+while you are logged in. droidless is not signed with a Developer ID yet, so macOS asks again
+after each upgrade, until releases carry one.
+
+### `credential-manager`
+
+Windows. One generic credential per entry, named `droidless:<entry>`, in your logon's Credential
+Manager. Every program of your logon session can read it. A credential holds 2560 bytes at most, so a value over 1 KiB is split into
+pieces named `droidless:<entry>#<generation>.<n>`, written before the credential that points to
+them, so a reader sees the old value or the new one. A write that is interrupted can leave pieces
+that hold clear bytes of the new value. They stay until the next `import` or `rm` of that name;
+`droidless secrets status` counts them.
+
+### `secret-service`
+
+Linux. The default collection of GNOME Keyring, KWallet or another Secret Service, one item per
+entry. Every program on your session bus can ask for it while the keyring is unlocked. The
+secrets cross the bus in a `plain` session, that is, not encrypted on the bus, which is only a
+local socket. droidless uses only a bus that is a Unix socket (`unix:path=` or `unix:abstract=`), never
+a TCP address. An item's label carries the entry's name and its description.
+
+### `vault`
+
+Any system. [The vault file](#the-vault-file) is closed until its passphrase is given. After that
+the key is in the agent, the memory of one droidless command, or the kernel keyring, as
+[below](#holding-an-unlock). On Windows the vault's directory and the runtime directory rely on
+the access list the user profile gives them. droidless sets no ACL of its own and only refuses a
+reparse point (a symlink or a junction).
+
+### `helper`
+
+Any system. A program you install, `droidless-credential-<name>`, keeps the secrets. The helper
+sees every secret, and so does whatever it talks to; droidless only checks that others cannot
+change the program, and gives it a small environment ([secrets.md](secrets.md#keeping-the-secrets-in-a-credential-helper)).
+The helper's own store has its own rules.
+
+## The vault file
+
+The vault is one JSON file. Everything about an entry except its value is in clear: the name, the kind,
+the dates, the fields and the size. Each value is sealed with AES-256-GCM under a random 32-byte
+data key. The data key is wrapped under the passphrase: scrypt (`N` = 2^17, `r` = 8, `p` = 1,
+about 128 MiB of memory) and AES-256-GCM, with the header as associated data. droidless refuses
+parameters outside a fixed range, so a file cannot ask it for gigabytes. A passphrase has 8
+characters at least; a longer one is a better defence.
+
+What the seal authenticates: an entry's value is bound to the vault's ID, the entry's format, its
+name and its description, so an entry cannot be moved to another name or have its kind or dates
+changed. A wrong passphrase and an altered header are one error, so the file does not tell which.
+
+What it does **not** authenticate, for someone who can write the file:
+
+- **Rollback.** They can put back an older copy of one entry, or of the whole file, and droidless
+  cannot tell. They can also delete an entry, or add back one they copied. Nothing orders the
+  entries or counts the writes.
+- **`passwd` does not rotate the data key.** It wraps the same key under the new passphrase, with a
+  new salt. A copy of the file made before `passwd` still opens with the old passphrase. If the
+  passphrase leaked, changing it protects nothing already copied: create a new vault with
+  `secrets init` in another place, import the secrets again and rotate the secrets themselves.
+- **The format version.** `version` and `minimumReaderVersion` are not under the seal. Someone who can write the
+  file can raise the second to stop an older droidless from writing, or lower it.
+
+The directory, the file and the lock must be owned by you and closed to others (0700 and 0600), and not
+be symlinks, or droidless refuses to open them. Writes are atomic and under a lock.
+
+## Holding an unlock
+
+`droidless unlock` asks the passphrase and gives the vault's data key to the agent, a background
+program that holds it in memory. The agent starts with an empty environment, writes no log, and
+serves the one user it belongs to.
+
+### Who may ask the agent
+
+Two checks, on every request, on the connection itself:
+
+1. **The user.** The kernel says who is at the other end of the socket. Another user is refused,
+   and nothing is looked at.
+2. **The terminal.** The key is granted to the terminal that unlocked: the leader of the caller's
+   session and the time that leader started. A process of another terminal, or of no terminal, is
+   not granted. Only a command that knows the vault's key can join an unlock from another terminal.
+
+The caller is pinned: on Linux by a pidfd (the kernel must be 6.5 or later; where it is not, no
+agent runs), on macOS by the audit token, checked again on each use. A process that exits and whose
+number is reused is not the caller. On Windows the agent is a named pipe,
+`\\.\pipe\droidless-agent-<SID>`, whose security descriptor admits your user alone, and a grant
+covers the whole logon session.
+
+Where the socket is, it is in a directory only you can enter (0700): `$XDG_RUNTIME_DIR/droidless-agent`
+on Linux, else `/run/user/<uid>/droidless-agent`, else `/tmp/droidless-agent-<uid>`. On macOS the
+agent's runtime directory sits under `$TMPDIR`, which is per user, in a private 0700
+subdirectory. A lease (a `session`) has a socket of its own beside it. The variable that names it,
+`DROIDLESS_SESSION`, is no credential: the agent checks who connects.
+
+What this does not stop: **another program of yours, in the same terminal, can ask the agent.**
+Your shell's other jobs, an editor's terminal, a script you run there are all in the terminal. Run
+untrusted code in another terminal, or use `droidless session` for a script.
+
+### Build tools
+
+A tool droidless starts (a build, a signer) is run, on Unix, in a new session of its own, with no controlling
+terminal, so it is not the terminal that was granted. Its environment has no `DROIDLESS_*` variable
+and no Google or CI credential, and has `DROIDLESS_NO_SECRET_STORE=1`, so that a droidless it
+starts finds no store and holds nothing ("build tools hold nothing"). A timeout ends it and everything it
+started.
+
+On Linux the tool also gets a new, empty session keyring, so it cannot read an unlock held in the
+kernel keyring. droidless ignores `ENOSYS` and `EPERM` from the call that makes that keyring. That
+matters in containers: inside a container whose seccomp profile blocks `keyctl`, as Docker's
+default one does, the call fails, the tool starts anyway, and a child may share the session keyring
+of its parent. Where that matters, do not use the kernel keyring in the container (use `session`,
+or the secrets from the environment).
+
+### How long it lasts
+
+- **The clock.** An unlock ends at the earliest of `unlock.duration` after you typed the
+  passphrase, `unlock.maximum` after it, and `unlock.idle` without use. Using the key renews the idle time.
+- **Sleep.** The agent compares the wall clock with the time the machine has been awake. If the
+  wall clock ran 30 seconds ahead, the machine slept, and `unlock.lockOnSleep` drops every key.
+- **A wall clock set back lengthens a hold.** An unlock ends at a wall-clock time, so setting the
+  clock back by an hour keeps it for an hour more. Setting it forward ends it early.
+- **A `session` lease** holds for `unlock.duration` with no idle limit, and ends when the command returns.
+- **`droidless lock`** ends every unlock at once, and the agent exits when it holds nothing.
+  `droidless secrets passwd` also drops the unlocks, though they would still open the vault,
+  since the data key stays the same.
+
+### Screen lock
+
+droidless detects the screen lock on **macOS only**, and `unlock.lockOnScreenLock` does nothing
+elsewhere (`droidless secrets status` says `no effect on this system`). On Linux, call
+`droidless lock` from your screen locker, before it runs:
+
+```sh
+# X11, with xss-lock: lock the unlocks, then the screen
+xss-lock -- sh -c 'droidless lock; exec i3lock'
+```
+
+Any locker that can run a command first works the same way, such as a `loginctl lock-session`
+handler or a systemd user unit that `logind` triggers on lock. On Windows there is no hook; use a short `unlock.duration`.
+
+### The kernel keyring
+
+Where the agent cannot run on Linux (the kernel is older than 6.5, or its directory cannot be made),
+`droidless unlock` holds the key in the kernel's session keyring and says so. It is weaker:
+
+- every process of your login session can read it, not only your terminal;
+- it ends after an hour at most, whatever you asked;
+- it has no idle time.
+
+droidless goes through `linux-keyutils` to reach it, and probes it before trusting it.
+On macOS and Windows there is no such fallback: without an agent, `unlock` fails and each command asks the passphrase.
+
+## Process hardening
+
+Every droidless process starts by making itself hard to read from outside, as far as the system
+lets it, and the agent does more:
+
+- no core dumps; on Linux, not dumpable, which also refuses `ptrace` and `/proc/<pid>/mem` to
+  other processes of the same user; on Windows, no error dialog that would hold a crashed process open;
+- the agent refuses debuggers (macOS `PT_DENY_ATTACH`), and keeps the pages that hold a key out
+  of swap where a limit on locked memory permits;
+- a secret is a `Secret`: it prints as `<redacted>`, cannot be serialised, and wipes its bytes when
+  dropped.
+
+## Where no secret ever appears
+
+- **On a command line.** No option is named like a secret, and a test fails the build if one is.
+  A secret comes from a file, an environment variable or the store.
+- **In the environment of a child.** A tool gets no `DROIDLESS_*` variable, no Google or CI
+  credential and none that you name as secret, nor its `_FILE` twin.
+- **In output.** `list` and `status` show names, never values; `--json` documents never hold a value.
+  An error names a path or an entry, and never quotes a value or what a helper printed.
+- **In a file droidless did not mean to write.** `export` and a rescue file are the exceptions: both
+  are private (0600), and both are in clear.

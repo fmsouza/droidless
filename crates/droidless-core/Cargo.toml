@@ -13,3 +13,6 @@ description = "The droidless library: the logic behind every command."
 
 [lints]
 workspace = true
+
+[dependencies]
+zeroize.workspace = true

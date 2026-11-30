@@ -81,10 +81,17 @@ fn refused(what: &str) -> Error {
 }
 
 /// A URL from a federation file or from GitHub's variable: a bad one is a bad credential, not a
-/// bad command line.
-fn credential_url(text: &str) -> Result<Url> {
-    Url::parse(text).map_err(|e| e.restaged(Stage::Usage, Stage::Config))
+/// bad command line. The error says where the URL came from.
+fn credential_url(text: &str, origin: &str) -> Result<Url> {
+    Url::parse(text).map_err(|e| {
+        let e = e.restaged(Stage::Usage, Stage::Config);
+        Error::new(e.stage(), format!("{origin}: {}", e.cause()))
+            .with_fix("use an https URL on port 443 with no user part and no fragment")
+    })
 }
+
+const FILE_URL: &str = "the workload identity file's credential_source.url";
+const FILE_IMPERSONATION: &str = "the workload identity file's service_account_impersonation_url";
 
 fn field_of(format: Option<Format>) -> Result<Option<String>> {
     match format {
@@ -120,17 +127,25 @@ fn impersonated(url: &str) -> Result<String> {
         .and_then(|rest| rest.strip_suffix(IMPERSONATE_SUFFIX))
         .filter(|email| is_email(email))
         .ok_or_else(|| refused("names an impersonation endpoint that is not Google's"))?;
-    credential_url(url)?;
+    credential_url(url, FILE_IMPERSONATION)?;
     Ok(email.to_string())
 }
 
+/// `name@host` of letters, digits and `._+-` only, so the address is one clean path segment.
 fn is_email(text: &str) -> bool {
-    !text.is_empty() && text.contains('@') && !text.contains(['/', ':', '?', '#', '%', ' '])
+    let clean = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+    };
+    text.split_once('@')
+        .is_some_and(|(name, host)| clean(name) && clean(host))
 }
 
 impl ExternalAccount {
-    /// Reads Google's `external_account` file. Every refusal is a config error that quotes nothing
-    /// of the file.
+    /// Reads Google's `external_account` file. Every refusal is a config error that names what is
+    /// wrong, never quotes a secret of the file, and for a bad URL says which field held it.
     pub fn parse(json: &Secret) -> Result<Self> {
         let file: FileConfig = serde_json::from_slice(json.expose())
             .map_err(|_| refused("is not an external_account file"))?;
@@ -157,7 +172,7 @@ impl ExternalAccount {
                 field: field_of(format)?,
             },
             (None, Some(url)) => {
-                let url = credential_url(&url)?;
+                let url = credential_url(&url, FILE_URL)?;
                 if !url.host().ends_with(GITHUB_HOST_SUFFIX) {
                     return Err(refused(
                         "asks for its token at a host that is not GitHub Actions",
@@ -215,7 +230,9 @@ impl ExternalAccount {
             subject_token_type: JWT_TYPE.to_string(),
             impersonate: Some(service_account.to_string()),
             source: Source::Url {
-                url: credential_url(url)?,
+                // GitHub's runner sets this variable (GHES uses other hosts, so no host is pinned), and
+                // whoever can set it already holds the request token it is sent with.
+                url: credential_url(url, REQUEST_URL)?,
                 bearer: Some(Secret::from(token.to_string())),
                 field: Some(String::from("value")),
             },
@@ -299,13 +316,16 @@ impl ExternalAccountSource {
 
     /// Step 1: the token that proves who this job is.
     fn subject_token(&self) -> Result<Secret> {
-        match &self.account.source {
+        let found = match &self.account.source {
             Source::File { path, field } => {
                 let content = fs::read_secret(path, CREDENTIAL_MAX)?;
                 match field {
-                    None => Ok(trimmed(&content)),
-                    Some(name) => json_field(&content, name)
-                        .ok_or_else(|| self.no_subject(&format!("file has no \"{name}\" text"))),
+                    None => Some(trimmed(&content)),
+                    Some(name) => {
+                        Some(json_field(&content, name).ok_or_else(|| {
+                            self.no_subject(&format!("file has no \"{name}\" text"))
+                        })?)
+                    }
                 }
             }
             Source::Url { url, bearer, field } => {
@@ -326,29 +346,33 @@ impl ExternalAccountSource {
                             response.status
                         ),
                     )
-                    .with_fix("add \"permissions: id-token: write\" to the job, and check that the job runs in GitHub Actions"));
+                    .with_fix("run the job again, and check GitHub's status if it keeps failing"));
                 }
                 let body = Secret::new(response.body);
                 let found = match field {
                     Some(name) => json_field(&body, name),
                     None => Some(trimmed(&body)),
                 };
-                found.ok_or_else(|| {
+                Some(found.ok_or_else(|| {
                     Error::new(Stage::Account, "GitHub's answer has no identity token")
                         .with_fix("try the job again")
-                })
+                })?)
             }
+        };
+        match found {
+            Some(token) if !token.expose().trim_ascii().is_empty() => Ok(token),
+            _ => Err(self.no_subject("is empty")),
         }
     }
 
     /// The fix of both Google refusals.
     fn fix(&self) -> String {
-        let who = self
-            .account
-            .impersonate
-            .as_deref()
-            .unwrap_or("the identity");
-        format!("check the pool's attribute condition and that {who} lets this identity act as it")
+        match self.account.impersonate.as_deref() {
+            Some(who) => format!(
+                "check the pool's attribute condition and that {who} lets this identity act as it"
+            ),
+            None => String::from("check the pool's attribute condition"),
+        }
     }
 
     /// Step 2: Google's STS.
@@ -406,7 +430,10 @@ impl ExternalAccountSource {
 
     /// Step 3: the access token of the service account the identity may act as.
     fn impersonate(&self, email: &str, sts: AccessToken, scopes: &[&str]) -> Result<AccessToken> {
-        let url = credential_url(&format!("{IMPERSONATE_PREFIX}{email}{IMPERSONATE_SUFFIX}"))?;
+        let url = credential_url(
+            &format!("{IMPERSONATE_PREFIX}{email}{IMPERSONATE_SUFFIX}"),
+            FILE_IMPERSONATION,
+        )?;
         let request = Request::new(Method::Post, url)
             .bearer(sts.token)
             .body(Body::Json(

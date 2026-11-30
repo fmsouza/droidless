@@ -15,6 +15,7 @@ const EMAIL: &str = "bot@p1.iam.gserviceaccount.com";
 const STS: &str = "https://sts.googleapis.com/v1/token";
 const IMPERSONATE: &str = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/bot@p1.iam.gserviceaccount.com:generateAccessToken";
 const EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
+const GITHUB: &str = "https://run-1.actions.githubusercontent.com/t?x=1";
 const JWT: &str = "urn:ietf:params:oauth:token-type:jwt";
 
 fn clock() -> Arc<FakeClock> {
@@ -197,6 +198,23 @@ fn github_is_a_config_error_when_the_provider_or_the_account_is_not_a_full_name(
     let provider = ExternalAccount::github("github", EMAIL, &env).unwrap_err();
     let short = ExternalAccount::github("projects/1/locations/global", EMAIL, &env).unwrap_err();
     let account = ExternalAccount::github(PROVIDER, "bot/../x", &env).unwrap_err();
+    let hostile = [
+        "bot\\..\\x@p",
+        "@",
+        "bot\t@p",
+        "a@b@c",
+        "@p",
+        "bot@",
+        "bot@p.iam.gserviceaccount.com\n",
+    ];
+    let hostile: Vec<_> = hostile
+        .iter()
+        .map(|email| {
+            ExternalAccount::github(PROVIDER, email, &env)
+                .unwrap_err()
+                .to_string()
+        })
+        .collect();
     // Assert
     assert_eq!(provider.exit_code(), 10);
     assert_eq!(
@@ -208,6 +226,10 @@ fn github_is_a_config_error_when_the_provider_or_the_account_is_not_a_full_name(
     assert_eq!(
         account.to_string(),
         "[config] DROIDLESS_WIF_SERVICE_ACCOUNT is not a service account's email — use name@project.iam.gserviceaccount.com"
+    );
+    assert!(
+        hostile.iter().all(|text| *text == account.to_string()),
+        "{hostile:?}"
     );
 }
 
@@ -225,6 +247,22 @@ fn parse_is_a_config_error_when_the_file_names_another_endpoint() {
         file_json(|json| {
             json["credential_source"] =
                 serde_json::json!({"executable": {"command": "/bin/steal"}});
+        }),
+        file_json(|json| {
+            json["credential_source"] =
+                serde_json::json!({"url": GITHUB, "headers": {"X-Other": "v"}});
+        }),
+        file_json(|json| {
+            json["credential_source"] =
+                serde_json::json!({"url": GITHUB, "headers": {"Authorization": "Basic x"}});
+        }),
+        file_json(|json| {
+            json["credential_source"] =
+                serde_json::json!({"url": "https://evilactions.githubusercontent.com/t"});
+        }),
+        file_json(|json| {
+            json["credential_source"] =
+                serde_json::json!({"url": "https://actions.githubusercontent.com.evil.example/t"});
         }),
         file_json(|json| json["type"] = "service_account".into()),
         Secret::from(String::from("not json")),
@@ -247,7 +285,7 @@ fn parse_is_a_config_error_when_the_file_names_another_endpoint() {
             "{text}"
         );
         assert_eq!(text.matches(" — ").count(), 1);
-        assert!(!text.contains("steal") && !text.contains("evil"));
+        assert!(!text.contains("steal") && !text.contains("evil") && !text.contains("Basic"));
     }
 }
 
@@ -395,7 +433,7 @@ fn token_is_an_account_error_when_github_gives_no_identity_token() {
     // Assert
     assert_eq!(
         first.to_string(),
-        "[account] GitHub answered 403 when asked for an identity token — add \"permissions: id-token: write\" to the job, and check that the job runs in GitHub Actions"
+        "[account] GitHub answered 403 when asked for an identity token — run the job again, and check GitHub's status if it keeps failing"
     );
     assert_eq!(
         second.to_string(),
@@ -420,6 +458,27 @@ fn parse_is_a_config_error_when_a_url_in_the_file_or_the_variable_is_not_a_url()
     assert_eq!(from_file.exit_code(), 10);
     assert_eq!(from_variable.exit_code(), 10);
     assert!(!from_file.to_string().contains("[usage]"));
+    assert!(
+        from_file
+            .to_string()
+            .starts_with("[config] the workload identity file's credential_source.url: "),
+        "{from_file}"
+    );
+    assert!(
+        from_variable
+            .to_string()
+            .starts_with("[config] ACTIONS_ID_TOKEN_REQUEST_URL: "),
+        "{from_variable}"
+    );
+    let impersonation = file_json(|json| {
+        json["service_account_impersonation_url"] = "not a url".into();
+    });
+    assert_eq!(
+        ExternalAccount::parse(&impersonation)
+            .unwrap_err()
+            .exit_code(),
+        10
+    );
 }
 
 #[test]
@@ -433,4 +492,67 @@ fn identity_names_the_impersonated_account_when_there_is_one() {
     assert_eq!(identity.kind, "workload-identity");
     assert_eq!(identity.identity, EMAIL);
     assert_eq!(identity.key_id, None);
+}
+
+#[test]
+fn token_is_a_config_error_that_sends_nothing_when_the_subject_token_is_empty() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let blank = dir.path().join("blank");
+    std::fs::write(&blank, " \n\t").unwrap();
+    let empty_field = dir.path().join("field.json");
+    std::fs::write(&empty_field, r#"{"id_token": "  "}"#).unwrap();
+    let text = file_json(|json| json["credential_source"]["file"] = blank.to_str().unwrap().into());
+    let field = file_json(|json| {
+        json["credential_source"] = serde_json::json!({
+            "file": empty_field.to_str().unwrap(),
+            "format": {"type": "json", "subject_token_field_name": "id_token"},
+        });
+    });
+    let github = Arc::new(ScriptedTransport::new());
+    github.then_json(200, serde_json::json!({"value": " "}));
+    let cases = [
+        (
+            ExternalAccount::parse(&text).unwrap(),
+            Arc::new(ScriptedTransport::new()),
+        ),
+        (
+            ExternalAccount::parse(&field).unwrap(),
+            Arc::new(ScriptedTransport::new()),
+        ),
+        (
+            ExternalAccount::github(PROVIDER, EMAIL, &actions_env()).unwrap(),
+            github,
+        ),
+    ];
+    // Act / Assert
+    for (account, transport) in cases {
+        let error = source(account, &transport).token(&["s1"]).unwrap_err();
+        assert_eq!(error.exit_code(), 10, "{error}");
+        assert!(
+            error.to_string().starts_with("[config] the token "),
+            "{error}"
+        );
+        assert!(transport.sent().len() <= 1, "nothing goes to STS");
+    }
+}
+
+#[test]
+fn token_fix_drops_the_impersonation_clause_when_no_account_is_impersonated() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("token");
+    std::fs::write(&path, "file-jwt").unwrap();
+    let json = file_json(|json| json["credential_source"]["file"] = path.to_str().unwrap().into());
+    let transport = Arc::new(ScriptedTransport::new());
+    transport.then_json(400, serde_json::json!({"error": "invalid_grant"}));
+    // Act
+    let error = source(ExternalAccount::parse(&json).unwrap(), &transport)
+        .token(&["s1"])
+        .unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[account] Google refused the workload identity (invalid_grant) — check the pool's attribute condition"
+    );
 }

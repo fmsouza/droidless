@@ -140,14 +140,24 @@ impl AgentState {
             self.grants.retain(|(_, id)| id != store_id);
         }
         self.grant(caller, store_id)?;
-        let until = (typed_at + self.settings.maximum).min(now + hold.duration);
         let idle = if self.settings.lease { None } else { hold.idle };
+        // Any sum the clock cannot hold is a hold too long; a hold already over is too.
+        let until = typed_at
+            .checked_add(self.settings.maximum)
+            .zip(now.checked_add(hold.duration))
+            .map(|(cap, asked)| cap.min(asked))
+            .filter(|until| *until > now)
+            .ok_or(Refusal::TooLong)?;
+        let idle_until = match idle {
+            Some(idle) => Some(now.checked_add(idle).ok_or(Refusal::TooLong)?),
+            None => None,
+        };
         let item = Item {
             key,
             typed_at,
             until,
             idle,
-            idle_until: idle.map(|idle| now + idle),
+            idle_until,
         };
         let held = item.held(store_id, self.settings.lease);
         self.items.insert(store_id.to_string(), item);
@@ -168,18 +178,21 @@ impl AgentState {
         self.drop_over(now);
         let item = self.items.get_mut(store_id).ok_or(Refusal::NotHeld)?;
         if let Some(idle) = item.idle {
-            item.idle_until = Some(now + idle);
+            // A deadline the clock cannot hold is no deadline; `until` still bounds the item.
+            item.idle_until = now.checked_add(idle);
         }
         Ok(item.key.clone())
     }
 
-    /// Grants `caller` the store when `key` is the key held for it.
+    /// Grants `caller` the store when `key` is the key held for it at `now`.
     pub fn join(
         &mut self,
         caller: GrantKey,
         store_id: &str,
         key: &Secret,
+        now: SystemTime,
     ) -> core::result::Result<(), Refusal> {
+        self.drop_over(now);
         let item = self.items.get(store_id).ok_or(Refusal::NotHeld)?;
         if !same_bytes(item.key.expose(), key.expose()) {
             return Err(Refusal::NotGranted);
@@ -209,7 +222,7 @@ impl AgentState {
         let awake_passed = awake.saturating_sub(self.last_awake);
         self.last_wall = now;
         self.last_awake = awake;
-        let slept = wall_passed >= awake_passed + SLEEP_GAP;
+        let slept = wall_passed >= awake_passed.saturating_add(SLEEP_GAP);
         if (self.settings.lock_on_sleep && slept)
             || (self.settings.lock_on_screen_lock && screen_locked == Some(true))
         {

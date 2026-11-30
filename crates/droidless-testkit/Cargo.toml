@@ -16,3 +16,6 @@ workspace = true
 
 [dependencies]
 droidless-core.workspace = true
+
+[dev-dependencies]
+zeroize.workspace = true

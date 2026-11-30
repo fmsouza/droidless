@@ -1,13 +1,18 @@
 use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use droidless_core::{Command, Output, ProcessRunner, Result, start_error};
+use droidless_core::{Child, Command, Output, ProcessRunner, Result, start_error};
 
 /// A process runner that answers from a queue and records every command it was given.
+///
+/// `run` takes the next queued output. `spawn` returns a child at once whose `wait` takes the
+/// status of the next queued output; [`killed`](Self::killed) counts its `kill` calls.
 #[derive(Debug, Default)]
 pub struct ScriptedProcessRunner {
-    outputs: Mutex<VecDeque<Output>>,
+    outputs: Arc<Mutex<VecDeque<Output>>>,
     ran: Mutex<Vec<Command>>,
+    killed: Arc<AtomicUsize>,
 }
 
 impl ScriptedProcessRunner {
@@ -16,7 +21,8 @@ impl ScriptedProcessRunner {
         Self::default()
     }
 
-    /// Queues the output for the next run that has none queued before it.
+    /// Queues the output for the next run, or the status for the next wait, that has none
+    /// queued before it.
     #[must_use]
     pub fn then(self, output: Output) -> Self {
         self.outputs
@@ -33,20 +39,74 @@ impl ScriptedProcessRunner {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
-}
 
-impl ProcessRunner for ScriptedProcessRunner {
-    fn run(&self, command: &Command) -> Result<Output> {
+    /// How many times a spawned child was killed.
+    #[must_use]
+    pub fn killed(&self) -> usize {
+        self.killed.load(Ordering::SeqCst)
+    }
+
+    fn record(&self, command: &Command) {
         self.ran
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(command.clone());
-        let next = self
-            .outputs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop_front();
-        next.ok_or_else(|| start_error(&command.program, "no scripted output left"))
+    }
+}
+
+fn next(outputs: &Mutex<VecDeque<Output>>) -> Option<Output> {
+    outputs
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .pop_front()
+}
+
+impl ProcessRunner for ScriptedProcessRunner {
+    fn run(&self, command: &Command) -> Result<Output> {
+        self.record(command);
+        next(&self.outputs).ok_or_else(|| start_error(&command.program, "no scripted output left"))
+    }
+
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        self.record(command);
+        Ok(Box::new(ScriptedChild {
+            program: command.program.clone(),
+            outputs: Arc::clone(&self.outputs),
+            killed: Arc::clone(&self.killed),
+            status: None,
+        }))
+    }
+}
+
+/// A spawned child of a [`ScriptedProcessRunner`]. Its id is always 1.
+#[derive(Debug)]
+struct ScriptedChild {
+    program: String,
+    outputs: Arc<Mutex<VecDeque<Output>>>,
+    killed: Arc<AtomicUsize>,
+    status: Option<i32>,
+}
+
+impl Child for ScriptedChild {
+    fn id(&self) -> u32 {
+        1
+    }
+
+    /// The first wait takes the next queued status; later waits give the same one.
+    fn wait(&mut self) -> Result<i32> {
+        if let Some(status) = self.status {
+            return Ok(status);
+        }
+        let status = next(&self.outputs)
+            .ok_or_else(|| start_error(&self.program, "no scripted status left"))?
+            .status;
+        self.status = Some(status);
+        Ok(status)
+    }
+
+    fn kill(&mut self) -> Result<()> {
+        self.killed.fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
 }
 

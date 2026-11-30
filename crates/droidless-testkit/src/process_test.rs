@@ -1,18 +1,20 @@
+use zeroize::Zeroizing;
+
 use super::*;
+
+fn output(status: i32, stdout: &[u8], stderr: &[u8]) -> Output {
+    Output {
+        status,
+        stdout: Zeroizing::new(stdout.to_vec()),
+        stderr: Zeroizing::new(stderr.to_vec()),
+    }
+}
 
 #[test]
 fn run_returns_the_scripted_outputs_in_order_when_called_twice() {
     // Arrange
-    let first = Output {
-        status: 0,
-        stdout: b"a".to_vec(),
-        stderr: vec![],
-    };
-    let second = Output {
-        status: 3,
-        stdout: vec![],
-        stderr: b"b".to_vec(),
-    };
+    let first = output(0, b"a", b"");
+    let second = output(3, b"", b"b");
     let runner = ScriptedProcessRunner::new()
         .then(first.clone())
         .then(second.clone());
@@ -31,4 +33,27 @@ fn run_returns_the_scripted_outputs_in_order_when_called_twice() {
             .collect::<Vec<_>>(),
         ["one", "two"]
     );
+}
+
+#[test]
+fn spawn_gives_a_child_with_the_scripted_status_when_the_runner_is_scripted() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(output(3, b"", b""));
+    // Act
+    let mut child = runner.spawn(&Command::new("agent")).unwrap();
+    // Assert
+    assert_eq!(child.id(), 1);
+    assert_eq!(child.wait().unwrap(), 3);
+    assert_eq!(runner.ran().len(), 1);
+}
+
+#[test]
+fn killed_counts_the_kills_when_a_spawned_child_is_killed() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new();
+    let mut child = runner.spawn(&Command::new("agent")).unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert_eq!(runner.killed(), 1);
 }

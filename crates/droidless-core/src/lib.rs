@@ -14,6 +14,9 @@ pub use error::{Error, Result, Stage};
 pub use interaction::Interaction;
 pub use os::Os;
 pub use output::{OutputMode, Ui, render_json};
-pub use process::{Command, Output, ProcessRunner, SystemProcessRunner, child_env, start_error};
+pub use process::{
+    Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Streams, SystemProcessRunner,
+    child_env, start_error,
+};
 pub use secret::Secret;
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};

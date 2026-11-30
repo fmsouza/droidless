@@ -153,6 +153,7 @@ name = "droidless-testkit"
 version = "0.0.0"
 dependencies = [
  "droidless-core",
+ "zeroize",
 ]
 
 [[package]]

@@ -129,11 +129,15 @@ impl UserConfig {
 
     /// Reads the config text. Every refusal is a config error that starts with `shown_path`.
     pub fn parse(text: &str, shown_path: &str) -> Result<Self> {
+        // The default rendering quotes the source lines, which would echo the file's values and
+        // span several lines; keep only the one-line message with its position.
         let raw: RawConfig = serde_saphyr::from_str(text).map_err(|e| {
+            let message = e.without_snippet().to_string();
+            let first = message.lines().next().unwrap_or_default();
             refused(
                 shown_path,
-                &e.to_string(),
-                "use only the documented keys and values",
+                first.strip_prefix("error: ").unwrap_or(first),
+                "fix the YAML and use only the documented keys and values",
             )
         })?;
         let fail = |cause: String, fix: &str| refused(shown_path, &cause, fix);

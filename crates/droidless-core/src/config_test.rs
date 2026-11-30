@@ -130,3 +130,30 @@ fn load_reads_the_file_when_the_config_directory_has_one() {
     // Assert
     assert_eq!(config.developer.as_deref(), Some("42"));
 }
+
+#[test]
+fn parse_is_one_line_without_the_file_values_when_the_yaml_is_refused() {
+    // Arrange
+    let refused = [
+        "unknownKey: hunter2",
+        "- a\n- b",
+        "developer: [hunter2",
+        "a: b: hunter2",
+    ];
+    // Act
+    let messages: Vec<_> = refused
+        .iter()
+        .map(|text| {
+            UserConfig::parse(text, "/c/config.yml")
+                .unwrap_err()
+                .to_string()
+        })
+        .collect();
+    // Assert
+    for (text, message) in refused.iter().zip(&messages) {
+        assert_eq!(message.lines().count(), 1, "{text}: {message}");
+        assert!(message.starts_with("[config] /c/config.yml: "), "{message}");
+        assert!(!message.contains("hunter2"), "{message}");
+        assert!(!message.contains("<input>"), "{message}");
+    }
+}

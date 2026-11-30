@@ -1,0 +1,120 @@
+//! The error model: every failure carries a stage, a cause and an optional fix.
+
+use std::fmt;
+
+/// The part of the pipeline a failure came from. Each stage has one exit code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Stage {
+    Run,
+    Config,
+    Sdk,
+    Build,
+    Check,
+    Sign,
+    Upload,
+    Prepare,
+    Account,
+    Preflight,
+    InReview,
+    Input,
+    WebSession,
+    ConsoleShape,
+    Usage,
+}
+
+impl Stage {
+    /// The process exit code for a failure in this stage.
+    #[must_use]
+    pub const fn exit_code(self) -> u8 {
+        match self {
+            Self::Run => 2,
+            Self::Config => 10,
+            Self::Sdk => 11,
+            Self::Build => 12,
+            Self::Check => 13,
+            Self::Sign => 14,
+            Self::Upload => 15,
+            Self::Prepare => 19,
+            Self::Account => 20,
+            Self::Preflight => 21,
+            Self::InReview => 22,
+            Self::Input => 23,
+            Self::WebSession => 24,
+            Self::ConsoleShape => 25,
+            Self::Usage => 64,
+        }
+    }
+
+    /// The word printed in square brackets before the cause.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Config => "config",
+            Self::Sdk => "sdk",
+            Self::Build => "build",
+            Self::Check => "check",
+            Self::Sign => "sign",
+            Self::Upload => "upload",
+            Self::Prepare => "prepare",
+            Self::Account => "account",
+            Self::Preflight | Self::InReview => "release",
+            Self::Input => "input",
+            Self::WebSession | Self::ConsoleShape => "web",
+            Self::Usage => "usage",
+        }
+    }
+}
+
+/// A failure: the stage it came from, what went wrong and, when known, how to fix it.
+#[derive(Debug)]
+pub struct Error {
+    stage: Stage,
+    cause: String,
+    fix: Option<String>,
+}
+
+impl Error {
+    pub fn new(stage: Stage, cause: impl Into<String>) -> Self {
+        Self {
+            stage,
+            cause: cause.into(),
+            fix: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_fix(mut self, fix: impl Into<String>) -> Self {
+        self.fix = Some(fix.into());
+        self
+    }
+
+    #[must_use]
+    pub fn stage(&self) -> Stage {
+        self.stage
+    }
+
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        self.stage.exit_code()
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[{}] {}", self.stage.label(), self.cause)?;
+        if let Some(fix) = &self.fix {
+            write!(f, " — {fix}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = core::result::Result<T, Error>;
+
+#[cfg(test)]
+#[path = "error_test.rs"]
+mod tests;

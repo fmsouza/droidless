@@ -8,6 +8,7 @@ pub mod fs;
 mod interaction;
 mod os;
 mod output;
+mod passphrase;
 mod process;
 mod random;
 mod secret;
@@ -21,6 +22,7 @@ pub use error::{Error, Result, Stage};
 pub use interaction::Interaction;
 pub use os::Os;
 pub use output::{Captured, Messages, OutputMode, Ui, render_json};
+pub use passphrase::{PassphraseSource, TtyPassphrase};
 pub use process::{
     Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Streams, SystemProcessRunner,
     check_run_streams, check_spawn_streams, child_env, start_error,

@@ -62,3 +62,4 @@ Task 7: review spec ✅, 1 Important: http-confined misses the dotted form `ureq
 Task 7: fix round 1/5 (1 Important + 2 folded minors addressed, 0 open; commits c034665..df24417).
 Task 7: minor (deferred): no bad fixture for webpki-roots / rustls-pki-types.
 Task 7: complete (commits ae3ecd8..df24417, review clean after 1 round)
+Task 8: dispatched (BASE 8e81fdd, sonnet).

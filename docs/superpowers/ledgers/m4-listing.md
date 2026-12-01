@@ -114,3 +114,4 @@ Task 13: minor (deferred → final review): with nothing to change, the human ou
 Task 13: minor (deferred): no tests for the data-safety-only result (`--only data-safety`), a "n" answer's "Sent nothing.", a warning letting the push go on, or the dry run's human text; long lines and rebuilt PNG files in store_test.rs:560.
 Task 13: complete (commits c763559..a8a930d, review clean)
 Task 14: implementer dispatched (sonnet).
+Task 14: implementer DONE (aa86cf3; 5 store_pull tests, just check green; red 4/5 on an unknown subcommand, the no-app test green first — it guards the app lookup only). Reviewer dispatched (sonnet).

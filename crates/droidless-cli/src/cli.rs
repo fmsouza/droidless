@@ -681,6 +681,37 @@ pub(crate) enum ReleaseCommand {
     Status(ReleaseStatusArgs),
     /// Stage, halt, resume or complete a release's rollout
     Rollout(RolloutArgs),
+    /// Check a release and send it to review on the production track
+    Submit(ReleaseSubmitArgs),
+}
+
+/// `droidless release submit`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseSubmitArgs {
+    /// The signed bundle to send, unless Play holds it already
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with = "version_code",
+        required_unless_present = "version_code"
+    )]
+    pub(crate) bundle: Option<PathBuf>,
+    /// The version code of a bundle on Play
+    #[arg(
+        long = "version-code",
+        value_name = "CODE",
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_code: Option<u32>,
+    /// The production track to release on
+    #[arg(long, value_name = "TRACK", default_value = "production")]
+    pub(crate) track: String,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `droidless release create`.

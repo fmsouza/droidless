@@ -143,6 +143,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReleaseCommand::Promote(args) => release::promote(context, args),
             ReleaseCommand::Notes(args) => release::notes(context, args),
             ReleaseCommand::Status(args) => release::status(context, args),
+            ReleaseCommand::Submit(args) => release::submit(context, args),
             ReleaseCommand::Rollout(rollout) => match &rollout.command {
                 RolloutCommand::Set(args) => release::rollout_set(context, args),
                 RolloutCommand::Halt(target) => release::rollout(context, target, Rollout::Halt),

@@ -1,6 +1,7 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use droidless_http::Body;
+use droidless_testkit::{BundleFixture, ManifestFixture, fake_certificate, sha256_hex};
 use serde_json::{Value, json};
 
 use crate::home::{Home, Ran};
@@ -1097,4 +1098,653 @@ fn rollout_complete_is_exit_64_when_the_only_release_is_a_draft() {
         ran.messages
     );
     assert!(!home.calls().iter().any(|call| call.starts_with("PUT")));
+}
+
+// ---- release submit ----
+
+const REVIEWS: &str =
+    "/androidpublisher/v3/applications/com.example.app/tracks/production/releases";
+const BUNDLES_UPLOAD: &str =
+    "/upload/androidpublisher/v3/applications/com.example.app/edits/e1/bundles";
+const CSV: &[u8] = b"question,answer\n";
+
+/// A signed bundle of version 42 of the app in the home, and its SHA-256.
+fn aab(home: &Home) -> (PathBuf, String) {
+    let fixture = BundleFixture::new()
+        .manifest("base", &ManifestFixture::default())
+        .signed(&fake_certificate(b"upload key"));
+    let file = home.dir.path().join("app.aab");
+    std::fs::write(&file, fixture.bytes()).unwrap();
+    let sha = sha256_hex(&std::fs::read(&file).unwrap());
+    (file, sha)
+}
+
+/// A `play/` that passes the pre-flight, with no listing of its own: the data safety form it
+/// sent, and the notes of the default language.
+fn passing_project(home: &Home) -> PathBuf {
+    let lock = format!("{}\n", sha256_hex(CSV));
+    home.project(&[
+        ("play/data-safety.csv", CSV),
+        ("play/data-safety.lock", lock.as_bytes()),
+        ("play/release-notes/en-US.txt", b"Fixes\n"),
+    ])
+}
+
+/// What Play holds, for a submit to read.
+struct Held {
+    /// `releases.list` of the production track.
+    summaries: Vec<Value>,
+    /// The bundles Play holds.
+    bundles: Vec<Value>,
+    /// The releases of the production track.
+    releases: Vec<Value>,
+    /// The screenshots of the default language.
+    screenshots: usize,
+    /// Whether a run reads the bundles a second time, as a run with a bundle file does.
+    with_bundle: bool,
+}
+
+impl Held {
+    fn new() -> Self {
+        Self {
+            summaries: vec![summary(&[41], "PUBLISHED")],
+            bundles: vec![json!({"versionCode": 41, "sha256": "aa"})],
+            releases: vec![staged("completed", &["41"], None)],
+            screenshots: 2,
+            with_bundle: true,
+        }
+    }
+
+    /// Scripts the answers of a run up to the pre-flight's verdict: `releases.list`, the edit,
+    /// Play's listing and images, the codes, the production track and the bundles.
+    fn script(&self, home: &Home) {
+        home.answer(200, json!({"releases": self.summaries}));
+        home.edit("e1");
+        home.answer(200, json!({"defaultLanguage": "en-US"}));
+        home.answer(
+            200,
+            json!({"listings": [{
+                "language": "en-US", "title": "T",
+                "shortDescription": "S", "fullDescription": "F",
+            }]}),
+        );
+        let image = json!({"images": [{"id": "1", "sha256": "ab"}]});
+        let shots: Vec<Value> = (0..self.screenshots)
+            .map(|id| json!({"id": id.to_string(), "sha256": "ab"}))
+            .collect();
+        // The kinds in the order of `ImageKind::ALL`.
+        for answer in [
+            json!({"images": shots}),
+            json!({}),
+            json!({}),
+            json!({}),
+            json!({}),
+            image.clone(),
+            image,
+            json!({}),
+        ] {
+            home.answer(200, answer);
+        }
+        home.answer(200, json!({"bundles": self.bundles}));
+        home.answer(200, json!({}));
+        home.answer(
+            200,
+            json!({"tracks": [{"track": "production", "releases": self.releases}]}),
+        );
+        home.answer(
+            200,
+            json!({"track": "production", "releases": self.releases}),
+        );
+        if self.with_bundle {
+            home.answer(200, json!({"bundles": self.bundles}));
+        }
+    }
+}
+
+/// Scripts what follows the verdict of a run that uploads: the upload, the release and the
+/// commit.
+fn script_send(home: &Home, sha: &str) {
+    // The upload lists the bundles once more.
+    home.answer(200, json!({"bundles": []}));
+    home.answer(200, json!({"versionCode": 42, "sha256": sha}));
+    home.answer(200, json!({"track": "production"}));
+    home.answer(200, json!({"id": "e1"}));
+}
+
+/// `release submit` as JSON: the `globals` before the command, the `rest` after it.
+fn submit(home: &Home, project: &Path, globals: &[&str], rest: &[&str]) -> Ran {
+    let project = path(project);
+    let mut all = vec!["--json", "--app", APP, "--project", &project];
+    all.extend_from_slice(globals);
+    all.extend(["release", "submit"]);
+    all.extend_from_slice(rest);
+    run(home, &all)
+}
+
+/// `release submit --bundle <file>` with `--yes`.
+fn submit_bundle(home: &Home, project: &Path, file: &Path, extra: &[&str]) -> Ran {
+    let file = path(file);
+    let mut rest = vec!["--bundle", &file];
+    rest.extend_from_slice(extra);
+    submit(home, project, &["--yes"], &rest)
+}
+
+fn checks(ran: &Ran) -> Vec<Value> {
+    ran.json()["checks"].as_array().unwrap().clone()
+}
+
+fn check<'a>(found: &'a [Value], id: &str) -> &'a Value {
+    found.iter().find(|check| check["id"] == id).unwrap()
+}
+
+#[test]
+fn submit_lists_every_failing_check_and_sends_nothing_when_three_fail() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    // No data safety form and no notes, and one screenshot on Play.
+    let project = home.project(&[("play/app.yml", b"defaultLanguage: en-US\n")]);
+    Held {
+        screenshots: 1,
+        ..Held::new()
+    }
+    .script(&home);
+    home.empty(200);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 21, "{}", ran.messages);
+    let failing: Vec<String> = checks(&ran)
+        .iter()
+        .filter(|check| check["ok"] == false)
+        .map(|check| check["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        failing,
+        ["listing-complete", "data-safety", "release-notes"]
+    );
+    assert_eq!(ran.json()["outcome"], "preflightFailed");
+    assert!(
+        ran.messages
+            .contains("[release] 3 checks failed — fix them and run it again"),
+        "{}",
+        ran.messages
+    );
+    let calls = home.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("PUT")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.contains("commit")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.contains("upload")),
+        "{calls:?}"
+    );
+    assert_eq!(calls.last(), Some(&format!("DELETE {EDITS}/e1")));
+}
+
+#[test]
+fn submit_dry_run_reads_and_sends_nothing_when_every_check_passes() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    home.empty(200);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["outcome"], "dryRun");
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["declined"], false);
+    assert_eq!(json["sent"], json!([]));
+    assert_eq!(json["committed"], false);
+    let calls = home.calls();
+    assert_eq!(calls.first(), Some(&format!("GET {REVIEWS}")));
+    assert_eq!(calls.last(), Some(&format!("DELETE {EDITS}/e1")));
+    let writes: Vec<&String> = calls
+        .iter()
+        .filter(|call| !call.starts_with("GET"))
+        .collect();
+    assert_eq!(
+        writes,
+        [&format!("POST {EDITS}"), &format!("DELETE {EDITS}/e1")]
+    );
+}
+
+#[test]
+fn submit_uploads_writes_the_production_release_and_commits_when_confirmed() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home);
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    script_send(&home, &sha);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    let tail = &calls[calls.len() - 3..];
+    assert_eq!(
+        tail,
+        [
+            format!("POST {BUNDLES_UPLOAD}?uploadType=media"),
+            format!("PUT {EDITS}/e1/tracks/production"),
+            format!("POST {EDITS}/{COMMIT}"),
+        ]
+    );
+    let body = put(&home);
+    assert_eq!(body["track"], "production");
+    assert_eq!(body["releases"][0]["versionCodes"], json!(["42"]));
+    assert_eq!(body["releases"][0]["status"], "completed");
+    assert_eq!(
+        body["releases"][0]["releaseNotes"],
+        json!([{"language": "en-US", "text": "Fixes"}])
+    );
+    let json = ran.json();
+    assert_eq!(json["outcome"], "submitted");
+    assert_eq!(json["sent"], json!(["bundle", "release"]));
+    assert_eq!(json["committed"], true);
+    assert_eq!(json["sentForReview"], true);
+    assert_eq!(json["versionCode"], 42);
+    assert_eq!(json["track"], "production");
+    assert_eq!(json["packageName"], APP);
+    assert_eq!(json["declined"], false);
+}
+
+#[test]
+fn submit_is_exit_22_and_reads_nothing_else_when_a_release_is_in_review() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    home.answer(200, json!({"releases": [summary(&[41], "IN_REVIEW")]}));
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 22, "{}", ran.messages);
+    assert_eq!(home.calls(), [format!("GET {REVIEWS}")]);
+    assert!(
+        ran.messages.contains(
+            "[release] a release of com.example.app is in review — wait for it to end, or run \
+             it again with --if-in-review cancel"
+        ),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn submit_cancels_the_review_when_asked_with_if_in_review_cancel() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home);
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[41], "IN_REVIEW")],
+        ..Held::new()
+    }
+    .script(&home);
+    script_send(&home, &sha);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &["--if-in-review", "cancel"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls().last(),
+        Some(&format!(
+            "POST {EDITS}/e1:commit?changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT"
+        ))
+    );
+    assert_eq!(ran.json()["outcome"], "submitted");
+}
+
+#[test]
+fn submit_resumes_without_uploading_when_the_bundle_is_on_play() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home);
+    let project = passing_project(&home);
+    Held {
+        bundles: vec![json!({"versionCode": 42, "sha256": sha})],
+        ..Held::new()
+    }
+    .script(&home);
+    home.answer(
+        200,
+        json!({"bundles": [{"versionCode": 42, "sha256": sha}]}),
+    );
+    home.answer(200, json!({"track": "production"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["sent"], json!(["release"]));
+    assert_eq!(json["outcome"], "submitted");
+    assert!(!home.calls().iter().any(|call| call.contains("upload")));
+}
+
+#[test]
+fn submit_marks_bundle_checks_not_checked_when_given_a_version_code() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = passing_project(&home);
+    Held {
+        bundles: vec![json!({"versionCode": 42, "sha256": "cc"})],
+        with_bundle: false,
+        ..Held::new()
+    }
+    .script(&home);
+    home.answer(200, json!({"track": "production"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = submit(&home, &project, &["--yes"], &["--version-code", "42"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let found = checks(&ran);
+    let bundle_checks: Vec<&Value> = found
+        .iter()
+        .filter(|check| check["id"].as_str().unwrap().starts_with("bundle-"))
+        .collect();
+    assert_eq!(bundle_checks.len(), 6);
+    assert!(bundle_checks.iter().all(|check| check["ok"].is_null()));
+    assert_eq!(ran.json()["sent"], json!(["release"]));
+    assert_eq!(ran.json()["versionCode"], 42);
+}
+
+#[test]
+fn submit_is_exit_20_when_the_version_code_is_not_on_play() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = passing_project(&home);
+    Held {
+        with_bundle: false,
+        ..Held::new()
+    }
+    .script(&home);
+    script_failure(&home);
+    // Act
+    let ran = submit(&home, &project, &["--yes"], &["--version-code", "42"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[account] version code 42 is not on Play for com.example.app"),
+        "{}",
+        ran.messages
+    );
+    assert!(!home.calls().iter().any(|call| call.starts_with("PUT")));
+}
+
+#[test]
+fn submit_is_exit_24_with_the_checklist_when_the_release_waits_unsent() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home);
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], "NOT_SENT_FOR_REVIEW")],
+        bundles: vec![json!({"versionCode": 42, "sha256": sha})],
+        releases: vec![staged("completed", &["42"], None)],
+        ..Held::new()
+    }
+    .script(&home);
+    script_failure(&home);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[web] version 42 of com.example.app waits on production")
+            && ran.messages.contains("Publishing overview")
+            && ran.messages.contains("https://play.google.com/console"),
+        "{}",
+        ran.messages
+    );
+    let calls = home.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("PUT")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.contains("commit")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn submit_is_exit_23_and_commits_nothing_when_no_input_without_yes() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    script_failure(&home);
+    let file = path(&file);
+    // Act
+    let ran = submit(&home, &project, &["--no-input"], &["--bundle", &file]);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(
+        !calls.iter().any(|call| call.contains("commit")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.contains("upload")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.starts_with("PUT")),
+        "{calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == &format!("GET {EDITS}/e1/bundles"))
+    );
+}
+
+#[test]
+fn submit_sends_nothing_and_says_so_when_the_user_declines() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    home.empty(200);
+    let (project, file) = (path(&project), path(&file));
+    // Act
+    let ran = home.run_typing(
+        &[
+            "--json",
+            "--app",
+            APP,
+            "--project",
+            &project,
+            "release",
+            "submit",
+            "--bundle",
+            &file,
+        ],
+        true,
+        "n\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["outcome"], "dryRun");
+    assert_eq!(json["declined"], true);
+    assert_eq!(json["sent"], json!([]));
+    assert_eq!(json["committed"], false);
+    assert!(
+        ran.messages
+            .contains("Send version 42 of com.example.app to review on production?")
+    );
+    assert!(!home.calls().iter().any(|call| call.starts_with("PUT")));
+}
+
+#[test]
+fn submit_is_exit_64_when_the_track_is_not_production() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &["--track", "beta"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[usage] release submit sends to production, not beta"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn submit_is_exit_64_before_any_token_when_hold_review_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &["--hold-review"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[usage] release submit sends the release to review — run it without --hold-review"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn submit_is_exit_64_before_any_token_when_the_bundle_is_of_another_app() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    let file = path(&file);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "--yes",
+            "--app",
+            "com.other.app",
+            "--project",
+            &path(&project),
+            "release",
+            "submit",
+            "--bundle",
+            &file,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("is a bundle of com.example.app, not com.other.app")
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn submit_marks_every_web_check_not_checked_when_all_others_pass() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    home.empty(200);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let found = checks(&ran);
+    let web: Vec<&str> = found
+        .iter()
+        .filter(|check| check["web"] == true)
+        .map(|check| check["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(web, ["declarations", "upload-key", "production-access"]);
+    for id in web {
+        assert!(check(&found, id)["ok"].is_null(), "{id}");
+        assert_eq!(
+            check(&found, id)["checklist"]["console"],
+            "https://play.google.com/console"
+        );
+    }
+    assert!(found.iter().all(|check| check["ok"] != false), "{found:?}");
+}
+
+#[test]
+fn submit_reads_the_default_languages_images_when_play_dir_lacks_it() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    home.empty(200);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        home.calls()
+            .contains(&format!("GET {EDITS}/e1/listings/en-US/icon"))
+    );
+    assert_eq!(check(&checks(&ran), "listing-complete")["ok"], true);
+}
+
+#[test]
+fn submit_says_what_it_checked_when_it_sends_for_review() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home);
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    script_send(&home, &sha);
+    let (project, file) = (path(&project), path(&file));
+    // Act
+    let ran = home.run(
+        &[
+            "--yes",
+            "--app",
+            APP,
+            "--project",
+            &project,
+            "release",
+            "submit",
+            "--bundle",
+            &file,
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("\u{2713} manifest-valid"),
+        "{}",
+        ran.messages
+    );
+    assert!(ran.messages.contains("? declarations"), "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        "Sent version 42 of com.example.app to review on production.\n"
+    );
 }

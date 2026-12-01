@@ -73,6 +73,7 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("release promote", Prompts::Never),
     ("release notes", Prompts::Never),
     ("release status", Prompts::Never),
+    ("release submit", Prompts::MayAsk),
     ("release rollout set", Prompts::Never),
     ("release rollout halt", Prompts::MayAsk),
     ("release rollout resume", Prompts::Never),
@@ -172,6 +173,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             ReleaseCommand::Promote(_) => "release promote",
             ReleaseCommand::Notes(_) => "release notes",
             ReleaseCommand::Status(_) => "release status",
+            ReleaseCommand::Submit(_) => "release submit",
             ReleaseCommand::Rollout(ref rollout) => match rollout.command {
                 RolloutCommand::Set(_) => "release rollout set",
                 RolloutCommand::Halt(_) => "release rollout halt",

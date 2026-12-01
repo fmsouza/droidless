@@ -1,7 +1,8 @@
 //! `droidless release …`: releases of builds that are on Play.
 
+use droidless_artifact::read_bundle;
 use droidless_core::{Error, Result, Stage, quoted};
-use droidless_manifest::ReleaseStatus;
+use droidless_manifest::{ReleaseStatus, load};
 use droidless_play::call::segment;
 use droidless_play::generated::applications::tracks::releases;
 use droidless_play::generated::edits::tracks;
@@ -10,15 +11,16 @@ use droidless_play::types::{
 };
 use droidless_play::{Change, Edit};
 use droidless_store::{
-    Rollout, Wanted, choose_release, codes_on_play, form_factor, new_release, refuse_production,
-    rolled_out, write_release,
+    Check, Outcome as Submit, Rollout, Severity, SubmitOptions, Wanted, choose_release,
+    codes_on_play, form_factor, is_production, new_release, refuse_other_app, refuse_production,
+    rolled_out, version_code, write_release,
 };
 use serde_json::{Value, json};
 
 use super::upload::{local_notes, release_track};
 use crate::cli::{
-    ReleaseCreateArgs, ReleaseNotesArgs, ReleasePromoteArgs, ReleaseStatusArgs, RolloutSetArgs,
-    RolloutTarget,
+    ReleaseCreateArgs, ReleaseNotesArgs, ReleasePromoteArgs, ReleaseStatusArgs, ReleaseSubmitArgs,
+    RolloutSetArgs, RolloutTarget,
 };
 use crate::context::Context;
 
@@ -232,6 +234,167 @@ pub(crate) fn notes(context: &mut Context<'_>, args: &ReleaseNotesArgs) -> Resul
             "dryRun": dry_run,
         }),
     )
+}
+
+/// `droidless release submit`: the only way to the production track (D11). The bundle is read
+/// and the flags are settled before any token; then the pre-flight runs, and when no check fails
+/// and the user agrees, the bundle (when given) is sent, the release written and the edit
+/// committed, which sends it to review (D22).
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app`, for a track that is not a production
+/// track, for `--hold-review`, for a bundle of another app and for a status or fraction that do
+/// not fit; in the `check` stage for a bundle it cannot read; in the `release` stage when a check
+/// fails (21) or a release is in review (22); in the `input` stage when the question cannot be
+/// asked; in the `web` stage when the release waits for the Console's "send for review"; and in
+/// the `account` stage when Google refuses a request.
+pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    if args.commit.hold_review {
+        return Err(
+            Error::new(Stage::Usage, "release submit sends the release to review")
+                .with_fix("run it without --hold-review"),
+        );
+    }
+    let bundle = args.bundle.as_deref().map(read_bundle).transpose()?;
+    let app = context.require_app()?.to_owned();
+    if let Some(bundle) = &bundle {
+        refuse_other_app(bundle, &app)?;
+    }
+    let track = args.track.as_str();
+    segment("track", track)?;
+    form_factor(track)?;
+    if !is_production(track) {
+        return Err(Error::new(
+            Stage::Usage,
+            format!(
+                "release submit sends to production, not {}",
+                quoted(track, MAX_SHOWN)
+            ),
+        )
+        .with_fix("use a production track, or droidless release create for a testing track"));
+    }
+    let code = match (&bundle, args.version_code) {
+        (Some(bundle), _) => version_code(bundle)?,
+        (None, Some(code)) => code,
+        (None, None) => {
+            return Err(
+                Error::new(Stage::Usage, "no bundle and no version code given")
+                    .with_fix("pass --bundle <file> or --version-code <n>"),
+            );
+        }
+    };
+    let project = context.project_file()?.cloned();
+    let wanted = args.release.wanted(project.as_ref())?;
+    let local = load(&context.play_dir())?;
+    let developer = context.developer()?.map(str::to_owned);
+    let options = SubmitOptions {
+        track,
+        bundle: bundle.as_ref(),
+        version_code: code,
+        wanted,
+        name: args.release.name.as_deref(),
+        commit: args.commit.options(),
+        dry_run: args.dry.dry_run,
+        developer: developer.as_deref(),
+        now: context.seams.clock.now(),
+        workers: context.seams.media_workers,
+    };
+    let play = context.play()?;
+    let mut asked = false;
+    let mut approve = |found: &[Check]| {
+        asked = true;
+        context.ui.message(&check_lines(found));
+        context.confirm(&format!(
+            "Send version {code} of {app} to review on {track}?"
+        ))
+    };
+    let submitted = droidless_store::submit(
+        &play,
+        &app,
+        local.as_ref(),
+        project.as_ref(),
+        &options,
+        &mut approve,
+    )?;
+    if submitted.outcome == Submit::AlreadyInReview {
+        return Err(
+            Error::new(Stage::InReview, format!("a release of {app} is in review"))
+                .with_fix("wait for it to end, or run it again with --if-in-review cancel"),
+        );
+    }
+    let failing = submitted
+        .checks
+        .iter()
+        .filter(|check| check.ok == Some(false) && check.severity == Severity::Error)
+        .count();
+    let outcome = match submitted.outcome {
+        Submit::Submitted => format!("Sent version {code} of {app} to review on {track}."),
+        Submit::DryRun if submitted.declined => String::from("Sent nothing."),
+        Submit::DryRun => {
+            format!("Dry run: would send version {code} of {app} to review on {track}.")
+        }
+        Submit::PreflightFailed => format!("Sent nothing: {}.", counted(failing, "check failed")),
+        Submit::AlreadyInReview => String::new(),
+    };
+    let human = if asked {
+        outcome
+    } else {
+        format!("{}\n{outcome}", check_lines(&submitted.checks))
+    };
+    let reviewed = submitted.outcome == Submit::Submitted && submitted.committed;
+    context.ui.result(
+        &human,
+        &json!({
+            "outcome": submitted.outcome,
+            "packageName": app,
+            "track": track,
+            "versionCode": code,
+            "checks": submitted.checks,
+            "sent": submitted.sent,
+            "committed": submitted.committed,
+            "sentForReview": reviewed,
+            "dryRun": args.dry.dry_run,
+            "declined": submitted.declined,
+        }),
+    )?;
+    if submitted.outcome == Submit::PreflightFailed {
+        return Err(
+            Error::new(Stage::Preflight, counted(failing, "check failed"))
+                .with_fix("fix them and run it again"),
+        );
+    }
+    Ok(())
+}
+
+/// `3 checks failed`, `1 check failed`.
+fn counted(count: usize, what: &str) -> String {
+    let (noun, rest) = what.split_once(' ').unwrap_or((what, ""));
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{plural} {rest}")
+}
+
+/// One line per check: `✓` passed, `✗` failed, `!` failed as a warning, `?` not checked; the fix
+/// under it, and for a step of the Console its title and address.
+fn check_lines(found: &[Check]) -> String {
+    let mut lines = Vec::new();
+    for check in found {
+        let mark = match (check.ok, check.severity) {
+            (Some(true), _) => '\u{2713}',
+            (Some(false), Severity::Error) => '\u{2717}',
+            (Some(false), Severity::Warning) => '!',
+            (None, _) => '?',
+        };
+        lines.push(format!("{mark} {}: {}", check.id, check.message));
+        if let Some(fix) = &check.fix {
+            lines.push(format!("    {fix}"));
+        }
+        if let Some(step) = &check.checklist {
+            lines.push(format!("    {}: {}", step.title, step.console));
+        }
+    }
+    lines.join("\n")
 }
 
 /// What a rollout command found and did.

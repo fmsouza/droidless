@@ -26,3 +26,7 @@ Ruling: CI's concurrency cancels a run when the next push lands, so the ledger i
 Task 2: dispatched (BASE 2ff340a, sonnet).
 CI on b6cdddf (Task 0): every test and system-store leg green, Windows included (lanekeep cancelled by the next push); Task 0's ⚠️ closed.
 Task 2: implementer DONE (fda31e5..3d57348; just check green; started from 9b4ca17 after a ledger commit). Reviewer dispatched (sonnet).
+Task 2: review round 0: spec ✅, quality approved, 0 Critical/Important, 4 Minor (task-2-review.md), 1 ⚠️.
+Task 2: ⚠️ resolved: `UreqTransport::stream` returns a non-2xx answer whole through `read_all` (ureq_transport.rs:248-249) and `Retrying::stream` retries only when nothing was written, so a 401 retry on `stream` is safe.
+Task 2: minor (deferred): the 4 Minors of task-2-review.md.
+Task 2: complete (commits fda31e5..3d57348, review clean)

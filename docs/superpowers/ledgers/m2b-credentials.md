@@ -195,3 +195,4 @@ Ruling: all 8 Minors join fix round 1 — each is a doc sentence that disagrees 
 Task 22: fix round 1 dispatched (resume implementer, sonnet).
 Task 22: fix round 1 re-review: the Important and Minors 1–7 fixed; Minor 8 (the origin prefix) still wrong. Controller fix: the example now shows `<path> (named by DROIDLESS_SERVICE_ACCOUNT_FILE): …` and lists each origin as select.rs:151 and auth.rs:204 build it (docs only).
 Task 22: complete (commits af5e316..HEAD, review clean after 1 round and a controller doc fix)
+Final review: dispatched (opus) on 27fddf8..c1b56ae; report to ledgers/m2b-credentials-final-review.md.

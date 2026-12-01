@@ -170,6 +170,44 @@ fn resolve_upload_key_reads_the_key_password_from_its_file_when_the_variable_nam
 }
 
 #[test]
+fn resolve_upload_key_ignores_the_key_password_variable_when_the_keystore_is_stored() {
+    // Arrange: a value left from a JKS set up in CI, beside a key droidless stored.
+    let env = env(&[("DROIDLESS_UPLOAD_KEY_PASSWORD", "stale-jks-key-pass")]);
+    let held = store(&[
+        (
+            entry("DROIDLESS_UPLOAD_KEYSTORE", Kind::UploadKey, &[]),
+            b"raw keystore",
+        ),
+        (
+            entry("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", Kind::Password, &[]),
+            b"stored-pass",
+        ),
+    ]);
+    let resolver = Resolver::new(&env, || Ok(Arc::clone(&held) as Arc<dyn SecretStore>));
+    // Act
+    let key = resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, None).unwrap();
+    // Assert
+    assert!(key.key_password.is_none());
+    assert_eq!(key.password.expose(), b"stored-pass");
+}
+
+#[test]
+fn resolve_upload_key_takes_the_key_password_variable_when_the_keystore_is_in_the_env() {
+    // Arrange
+    let env = env(&[
+        ("DROIDLESS_UPLOAD_KEYSTORE", "amtzIGJ5dGVz"),
+        ("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", "store-pass"),
+        ("DROIDLESS_UPLOAD_KEY_PASSWORD", "key-pass"),
+    ]);
+    let resolver = Resolver::new(&env, || panic!("the store must stay closed"));
+    // Act
+    let key = resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, None).unwrap();
+    // Assert
+    assert_eq!(key.keystore.expose(), b"jks bytes");
+    assert_eq!(key.key_password.unwrap().expose(), b"key-pass");
+}
+
+#[test]
 fn upload_key_debug_shows_no_secret_when_every_secret_field_is_set() {
     // Arrange
     let key = UploadKey {

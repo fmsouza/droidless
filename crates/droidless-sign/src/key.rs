@@ -7,7 +7,8 @@ use droidless_secrets::{Resolved, Resolver, Source};
 use zeroize::Zeroizing;
 
 /// The key's own password, when it differs from the store's (a JKS from CI). Only ever in the
-/// environment or a file it names: droidless never stores it, as an imported key has one password.
+/// environment or a file it names, and only for a keystore found there: droidless never stores
+/// it, as a stored key has one password.
 const KEY_PASSWORD: &str = "DROIDLESS_UPLOAD_KEY_PASSWORD";
 /// The alias when neither `droidless.yml` nor the store entry names one.
 const DEFAULT_ALIAS: &str = "upload";
@@ -27,8 +28,10 @@ pub struct UploadKey {
 
 /// Finds the upload key held under `entry` (`signing.uploadKey`) and its password under
 /// `<entry>_PASSWORD`, each in the variable, the file its `_FILE` twin names, then the store
-/// (`@developer` when one is set). In a variable the keystore is base64. The alias is `alias`
-/// (`droidless.yml`'s `signing.alias`), else the store entry's `alias` field, else `upload`.
+/// (`@developer` when one is set). In a variable the keystore is base64. The key's own password
+/// (`DROIDLESS_UPLOAD_KEY_PASSWORD`) applies only to a keystore from the environment or a file.
+/// The alias is `alias` (`droidless.yml`'s `signing.alias`), else the store entry's `alias`
+/// field, else `upload`.
 ///
 /// # Errors
 ///
@@ -52,14 +55,21 @@ pub fn resolve_upload_key(
         .resolve(&password_name, developer)?
         .ok_or_else(|| no_password(&password_name))?
         .as_password();
+    let stored_keystore = matches!(source, Source::Store(_));
     let (keystore, origin) = match source {
         Source::Env(name) => (from_base64(&name, secret.expose())?, name),
         Source::File(_) => (secret, format!("{entry}_FILE")),
         Source::Store(name) => (secret, format!("the store entry {}", name.as_str())),
     };
-    let key_password = resolver
-        .resolve_outside_store(KEY_PASSWORD)?
-        .map(|resolved| resolved.as_password());
+    // A stored key was made or imported as PKCS #12, which has one password: a key password
+    // variable left from a JKS set up elsewhere would only make jarsigner refuse it.
+    let key_password = if stored_keystore {
+        None
+    } else {
+        resolver
+            .resolve_outside_store(KEY_PASSWORD)?
+            .map(|resolved| resolved.as_password())
+    };
     let alias = alias
         .map(str::to_owned)
         .or_else(|| stored.and_then(|e| e.metadata.fields.get("alias").cloned()))

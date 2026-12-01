@@ -120,3 +120,4 @@ Task 14: minor (deferred → final review): `--yes` replacing a differing title.
 Task 14: minor (deferred): the no-app test checks no message (any usage error passes); the dry-run test checks only title.txt and runs without --no-input; the round trip's negative check misses PATCH and DELETE; the dry-run text does not say lost files would be asked about.
 Task 14: complete (commits ae7fa10..aa86cf3, review clean)
 Task 15: implementer dispatched (sonnet).
+Task 15: implementer DONE_WITH_CONCERNS (8da88b6; 9 data-safety tests incl. a 1 MiB one beyond the brief, just check green; red 8/8 on an unknown subcommand). push.rs left alone; a non-UTF-8 CSV is `[listing]` exit 20 here (validate catches it first); a lock-write failure after Google accepted the form shows the plain fs error. Reviewer dispatched (sonnet).

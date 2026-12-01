@@ -297,3 +297,39 @@ fn pull_plan_lists_parts_as_not_checked_when_the_api_cannot_read_them() {
         "Play Console \u{203a} Policy and programs \u{203a} App content \u{203a} Data safety"
     );
 }
+
+#[test]
+fn pull_plan_leaves_package_out_of_an_old_app_yml_when_it_had_none() {
+    // Arrange
+    let (_dir, old) = tree(&[(
+        "app.yml",
+        b"defaultLanguage: en-US\ncontact:\n  email: hi@example.com\n",
+    )]);
+    let remote = remote("Title", Vec::new());
+    // Act
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["details"])).unwrap();
+    // Assert
+    assert!(plan.items.is_empty());
+    assert!(matches!(plan.target.app, Some(Content::Carry(_))));
+}
+
+#[test]
+fn pull_plan_marks_a_group_update_when_every_image_was_skipped_and_none_was_local() {
+    // Arrange
+    let remote = remote(
+        "Title",
+        vec![phone(vec![image(Some("aa"), "https://example.com/a")])],
+    );
+    // Act
+    let plan = pull_plan(PACKAGE, None, &remote, &parts(&["media"])).unwrap();
+    // Assert
+    assert_eq!(plan.warnings.len(), 1);
+    assert!(plan.target.images.is_empty());
+    assert_eq!(
+        paths(&plan),
+        vec![(
+            "play/listings/en-US/screenshots/phoneScreenshots",
+            Action::Update
+        )]
+    );
+}

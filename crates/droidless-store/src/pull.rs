@@ -254,6 +254,7 @@ impl Pull<'_> {
             return;
         }
         let mut used = vec![false; files.len()];
+        let mut skipped = false;
         for (index, image) in on_play.iter().enumerate() {
             let position = index.saturating_add(1);
             let sha = image.sha256.clone().unwrap_or_default();
@@ -278,6 +279,7 @@ impl Pull<'_> {
             } else if let Some(address) = image.url.as_deref().and_then(image_address) {
                 ImageSource::Download(address)
             } else {
+                skipped = true;
                 self.plan.warnings.push(format!(
                     "Play's address for an image of {subject} is not one droidless fetches; it was not pulled"
                 ));
@@ -291,7 +293,7 @@ impl Pull<'_> {
                 source,
             });
         }
-        let action = if files.is_empty() {
+        let action = if files.is_empty() && !skipped {
             Action::Create
         } else {
             Action::Update
@@ -302,7 +304,7 @@ impl Pull<'_> {
     fn app(&mut self, package: &str, remote: &Remote) -> Result<()> {
         let old = self.old.and_then(|dir| dir.app.as_ref());
         let mut app = old.cloned().unwrap_or_default();
-        if app.package.is_none() {
+        if old.is_none() {
             app.package = Some(package.to_string());
         }
         let details = &remote.details;

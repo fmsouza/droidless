@@ -203,7 +203,7 @@ fn yes_no(value: bool) -> &'static str {
 }
 
 /// One held unlock, as a line: where it is and when it ends.
-fn held_line(held: &Held) -> String {
+pub(super) fn held_line(held: &Held) -> String {
     let place = match held.place {
         Place::Agent => "agent",
         Place::KernelKeyring => "kernel keyring",

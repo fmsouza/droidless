@@ -11,7 +11,8 @@ use droidless_google_auth::{
     ExternalAccount, ExternalAccountSource, SERVICE_ACCOUNT, ServiceAccountKey,
     ServiceAccountSource, TokenSource,
 };
-use droidless_secrets::{Entry, EntryName, Kind, Metadata, VALUE_MAX};
+use droidless_secrets::{Adapter, Entry, EntryName, Kind, Metadata, VALUE_MAX};
+use droidless_vault::KeyCache;
 use serde_json::json;
 
 use super::{cloud, secrets};
@@ -145,21 +146,7 @@ fn open(
     path: &Path,
     secret: &Secret,
 ) -> Result<(Account, Box<dyn TokenSource>)> {
-    #[derive(serde::Deserialize)]
-    struct Type {
-        #[serde(rename = "type")]
-        kind: Option<String>,
-    }
-    // Only an object is parsed: a serde error about any other value would quote it.
-    let object = secret
-        .expose()
-        .iter()
-        .find(|byte| !byte.is_ascii_whitespace())
-        == Some(&b'{');
-    let kind = object
-        .then(|| serde_json::from_slice::<Type>(secret.expose()).ok())
-        .flatten()
-        .and_then(|found| found.kind);
+    let kind = kind_of(secret);
     let transport = context.transport()?;
     let clock = Arc::clone(&context.seams.clock);
     match kind.as_deref() {
@@ -192,6 +179,25 @@ fn open(
             "pass the JSON key file made in the Google Cloud console for the service account",
         )),
     }
+}
+
+/// The `type` of a key file, when the file is a JSON object that has one.
+fn kind_of(secret: &Secret) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Type {
+        #[serde(rename = "type")]
+        kind: Option<String>,
+    }
+    // Only an object is parsed: a serde error about any other value would quote it.
+    let object = secret
+        .expose()
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        == Some(&b'{');
+    object
+        .then(|| serde_json::from_slice::<Type>(secret.expose()).ok())
+        .flatten()
+        .and_then(|found| found.kind)
 }
 
 /// `error`, its cause led by the path of the file it is about.
@@ -395,13 +401,202 @@ fn project_of(email: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// `droidless auth status`.
+/// What `auth status` knows of the credential in use.
+struct Credential {
+    client_email: Option<String>,
+    key_id: Option<String>,
+    kind: &'static str,
+    origin: &'static str,
+}
+
+impl Credential {
+    fn json(&self) -> serde_json::Value {
+        json!({
+            "clientEmail": self.client_email,
+            "keyId": self.key_id,
+            "kind": self.kind,
+            "origin": self.origin,
+        })
+    }
+}
+
+/// What a key given in the variable or the file says of itself; a refusal names `place`.
+fn given(secret: &Secret, place: &str, origin: &'static str) -> Result<Credential> {
+    let named = |error: &Error| {
+        let renamed = Error::new(error.stage(), format!("{place}: {}", error.cause()));
+        match error.fix() {
+            Some(fix) => renamed.with_fix(fix),
+            None => renamed,
+        }
+    };
+    match kind_of(secret).as_deref() {
+        Some("service_account") => {
+            let key = ServiceAccountKey::parse(secret).map_err(|error| named(&error))?;
+            Ok(Credential {
+                client_email: Some(key.client_email),
+                key_id: Some(key.private_key_id),
+                kind: "service-account",
+                origin,
+            })
+        }
+        Some("external_account") => {
+            ExternalAccount::parse(secret).map_err(|error| named(&error))?;
+            Ok(Credential {
+                client_email: None,
+                key_id: None,
+                kind: "workload-identity",
+                origin,
+            })
+        }
+        _ => Err(Error::new(
+            Stage::Config,
+            format!("{place}: it is not a service account key or a workload identity file"),
+        )
+        .with_fix(
+            "give the JSON key file made in the Google Cloud console for the service account",
+        )),
+    }
+}
+
+/// The credential the environment gives, as the API calls choose it: the variable, then its file,
+/// then GitHub's workload identity. None of them opens the store.
+fn from_environment(context: &Context<'_>) -> Result<Option<Credential>> {
+    let variable = |name: &str| context.env.get(name).filter(|value| !value.is_empty());
+    if let Some(value) = variable(SERVICE_ACCOUNT) {
+        let secret = Secret::new(value.as_bytes().to_vec());
+        return given(&secret, SERVICE_ACCOUNT, "environment").map(Some);
+    }
+    let file_variable = format!("{SERVICE_ACCOUNT}_FILE");
+    if let Some(path) = variable(&file_variable) {
+        let secret = fs::read_secret(Path::new(path), VALUE_MAX).map_err(|error| {
+            Error::new(Stage::Config, format!("{file_variable}: {}", error.cause()))
+                .with_fix("check the path and its permissions")
+        })?;
+        let place = format!("{path} (named by {file_variable})");
+        return given(&secret, &place, "file").map(Some);
+    }
+    Ok(variable("DROIDLESS_WIF_PROVIDER").map(|_| Credential {
+        client_email: variable("DROIDLESS_WIF_SERVICE_ACCOUNT").map(str::to_owned),
+        key_id: None,
+        kind: "workload-identity",
+        origin: "github",
+    }))
+}
+
+/// The stored entry the resolver would pick for the developer, from the metadata alone: the
+/// developer's own, then the bare name, and with no developer the only one. `Err` holds the names
+/// when several fit.
+fn from_store(
+    entries: &[Entry],
+    developer: Option<&str>,
+) -> std::result::Result<Option<Credential>, Vec<String>> {
+    let candidates: Vec<&Entry> = entries
+        .iter()
+        .filter(|entry| entry.name.base() == SERVICE_ACCOUNT)
+        .collect();
+    let find = |wanted: Option<&str>| {
+        candidates
+            .iter()
+            .find(|entry| entry.name.developer() == wanted)
+            .copied()
+    };
+    let chosen = match developer {
+        Some(developer) => find(Some(developer)).or_else(|| find(None)),
+        None => match find(None) {
+            Some(bare) => Some(bare),
+            None if candidates.len() > 1 => {
+                return Err(candidates
+                    .iter()
+                    .map(|entry| entry.name.as_str().to_owned())
+                    .collect());
+            }
+            None => candidates.first().copied(),
+        },
+    };
+    Ok(chosen.map(|entry| {
+        let field = |key: &str| entry.metadata.fields.get(key).cloned();
+        Credential {
+            client_email: field("clientEmail"),
+            key_id: field("keyId"),
+            kind: if field("type").as_deref() == Some("external_account") {
+                "workload-identity"
+            } else {
+                "service-account"
+            },
+            origin: "store",
+        }
+    }))
+}
+
+/// `droidless auth status`: which API credential and which unlock are in use. It asks nothing,
+/// opens no stored secret and sends no request.
 ///
 /// # Errors
 ///
-/// Always: it is not built yet.
-pub(crate) fn status(_context: &mut Context<'_>) -> Result<()> {
-    super::not_built("auth status")
+/// Fails in the `config` stage when the credential the environment gives is not one droidless
+/// uses, and in the `account` stage when the store cannot be opened or listed.
+pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
+    let mut credential = from_environment(context)?;
+    let mut several = Vec::new();
+    let mut store = serde_json::Value::Null;
+    let mut store_line = String::from("store: closed (DROIDLESS_NO_SECRET_STORE=1)");
+    if !context.env.no_secret_store() {
+        let (opened, choice) = context.account_store()?;
+        let adapter = choice.adapter;
+        let status = opened.status()?;
+        // Only the vault is locked by droidless; another store has no unlock to hold.
+        let locked = adapter == Adapter::Vault && status.locked != Some(false);
+        store = json!({ "adapter": adapter.label(), "locked": locked });
+        store_line = format!(
+            "store: {}{}",
+            adapter.label(),
+            if locked { " (locked)" } else { "" }
+        );
+        if credential.is_none() {
+            match from_store(&opened.list()?, context.developer()) {
+                Ok(found) => credential = found,
+                Err(names) => several = names,
+            }
+        }
+    }
+    // An agent that cannot be reached holds nothing that can be seen: status still answers.
+    let held = context.places().held().unwrap_or_default();
+    let mut lines = Vec::new();
+    let mut shown = serde_json::Value::Null;
+    match &credential {
+        Some(found) => {
+            lines.push(format!(
+                "credential: {} ({}, from the {})",
+                found.client_email.as_deref().unwrap_or("-"),
+                found.kind,
+                found.origin
+            ));
+            shown = found.json();
+        }
+        None if !several.is_empty() => lines.push(format!(
+            "Several API credentials are stored ({}). Pass --developer to pick one.",
+            several.join(", ")
+        )),
+        None => lines.push(String::from(
+            "No API credential. Run droidless auth service-account import, or droidless auth \
+             service-account create.",
+        )),
+    }
+    if let Some(developer) = context.developer() {
+        lines.push(format!("developer: {developer}"));
+    }
+    lines.push(store_line);
+    for unlock in &held {
+        lines.push(format!("held: {}", secrets::held_line(unlock)));
+    }
+    let document = json!({
+        "credential": shown,
+        "developer": context.developer(),
+        "held": held,
+        "session": serde_json::Value::Null,
+        "store": store,
+    });
+    context.ui.result(&lines.join("\n"), &document)
 }
 
 #[cfg(test)]

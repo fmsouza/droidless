@@ -763,3 +763,118 @@ fn revoke_is_an_account_error_and_keeps_the_entry_when_its_email_is_not_a_servic
     assert!(home.transport.sent().is_empty());
     assert_eq!(stored(&home).len(), 1);
 }
+
+#[test]
+fn status_reports_the_stored_account_without_asking_when_the_vault_is_locked() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[NAME]);
+    // Act
+    let ran = home.run(&["--json", "--developer", "123", "auth", "status"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["credential"]["origin"], "store");
+    assert_eq!(json["credential"]["kind"], "service-account");
+    assert_eq!(json["credential"]["clientEmail"], "a@b");
+    assert_eq!(json["developer"], "123");
+    assert_eq!(json["held"], serde_json::json!([]));
+    assert_eq!(json["session"], serde_json::Value::Null);
+    assert_eq!(json["store"]["adapter"], "vault");
+    assert_eq!(json["store"]["locked"], true);
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn status_prefers_the_variable_when_ci_gives_the_key() {
+    // Arrange
+    let home = Home::new(&[]);
+    let key = home.file("key.json", &service_account_json(EMAIL));
+    let home = home
+        .with_env("DROIDLESS_NO_SECRET_STORE", "1")
+        .with_env("DROIDLESS_SERVICE_ACCOUNT_FILE", &key.display().to_string());
+    // Act
+    let ran = home.run(&["--json", "auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["credential"]["origin"], "file");
+    assert_eq!(json["credential"]["clientEmail"], EMAIL);
+    assert_eq!(json["credential"]["keyId"], "kid1");
+    assert_eq!(json["store"], serde_json::Value::Null);
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn status_says_how_to_get_a_credential_when_there_is_none() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = home.run(&["auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out.contains(
+            "No API credential. Run droidless auth service-account import, or droidless auth \
+             service-account create."
+        ),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn status_shows_no_key_material_when_the_store_holds_a_key() {
+    // Arrange
+    let home = home();
+    accepted(&home);
+    assert_eq!(import(&home, &[], false).code, 0);
+    // Act
+    let json = home.run(&["--json", "--developer", "123", "auth", "status"], false);
+    let human = home.run(&["--developer", "123", "auth", "status"], false);
+    // Assert
+    assert_eq!(json.code, 0, "{}", json.messages);
+    assert_eq!(json.json()["credential"]["clientEmail"], EMAIL);
+    assert!(human.out.contains(EMAIL), "{}", human.out);
+    for stream in [&json.out, &json.messages, &human.out, &human.messages] {
+        assert!(!stream.contains("PRIVATE KEY"), "{stream}");
+    }
+}
+
+#[test]
+fn status_is_a_config_error_naming_the_variable_when_the_key_in_it_is_not_one() {
+    // Arrange
+    let home = Home::new(&[]).with_env("DROIDLESS_SERVICE_ACCOUNT", "LEAK");
+    // Act
+    let ran = home.run(&["auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("DROIDLESS_SERVICE_ACCOUNT"),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains("LEAK"), "{}", ran.messages);
+}
+
+#[test]
+fn status_names_the_github_identity_when_the_provider_is_set() {
+    // Arrange
+    let home = Home::new(&[])
+        .with_env("DROIDLESS_NO_SECRET_STORE", "1")
+        .with_env(
+            "DROIDLESS_WIF_PROVIDER",
+            "projects/1/locations/global/workloadIdentityPools/p/providers/github",
+        )
+        .with_env("DROIDLESS_WIF_SERVICE_ACCOUNT", EMAIL);
+    // Act
+    let ran = home.run(&["--json", "auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let credential = &ran.json()["credential"];
+    assert_eq!(credential["kind"], "workload-identity");
+    assert_eq!(credential["origin"], "github");
+    assert_eq!(credential["clientEmail"], EMAIL);
+}

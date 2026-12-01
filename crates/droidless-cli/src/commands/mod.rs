@@ -1,6 +1,6 @@
 //! The command handlers.
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::Result;
 
 use crate::cli::{
     AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand, ServiceAccountCommand,
@@ -56,10 +56,4 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Api(args) => api::api(context, args),
         Commands::Agent(args) => agent(args),
     }
-}
-
-/// The error of a command that this build does not have yet.
-fn not_built(path: &str) -> Result<()> {
-    Err(Error::new(Stage::Usage, format!("{path} is not built yet"))
-        .with_fix("this build does not have it yet"))
 }

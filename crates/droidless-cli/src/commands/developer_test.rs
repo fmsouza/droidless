@@ -82,21 +82,3 @@ fn use_is_a_config_error_and_changes_nothing_when_the_file_cannot_take_the_line(
     assert_eq!(ran.code, 10, "{}", ran.messages);
     assert_eq!(config_text(&home).unwrap(), "{developer: \"1\"}");
 }
-
-#[test]
-fn stubs_are_a_usage_error_when_the_command_is_not_built_yet() {
-    // Arrange
-    let home = Home::new(&[]);
-    let stubs = [(vec!["auth", "status"], "auth status")];
-    // Act
-    let ran: Vec<_> = stubs
-        .iter()
-        .map(|(args, _)| home.run(args, false))
-        .collect();
-    // Assert
-    for ((_, path), ran) in stubs.iter().zip(&ran) {
-        assert_eq!(ran.code, 64, "{path}: {}", ran.messages);
-        let want = format!("[usage] {path} is not built yet — this build does not have it yet");
-        assert!(ran.messages.contains(&want), "{path}: {}", ran.messages);
-    }
-}

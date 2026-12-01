@@ -213,7 +213,7 @@ fn form_factor_is_exit_64_when_the_prefix_is_not_a_form_factor() {
     assert_eq!(
         error.to_string(),
         "[usage] the track name starts with \"phone\", which is not a form factor prefix — use \
-         the prefix wear: or automotive:, or no prefix"
+         the prefix wear:, automotive:, tv: or android_xr:, or no prefix"
     );
 }
 

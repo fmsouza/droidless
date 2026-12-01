@@ -187,7 +187,7 @@ pub fn form_factor(track: &str) -> Result<FormFactor> {
                 quoted(prefix, MAX_SHOWN)
             ),
         )
-        .with_fix("use the prefix wear: or automotive:, or no prefix")),
+        .with_fix("use the prefix wear:, automotive:, tv: or android_xr:, or no prefix")),
     }
 }
 

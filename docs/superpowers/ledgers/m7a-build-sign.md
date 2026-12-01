@@ -34,3 +34,13 @@ Task 3: implementer DONE_WITH_CONCERNS (1fab870): signal during (un)registration
 Task 3: review ✅ approved, 6 Minor; ⚠️ the windows-2025 build of droidless-cli is confirmed by CI on push (below).
 Task 3: minor (deferred, M3-2 and M3-3 must be fixed in the final wave): M3-1 two overlapping handler instances — the faster ends the process under the slower; M3-2 as PID 1 in a container the re-raise is dropped and droidless runs on half torn down — unblock with `pthread_sigmask` after `raise`, then `_exit(128 + sig)`; M3-3 `FileGuard` lacks `#[must_use]`; M3-4 the SIGINT test leaks `sleep 30`; M3-5 SIGHUP untested; M3-6 second Act inside some Asserts.
 Task 3: complete (commits eaff1de..1fab870, review clean)
+Task 4: dispatched (sonnet), BASE 9f54901. CI watch on 9f54901 (Tasks 0–3) running.
+Task 4: implementer DONE (ee51b15). Review dispatched (sonnet).
+Task 4: review ✅ approved, 8 Minor; ⚠️ M5 `read_bundle` tests: the implementer's full workspace run (1928 pass) covers them.
+Task 4: minor (deferred): M4-1 dead `..`/`/` branch in `plan` (open_as refuses first); M4-2 the beyond-D31 refusals (strip-outside file, drive in any segment, entry count) untested; M4-3 `dest` existence checked only at the final rename, after writing — check up front; M4-4 write-side errors are `Stage::Config` (10), not `Sdk` (11); M4-5 swallowed `.partial` cleanup failure; M4-6 M5's "climbs out of the bundle" reworded; M4-7 `copy` existing-target test asserts only is_err, no symlink test; M4-8 AAA lives in a helper.
+Task 4: complete (commits 9f54901..ee51b15, review clean)
+Task 5: dispatched (opus — untrusted binary parsing), BASE ee51b15.
+CI on 9f54901 (Tasks 0–3): every test job green on all four OSes (windows-2025 confirms Task 3's ⚠️); `lint` failed — `cargo doc` with `-D warnings`: crates/droidless-sys/src/cleanup.rs:7 and :86 link to the private `SLOTS` (rustdoc::private_intra_doc_links). Queued: a one-line doc fix after Task 5 lands (no two writers in the tree).
+Ruling: from Task 5 on, every implementer also runs `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps` before committing — CI's lint runs it and the local checks did not — cost: about 20 s per task.
+Task 5: implementer DONE_WITH_CONCERNS (fcee3c0): signer order v3>v2>v1; misaligned_libraries 64-bit only (same set as the bundle rule); Certificate errors Stage::Sign (14). Review dispatched (opus); CI doc fix dispatched (haiku) in parallel (reviewer writes no code).
+CI doc fix: 3dcb1a9 (cargo doc -D warnings passes locally).

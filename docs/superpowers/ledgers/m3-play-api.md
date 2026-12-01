@@ -36,3 +36,4 @@ Task 3: review round 0: spec ✅, quality approved, 0 Critical/Important, 6 Mino
 Task 3: minor (deferred): the 6 Minors of task-3-review.md.
 Task 3: complete (commits 2aadb6c, review clean)
 Task 4: dispatched (BASE 94fa397, opus).
+Task 4: implementer DONE_WITH_CONCERNS (ce58e15; just check 925 passed): network failures not resumed by a status query (Retrying repeats the PUT); failures reset the stall count; 3 unnamed errors added; two session errors name no path (the brief's text); multipart part header takes the caller's content type as given (CR/LF matters for Task 20); UreqTransport copies a chunk once. Reviewer dispatched (opus).

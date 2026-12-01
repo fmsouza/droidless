@@ -164,6 +164,7 @@ impl Home {
             pins_callers: || true,
             system_keyring: false,
             transport: Some(Arc::new(ScriptedTransport::new())),
+            media_workers: 1,
         }
     }
 }

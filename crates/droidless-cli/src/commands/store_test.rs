@@ -146,3 +146,288 @@ fn store_validate_is_a_usage_error_when_a_part_is_not_one() {
     assert_eq!(ran.code, 64);
     assert!(ran.messages.starts_with("[usage] nothing is not a part"));
 }
+
+const APP: &str = "com.example.app";
+const EDIT: &str = "/androidpublisher/v3/applications/com.example.app/edits/e1";
+const DESCRIPTION: (&str, &[u8]) = ("play/listings/en-US/full_description.txt", b"New\n");
+const APP_YML: (&str, &[u8]) = ("play/app.yml", b"package: com.example.app\n");
+
+fn push(home: &Home, project: &std::path::Path, extra: &[&str]) -> Ran {
+    let project = project.display().to_string();
+    let mut args = vec!["store", "push", "--project", &project];
+    args.extend(extra);
+    home.run(&args, false)
+}
+
+/// The answers of an edit opened and read for text: `edits.insert`, `details.get`, and
+/// `listings.list` holding `listings`.
+fn script_text(home: &Home, listings: serde_json::Value) {
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.answer(200, listings);
+}
+
+fn old_listing() -> serde_json::Value {
+    json!({"listings": [{"language": "en-US", "title": "T", "fullDescription": "Old"}]})
+}
+
+fn two_listings() -> serde_json::Value {
+    json!({"listings": [
+        {"language": "en-US", "title": "Droidless"},
+        {"language": "fr-FR", "title": "F"},
+    ]})
+}
+
+#[test]
+fn store_push_prints_the_plan_and_sends_nothing_when_dry_run() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, old_listing());
+    home.empty(204);
+    let project = home.project(&[APP_YML, DESCRIPTION]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text", "--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["committed"], false);
+    assert_eq!(json["changes"].as_array().map(Vec::len), Some(1));
+    assert_eq!(json["changes"][0]["fields"][0]["name"], "fullDescription");
+    let calls = home.calls();
+    assert!(calls.iter().all(|call| !call.starts_with("PUT")));
+    assert!(calls.iter().all(|call| !call.contains(":commit")));
+}
+
+#[test]
+fn store_push_sends_nothing_before_any_token_when_app_yml_names_another_app() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[APP_YML, DESCRIPTION]);
+    // Act
+    let ran = push(&home, &project, &["--app", "com.example.other"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(ran.messages.contains("play/app.yml is for"));
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn store_push_is_exit_20_and_sends_nothing_when_play_is_invalid() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[LONG_TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--app", APP]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("title is 31 characters; Play allows 30")
+    );
+    assert!(ran.messages.contains("[listing] play/ has 1 problem(s)"));
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn store_push_is_exit_23_and_deletes_nothing_when_prune_would_ask_under_no_input() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, two_listings());
+    home.empty(204);
+    let project = home.project(&[APP_YML, TITLE]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "text", "--prune", "--no-input"],
+    );
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(calls.iter().all(|call| !call.contains("listings/fr-FR")));
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some(&*format!("DELETE {EDIT}"))
+    );
+    assert!(
+        ran.messages
+            .contains("Delete 1 item(s) that exist only on Play?")
+    );
+}
+
+#[test]
+fn store_push_deletes_the_remote_only_locale_when_prune_is_confirmed() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, two_listings());
+    home.empty(204);
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[APP_YML, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text", "--prune", "--yes"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(calls.contains(&format!("DELETE {EDIT}/listings/fr-FR")));
+    assert!(calls.last().is_some_and(|call| call.contains(":commit")));
+}
+
+fn phone_group(count: usize) -> Vec<serde_json::Value> {
+    let phone: Vec<serde_json::Value> = (0..count)
+        .map(|index| json!({"id": format!("p{index}"), "sha256": format!("{index:064x}")}))
+        .collect();
+    let mut answers = vec![json!({"images": phone})];
+    answers.extend((0..7).map(|_| json!({})));
+    answers
+}
+
+fn script_screenshots(home: &Home) {
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.answer(
+        200,
+        json!({"listings": [{"language": "en-US", "title": "T"}]}),
+    );
+    for answer in phone_group(3) {
+        home.answer(200, answer);
+    }
+}
+
+fn two_screenshots() -> (Vec<u8>, Vec<u8>) {
+    (png(1080, 1920, false, 1), png(1080, 1920, false, 2))
+}
+
+#[test]
+fn store_push_asks_before_dropping_a_screenshot_when_the_local_group_is_shorter() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_screenshots(&home);
+    home.empty(204);
+    let (one, two) = two_screenshots();
+    let project = home.project(&[
+        APP_YML,
+        (
+            "play/listings/en-US/screenshots/phoneScreenshots/01.png",
+            &one,
+        ),
+        (
+            "play/listings/en-US/screenshots/phoneScreenshots/02.png",
+            &two,
+        ),
+    ]);
+    // Act
+    let ran = push(&home, &project, &["--only", "media", "--no-input"]);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.contains("phoneScreenshots") || call.starts_with("GET"))
+    );
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some(&*format!("DELETE {EDIT}"))
+    );
+}
+
+#[test]
+fn store_push_replaces_the_group_when_a_shorter_local_one_is_confirmed() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_screenshots(&home);
+    home.answer(200, json!({}));
+    home.answer(200, json!({"image": {"id": "n", "sha256": droidless_testkit::sha256_hex(&png(1080, 1920, false, 1))}}));
+    home.answer(200, json!({"image": {"id": "m", "sha256": droidless_testkit::sha256_hex(&png(1080, 1920, false, 2))}}));
+    home.answer(200, json!({"id": "e1"}));
+    let (one, two) = two_screenshots();
+    let project = home.project(&[
+        APP_YML,
+        (
+            "play/listings/en-US/screenshots/phoneScreenshots/01.png",
+            &one,
+        ),
+        (
+            "play/listings/en-US/screenshots/phoneScreenshots/02.png",
+            &two,
+        ),
+    ]);
+    // Act
+    let ran = push(&home, &project, &["--only", "media", "--yes"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(calls.contains(&format!("DELETE {EDIT}/listings/en-US/phoneScreenshots")));
+    assert!(ran.out.contains("Uploaded 2 image(s)."), "{}", ran.out);
+}
+
+#[test]
+fn store_push_says_the_changes_go_to_review_when_it_commits() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, old_listing());
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[APP_YML, DESCRIPTION]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        "Committed 1 change(s) to com.example.app; they go to review.\n"
+    );
+    assert!(ran.messages.contains("Changes to com.example.app:"));
+}
+
+#[test]
+fn store_push_holds_review_when_asked() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, old_listing());
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[APP_YML, DESCRIPTION]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "text", "--hold-review", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["committed"], true);
+    assert_eq!(ran.json()["sentForReview"], false);
+    assert!(
+        home.calls()
+            .iter()
+            .any(|call| call.contains(":commit") && call.contains("changesNotSentForReview=true"))
+    );
+}
+
+#[test]
+fn store_push_lists_web_parts_as_not_checked_when_app_yml_has_them() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Droidless"}]}),
+    );
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.empty(204);
+    let project = home.project(&[
+        (
+            "play/app.yml",
+            b"package: com.example.app\ncategory: TOOLS\n",
+        ),
+        TITLE,
+    ]);
+    // Act
+    let ran = push(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["notChecked"][0]["part"], "settings");
+}

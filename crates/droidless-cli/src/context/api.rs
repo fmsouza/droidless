@@ -130,10 +130,6 @@ impl Context<'_> {
     ///
     /// Fails as `require_app` does, and in the `usage` stage when `--app` is given and `app`
     /// names another package.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "store pull and push (Tasks 13 and 14) read it")
-    )]
     pub(crate) fn listing_app(&self, app: Option<&AppFile>) -> Result<String> {
         let wanted = self.require_app()?;
         if self.global.app.is_some()

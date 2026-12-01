@@ -438,6 +438,7 @@ dependencies = [
  "droidless-manifest",
  "droidless-play",
  "droidless-secrets",
+ "droidless-store",
  "droidless-sys",
  "droidless-testkit",
  "droidless-vault",

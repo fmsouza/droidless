@@ -73,6 +73,8 @@ pub(crate) struct ListingArgs {
 pub(crate) enum ListingCommand {
     /// Check play/ against Play's limits, sending nothing
     Validate(StoreValidateArgs),
+    /// Send play/ to Play, showing the diff first
+    Push(StorePushArgs),
 }
 
 /// The parts of the listing a store command works on.
@@ -89,6 +91,20 @@ pub(crate) struct PartsArg {
 pub(crate) struct StoreValidateArgs {
     #[command(flatten)]
     pub(crate) parts: PartsArg,
+}
+
+/// `droidless store push`
+#[derive(Debug, clap::Args)]
+pub(crate) struct StorePushArgs {
+    #[command(flatten)]
+    pub(crate) parts: PartsArg,
+    /// Delete what exists only on Play
+    #[arg(long)]
+    pub(crate) prune: bool,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `droidless secrets …`

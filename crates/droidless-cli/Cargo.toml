@@ -33,6 +33,8 @@ droidless-cloud = { workspace = true }
 droidless-play = { workspace = true }
 # `store validate` and the app of every command read droidless.yml and play/ through it.
 droidless-manifest = { workspace = true }
+# `store push` and `store pull` plan and send the listing through it.
+droidless-store = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

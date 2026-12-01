@@ -210,6 +210,7 @@ impl Home {
             pins_callers: self.pins_callers,
             system_keyring: false,
             transport: None,
+            media_workers: 1,
         }
     }
 

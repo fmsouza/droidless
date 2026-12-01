@@ -265,6 +265,7 @@ impl Home {
             pins_callers: || true,
             system_keyring: false,
             transport: Some(self.transport.clone()),
+            media_workers: 1,
         }
     }
 

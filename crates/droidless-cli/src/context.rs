@@ -50,6 +50,8 @@ pub(crate) struct Seams {
     pub(crate) system_keyring: bool,
     /// The transport every request goes to; `None` is the real one, made when first needed.
     pub(crate) transport: Option<Arc<dyn Transport>>,
+    /// How many media groups `store push` uploads at once.
+    pub(crate) media_workers: usize,
 }
 
 impl Seams {
@@ -77,6 +79,7 @@ impl Seams {
             pins_callers: droidless_agent::kernel_pins_callers,
             system_keyring: true,
             transport: None,
+            media_workers: droidless_store::MEDIA_WORKERS,
         }
     }
 }

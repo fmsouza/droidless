@@ -66,6 +66,9 @@ impl Seams {
         let runner = runner.with_hooks(droidless_core::ProcessHooks {
             pre_spawn: droidless_sys::unix::own_session,
             kill_tree: droidless_sys::unix::kill_group,
+            // Task 3 wires the signal cleanup's `watch_group` and `forget_group` here.
+            started: |_| {},
+            ended: |_| {},
         });
         Self {
             clock: Arc::new(SystemClock),

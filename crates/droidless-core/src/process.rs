@@ -36,6 +36,9 @@ pub enum Streams {
     Inherited,
     /// All three are the null device.
     Null,
+    /// Stdin is the null device, or the command's bytes; stdout and stderr both go to droidless's
+    /// stderr, so a long child shows its output while droidless's stdout stays its own.
+    Stderr,
 }
 
 /// A program to run.
@@ -44,6 +47,9 @@ pub struct Command {
     pub program: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Variables that hold a secret, set in this child's environment only (added after the
+    /// environment policy, as `env` is) and wiped when the command is dropped.
+    pub secret_env: Vec<(String, Zeroizing<String>)>,
     pub cwd: Option<PathBuf>,
     pub stdin: Option<Zeroizing<Vec<u8>>>,
     pub env_policy: EnvPolicy,
@@ -55,14 +61,20 @@ pub struct Command {
 }
 
 /// Program, arguments and directory are shown (arguments never carry secrets); the
-/// environment by name only, and stdin by its length.
+/// environment, secret or not, by name only, and stdin by its length.
 impl fmt::Debug for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        let secret_names: Vec<&str> = self
+            .secret_env
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
         let mut s = f.debug_struct("Command");
         s.field("program", &self.program)
             .field("args", &self.args)
             .field("env", &names)
+            .field("secret_env", &secret_names)
             .field("cwd", &self.cwd);
         match &self.stdin {
             Some(bytes) => s.field("stdin", &format_args!("Some(<{} bytes>)", bytes.len())),
@@ -82,6 +94,7 @@ impl Command {
             program: program.into(),
             args: Vec::new(),
             env: Vec::new(),
+            secret_env: Vec::new(),
             cwd: None,
             stdin: None,
             env_policy: EnvPolicy::default(),
@@ -132,6 +145,22 @@ impl Command {
         self
     }
 
+    /// Sets `name` in this child's environment only; the value is zeroized on drop and never
+    /// shown. It is set whatever the name, as `env` is.
+    #[must_use]
+    pub fn secret_env(mut self, name: impl Into<String>, value: &Secret) -> Self {
+        let text = String::from_utf8_lossy(value.expose()).into_owned();
+        self.secret_env.push((name.into(), Zeroizing::new(text)));
+        self
+    }
+
+    /// Plain bytes on the child's stdin (not a secret), such as `sdkmanager`'s licence answers.
+    #[must_use]
+    pub fn stdin_bytes(mut self, bytes: Vec<u8>) -> Self {
+        self.stdin = Some(Zeroizing::new(bytes));
+        self
+    }
+
     /// Feeds the secret to the child on its stdin. The copy is wiped when the command is dropped.
     #[must_use]
     pub fn stdin_secret(mut self, secret: &Secret) -> Self {
@@ -168,19 +197,24 @@ pub trait Child: Send + std::fmt::Debug {
 }
 
 pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
-    /// Runs the command to its end. Its streams are `Captured` or `Inherited`.
+    /// Runs the command to its end. Its streams are `Captured`, `Inherited` or `Stderr`.
     fn run(&self, command: &Command) -> Result<Output>;
     /// Starts the command and returns at once. Its streams are `Inherited` or `Null`.
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>>;
 }
 
 /// What a platform adds around a real child: `pre_spawn` adjusts it before it starts (for `Tool`
-/// and `Only` children, and for every child whose streams are `Null`, which is how a detached
-/// child is spawned), and `kill_tree` stops it and what it started when it overruns its timeout.
+/// and `Only` children unless their streams are `Inherited`, so an interactive child stays in the
+/// terminal's foreground group, and for every child whose streams are `Null`, which is how a
+/// detached child is spawned), and `kill_tree` stops it and what it started when it overruns its
+/// timeout. `started` and `ended` are told the pid of every child `run` starts and when it is
+/// done, for the signal cleanup.
 #[derive(Debug, Clone, Copy)]
 pub struct ProcessHooks {
     pub pre_spawn: fn(&mut std::process::Command),
     pub kill_tree: fn(u32),
+    pub started: fn(u32),
+    pub ended: fn(u32),
 }
 
 impl ProcessHooks {
@@ -188,6 +222,8 @@ impl ProcessHooks {
     const NONE: Self = Self {
         pre_spawn: |_| {},
         kill_tree: |_| {},
+        started: |_| {},
+        ended: |_| {},
     };
 }
 
@@ -216,21 +252,23 @@ pub fn check_run_streams(command: &Command) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a command `spawn` cannot take: one with its streams captured. Every
-/// [`ProcessRunner`] calls it, so a scripted runner refuses what the real one refuses.
+/// Refuses a command `spawn` cannot take: one with its streams captured or sent to droidless's
+/// stderr. Every [`ProcessRunner`] calls it, so a scripted runner refuses what the real one refuses.
 #[doc(hidden)]
 pub fn check_spawn_streams(command: &Command) -> Result<()> {
-    if command.streams == Streams::Captured {
-        return Err(Error::new(
-            Stage::Run,
-            format!(
-                "{} cannot be spawned with its streams captured",
-                command.program
-            ),
-        )
-        .with_fix("run it instead, or inherit its streams or send them to the null device"));
-    }
-    Ok(())
+    let what = match command.streams {
+        Streams::Captured => "captured",
+        Streams::Stderr => "sent to droidless's stderr",
+        Streams::Inherited | Streams::Null => return Ok(()),
+    };
+    Err(Error::new(
+        Stage::Run,
+        format!(
+            "{} cannot be spawned with its streams {what}",
+            command.program
+        ),
+    )
+    .with_fix("run it instead, or inherit its streams or send them to the null device"))
 }
 
 /// Variables that hold a secret whatever command runs.
@@ -322,6 +360,17 @@ pub fn child_env(parent: &Env, command: &Command) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The command's secret variables as the real runner sets them. Never part of [`child_env`], which
+/// tests read and print.
+#[must_use]
+pub(crate) fn child_secret_env(command: &Command) -> Vec<(&str, &str)> {
+    command
+        .secret_env
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect()
+}
+
 /// Runs real processes. Its `Debug` goes through `Env`'s, which shows names only.
 #[derive(Debug, Clone)]
 pub struct SystemProcessRunner {
@@ -350,23 +399,38 @@ impl SystemProcessRunner {
         process
             .args(&command.args)
             .env_clear()
-            .envs(child_env(&self.parent, command));
+            .envs(child_env(&self.parent, command))
+            .envs(child_secret_env(command));
         if let Some(cwd) = &command.cwd {
             process.current_dir(cwd);
         }
         process.stdin(match (&command.stdin, command.streams) {
             (Some(_), _) => Stdio::piped(),
             (None, Streams::Inherited) => Stdio::inherit(),
-            (None, Streams::Captured | Streams::Null) => Stdio::null(),
+            (None, Streams::Captured | Streams::Null | Streams::Stderr) => Stdio::null(),
         });
         // A detached child (`Null` streams, as on Windows below) gets the hook whatever its
-        // environment: it is what puts the child in a session of its own.
-        if matches!(command.env_policy, EnvPolicy::Tool | EnvPolicy::Only(_))
-            || command.streams == Streams::Null
+        // environment: it is what puts the child in a session of its own. An interactive child
+        // does not get it: it stays in the terminal's foreground group.
+        if command.streams == Streams::Null
+            || (command.streams != Streams::Inherited
+                && matches!(command.env_policy, EnvPolicy::Tool | EnvPolicy::Only(_)))
         {
             (self.hooks.pre_spawn)(&mut process);
         }
         process
+    }
+}
+
+/// Tells the `ended` hook that a child `run` started is done, on every way out of `run`.
+struct Ended {
+    hook: fn(u32),
+    pid: u32,
+}
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        (self.hook)(self.pid);
     }
 }
 
@@ -410,12 +474,20 @@ impl ProcessRunner for SystemProcessRunner {
         let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
         let mut process = self.prepare(command);
         let captured = command.streams == Streams::Captured;
-        let (out, err) = if captured {
-            (Stdio::piped(), Stdio::piped())
-        } else {
-            (Stdio::inherit(), Stdio::inherit())
+        let (out, err) = match command.streams {
+            Streams::Stderr => (
+                Stdio::from(std::io::stderr()),
+                Stdio::from(std::io::stderr()),
+            ),
+            _ if captured => (Stdio::piped(), Stdio::piped()),
+            _ => (Stdio::inherit(), Stdio::inherit()),
         };
         let mut child = process.stdout(out).stderr(err).spawn().map_err(fail)?;
+        (self.hooks.started)(child.id());
+        let _ended = Ended {
+            hook: self.hooks.ended,
+            pid: child.id(),
+        };
         feed_stdin(&mut child, command);
 
         let (events, received) = mpsc::channel();

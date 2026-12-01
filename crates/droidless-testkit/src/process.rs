@@ -7,13 +7,31 @@ use droidless_core::{
     start_error,
 };
 
+/// What a scripted `run` does before it answers, such as writing the files a tool would write.
+type Effect = Box<dyn Fn(&Command) -> std::io::Result<()> + Send + Sync>;
+
+/// A queued answer and the effect that goes with it.
+struct Scripted {
+    output: Output,
+    effect: Option<Effect>,
+}
+
+impl std::fmt::Debug for Scripted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scripted")
+            .field("output", &self.output)
+            .field("effect", &self.effect.is_some())
+            .finish()
+    }
+}
+
 /// A process runner that answers from a queue and records every command it was given.
 ///
 /// It refuses the streams the real runner refuses. `run` takes the next queued output. `spawn` returns a child at once whose `wait` takes the
 /// status of the next queued output; [`killed`](Self::killed) counts its `kill` calls.
 #[derive(Debug, Default)]
 pub struct ScriptedProcessRunner {
-    outputs: Arc<Mutex<VecDeque<Output>>>,
+    outputs: Arc<Mutex<VecDeque<Scripted>>>,
     ran: Mutex<Vec<Command>>,
     killed: Arc<AtomicUsize>,
 }
@@ -28,10 +46,27 @@ impl ScriptedProcessRunner {
     /// queued before it.
     #[must_use]
     pub fn then(self, output: Output) -> Self {
+        self.push(Scripted {
+            output,
+            effect: None,
+        })
+    }
+
+    /// As [`then`](Self::then), and `run` calls `effect` with the command before it answers; an
+    /// error from it is the error of the run. A spawned child's wait does not call it.
+    #[must_use]
+    pub fn then_doing(self, output: Output, effect: Effect) -> Self {
+        self.push(Scripted {
+            output,
+            effect: Some(effect),
+        })
+    }
+
+    fn push(self, scripted: Scripted) -> Self {
         self.outputs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push_back(output);
+            .push_back(scripted);
         self
     }
 
@@ -57,7 +92,7 @@ impl ScriptedProcessRunner {
     }
 }
 
-fn next(outputs: &Mutex<VecDeque<Output>>) -> Option<Output> {
+fn next(outputs: &Mutex<VecDeque<Scripted>>) -> Option<Scripted> {
     outputs
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -68,7 +103,12 @@ impl ProcessRunner for ScriptedProcessRunner {
     fn run(&self, command: &Command) -> Result<Output> {
         check_run_streams(command)?;
         self.record(command);
-        next(&self.outputs).ok_or_else(|| start_error(&command.program, "no scripted output left"))
+        let scripted = next(&self.outputs)
+            .ok_or_else(|| start_error(&command.program, "no scripted output left"))?;
+        if let Some(effect) = &scripted.effect {
+            effect(command).map_err(|e| start_error(&command.program, &e.to_string()))?;
+        }
+        Ok(scripted.output)
     }
 
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
@@ -87,7 +127,7 @@ impl ProcessRunner for ScriptedProcessRunner {
 #[derive(Debug)]
 struct ScriptedChild {
     program: String,
-    outputs: Arc<Mutex<VecDeque<Output>>>,
+    outputs: Arc<Mutex<VecDeque<Scripted>>>,
     killed: Arc<AtomicUsize>,
     status: Option<i32>,
 }
@@ -104,6 +144,7 @@ impl Child for ScriptedChild {
         }
         let status = next(&self.outputs)
             .ok_or_else(|| start_error(&self.program, "no scripted status left"))?
+            .output
             .status;
         self.status = Some(status);
         Ok(status)

@@ -62,7 +62,8 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
    (lanekeep `approved-dependencies`.)
 4. **No `unsafe` outside `droidless-sys`.** (Workspace lint `unsafe_code`, lanekeep `unsafe-confined`.)
 5. **No panics, no printing outside `Ui`.** No `unwrap`, `expect`, `panic!`, `todo!`, `dbg!`,
-   `println!` or `eprintln!` outside tests, and the standard streams open only in `main`.
+   `println!` or `eprintln!` outside tests, and the standard streams open only in `main`, and in
+   `process.rs` to hand droidless's stderr to a child, `Streams::Stderr`.
    (clippy; lanekeep `no-restricted-calls`.)
 6. **Secrets are `droidless_core::Secret` and never come from argv.** A field named like a secret,
    password, passphrase, token, cookie, data key, API key, private key, keystore or credential must

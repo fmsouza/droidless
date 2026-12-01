@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use droidless_http::testing::ScriptedTransport;
 use droidless_http::{Body, Request, Response};
 use droidless_manifest::{MediaLock, PlayDir};
@@ -354,8 +357,11 @@ fn push_asks_before_deleting_and_sends_nothing_when_declined() {
         &[],
     );
     empty_answer(&transport);
-    let (_dir, local) = tree(&[("listings/en-US/title.txt", b"T\n")]);
-    let mut options = options(&["text"]);
+    let (dir, local) = tree(&[
+        ("listings/en-US/title.txt", b"T\n"),
+        ("data-safety.csv", b"a,b\n"),
+    ]);
+    let mut options = options(&["text", "data-safety"]);
     options.prune = true;
     let mut deletions = None;
     let mut approve = |plan: &StorePlan| {
@@ -368,9 +374,12 @@ fn push_asks_before_deleting_and_sends_nothing_when_declined() {
     assert!(pushed.declined);
     assert!(!pushed.committed);
     assert_eq!(deletions, Some(1));
-    assert_eq!(pushed.plan.changes.len(), 1);
+    assert_eq!(pushed.plan.changes.len(), 2);
     let sent = writes(&transport);
     assert!(sent.iter().all(|call| !call.contains("fr-FR")));
+    assert!(sent.iter().all(|call| !call.contains("dataSafety")));
+    assert!(!pushed.data_safety_sent);
+    assert!(!dir.path().join("play/data-safety.lock").exists());
     assert_eq!(
         sent.last().map(String::as_str),
         Some(&*format!("DELETE {EDIT}"))
@@ -495,7 +504,101 @@ fn push_names_the_commit_when_data_safety_fails_after_it() {
 }
 
 #[test]
-fn push_deletes_the_edit_and_writes_no_lock_when_an_upload_fails() {
+fn push_tells_to_rerun_data_safety_when_it_fails_after_the_commit_for_another_cause() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    script_read(
+        &transport,
+        json!({"listings": [{"language": "de-DE", "title": "T"}]}),
+        &[],
+    );
+    transport.then_json(200, json!({"language": "de-DE"}));
+    transport.then_json(200, json!({"id": "e1"}));
+    transport.then_json(
+        403,
+        json!({"error": {"code": 403, "message": "no", "status": "PERMISSION_DENIED"}}),
+    );
+    let (_dir, local) = tree(&[
+        ("listings/de-DE/full_description.txt", b"Hallo\n"),
+        ("data-safety.csv", b"a,b\n"),
+    ]);
+    // Act
+    let error = run(&play, &local, &options(&["text", "data-safety"]), &mut yes).unwrap_err();
+    // Assert
+    assert!(error.cause().starts_with("the listing was committed, but "));
+    let fix = error.fix().unwrap();
+    assert!(fix.contains("droidless store data-safety push"), "{fix}");
+    assert!(!fix.contains("fix play/data-safety.csv"), "{fix}");
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn push_says_plays_form_was_accepted_when_only_its_lock_cannot_be_written() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    script_read(
+        &transport,
+        json!({"listings": [{"language": "de-DE", "title": "T"}]}),
+        &[],
+    );
+    transport.then_json(200, json!({"language": "de-DE"}));
+    transport.then_json(200, json!({"id": "e1"}));
+    transport.then_json(200, json!({}));
+    let (dir, local) = tree(&[
+        ("listings/de-DE/full_description.txt", b"Hallo\n"),
+        ("data-safety.csv", b"a,b\n"),
+    ]);
+    let root = dir.path().join("play");
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // Act
+    let result = run(&play, &local, &options(&["text", "data-safety"]), &mut yes);
+    // Assert
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error.cause().starts_with(
+            "the listing was committed and Google accepted the data safety form, but play/data-safety.lock could not be written"
+        ),
+        "{error}"
+    );
+    assert!(error.fix().unwrap().contains("make play/ writable"));
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+    assert!(writes(&transport).contains(&format!("POST {BASE}/dataSafety")));
+}
+
+#[cfg(unix)]
+#[test]
+fn send_data_safety_says_google_took_the_form_when_only_its_lock_cannot_be_written() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    transport.then_json(200, json!({}));
+    let (dir, local) = tree(&[("data-safety.csv", b"a,b\n")]);
+    let root = dir.path().join("play");
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // Act
+    let result = send_data_safety(&play, PACKAGE, &local, &SequenceRandom::new());
+    // Assert
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error.cause().starts_with(
+            "Google accepted the data safety form, but play/data-safety.lock could not be written"
+        ),
+        "{error}"
+    );
+    assert!(error.fix().unwrap().contains("make play/ writable"));
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn push_says_the_listing_was_committed_when_the_media_lock_cannot_be_written() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());
     let play = play_over(&transport);
@@ -505,18 +608,67 @@ fn push_deletes_the_edit_and_writes_no_lock_when_an_upload_fails() {
         &locale_images(&[]),
     );
     transport.then_json(
+        200,
+        json!({"image": {"id": "n", "sha256": "ab".repeat(32)}}),
+    );
+    transport.then_json(200, json!({"id": "e1"}));
+    let mut files = phone_files(&[1]);
+    files.push(("data-safety.csv".to_string(), b"a,b\n".to_vec()));
+    let (dir, local) = local_with(&files);
+    let root = dir.path().join("play");
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // Act
+    let result = run(&play, &local, &options(&["media", "data-safety"]), &mut yes);
+    // Assert
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error
+            .cause()
+            .starts_with("the listing was committed, but play/media.lock could not be written"),
+        "{error}"
+    );
+    assert!(error.cause().contains("the data safety form was not sent"));
+    assert!(error.fix().unwrap().contains("make play/ writable"));
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+    let sent = writes(&transport);
+    assert!(sent.contains(&COMMIT.to_string()));
+    assert!(sent.iter().all(|call| !call.contains("dataSafety")));
+}
+
+#[test]
+fn push_deletes_the_edit_and_writes_no_lock_when_the_second_upload_fails() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    script_read(
+        &transport,
+        json!({"listings": [{"language": "en-US", "title": "T"}]}),
+        &locale_images(&[]),
+    );
+    // Play re-encoded the first file, so a lock entry would exist had the push gone on.
+    transport.then_json(
+        200,
+        json!({"image": {"id": "n", "sha256": "ab".repeat(32)}}),
+    );
+    transport.then_json(
         400,
         json!({"error": {"code": 400, "message": "bad image", "status": "INVALID_ARGUMENT"}}),
     );
-    let (dir, local) = local_with(&phone_files(&[1]));
+    empty_answer(&transport);
+    let (dir, local) = local_with(&phone_files(&[1, 2]));
     // Act
     let error = run(&play, &local, &options(&["media"]), &mut yes).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 20);
+    assert_eq!(uploads(&transport).len(), 2);
+    let sent = writes(&transport);
     assert_eq!(
-        writes(&transport).last().map(String::as_str),
+        sent.last().map(String::as_str),
         Some(&*format!("DELETE {EDIT}"))
     );
+    assert!(sent.iter().all(|call| !call.contains(":commit")));
     assert!(!dir.path().join("play/media.lock").exists());
 }
 

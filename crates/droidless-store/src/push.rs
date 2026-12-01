@@ -259,18 +259,8 @@ fn write_media_lock(local: &PlayDir, sends: &Sends, random: &dyn Random) -> Resu
     Ok(())
 }
 
-/// Sends `play/data-safety.csv` as it is and records its hash in `play/data-safety.lock`.
-///
-/// # Errors
-///
-/// Fails in the `config` stage when the file is absent or not UTF-8, in the `account` stage when
-/// Google refuses the form, and as `fs` does when the lock cannot be written.
-pub fn send_data_safety(
-    play: &Play,
-    package: &str,
-    local: &PlayDir,
-    random: &dyn Random,
-) -> Result<()> {
+/// Sends `play/data-safety.csv` as it is; returns its hash.
+fn send_form(play: &Play, package: &str, local: &PlayDir) -> Result<String> {
     let Some(file) = &local.data_safety else {
         return Err(
             Error::new(Stage::Config, format!("play/{DATA_SAFETY} does not exist"))
@@ -289,21 +279,105 @@ pub fn send_data_safety(
         ..SafetyLabelsUpdateRequest::default()
     };
     play.call(applications::data_safety(package, &body)?)?;
+    Ok(file.sha256.clone())
+}
+
+/// Records `sha256` as the hash of the form Google took; a failure says Google took it.
+fn write_form_lock(
+    local: &PlayDir,
+    sha256: &str,
+    random: &dyn Random,
+    committed: bool,
+) -> Result<()> {
     fs::write_atomic(
         &local.root.join(DATA_SAFETY_LOCK),
-        render_data_safety_lock(&file.sha256).as_bytes(),
+        render_data_safety_lock(sha256).as_bytes(),
         random,
     )
+    .map_err(|error| {
+        let lead = if committed {
+            "the listing was committed and Google accepted the data safety form"
+        } else {
+            "Google accepted the data safety form"
+        };
+        Error::new(
+            Stage::Config,
+            format!(
+                "{lead}, but play/{DATA_SAFETY_LOCK} could not be written: {}",
+                error.cause()
+            ),
+        )
+        .with_fix("make play/ writable, then run droidless store data-safety push")
+    })
+}
+
+/// Sends `play/data-safety.csv` as it is and records its hash in `play/data-safety.lock`.
+///
+/// # Errors
+///
+/// Fails in the `config` stage when the file is absent or not UTF-8 or when the lock cannot be
+/// written (the error then says Google accepted the form), and in the `account` stage when
+/// Google refuses the form.
+pub fn send_data_safety(
+    play: &Play,
+    package: &str,
+    local: &PlayDir,
+    random: &dyn Random,
+) -> Result<()> {
+    let sha256 = send_form(play, package, local)?;
+    write_form_lock(local, &sha256, random, false)
+}
+
+/// Whether `error` carries Google's refusal of the request itself (a 400).
+fn was_refused_as_wrong(error: &Error) -> bool {
+    error.stage() == Stage::Account
+        && error.cause().split(" answered ").skip(1).any(|rest| {
+            rest.strip_prefix("400")
+                .is_some_and(|after| !after.starts_with(|c: char| c.is_ascii_digit()))
+        })
+}
+
+/// The error of a data safety form that failed after the commit, worded by its cause.
+fn form_failed_after_commit(error: &Error) -> Error {
+    let fix = if error.stage() == Stage::Config || was_refused_as_wrong(error) {
+        "fix play/data-safety.csv, then run droidless store data-safety push"
+    } else {
+        "run droidless store data-safety push to send the form"
+    };
+    Error::new(
+        Stage::Account,
+        format!("the listing was committed, but {}", error.cause()),
+    )
+    .with_fix(fix)
+}
+
+/// The error of `play/media.lock` failing to be written after the commit.
+fn media_lock_failed(error: &Error, form_waiting: bool) -> Error {
+    let tail = if form_waiting {
+        "; the data safety form was not sent"
+    } else {
+        ""
+    };
+    Error::new(
+        Stage::Config,
+        format!(
+            "the listing was committed, but play/{MEDIA_LOCK} could not be written: {}{tail}",
+            error.cause()
+        ),
+    )
+    .with_fix("make play/ writable, then run droidless store push again")
 }
 
 /// Plans inside an edit, asks `approve` (never under dry run, never for an empty plan), sends and
-/// commits; then sends the data safety form; then writes the locks.
+/// commits; then writes `play/media.lock`; then sends the data safety form and writes its lock.
+/// A failure of the media lock after the commit skips the form, and says so.
 ///
 /// # Errors
 ///
 /// Fails when reading Play, planning or a request fails (the edit is then deleted and no lock is
-/// written), when `approve` fails, and in the `account` stage when the data safety form is refused
-/// after the commit, saying so.
+/// written), when `approve` fails, in the `config` stage when `play/media.lock` cannot be written
+/// after the commit, and in the `account` stage when the data safety form is refused after the
+/// commit, saying so.
 pub fn push(
     play: &Play,
     package: &str,
@@ -332,26 +406,26 @@ pub fn push(
             declined,
         }
     };
-    if committed && options.parts.has(droidless_manifest::Part::Media) {
-        write_media_lock(local, &outcome.sends, random)?;
-    }
-    let mut data_safety_sent = false;
     let asked = outcome
         .plan
         .steps
         .iter()
         .any(|step| matches!(step, Step::SendDataSafety));
-    if asked && !outcome.declined && !options.dry_run {
-        send_data_safety(play, package, local, random).map_err(|error| {
-            if !committed {
-                return error;
+    let form_due = asked && !outcome.declined && !options.dry_run;
+    if committed && options.parts.has(droidless_manifest::Part::Media) {
+        write_media_lock(local, &outcome.sends, random)
+            .map_err(|error| media_lock_failed(&error, form_due))?;
+    }
+    let mut data_safety_sent = false;
+    if form_due {
+        let sha256 = send_form(play, package, local).map_err(|error| {
+            if committed {
+                form_failed_after_commit(&error)
+            } else {
+                error
             }
-            Error::new(
-                Stage::Account,
-                format!("the listing was committed, but {}", error.cause()),
-            )
-            .with_fix("fix play/data-safety.csv, then run droidless store data-safety push")
         })?;
+        write_form_lock(local, &sha256, random, committed)?;
         data_safety_sent = true;
     }
     Ok(Pushed {

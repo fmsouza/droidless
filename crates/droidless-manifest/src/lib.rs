@@ -17,7 +17,7 @@ const FIX: &str = "fix the YAML and use only the documented keys";
 
 pub use app::{APP_FILE, AppFile, Availability, Contact, load_app, package_conflict};
 pub use csv::{CsvProblem, csv_rows};
-pub use image::{ImageFile, ImageFormat, ImageInfo, ImageKind, image_info};
+pub use image::{ImageFile, ImageFormat, ImageInfo, ImageKind, image_info, sha256_hex};
 pub use layout::{DATA_SAFETY, PLAY_DIR, image_name, owner};
 pub use lock::{
     DATA_SAFETY_LOCK, MEDIA_LOCK, MediaLock, parse_data_safety_lock, render_data_safety_lock,

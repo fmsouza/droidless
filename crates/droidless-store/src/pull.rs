@@ -4,19 +4,20 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use droidless_core::Result;
+use droidless_core::{Random, Result, fs};
 use droidless_http::Url;
 use droidless_manifest::{
     APP_FILE, AppFile, Contact, ImageFile, ImageFormat, ImageKind, LocaleDir, PLAY_DIR, Part,
-    Parts, PlayDir, TextField, normalise, text_file_bytes,
+    Parts, PlayDir, TextField, load, normalise, text_file_bytes,
 };
-use droidless_play::image_address;
 use droidless_play::types::{Image, Listing};
+use droidless_play::{Play, image_address};
 use serde::Serialize;
 
 use crate::build::{LISTING_CONSOLE, WEB_REASON, media_subject};
 use crate::plan::{Action, NotChecked};
-use crate::remote::Remote;
+use crate::remote::{Remote, read_remote};
+use crate::swap::{leftovers, partial_path, stopped_half_way, swap_in, write_partial};
 
 const DATA_SAFETY_REASON: &str = "the Play API cannot read the data safety form";
 const DATA_SAFETY_CONSOLE: &str =
@@ -437,6 +438,109 @@ pub fn pull_plan(
     }
     pull.plan.items.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(pull.plan)
+}
+
+/// What to pull, and how.
+#[derive(Debug, Clone)]
+pub struct PullOptions {
+    pub parts: Parts,
+    pub dry_run: bool,
+}
+
+/// What a pull did.
+#[derive(Debug)]
+pub struct Pulled {
+    pub plan: PullPlan,
+    /// `play/` was replaced.
+    pub changed: bool,
+    /// The user refused to lose the local files the plan lists; nothing was written.
+    pub declined: bool,
+    /// Names of the directories of an unfinished pull that this one deleted.
+    pub removed: Vec<String>,
+}
+
+/// Looks at what an earlier pull left beside `root`: a `.partial` while `root` exists is removed
+/// (not under `dry_run`) and named; anything else stops the pull (D18).
+fn clear_leftovers(root: &std::path::Path, dry_run: bool) -> Result<Vec<String>> {
+    let found = leftovers(root)?;
+    let intact = fs::exists(root);
+    let is_partial = |path: &PathBuf| path.extension().is_some_and(|ending| ending == "partial");
+    if let Some(stuck) = found.iter().find(|path| !(intact && is_partial(path))) {
+        return Err(stopped_half_way(stuck));
+    }
+    let mut removed = Vec::new();
+    if dry_run {
+        return Ok(removed);
+    }
+    for path in found {
+        fs::remove_tree(&path)?;
+        removed.push(
+            path.file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+        );
+    }
+    Ok(removed)
+}
+
+/// Reads Play in a read edit, plans, asks `approve` with the lost items (only when there are any,
+/// never under dry run), writes the new tree beside `root` and swaps it in.
+///
+/// # Errors
+///
+/// Fails in the `config` stage when an earlier pull left a directory that needs a person or a
+/// file cannot be read or written, in the `account` stage when Play or an image fetch fails, and
+/// with `approve`'s error. A failure while writing removes the partial tree; `root` stays as it was.
+pub fn pull(
+    play: &Play,
+    package: &str,
+    root: &std::path::Path,
+    options: &PullOptions,
+    approve: &mut dyn FnMut(&[&PullItem]) -> Result<bool>,
+    random: &dyn Random,
+) -> Result<Pulled> {
+    let removed = clear_leftovers(root, options.dry_run)?;
+    let old = load(root)?;
+    let remote = play.read(package, |edit| read_remote(edit, &options.parts, None))?;
+    let mut plan = pull_plan(package, old.as_ref(), &remote, &options.parts)?;
+    let unchanged = |plan, declined| Pulled {
+        plan,
+        changed: false,
+        declined,
+        removed: removed.clone(),
+    };
+    if plan.items.is_empty() || options.dry_run {
+        return Ok(unchanged(plan, false));
+    }
+    let lost = plan.lost();
+    if !lost.is_empty() && !approve(&lost)? {
+        return Ok(unchanged(plan, true));
+    }
+    let partial = partial_path(root, random)?;
+    let written = write_partial(
+        play,
+        old.as_ref().map(|dir| dir.root.as_path()),
+        &partial,
+        &plan.target,
+    );
+    let warnings = match written {
+        Ok(warnings) => warnings,
+        Err(error) => {
+            // Best effort: the error that matters is the one that stopped the write.
+            drop(fs::remove_tree(&partial));
+            return Err(error);
+        }
+    };
+    if let Err(error) = swap_in(root, &partial, random) {
+        drop(fs::remove_tree(&partial));
+        return Err(error);
+    }
+    plan.warnings.extend(warnings);
+    Ok(Pulled {
+        plan,
+        changed: true,
+        declined: false,
+        removed,
+    })
 }
 
 #[cfg(test)]

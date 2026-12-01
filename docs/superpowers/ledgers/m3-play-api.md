@@ -54,3 +54,4 @@ Carry-over to Task 6: `reveal`/`reveal_all` write `null` for `None`, so every ge
 Task 5: minor (deferred): `Call<R>`'s derived `Debug` bound; `on_root` trims every leading slash and `new`/`upload` document the slash differently; duplicate `wire_enum!` literals only warn.
 Task 5: complete (commits 03459af, review clean)
 Task 6: dispatched (BASE bbba557, opus), with Task 5's carry-over (skip_serializing_if; crate::wire_enum!) and the scratchpad copy of the discovery document for reference only.
+Task 6: implementer DONE_WITH_CONCERNS (53c7946; just check 978 passed; ran on the real document: 102 enums, 11 Secret fields, clippy clean; 24 bare_urls + 3 broken_intra_doc_links for Task 8 to allow): unguarded secret-named enums, colliding field names and prelude-named schemas (none in the pin); architecture.md and AGENTS.md rows. Reviewer dispatched (opus).

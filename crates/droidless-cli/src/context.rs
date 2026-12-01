@@ -16,6 +16,7 @@ use droidless_core::{
     SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
 };
 use droidless_http::Transport;
+use droidless_manifest::{ProjectFile, load_project};
 use droidless_secrets::{
     Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, StoreStatus,
     choose, remember, remembered, state_file, system_adapter,
@@ -108,6 +109,8 @@ pub(crate) struct Context<'a> {
     transport: OnceCell<Arc<dyn Transport>>,
     /// The app the command is for, found on the first call of `require_app`.
     app: OnceCell<String>,
+    /// `droidless.yml` of the project, read on the first call of `project_file`.
+    project: OnceCell<Option<ProjectFile>>,
     /// The exit code of a command that runs another program and ends with its code.
     pub(crate) exit: u8,
 }
@@ -145,6 +148,7 @@ impl<'a> Context<'a> {
             vault: OnceCell::new(),
             transport: OnceCell::new(),
             app: OnceCell::new(),
+            project: OnceCell::new(),
             exit: 0,
         })
     }
@@ -175,12 +179,34 @@ impl<'a> Context<'a> {
         Ok(bytes)
     }
 
-    /// The developer account: `--developer`, else the config's.
-    pub(crate) fn developer(&self) -> Option<&str> {
-        self.global
-            .developer
-            .as_deref()
-            .or(self.config.developer.as_deref())
+    /// The developer account: `--developer`, else the `developer` of `droidless.yml`, else the
+    /// config's. The file is not read when the flag is given.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `config` stage when `droidless.yml` cannot be read and no `--developer` is
+    /// given.
+    pub(crate) fn developer(&self) -> Result<Option<&str>> {
+        if let Some(developer) = self.global.developer.as_deref() {
+            return Ok(Some(developer));
+        }
+        let from_file = self
+            .project_file()?
+            .and_then(|file| file.developer.as_deref());
+        Ok(from_file.or(self.config.developer.as_deref()))
+    }
+
+    /// The project's `droidless.yml`, read once; `None` when the project has none.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `config` stage when the file cannot be read or is not valid.
+    pub(crate) fn project_file(&self) -> Result<Option<&ProjectFile>> {
+        if let Some(file) = self.project.get() {
+            return Ok(file.as_ref());
+        }
+        let loaded = load_project(&self.project_dir())?;
+        Ok(self.project.get_or_init(|| loaded).as_ref())
     }
 
     /// The store this command uses and why, chosen on the first call. Until something is
@@ -304,13 +330,14 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// The developer account, which the command needs: `--developer`, else the config's.
+    /// The developer account, which the command needs: `--developer`, else `droidless.yml`'s,
+    /// else the config's.
     ///
     /// # Errors
     ///
-    /// Fails in the `usage` stage when neither names one.
+    /// Fails in the `usage` stage when none names one, and as `developer` does.
     pub(crate) fn require_developer(&self) -> Result<&str> {
-        self.developer().ok_or_else(|| {
+        self.developer()?.ok_or_else(|| {
             Error::new(Stage::Usage, "which developer account is this for?")
                 .with_fix("pass --developer <id>, or run droidless developer use <id>")
         })

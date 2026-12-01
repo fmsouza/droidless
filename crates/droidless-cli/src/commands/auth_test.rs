@@ -1031,6 +1031,28 @@ fn status_says_how_to_get_a_credential_when_there_is_none() {
 }
 
 #[test]
+fn auth_status_names_the_broken_file_when_droidless_yml_cannot_be_read() {
+    // Arrange
+    let home = home();
+    let project = home.project(&[("droidless.yml", b"unknownKey: x\n")]);
+    let project = project.display().to_string();
+    // Act
+    let ran = home.run(&["--project", &project, "auth", "status"], false);
+    let json = home.run(&["--project", &project, "--json", "auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out
+            .contains("developer: droidless.yml cannot be read: droidless.yml: "),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("store: "), "{}", ran.out);
+    assert_eq!(json.code, 0, "{}", json.messages);
+    assert_eq!(json.json()["developer"], serde_json::Value::Null);
+}
+
+#[test]
 fn status_shows_no_key_material_when_the_store_holds_a_key() {
     // Arrange
     let home = home();

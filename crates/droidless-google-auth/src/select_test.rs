@@ -137,7 +137,7 @@ fn api_credential_builds_a_federation_source_when_the_stored_json_is_an_external
             "audience": format!("//iam.googleapis.com/{PROVIDER}"),
             "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
             "token_url": "https://sts.googleapis.com/v1/token",
-            "credential_source": {"file": "/run/token"},
+            "credential_source": {"file": if cfg!(windows) { r"C:\run\token" } else { "/run/token" }},
         })
         .to_string(),
     );

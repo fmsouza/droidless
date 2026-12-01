@@ -245,6 +245,43 @@ fn read_secret_is_refused_when_the_file_is_one_byte_over_the_most_allowed() {
 }
 
 #[test]
+fn read_secret_file_holds_the_bytes_when_the_path_is_a_regular_file() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("token");
+    write_new_private(&path, b"jwt").unwrap();
+    // Act
+    let secret = read_secret_file(&path, 1024).unwrap();
+    // Assert
+    assert_eq!(secret.expose(), b"jwt");
+}
+
+#[test]
+fn read_secret_file_is_a_config_error_when_the_path_is_not_a_regular_file() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = vec![dir.path().to_path_buf()];
+    if cfg!(unix) {
+        paths.push(PathBuf::from("/dev/null"));
+    }
+    // Act
+    let errors: Vec<_> = paths
+        .iter()
+        .map(|path| read_secret_file(path, 1024).unwrap_err())
+        .collect();
+    // Assert
+    for (path, error) in paths.iter().zip(&errors) {
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "[config] {} is not a regular file — name a file, not a directory, a pipe or a device",
+                path.display()
+            )
+        );
+    }
+}
+
+#[test]
 fn is_dir_is_true_only_for_a_directory_when_asked_about_a_directory_a_file_and_nothing() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

@@ -314,7 +314,10 @@ you make once in Google's format, and give to the job as `DROIDLESS_SERVICE_ACCO
 
 You create the pool and the provider yourself; `cloud bootstrap --github` makes only GitHub's.
 droidless reads the token from the file each time it needs one. The file holds the token as text,
-or as JSON with `"format": {"type": "json", "subject_token_field_name": "id_token"}`. It accepts
+or as JSON with `"format": {"type": "json", "subject_token_field_name": "id_token"}`. Its path must
+be absolute (`[config] … names its token file by a relative path — give credential_source.file as an absolute path`),
+and it must be a regular file when droidless reads it, not a directory, a pipe or a device
+(`[config] <path> is not a regular file — name a file, not a directory, a pipe or a device`). It accepts
 only Google's token endpoint, Google's impersonation endpoint, and a token file or GitHub's token
 host. Anything else is refused by name:
 `[config] /path/to/wif.json (named by DROIDLESS_SERVICE_ACCOUNT_FILE): this workload identity file reads its token in a way droidless does not support — droidless takes a token file or GitHub Actions` (exit 10). The message starts with where the file came from: its path and the variable that named it, `DROIDLESS_SERVICE_ACCOUNT` when the JSON is in that variable, `the secret store's service account` for a stored one, or the `--file` path for `import`.

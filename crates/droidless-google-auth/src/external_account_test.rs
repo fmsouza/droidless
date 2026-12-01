@@ -17,6 +17,11 @@ const IMPERSONATE: &str = "https://iamcredentials.googleapis.com/v1/projects/-/s
 const EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
 const GITHUB: &str = "https://run-1.actions.githubusercontent.com/t?x=1";
 const JWT: &str = "urn:ietf:params:oauth:token-type:jwt";
+/// An absolute path on every system; nothing is read from it.
+#[cfg(windows)]
+const TOKEN_FILE: &str = r"C:\run\token";
+#[cfg(not(windows))]
+const TOKEN_FILE: &str = "/run/token";
 
 fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::at(
@@ -44,7 +49,7 @@ fn file_json(change: impl FnOnce(&mut serde_json::Value)) -> Secret {
         "audience": format!("//iam.googleapis.com/{PROVIDER}"),
         "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
         "token_url": STS,
-        "credential_source": {"file": "/run/token"},
+        "credential_source": {"file": TOKEN_FILE},
     });
     change(&mut json);
     Secret::from(json.to_string())
@@ -555,4 +560,45 @@ fn token_fix_drops_the_impersonation_clause_when_no_account_is_impersonated() {
         error.to_string(),
         "[account] Google refused the workload identity (invalid_grant) — check the pool's attribute condition"
     );
+}
+
+#[test]
+fn parse_is_a_config_error_when_the_token_file_path_is_relative() {
+    // Arrange
+    let json = file_json(|json| json["credential_source"]["file"] = "run/token".into());
+    // Act
+    let error = ExternalAccount::parse(&json).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] this workload identity file names its token file by a relative path — give \
+         credential_source.file as an absolute path"
+    );
+}
+
+#[test]
+fn token_is_a_config_error_that_sends_nothing_when_the_token_file_is_not_a_regular_file() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = vec![dir.path().to_path_buf()];
+    if cfg!(unix) {
+        paths.push(std::path::PathBuf::from("/dev/null"));
+    }
+    // Act / Assert
+    for path in paths {
+        let json =
+            file_json(|json| json["credential_source"]["file"] = path.to_str().unwrap().into());
+        let transport = Arc::new(ScriptedTransport::new());
+        let error = source(ExternalAccount::parse(&json).unwrap(), &transport)
+            .token(&["s1"])
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "[config] {} is not a regular file — name a file, not a directory, a pipe or a device",
+                path.display()
+            )
+        );
+        assert!(transport.sent().is_empty());
+    }
 }

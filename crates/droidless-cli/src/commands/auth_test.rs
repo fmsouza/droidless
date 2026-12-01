@@ -335,13 +335,22 @@ fn list_says_so_when_no_service_account_is_stored() {
     assert_eq!(ran.out, "No service accounts are stored.\n");
 }
 
-const WORKLOAD_IDENTITY: &str = r#"{
-    "type": "external_account",
-    "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/droidless/providers/github",
-    "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
-    "token_url": "https://sts.googleapis.com/v1/token",
-    "credential_source": {"file": "/run/token"}
-}"#;
+/// A workload identity file whose token file is an absolute path on every system.
+fn workload_identity() -> String {
+    let token = if cfg!(windows) {
+        r"C:\run\token"
+    } else {
+        "/run/token"
+    };
+    serde_json::json!({
+        "type": "external_account",
+        "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/droidless/providers/github",
+        "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+        "token_url": "https://sts.googleapis.com/v1/token",
+        "credential_source": {"file": token},
+    })
+    .to_string()
+}
 
 fn import_text(home: &Home, text: &str) -> Ran {
     let key = home.file("other.json", text);
@@ -366,7 +375,7 @@ fn import_stores_the_type_only_when_the_file_is_a_workload_identity() {
     // Arrange
     let home = home();
     // Act
-    let ran = import_text(&home, WORKLOAD_IDENTITY);
+    let ran = import_text(&home, &workload_identity());
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     let json = ran.json();
@@ -871,7 +880,7 @@ fn revoke_reads_the_stored_key_and_deletes_it_at_google_when_the_entry_names_no_
 fn revoke_only_removes_an_entry_naming_no_key_when_it_holds_a_workload_identity() {
     // Arrange
     let home = logged_in();
-    bare_entry(&home, WORKLOAD_IDENTITY);
+    bare_entry(&home, &workload_identity());
     // Act
     let ran = revoke(&home, &["--yes"], false);
     // Assert

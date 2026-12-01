@@ -45,6 +45,33 @@ pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
 /// file that is larger is refused.
 pub fn read_secret(path: &Path, max: usize) -> Result<Secret> {
     let file = File::open(path).map_err(|e| failure(path, &e))?;
+    read_open_secret(path, file, max)
+}
+
+/// As [`read_secret`], from a regular file only: a directory, a pipe or a device is refused before
+/// it is opened, so a pipe with no writer or a terminal never blocks the read; the opened file is
+/// checked again.
+pub fn read_secret_file(path: &Path, max: usize) -> Result<Secret> {
+    let not_regular = || {
+        Error::new(
+            Stage::Config,
+            format!("{} is not a regular file", path.display()),
+        )
+        .with_fix("name a file, not a directory, a pipe or a device")
+    };
+    let meta = sys::metadata(path).map_err(|e| failure(path, &e))?;
+    if !meta.is_file() {
+        return Err(not_regular());
+    }
+    let file = File::open(path).map_err(|e| failure(path, &e))?;
+    let opened = file.metadata().map_err(|e| failure(path, &e))?;
+    if !opened.is_file() {
+        return Err(not_regular());
+    }
+    read_open_secret(path, file, max)
+}
+
+fn read_open_secret(path: &Path, file: File, max: usize) -> Result<Secret> {
     let room = max.saturating_add(1);
     let mut buffer = Zeroizing::new(Vec::with_capacity(room));
     file.take(u64::try_from(room).unwrap_or(u64::MAX))

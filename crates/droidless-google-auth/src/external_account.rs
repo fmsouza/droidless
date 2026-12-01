@@ -167,10 +167,22 @@ impl ExternalAccount {
             format,
         } = file.credential_source;
         let source = match (path, url) {
-            (Some(path), None) if headers.is_none() => Source::File {
-                path: PathBuf::from(path),
-                field: field_of(format)?,
-            },
+            (Some(path), None) if headers.is_none() => {
+                let path = PathBuf::from(path);
+                // A relative path would be read from wherever droidless runs, not where the file
+                // was made.
+                if !path.is_absolute() {
+                    return Err(Error::new(
+                        Stage::Config,
+                        "this workload identity file names its token file by a relative path",
+                    )
+                    .with_fix("give credential_source.file as an absolute path"));
+                }
+                Source::File {
+                    path,
+                    field: field_of(format)?,
+                }
+            }
             (None, Some(url)) => {
                 let url = credential_url(&url, FILE_URL)?;
                 if !url.host().ends_with(GITHUB_HOST_SUFFIX) {
@@ -318,7 +330,7 @@ impl ExternalAccountSource {
     fn subject_token(&self) -> Result<Secret> {
         let found = match &self.account.source {
             Source::File { path, field } => {
-                let content = fs::read_secret(path, CREDENTIAL_MAX)?;
+                let content = fs::read_secret_file(path, CREDENTIAL_MAX)?;
                 match field {
                     None => Some(trimmed(&content)),
                     Some(name) => {

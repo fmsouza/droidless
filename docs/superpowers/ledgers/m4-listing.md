@@ -61,3 +61,5 @@ Task 6: minor (deferred): render tells a hash from text only by the `sha256:` pr
 Task 6: minor (→ Task 8 dispatch): `deletions()` counts a Delete change carrying media positions as 1 — Task 8 settles what a deleted media group's `fields` hold and makes the count one per dropped position (D9, F6).
 Task 6: complete (commits 7fc2d2f..2882b2e, review clean)
 Task 7: implementer dispatched (sonnet).
+Task 7: implementer DONE_WITH_CONCERNS (f171e5b; store 31, just check green; red = compile). Reviewer dispatched (sonnet).
+Task 7: Ruling: a new locale whose files are all empty plans no listing — the brief plans differences only, and an empty listing on Play adds nothing — cost: a user who wants an empty locale created gets none; validate's required-title rule should already stop it.

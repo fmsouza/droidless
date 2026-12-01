@@ -101,3 +101,5 @@ Task 11: minor (deferred): the 6 Minors of task-11-review.md (the Google-text pa
 Carry-over to Tasks 12–21 reviews: each command's recorded calls show no write inside its closure under --dry-run.
 Carry-over to Task 22 (acceptance): the status Google answers `edits.get` for a closed or expired edit; the wording the two commit fixes match.
 Task 11: fix round 1 dispatched (resume implementer, opus).
+Task 11: fix round 1 re-review: I1 and I2 fixed, no new Critical/Important; a token failure before the commit is sent reads "outcome unknown" (cautious, accepted).
+Task 11: complete (commits 0b870ac..79869b1, review clean after 1 round)

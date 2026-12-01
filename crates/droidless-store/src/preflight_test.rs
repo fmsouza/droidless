@@ -939,7 +939,6 @@ fn bundle_checks_are_not_checked_when_no_bundle_file_is_given() {
     for id in [
         "bundle-package",
         "bundle-debuggable",
-        "bundle-version-code",
         "bundle-target-api",
         "bundle-16kb",
         "bundle-signed",
@@ -1063,4 +1062,36 @@ fn check_upload_key_shows_the_whole_fingerprint_when_it_is_95_characters_long() 
         steps.iter().any(|text| text.ends_with(&fingerprint)),
         "{steps:?}"
     );
+}
+
+#[test]
+fn check_version_code_compares_with_production_when_no_bundle_file_is_given() {
+    // Arrange
+    let mut world = World::new();
+    world.production_codes = BTreeSet::from([10, 42]);
+    let mut inputs = world.inputs();
+    inputs.bundle = None;
+    // Act
+    let all = checks(&inputs);
+    // Assert
+    let check = pick(&all, "bundle-version-code");
+    assert_eq!(check.ok, Some(false));
+    assert_eq!(
+        check.message,
+        "version code 42 is not above 42, the highest in production"
+    );
+    assert!(failed(&all));
+}
+
+#[test]
+fn check_version_code_passes_when_no_bundle_file_is_given_and_production_is_below() {
+    // Arrange
+    let world = World::new();
+    let mut inputs = world.inputs();
+    inputs.bundle = None;
+    // Act
+    let all = checks(&inputs);
+    // Assert
+    assert_eq!(pick(&all, "bundle-version-code").ok, Some(true));
+    assert!(!failed(&all));
 }

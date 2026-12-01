@@ -1458,10 +1458,14 @@ fn submit_marks_bundle_checks_not_checked_when_given_a_version_code() {
     let found = checks(&ran);
     let bundle_checks: Vec<&Value> = found
         .iter()
-        .filter(|check| check["id"].as_str().unwrap().starts_with("bundle-"))
+        .filter(|check| {
+            let id = check["id"].as_str().unwrap();
+            id.starts_with("bundle-") && id != "bundle-version-code"
+        })
         .collect();
-    assert_eq!(bundle_checks.len(), 6);
+    assert_eq!(bundle_checks.len(), 5);
     assert!(bundle_checks.iter().all(|check| check["ok"].is_null()));
+    assert_eq!(check(&found, "bundle-version-code")["ok"], true);
     assert_eq!(ran.json()["sent"], json!(["release"]));
     assert_eq!(ran.json()["versionCode"], 42);
 }
@@ -1867,4 +1871,101 @@ fn submit_is_exit_64_before_any_token_when_droidless_yml_says_draft() {
         ran.messages
     );
     assert!(home.transport.sent().is_empty());
+}
+
+/// A run with `--version-code 42` against a production track holding 42 in `state`, with the
+/// bundle on Play; `extra` goes after the command.
+fn resubmit_code(state: &str, status: &str, extra: &[&str]) -> (Home, Ran) {
+    let home = Home::new(&[]).with_play();
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], state)],
+        bundles: vec![json!({"versionCode": 42, "sha256": "cc"})],
+        releases: vec![staged(status, &["42"], None)],
+        with_bundle: false,
+        ..Held::new()
+    }
+    .script(&home);
+    home.empty(200);
+    let mut rest = vec!["--version-code", "42"];
+    rest.extend_from_slice(extra);
+    let ran = submit(&home, &project, &["--yes"], &rest);
+    (home, ran)
+}
+
+#[test]
+fn submit_fails_the_preflight_when_a_version_code_is_live_on_production() {
+    // Arrange
+    let cases = [
+        ("PUBLISHED", "completed", vec![]),
+        ("APPROVED_NOT_PUBLISHED", "completed", vec![]),
+        ("IN_REVIEW", "completed", vec!["--if-in-review", "cancel"]),
+    ];
+    // Act
+    let runs: Vec<_> = cases
+        .iter()
+        .map(|(state, status, extra)| (*state, resubmit_code(state, status, extra)))
+        .collect();
+    // Assert
+    for (state, (home, ran)) in runs {
+        assert_eq!(ran.code, 21, "{state}: {}", ran.messages);
+        assert_eq!(ran.json()["outcome"], "preflightFailed", "{state}");
+        let calls = home.calls();
+        assert!(
+            !calls.iter().any(|call| call.contains("commit")),
+            "{state}: {calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|call| call.starts_with("PUT")),
+            "{state}: {calls:?}"
+        );
+        assert_eq!(calls.last(), Some(&format!("DELETE {EDITS}/e1")), "{state}");
+    }
+}
+
+#[test]
+fn submit_proceeds_with_a_version_code_when_the_release_was_rejected() {
+    // Arrange
+    let (home, ran) = {
+        let home = Home::new(&[]).with_play();
+        let project = passing_project(&home);
+        Held {
+            summaries: vec![summary(&[42], "NOT_APPROVED")],
+            bundles: vec![json!({"versionCode": 42, "sha256": "cc"})],
+            releases: vec![staged("completed", &["42"], None)],
+            with_bundle: false,
+            ..Held::new()
+        }
+        .script(&home);
+        home.answer(200, json!({"track": "production"}));
+        home.answer(200, json!({"id": "e1"}));
+        // Act
+        let ran = submit(&home, &project, &["--yes"], &["--version-code", "42"]);
+        (home, ran)
+    };
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["sent"], json!(["release"]));
+    assert_eq!(put(&home)["releases"][0]["versionCodes"], json!(["42"]));
+}
+
+#[test]
+fn submit_exits_24_with_a_version_code_when_the_release_waits_unsent() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], "NOT_SENT_FOR_REVIEW")],
+        bundles: vec![json!({"versionCode": 42, "sha256": "cc"})],
+        releases: vec![staged("completed", &["42"], None)],
+        with_bundle: false,
+        ..Held::new()
+    }
+    .script(&home);
+    script_failure(&home);
+    // Act
+    let ran = submit(&home, &project, &["--yes"], &["--version-code", "42"]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(!home.calls().iter().any(|call| call.contains("commit")));
 }

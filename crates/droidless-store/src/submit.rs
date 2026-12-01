@@ -25,6 +25,7 @@ use crate::web::{ConsolePage, WebStep, console_url};
 const MAX_SHOWN: usize = 40;
 const IN_REVIEW: &str = "RELEASE_LIFECYCLE_STATE_IN_REVIEW";
 const DRAFT: &str = "RELEASE_LIFECYCLE_STATE_DRAFT";
+const NOT_APPROVED: &str = "RELEASE_LIFECYCLE_STATE_NOT_APPROVED";
 const NOT_SENT: &str = "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW";
 
 /// How a submit ended.
@@ -240,8 +241,8 @@ fn in_edit(
     let on_the_track = held
         .iter()
         .any(|release| codes_of(release) == BTreeSet::from([code]));
-    // A Console draft is written again with the wanted status.
-    let release_is_there = on_the_track && !has_state(summaries, code, DRAFT);
+    // A Console draft or a rejected release is written again with the wanted status.
+    let release_is_there = on_the_track && !is_rewritten(summaries, code);
     let uploads = bundle_state == Some(OnPlay::Missing);
     if !uploads && on_the_track && has_state(summaries, code, NOT_SENT) {
         return Err(waits(options, package));
@@ -299,9 +300,17 @@ fn has_state(summaries: &[ReleaseSummary], code: u32, state: &str) -> bool {
     })
 }
 
-/// Whether the release holding `code` is a draft or was never sent for review.
+/// Whether the release holding `code` is a draft, was never sent for review, or was rejected:
+/// the code may be submitted again.
 fn waits_for_review(summaries: &[ReleaseSummary], code: u32) -> bool {
-    has_state(summaries, code, DRAFT) || has_state(summaries, code, NOT_SENT)
+    [DRAFT, NOT_SENT, NOT_APPROVED]
+        .into_iter()
+        .any(|state| has_state(summaries, code, state))
+}
+
+/// Whether the release holding `code` is one `submit` writes again: a draft or a rejected one.
+fn is_rewritten(summaries: &[ReleaseSummary], code: u32) -> bool {
+    has_state(summaries, code, DRAFT) || has_state(summaries, code, NOT_APPROVED)
 }
 
 /// The error of a release that waits for the Console's "send for review", with its checklist

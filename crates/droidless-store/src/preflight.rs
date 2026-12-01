@@ -121,7 +121,7 @@ pub fn checks(inputs: &Inputs<'_>) -> Vec<Check> {
         declarations(inputs),
         bundle_check(inputs, "bundle-package", bundle_package),
         bundle_check(inputs, "bundle-debuggable", bundle_debuggable),
-        bundle_check(inputs, "bundle-version-code", bundle_version_code),
+        version_code_check(inputs),
         bundle_check(inputs, "bundle-target-api", bundle_target_api),
         bundle_check(inputs, "bundle-16kb", bundle_16kb),
         bundle_check(inputs, "bundle-signed", bundle_signed),
@@ -338,6 +338,29 @@ fn bundle_debuggable(_: &Inputs<'_>, bundle: &BundleInfo) -> Check {
 }
 
 const REFERENCE_FIX: &str = "set it as a literal in the manifest";
+
+/// The version code check: of the bundle's code when there is a file, else of the code given,
+/// which is on Play and must be above every other code in production.
+fn version_code_check(inputs: &Inputs<'_>) -> Check {
+    match inputs.bundle {
+        Some(bundle) => bundle_version_code(inputs, bundle),
+        None => above_production(inputs, "bundle-version-code", inputs.version_code),
+    }
+}
+
+fn above_production(inputs: &Inputs<'_>, id: &'static str, code: u32) -> Check {
+    match inputs.production_codes.last() {
+        Some(highest) if *highest >= code => Check::fail(
+            id,
+            format!("version code {code} is not above {highest}, the highest in production"),
+            "build the bundle with a higher version code (build: next)",
+        ),
+        _ => Check::pass(
+            id,
+            format!("version code {code} is above every code in production"),
+        ),
+    }
+}
 
 fn bundle_version_code(inputs: &Inputs<'_>, bundle: &BundleInfo) -> Check {
     const ID: &str = "bundle-version-code";

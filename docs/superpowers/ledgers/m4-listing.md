@@ -63,3 +63,8 @@ Task 6: complete (commits 7fc2d2f..2882b2e, review clean)
 Task 7: implementer dispatched (sonnet).
 Task 7: implementer DONE_WITH_CONCERNS (f171e5b; store 31, just check green; red = compile). Reviewer dispatched (sonnet).
 Task 7: Ruling: a new locale whose files are all empty plans no listing — the brief plans differences only, and an empty listing on Play adds nothing — cost: a user who wants an empty locale created gets none; validate's required-title rule should already stop it.
+Task 7: review — spec ✅, approved, 0 C / 0 I / 6 M (task-7-review.md). ⚠️ checked: tree.rs:66 normalises local text on load; validate.rs:223 errors on an empty title.txt, but a new locale with no title.txt at all (only other text files) passes validate — empty ones plan nothing, non-empty ones plan a Create Google will refuse for a missing title.
+Task 7: minor (deferred → final review): validate does not require title.txt for a locale Play does not have yet.
+Task 7: minor (deferred): details slots matched by field-name string with `_` falling to contactPhone; the `image_locales: Some(..)` filter untested; the web-part test covers only `settings`; equal fields re-set in a put body (D21, as specified).
+Task 7: complete (commits d991d10..f171e5b, review clean)
+Task 8: implementer dispatched (sonnet), with the deletions() count from Task 6's review.

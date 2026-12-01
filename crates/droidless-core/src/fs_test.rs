@@ -606,7 +606,9 @@ fn write_new_with_removes_the_file_when_filling_it_fails() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("key");
     // Act
-    let result = write_new_with(&path, |_| Err(io::Error::other("disk full")));
+    let result = create_new_with(&path, private_options(), |_| {
+        Err(io::Error::other("disk full"))
+    });
     // Assert
     assert!(result.is_err());
     assert!(!exists(&path));
@@ -620,7 +622,7 @@ fn write_new_with_keeps_the_existing_file_when_the_path_exists() {
     let path = dir.path().join("key");
     write_new_private(&path, b"old").unwrap();
     // Act
-    let result = write_new_with(&path, |_| Ok(()));
+    let result = create_new_with(&path, private_options(), |_| Ok(()));
     // Assert
     assert!(result.is_err());
     assert_eq!(read(&path).unwrap(), b"old");
@@ -802,4 +804,78 @@ fn remove_tree_removes_the_link_not_its_target_when_a_symlink_is_inside() {
     assert!(removed);
     assert!(!exists(&tree));
     assert_eq!(read(&outside.join("keep.txt")).unwrap(), b"keep");
+}
+
+#[cfg(unix)]
+#[test]
+fn walk_refuses_the_directory_when_it_is_a_symlink() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    create_dirs(&real).unwrap();
+    create_file(&real.join("a.txt"), b"a").unwrap();
+    let linked = dir.path().join("play");
+    symlink(&real, &linked).unwrap();
+    // Act
+    let error = walk(&linked).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error
+            .to_string()
+            .contains("play is a symlink — replace it with the file itself")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn create_file_refuses_a_dangling_symlink_when_one_is_at_the_path() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("title.txt");
+    let target = dir.path().join("missing");
+    symlink(&target, &path).unwrap();
+    // Act
+    let error = create_file(&path, b"x").unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(!exists(&target));
+}
+
+#[cfg(unix)]
+#[test]
+fn rename_refuses_when_the_target_is_a_symlink() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    create_dirs(&from).unwrap();
+    symlink(dir.path().join("missing"), &to).unwrap();
+    // Act
+    let error = rename(&from, &to).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error
+            .to_string()
+            .contains("exists — move it away, then try again")
+    );
+    assert!(is_dir(&from));
+}
+
+#[cfg(unix)]
+#[test]
+fn walk_refuses_a_symlink_to_a_directory_when_it_is_nested_two_levels_down() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside");
+    create_dirs(&outside).unwrap();
+    let tree = dir.path().join("tree");
+    create_dirs(&tree.join("a").join("b")).unwrap();
+    symlink(&outside, tree.join("a").join("b").join("link")).unwrap();
+    // Act
+    let error = walk(&tree).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(error.to_string().contains("link is a symlink"));
 }

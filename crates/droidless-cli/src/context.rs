@@ -290,13 +290,6 @@ impl<'a> Context<'a> {
     /// # Errors
     ///
     /// Fails in the `usage` stage when neither names one.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the auth and cloud commands of later tasks call it first"
-        )
-    )]
     pub(crate) fn require_developer(&self) -> Result<&str> {
         self.developer().ok_or_else(|| {
             Error::new(Stage::Usage, "which developer account is this for?")

@@ -7,7 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use droidless_core::{Backend, Error, Os, Result, Secret, Stage, fs, parse_date, rfc3339};
 use droidless_secrets::{
-    Adapter, Entry, EntryName, Kind, Metadata, SecretStore as _, VALUE_MAX, migrate as move_all,
+    Adapter, Entry, EntryName, Kind, Metadata, SecretStore, VALUE_MAX, migrate as move_all,
     remember, remembered,
 };
 use droidless_vault::{Held, KeyCache, Place};
@@ -252,62 +252,135 @@ pub(crate) fn import(context: &mut Context<'_>, args: &ImportArgs) -> Result<()>
         check_service_account(&args.file, &secret)?;
     }
     let (store, _) = context.store()?;
-    let replaced = store.list()?.iter().any(|entry| entry.name == name);
-    let document = |replaced: bool, deleted_file: bool| {
-        json!({
-            "deletedFile": deleted_file,
-            "dryRun": args.dry.dry_run,
-            "kind": kind.label(),
-            "name": name.as_str(),
-            "replaced": replaced,
-        })
-    };
-    if args.dry.dry_run {
-        let verb = if replaced { "replace" } else { "store" };
-        return context.ui.result(
-            &format!(
-                "Would {verb} the entry {name} ({}).",
-                kind.label(),
-                name = name.as_str()
-            ),
-            &document(replaced, false),
-        );
-    }
-    if replaced && !context.confirm(&format!("Replace the entry {}?", name.as_str()))? {
-        return context.ui.result(
-            &format!("The entry {} was left as it was.", name.as_str()),
-            &document(false, false),
-        );
-    }
     let entry = Entry {
         name: name.clone(),
         metadata: Metadata {
             kind,
             developer: name.developer().map(str::to_owned),
-            created: context
-                .seams
-                .clock
-                .now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
+            created: now(context),
             expires,
             fields,
         },
     };
-    store.put(&entry, &secret)?;
-    let deleted = delete_source(context, args)?;
-    let human = format!(
-        "Stored the entry {} ({}){}.",
-        name.as_str(),
-        kind.label(),
-        if replaced {
-            ", replacing the old one"
-        } else {
-            ""
+    let placed = store_from_file(
+        context,
+        &*store,
+        &entry,
+        &secret,
+        &Source {
+            file: &args.file,
+            delete_file: args.delete_file,
+            dry_run: args.dry.dry_run,
+        },
+    )?;
+    let replaced = placed.replaced;
+    let mut document = placed.fields(&name);
+    if let Some(object) = document.as_object_mut() {
+        object.insert("kind".to_owned(), json!(kind.label()));
+    }
+    let human = match placed.state {
+        State::DryRun => {
+            let verb = if replaced { "replace" } else { "store" };
+            format!(
+                "Would {verb} the entry {name} ({}).",
+                kind.label(),
+                name = name.as_str()
+            )
         }
-    );
-    context.ui.result(&human, &document(replaced, deleted))
+        State::Declined => format!("The entry {} was left as it was.", name.as_str()),
+        State::Stored => format!(
+            "Stored the entry {} ({}){}.",
+            name.as_str(),
+            kind.label(),
+            if replaced {
+                ", replacing the old one"
+            } else {
+                ""
+            }
+        ),
+    };
+    context.ui.result(&human, &document)
+}
+
+/// The seconds since the epoch on the context's clock.
+pub(super) fn now(context: &Context<'_>) -> u64 {
+    context
+        .seams
+        .clock
+        .now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// The file an entry is made from, and what was asked about it.
+pub(super) struct Source<'a> {
+    pub(super) file: &'a Path,
+    pub(super) delete_file: bool,
+    pub(super) dry_run: bool,
+}
+
+/// What `store_from_file` did.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum State {
+    DryRun,
+    Declined,
+    Stored,
+}
+
+/// The outcome of `store_from_file`.
+pub(super) struct Placed {
+    pub(super) state: State,
+    pub(super) replaced: bool,
+    pub(super) deleted_file: bool,
+}
+
+impl Placed {
+    /// The `name`, `replaced`, `deletedFile` and `dryRun` fields every import answers with.
+    pub(super) fn fields(&self, name: &EntryName) -> serde_json::Value {
+        json!({
+            "deletedFile": self.deleted_file,
+            "dryRun": self.state == State::DryRun,
+            "name": name.as_str(),
+            "replaced": self.replaced,
+        })
+    }
+}
+
+/// The flow that `secrets import` and `auth service-account import` share, from a read file to
+/// a stored entry: asks before replacing an entry of the same name (declined: nothing is
+/// stored), puts the entry through `store`, then deals with the file. With `--dry-run` it only
+/// looks.
+pub(super) fn store_from_file(
+    context: &mut Context<'_>,
+    store: &dyn SecretStore,
+    entry: &Entry,
+    secret: &Secret,
+    source: &Source<'_>,
+) -> Result<Placed> {
+    let name = entry.name.as_str();
+    let replaced = store.list()?.iter().any(|held| held.name == entry.name);
+    if source.dry_run {
+        return Ok(Placed {
+            state: State::DryRun,
+            replaced,
+            deleted_file: false,
+        });
+    }
+    if replaced && !context.confirm(&format!("Replace the entry {name}?"))? {
+        return Ok(Placed {
+            state: State::Declined,
+            replaced: false,
+            deleted_file: false,
+        });
+    }
+    store.put(entry, secret)?;
+    let deleted_file = delete_source(context, source.file, name, source.delete_file)?;
+    Ok(Placed {
+        state: State::Stored,
+        replaced,
+        deleted_file,
+    })
 }
 
 /// Writes a stored secret, in clear, to a file that does not exist yet.
@@ -589,10 +662,15 @@ fn check_service_account(path: &Path, secret: &Secret) -> Result<()> {
 
 /// Deals with the file an entry was made from: deletes it when asked to, or when a person says
 /// so at a terminal; otherwise keeps it and says so. Whether it was deleted.
-fn delete_source(context: &mut Context<'_>, args: &ImportArgs) -> Result<bool> {
-    let path = args.file.display().to_string();
+pub(super) fn delete_source(
+    context: &mut Context<'_>,
+    file: &Path,
+    name: &str,
+    delete_file: bool,
+) -> Result<bool> {
+    let path = file.display().to_string();
     let interaction = context.settings.interaction;
-    let delete = if args.delete_file {
+    let delete = if delete_file {
         true
     } else if interaction.terminal && !interaction.no_input && !interaction.yes {
         context.confirm(&format!("Delete {path}, now that it is in the store?"))?
@@ -600,18 +678,18 @@ fn delete_source(context: &mut Context<'_>, args: &ImportArgs) -> Result<bool> {
         false
     };
     if delete {
-        fs::remove(&args.file).map_err(|error| {
+        fs::remove(file).map_err(|error| {
             Error::new(
                 Stage::Config,
                 format!(
                     "the entry {} was stored, but {path} could not be deleted ({})",
-                    args.name,
+                    name,
                     error.cause()
                 ),
             )
             .with_fix("delete the file by hand")
         })?;
-    } else if !args.delete_file {
+    } else if !delete_file {
         context.ui.message(&format!(
             "{path} still holds the secret in clear; delete it, or import with --delete-file."
         ));

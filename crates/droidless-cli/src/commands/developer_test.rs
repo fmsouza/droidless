@@ -90,10 +90,6 @@ fn stubs_are_a_usage_error_when_the_command_is_not_built_yet() {
     let stubs = [
         (vec!["auth", "status"], "auth status"),
         (
-            vec!["auth", "service-account", "list"],
-            "auth service-account list",
-        ),
-        (
             vec!["cloud", "bootstrap", "--project-id", "p"],
             "cloud bootstrap",
         ),

@@ -1,0 +1,330 @@
+use droidless_core::Os;
+use droidless_secrets::{EntryName, SecretStore, system_adapter};
+use droidless_testkit::service_account_json;
+
+use crate::home::{Home, Ran};
+
+const EMAIL: &str = "bot@p1.iam.gserviceaccount.com";
+const NAME: &str = "DROIDLESS_SERVICE_ACCOUNT@123";
+
+fn home() -> Home {
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home
+}
+
+fn accepted(home: &Home) {
+    home.transport.then_json(
+        200,
+        serde_json::json!({"access_token": "ya29.abc", "expires_in": 3600}),
+    );
+}
+
+fn import(home: &Home, extra: &[&str], terminal: bool) -> Ran {
+    let key = home.file("key.json", &service_account_json(EMAIL));
+    let path = key.display().to_string();
+    let mut args = vec![
+        "--json",
+        "--developer",
+        "123",
+        "auth",
+        "service-account",
+        "import",
+        "--file",
+        &path,
+    ];
+    args.extend_from_slice(extra);
+    home.run(&args, terminal)
+}
+
+fn stored(home: &Home) -> Vec<droidless_secrets::Entry> {
+    home.system.list().unwrap()
+}
+
+#[test]
+fn import_verifies_then_stores_the_key_under_the_developer_when_google_accepts_it() {
+    // Arrange
+    let home = home();
+    accepted(&home);
+    // Act
+    let ran = import(&home, &[], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["verified"], true);
+    assert_eq!(json["name"], NAME);
+    assert_eq!(json["clientEmail"], EMAIL);
+    assert_eq!(json["keyId"], "kid1");
+    assert_eq!(json["projectId"], "p1");
+    assert_eq!(json["replaced"], false);
+    assert_eq!(json["deletedFile"], false);
+    assert_eq!(json["dryRun"], false);
+    assert_eq!(home.transport.sent().len(), 1);
+    let entries = stored(&home);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name.as_str(), NAME);
+    assert_eq!(entries[0].metadata.fields["clientEmail"], EMAIL);
+    assert_eq!(entries[0].metadata.fields["keyId"], "kid1");
+    assert_eq!(entries[0].metadata.fields["type"], "service_account");
+    let (_, secret) = home
+        .system
+        .get(&EntryName::parse(NAME).unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(secret.expose().starts_with(b"{"));
+}
+
+#[test]
+fn import_stores_nothing_when_google_refuses_the_key() {
+    // Arrange
+    let home = home();
+    home.transport
+        .then_json(400, serde_json::json!({"error": "invalid_grant"}));
+    // Act
+    let ran = import(&home, &[], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[account] "), "{}", ran.messages);
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn import_asks_google_nothing_when_told_not_to_verify() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = import(&home, &["--no-verify"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["verified"], false);
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn import_sends_and_stores_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = import(&home, &["--dry-run"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["verified"], false);
+    assert_eq!(json["name"], NAME);
+    assert!(home.transport.sent().is_empty());
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn import_is_a_usage_error_when_no_developer_is_known() {
+    // Arrange
+    let home = home();
+    let key = home.file("key.json", &service_account_json(EMAIL));
+    // Act
+    let ran = home.run(
+        &[
+            "auth",
+            "service-account",
+            "import",
+            "--file",
+            &key.display().to_string(),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[usage] which developer account is this for?"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn import_uses_the_configs_developer_when_the_option_is_absent() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "developer: \"123\"\nsecrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let key = home.file("key.json", &service_account_json(EMAIL));
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "auth",
+            "service-account",
+            "import",
+            "--no-verify",
+            "--file",
+            &key.display().to_string(),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(stored(&home)[0].name.as_str(), NAME);
+}
+
+#[test]
+fn import_is_a_config_error_when_the_key_names_another_token_endpoint() {
+    // Arrange
+    let home = home();
+    let mut json: serde_json::Value = serde_json::from_str(&service_account_json(EMAIL)).unwrap();
+    json["token_uri"] = "https://evil.example/token".into();
+    let key = home.file("evil.json", &json.to_string());
+    let path = key.display().to_string();
+    // Act
+    let ran = home.run(
+        &[
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "import",
+            "--file",
+            &path,
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(ran.messages.contains(&path), "{}", ran.messages);
+    assert!(ran.messages.contains("evil.example"), "{}", ran.messages);
+    assert!(!ran.messages.contains("PRIVATE KEY"), "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn import_is_exit_20_when_the_store_refuses_the_key() {
+    // Arrange
+    let home = home();
+    home.system.fail_puts(true);
+    // Act
+    let ran = import(&home, &["--no-verify"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[account] "), "{}", ran.messages);
+}
+
+#[test]
+fn import_leaves_the_entry_when_a_person_declines_to_replace_it() {
+    // Arrange
+    let home = home();
+    let first = import(&home, &["--no-verify"], false);
+    assert_eq!(first.code, 0, "{}", first.messages);
+    let key = home.file(
+        "other.json",
+        &service_account_json("new@p1.iam.gserviceaccount.com"),
+    );
+    // Act
+    let ran = home.run_typing(
+        &[
+            "--json",
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "import",
+            "--no-verify",
+            "--file",
+            &key.display().to_string(),
+        ],
+        true,
+        "n\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(stored(&home)[0].metadata.fields["clientEmail"], EMAIL);
+    assert!(
+        ran.messages.contains("Replace the entry"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn import_deletes_the_file_when_asked_to() {
+    // Arrange
+    let home = home();
+    let key = home.file("key.json", &service_account_json(EMAIL));
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "import",
+            "--no-verify",
+            "--delete-file",
+            "--file",
+            &key.display().to_string(),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["deletedFile"], true);
+    assert!(!key.exists());
+}
+
+#[test]
+fn no_stream_shows_the_private_key_when_a_key_is_imported_verbosely() {
+    // Arrange
+    let home = home();
+    accepted(&home);
+    // Act
+    let ran = import(&home, &["--verbose"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("> POST https://oauth2.googleapis.com/token"),
+        "{}",
+        ran.messages
+    );
+    for stream in [&ran.out, &ran.messages] {
+        assert!(!stream.contains("PRIVATE KEY"), "{stream}");
+        assert!(!stream.contains("eyJ"), "{stream}");
+    }
+}
+
+#[test]
+fn list_shows_the_accounts_without_opening_a_secret_when_the_vault_is_locked() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["DROIDLESS_SERVICE_ACCOUNT@123"]);
+    // Act
+    let ran = home.run(&["--json", "auth", "service-account", "list"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let accounts = &ran.json()["serviceAccounts"];
+    assert_eq!(accounts[0]["name"], NAME);
+    assert_eq!(accounts[0]["clientEmail"], "a@b");
+    assert_eq!(accounts[0]["developer"], "123");
+    assert_eq!(accounts[0]["created"], "2023-11-14T22:13:20Z");
+    assert!(home.asker.asked().is_empty());
+}
+
+#[test]
+fn list_says_so_when_no_service_account_is_stored() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = home.run(&["auth", "service-account", "list"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, "No service accounts are stored.\n");
+}

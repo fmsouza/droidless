@@ -2,10 +2,20 @@
 //! (D19, D20, D22).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use droidless_artifact::{Certificate, KeyAlgorithm};
-use droidless_core::{Error, OutputMode, Result, Secret, Stage, fs};
+use droidless_core::{Error, OutputMode, Result, Secret, Stage, fs, quoted};
+use droidless_play::Play;
+use droidless_play::generated::appsigning;
+use droidless_play::types::{
+    CertificateHashes, CloudKmsKey, CloudKmsKeyAndCert, EnrollAppRequest, EnrollExistingApp,
+    EnrollNewApp, RotateAppSigningKeyRequest, RotateAppSigningKeyRequestKeyRotationReason,
+    RotatedCloudKmsKey,
+};
 use droidless_sdk::{Jdk, require_jdk};
 use droidless_secrets::{
     Entry, EntryName, Kind, Located, Metadata, Resolver, Source, store_or_rescue,
@@ -17,7 +27,8 @@ use droidless_sign::{
 use serde_json::{Value, json};
 
 use crate::cli::{
-    ToolFlags, UploadKeyCreateArgs, UploadKeyExportArgs, UploadKeyImportArgs, UploadKeyShowArgs,
+    RotationReason, SigningEnrollArgs, SigningRotateArgs, ToolFlags, UploadKeyCreateArgs,
+    UploadKeyExportArgs, UploadKeyImportArgs, UploadKeyShowArgs,
 };
 use crate::context::Context;
 
@@ -201,7 +212,7 @@ pub(crate) fn show(context: &mut Context<'_>, args: &UploadKeyShowArgs) -> Resul
 /// Fails in the `sign` stage when no key is found or `keytool` fails, in the `config` stage when
 /// `--out` exists.
 pub(crate) fn export(context: &mut Context<'_>, args: &UploadKeyExportArgs) -> Result<()> {
-    let (base, developer, name) = names(context, args.entry.as_deref())?;
+    let (_, _, name) = names(context, args.entry.as_deref())?;
     if let Some(out) = &args.out
         && fs::exists(out)
     {
@@ -210,20 +221,7 @@ pub(crate) fn export(context: &mut Context<'_>, args: &UploadKeyExportArgs) -> R
                 .with_fix("choose another --out, or move it away"),
         );
     }
-    let dir = keystore_dir(&context.dirs)?;
-    sweep_stale(&dir)?;
-    let alias = project_alias(context)?;
-    let key = resolve_upload_key(
-        &resolver(context),
-        &base,
-        developer.as_deref(),
-        alias.as_deref(),
-    )?;
-    let jdk = jdk(context, &args.tools)?;
-    let (parsed, pem) = {
-        let keystore = write_keystore(&dir, &key.keystore, &*context.seams.random)?;
-        certificate(&*context.seams.runner, &jdk.home, &keystore, &key)?
-    };
+    let (key_alias, parsed, pem) = exported_with(context, &args.tools, args.entry.as_deref())?;
     if let Some(out) = &args.out {
         fs::write_new_with(out, &*context.seams.random, &mut |file| {
             file.write_all(pem.as_bytes()).map_err(|e| {
@@ -235,7 +233,7 @@ pub(crate) fn export(context: &mut Context<'_>, args: &UploadKeyExportArgs) -> R
             })
         })?;
     }
-    let mut value = document(&name, &key.alias, Some(&parsed), false);
+    let mut value = document(&name, &key_alias, Some(&parsed), false);
     if let Some(object) = value.as_object_mut() {
         object.insert("certificate".to_owned(), json!(pem));
         object.insert(
@@ -247,7 +245,7 @@ pub(crate) fn export(context: &mut Context<'_>, args: &UploadKeyExportArgs) -> R
         Some(out) => {
             let human = format!(
                 "Wrote the certificate of {} (SHA-256 {}) to {}.",
-                key.alias,
+                key_alias,
                 parsed.sha256,
                 out.display()
             );
@@ -256,6 +254,285 @@ pub(crate) fn export(context: &mut Context<'_>, args: &UploadKeyExportArgs) -> R
         None if context.ui.mode() == OutputMode::Json => context.ui.result(&pem, &value),
         None => context.ui.text(&pem),
     }
+}
+
+/// The most a certificate or a lineage file may hold.
+const FILE_LIMIT: u64 = 1024 * 1024;
+/// How much of a name a message shows.
+const MAX_SHOWN: usize = 80;
+
+/// `droidless signing enroll`: enrolls the app in Play App Signing with a Cloud KMS key the
+/// developer hosts (D23), after a question. Under `--dry-run` it prints the request and sends
+/// nothing.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app` or for a key that is not a Cloud KMS key
+/// version, in the `config` stage when a file cannot be read or is over 1 MiB, in the `input`
+/// stage when the question cannot be asked, and in the `account` stage when Google refuses.
+pub(crate) fn enroll(context: &mut Context<'_>, args: &SigningEnrollArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let app = context.require_app()?.to_owned();
+    let key = kms_key(&args.kms_key)?;
+    let upload = match &args.upload_certificate {
+        Some(path) => Some(read_base64(path)?),
+        None => stored_upload_certificate(context, args)?,
+    };
+    let mut request = EnrollAppRequest {
+        pem_upload_certificate: upload,
+        ..EnrollAppRequest::default()
+    };
+    match &args.certificate {
+        Some(path) => {
+            request.enroll_new_app = Some(EnrollNewApp {
+                cloud_kms_key_and_cert: Some(key_and_cert(key, path)?),
+                ..EnrollNewApp::default()
+            });
+        }
+        None => {
+            request.enroll_existing_app = Some(EnrollExistingApp {
+                cloud_kms_key: Some(key),
+                ..EnrollExistingApp::default()
+            });
+        }
+    }
+    let question = format!(
+        "Enroll {app} in Play App Signing with {}? This cannot be undone.",
+        quoted(&args.kms_key, MAX_SHOWN)
+    );
+    let sent = ask_then(context, args.dry.dry_run, &question, |play| {
+        play.call(appsigning::enroll_app(&app, &request)?)
+    })?;
+    let done = match sent {
+        Sent::Answer(done) => done,
+        Sent::Not(why) => return not_sent(context, &app, &args.kms_key, &request, why),
+    };
+    let human = format!(
+        "Enrolled {app} in Play App Signing. Signing certificate SHA-256 {}; upload certificate SHA-256 {}.",
+        sha256(done.signing_certificate.as_ref()),
+        sha256(done.upload_certificate.as_ref()),
+    );
+    let value = json!({
+        "packageName": app,
+        "kmsKey": args.kms_key,
+        "signingCertificate": done.signing_certificate,
+        "uploadCertificate": done.upload_certificate,
+        "changed": true,
+        "dryRun": false,
+    });
+    context.ui.result(&human, &value)
+}
+
+/// `droidless signing rotate`: rotates the app signing key to a new Cloud KMS key (D23), after a
+/// question. Under `--dry-run` it prints the request and sends nothing.
+///
+/// # Errors
+///
+/// Fails as `enroll` does.
+pub(crate) fn rotate(context: &mut Context<'_>, args: &SigningRotateArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let app = context.require_app()?.to_owned();
+    let key = kms_key(&args.kms_key)?;
+    let request = RotateAppSigningKeyRequest {
+        key_rotation_reason: Some(reason(args.reason)),
+        rotated_cloud_kms_key: Some(RotatedCloudKmsKey {
+            cloud_kms_key_and_cert: Some(key_and_cert(key, &args.certificate)?),
+            signing_certificate_lineage: Some(read_base64(&args.lineage)?),
+            ..RotatedCloudKmsKey::default()
+        }),
+        ..RotateAppSigningKeyRequest::default()
+    };
+    let question = format!(
+        "Rotate {app}'s app signing key to {}? This cannot be undone.",
+        quoted(&args.kms_key, MAX_SHOWN)
+    );
+    let sent = ask_then(context, args.dry.dry_run, &question, |play| {
+        play.call(appsigning::rotate_app_signing_key(&app, &request)?)
+    })?;
+    let done = match sent {
+        Sent::Answer(done) => done,
+        Sent::Not(why) => return not_sent(context, &app, &args.kms_key, &request, why),
+    };
+    let human = format!(
+        "Rotated {app}'s app signing key. Rotated key certificate SHA-256 {}.",
+        sha256(done.rotated_key_certificate.as_ref()),
+    );
+    let value = json!({
+        "packageName": app,
+        "kmsKey": args.kms_key,
+        "rotatedKeyCertificate": done.rotated_key_certificate,
+        "changed": true,
+        "dryRun": false,
+    });
+    context.ui.result(&human, &value)
+}
+
+/// Why a request was not sent.
+#[derive(Clone, Copy)]
+enum NotSent {
+    DryRun,
+    Declined,
+}
+
+/// What `ask_then` came to.
+enum Sent<T> {
+    Answer(T),
+    Not(NotSent),
+}
+
+/// Asks, then sends. The question comes before the first request, so `--no-input` without `--yes`
+/// is exit 23 with nothing sent; `--dry-run` does not ask.
+fn ask_then<T>(
+    context: &mut Context<'_>,
+    dry_run: bool,
+    question: &str,
+    call: impl FnOnce(&Play) -> Result<T>,
+) -> Result<Sent<T>> {
+    if dry_run {
+        return Ok(Sent::Not(NotSent::DryRun));
+    }
+    if !context.confirm(question)? {
+        return Ok(Sent::Not(NotSent::Declined));
+    }
+    let play = context.play()?;
+    call(&play).map(Sent::Answer)
+}
+
+/// The answer when nothing was sent: the request, for `--dry-run`.
+fn not_sent(
+    context: &mut Context<'_>,
+    app: &str,
+    key: &str,
+    request: &impl serde::Serialize,
+    why: NotSent,
+) -> Result<()> {
+    let dry_run = matches!(why, NotSent::DryRun);
+    let human = if dry_run {
+        format!("Would send this to Play for {app} with {key}; nothing was sent.")
+    } else {
+        format!("Changed nothing for {app}.")
+    };
+    let value = json!({
+        "packageName": app,
+        "kmsKey": key,
+        "request": request,
+        "changed": false,
+        "dryRun": dry_run,
+    });
+    context.ui.result(&human, &value)
+}
+
+/// The key as the request holds it, when the text names a Cloud KMS key version.
+fn kms_key(resource: &str) -> Result<CloudKmsKey> {
+    let parts: Vec<&str> = resource.split('/').collect();
+    let shaped = matches!(
+        parts.as_slice(),
+        [
+            "projects",
+            _,
+            "locations",
+            _,
+            "keyRings",
+            _,
+            "cryptoKeys",
+            _,
+            "cryptoKeyVersions",
+            _
+        ]
+    ) && parts.iter().all(|part| !part.is_empty());
+    if !shaped {
+        return Err(Error::new(
+            Stage::Usage,
+            format!(
+                "--kms-key {} is not a Cloud KMS key version",
+                quoted(resource, MAX_SHOWN)
+            ),
+        )
+        .with_fix("pass projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/V"));
+    }
+    Ok(CloudKmsKey {
+        crypto_key_version_resource: Some(resource.to_owned()),
+        ..CloudKmsKey::default()
+    })
+}
+
+fn key_and_cert(key: CloudKmsKey, certificate: &Path) -> Result<CloudKmsKeyAndCert> {
+    Ok(CloudKmsKeyAndCert {
+        cloud_kms_key: Some(key),
+        pem_certificate: Some(read_base64(certificate)?),
+        ..CloudKmsKeyAndCert::default()
+    })
+}
+
+/// A file of at most 1 MiB, as the base64 text the API's `bytes` fields hold.
+fn read_base64(path: &Path) -> Result<String> {
+    let mut file = fs::open(path)?;
+    if file.len() > FILE_LIMIT {
+        return Err(Error::new(
+            Stage::Usage,
+            format!("{} is larger than 1 MiB", path.display()),
+        )
+        .with_fix("pass the PEM certificate or lineage file"));
+    }
+    let bytes = file.read_at(0, usize::try_from(FILE_LIMIT).unwrap_or(usize::MAX))?;
+    Ok(STANDARD.encode(bytes))
+}
+
+/// The stored upload key's certificate as `export` makes it, or `None` when no upload key is
+/// held: enrollment does not need one.
+fn stored_upload_certificate(
+    context: &Context<'_>,
+    args: &SigningEnrollArgs,
+) -> Result<Option<String>> {
+    let (base, developer, _) = names(context, args.entry.as_deref())?;
+    let held = resolver(context).locate(&base, developer.as_deref())?;
+    if held.is_none() {
+        return Ok(None);
+    }
+    let (_, _, pem) = exported_with(context, &args.tools, args.entry.as_deref())?;
+    Ok(Some(STANDARD.encode(pem)))
+}
+
+fn reason(reason: RotationReason) -> RotateAppSigningKeyRequestKeyRotationReason {
+    match reason {
+        RotationReason::Compromised => RotateAppSigningKeyRequestKeyRotationReason::CompromisedKey,
+        RotationReason::Stronger => RotateAppSigningKeyRequestKeyRotationReason::UseStrongerKey,
+        RotationReason::MultipleApps => {
+            RotateAppSigningKeyRequestKeyRotationReason::UseSameKeyForMultipleApps
+        }
+        RotationReason::Routine => RotateAppSigningKeyRequestKeyRotationReason::RoutineKeyUpgrade,
+        RotationReason::Other => RotateAppSigningKeyRequestKeyRotationReason::Other,
+    }
+}
+
+/// The SHA-256 fingerprint of an answered certificate, or a dash when Google gave none.
+fn sha256(hashes: Option<&CertificateHashes>) -> String {
+    hashes
+        .and_then(|hashes| hashes.certificate_hash_sha256.clone())
+        .unwrap_or_else(|| "-".to_owned())
+}
+
+/// The upload key's certificate: its alias, the parsed certificate and the PEM, made by the JDK
+/// from a keystore file that is gone once this returns.
+fn exported_with(
+    context: &Context<'_>,
+    tools: &ToolFlags,
+    entry: Option<&str>,
+) -> Result<(String, Certificate, String)> {
+    let (base, developer, _) = names(context, entry)?;
+    let dir = keystore_dir(&context.dirs)?;
+    sweep_stale(&dir)?;
+    let alias = project_alias(context)?;
+    let key = resolve_upload_key(
+        &resolver(context),
+        &base,
+        developer.as_deref(),
+        alias.as_deref(),
+    )?;
+    let jdk = jdk(context, tools)?;
+    let keystore = write_keystore(&dir, &key.keystore, &*context.seams.random)?;
+    let (parsed, pem) = certificate(&*context.seams.runner, &jdk.home, &keystore, &key)?;
+    Ok((key.alias, parsed, pem))
 }
 
 /// The entry's base name, the developer and the stored name: `--entry`, else `droidless.yml`'s

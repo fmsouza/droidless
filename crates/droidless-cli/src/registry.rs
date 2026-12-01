@@ -86,6 +86,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("signing upload-key import", Prompts::MayAsk),
     ("signing upload-key show", Prompts::Never),
     ("signing upload-key export", Prompts::MayAsk),
+    ("signing enroll", Prompts::MayAsk),
+    ("signing rotate", Prompts::MayAsk),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
@@ -201,6 +203,8 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
                 UploadKeyCommand::Show(_) => "signing upload-key show",
                 UploadKeyCommand::Export(_) => "signing upload-key export",
             },
+            SigningCommand::Enroll(_) => "signing enroll",
+            SigningCommand::Rotate(_) => "signing rotate",
         },
         Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",

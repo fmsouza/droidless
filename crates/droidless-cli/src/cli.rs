@@ -1089,6 +1089,66 @@ pub(crate) enum SigningCommand {
     /// The key that signs the bundles Play receives
     #[command(name = "upload-key", subcommand)]
     UploadKey(UploadKeyCommand),
+    /// Enroll the app in Play App Signing with a Google Cloud KMS key you host; this cannot be undone
+    Enroll(SigningEnrollArgs),
+    /// Rotate the app signing key to a new Google Cloud KMS key you host; this cannot be undone
+    Rotate(SigningRotateArgs),
+}
+
+/// Why `signing rotate` rotates the key.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub(crate) enum RotationReason {
+    /// The old key is compromised
+    Compromised,
+    /// The new key is stronger
+    Stronger,
+    /// The new key is one that several apps share
+    MultipleApps,
+    /// A routine upgrade
+    Routine,
+    /// Another reason
+    Other,
+}
+
+/// `droidless signing enroll`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SigningEnrollArgs {
+    /// The Cloud KMS key version: projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/V
+    #[arg(long, value_name = "RESOURCE")]
+    pub(crate) kms_key: String,
+    /// The key's certificate (PEM), for an app that has not published to open testing or
+    /// production; without it the app is enrolled as an existing one
+    #[arg(long, value_name = "PEM")]
+    pub(crate) certificate: Option<PathBuf>,
+    /// The upload key's certificate (PEM); by default the stored upload key's
+    #[arg(long, value_name = "PEM")]
+    pub(crate) upload_certificate: Option<PathBuf>,
+    /// The name the upload keystore is kept under, for the default certificate
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless signing rotate`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SigningRotateArgs {
+    /// The new Cloud KMS key version: projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/V
+    #[arg(long, value_name = "RESOURCE")]
+    pub(crate) kms_key: String,
+    /// The new key's certificate (PEM)
+    #[arg(long, value_name = "PEM")]
+    pub(crate) certificate: PathBuf,
+    /// The signing certificate lineage file that proves the rotation (apksigner's)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) lineage: PathBuf,
+    /// Why the key is rotated
+    #[arg(long, value_enum)]
+    pub(crate) reason: RotationReason,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 #[derive(Debug, clap::Subcommand)]

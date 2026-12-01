@@ -1,8 +1,11 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use droidless_core::{Command, Os, Output};
+use droidless_http::Body;
+use droidless_http::Method;
 use droidless_secrets::{EntryName, Kind, SecretStore, system_adapter};
 use droidless_testkit::{KeyAlgorithm, ScriptedProcessRunner, fake_jdk, x509_certificate};
+use serde_json::{Value, json};
 
 use crate::home::{Home, Ran};
 
@@ -514,4 +517,231 @@ fn export_is_an_error_when_the_out_file_exists() {
     );
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "old");
     assert!(home.runner.ran().is_empty());
+}
+
+const KMS: &str = "projects/p/locations/global/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1";
+const ENROLL: &str = "/androidpublisher/v3/applications/com.example.app/appSigning:enrollApp";
+const ROTATE: &str =
+    "/androidpublisher/v3/applications/com.example.app/appSigning:rotateAppSigningKey";
+
+/// The JSON bodies sent with POST, but the token requests'.
+fn posted(home: &Home) -> Vec<Value> {
+    home.transport
+        .sent()
+        .iter()
+        .filter(|request| request.method == Method::Post)
+        .filter_map(|request| match &request.body {
+            Body::Json(value) => Some(value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hashes(sha256: &str) -> Value {
+    json!({"certificateHashSha256": sha256})
+}
+
+fn sign(home: &Home, args: &[&str]) -> Ran {
+    let mut argv = vec!["--app", "com.example.app", "signing"];
+    argv.extend_from_slice(args);
+    run(home, &argv, false)
+}
+
+#[test]
+fn enroll_sends_enroll_existing_app_when_no_certificate_is_given() {
+    // Arrange
+    let home = holding_key().with_play();
+    home.answer(
+        200,
+        json!({"signingCertificate": hashes("AA:BB"), "uploadCertificate": hashes("CC:DD")}),
+    );
+    // Act
+    let project = home.project(&[]).display().to_string();
+    let ran = home.run(
+        &[
+            "--project",
+            &project,
+            "--app",
+            "com.example.app",
+            "--yes",
+            "signing",
+            "enroll",
+            "--kms-key",
+            KMS,
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.calls(), [format!("POST {ENROLL}")]);
+    assert_eq!(
+        posted(&home)[0],
+        json!({
+            "enrollExistingApp": {"cloudKmsKey": {"cryptoKeyVersionResource": KMS}},
+            "pemUploadCertificate": STANDARD.encode(pem()),
+        })
+    );
+    let shown = format!("{}{}", ran.out, ran.messages);
+    assert!(shown.contains("AA:BB"), "{shown}");
+    assert!(shown.contains("CC:DD"), "{shown}");
+}
+
+#[test]
+fn enroll_sends_enroll_new_app_with_the_pem_when_a_certificate_is_given() {
+    // Arrange
+    let home = home(&[]).with_play();
+    home.answer(200, json!({"signingCertificate": hashes("AA:BB")}));
+    let cert = home.file("app.pem", "APP PEM");
+    let upload = home.file("upload.pem", "UPLOAD PEM");
+    // Act
+    let ran = sign(
+        &home,
+        &[
+            "--yes",
+            "enroll",
+            "--kms-key",
+            KMS,
+            "--certificate",
+            &cert.display().to_string(),
+            "--upload-certificate",
+            &upload.display().to_string(),
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        posted(&home)[0],
+        json!({
+            "enrollNewApp": {"cloudKmsKeyAndCert": {
+                "cloudKmsKey": {"cryptoKeyVersionResource": KMS},
+                "pemCertificate": STANDARD.encode("APP PEM"),
+            }},
+            "pemUploadCertificate": STANDARD.encode("UPLOAD PEM"),
+        })
+    );
+}
+
+#[test]
+fn enroll_is_exit_23_without_sending_when_no_input_and_no_yes() {
+    // Arrange
+    let home = home(&[]).with_play();
+    let upload = home.file("upload.pem", "UPLOAD PEM");
+    // Act
+    let ran = sign(
+        &home,
+        &[
+            "enroll",
+            "--kms-key",
+            KMS,
+            "--upload-certificate",
+            &upload.display().to_string(),
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "Enroll com.example.app in Play App Signing with {KMS}? This cannot be undone."
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn enroll_prints_the_body_and_sends_nothing_when_dry_run() {
+    // Arrange
+    let home = home(&[]).with_play();
+    let upload = home.file("upload.pem", "UPLOAD PEM");
+    // Act
+    let ran = sign(
+        &home,
+        &[
+            "enroll",
+            "--kms-key",
+            KMS,
+            "--upload-certificate",
+            &upload.display().to_string(),
+            "--dry-run",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.calls().is_empty());
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["changed"], false);
+    assert_eq!(
+        json["request"]["enrollExistingApp"]["cloudKmsKey"]["cryptoKeyVersionResource"],
+        KMS
+    );
+}
+
+#[test]
+fn rotate_sends_the_reason_and_lineage_when_confirmed() {
+    // Arrange
+    let home = home(&[]).with_play();
+    home.answer(200, json!({"rotatedKeyCertificate": hashes("EE:FF")}));
+    let cert = home.file("new.pem", "NEW PEM");
+    let lineage = home.file("lineage", "LINEAGE");
+    // Act
+    let ran = sign(
+        &home,
+        &[
+            "--yes",
+            "rotate",
+            "--kms-key",
+            KMS,
+            "--certificate",
+            &cert.display().to_string(),
+            "--lineage",
+            &lineage.display().to_string(),
+            "--reason",
+            "stronger",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.calls(), [format!("POST {ROTATE}")]);
+    assert_eq!(
+        posted(&home)[0],
+        json!({
+            "keyRotationReason": "USE_STRONGER_KEY",
+            "rotatedCloudKmsKey": {
+                "cloudKmsKeyAndCert": {
+                    "cloudKmsKey": {"cryptoKeyVersionResource": KMS},
+                    "pemCertificate": STANDARD.encode("NEW PEM"),
+                },
+                "signingCertificateLineage": STANDARD.encode("LINEAGE"),
+            },
+        })
+    );
+    assert_eq!(ran.json()["rotatedKeyCertificate"], hashes("EE:FF"));
+}
+
+#[test]
+fn rotate_is_exit_64_when_the_reason_is_unknown() {
+    // Arrange
+    let home = home(&[]).with_play();
+    let file = home.file("f", "x");
+    let file = file.display().to_string();
+    // Act
+    let ran = sign(
+        &home,
+        &[
+            "rotate",
+            "--kms-key",
+            KMS,
+            "--certificate",
+            &file,
+            "--lineage",
+            &file,
+            "--reason",
+            "because",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(home.calls().is_empty());
 }

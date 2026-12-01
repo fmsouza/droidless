@@ -171,6 +171,8 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
                 UploadKeyCommand::Show(args) => signing::show(context, args),
                 UploadKeyCommand::Export(args) => signing::export(context, args),
             },
+            SigningCommand::Enroll(args) => signing::enroll(context, args),
+            SigningCommand::Rotate(args) => signing::rotate(context, args),
         },
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),

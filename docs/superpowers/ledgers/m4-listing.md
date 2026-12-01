@@ -29,3 +29,7 @@ Task 2: review (opus) — spec ❌ (Minor: two transport errors quote the image 
 Task 2: Ruling: M1 (no bearer guard at the transport; the GitHub request token could reach `*.bc.googleusercontent.com`, third-party servers; stale comment at external_account.rs:244) enters fix round 1 with the spec item and M3 (live-check skip text when details failed) — a token leak path is worth closing now though its holder already has the token — cost: one round.
 Task 2: minor (deferred): `live_check_reads_the_listings_and_the_default_icon_when_asked` repeats an existing test's assertions.
 Task 2: ⚠️ → Task 16 docs: docs/security.md:207-220 (host list) and docs/credentials.md:298-299 are out of date with image hosts. D4 `=s0` and sha256 equality stay with acceptance B3/B4.
+Task 2: fix round 1/5 (3 addressed, 0 open — transport refuses a bearer to an image host; github() checks its host; image paths out of errors; live-check skip text; commits 06b5a0a..1218287).
+Task 2: minor (deferred): `Hosts::check` is still `pub` — `pub(crate)` would stop a future caller skipping the bearer guard.
+Task 2: complete (commits c159297..1218287, review clean)
+Task 3: implementer dispatched (sonnet).

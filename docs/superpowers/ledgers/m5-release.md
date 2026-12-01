@@ -5,3 +5,10 @@ Branch `m5/release` from 42f3258 (main after M4 #5). Spec: docs/superpowers/spec
 Plan written by an opus subagent: 16 tasks (0–15), Decisions settle the roadmap's "Settle first" from public docs (sources in the plan); open questions go to acceptance C1–C11.
 Ruling: `flate = "flate"` added to typos.toml (the flate2 crate's name) — typos reads it as "flat" — cost: a real "flate" typo goes unflagged.
 Pre-flight: dispatched (opus), writing [the pre-flight scan](m5-release-preflight.md).
+Pre-flight: [scan](m5-release-preflight.md) — 15 F, 7 D, 8 C, 14 N, 5 E; nothing blocks once the rulings are applied.
+Ruling: adopt every ruling the pre-flight proposes (F1–F15, D1–D7, C1–C8, N1–N14) and apply them to the plan text with an opus subagent before Task 0 — each is checked against the code and the spec, and the scan's renamed tests and subjects were run through lanekeep and committed — cost: a plan revision pass.
+Ruling: F3 — `release rollout resume` never completes a halted release that has no fraction; it gives a `[usage]` error pointing to `rollout complete`, which asks — completing a rollout is a send to every user and must ask — cost: one more command for that case.
+Ruling: F6 — `provision apply` never deletes: a listing plan with deletions is reported as drift and the step stops — the spec says apply never deletes — cost: a shorter local screenshot group needs `store push`.
+Ruling: F14 — D22 narrows the spec's "sends only what is missing" for `release submit`; recorded as a narrowing — cost: submit leaves the listing and data safety to `store push`.
+Ruling: E1 — the vendored .proto files are fetched by Task 2's implementer over HTTPS from android.googlesource.com and github.com/google/bundletool (public, Apache-2.0); kept with their headers and SOURCES.txt — cost: none.
+Plan revision: dispatched (opus).

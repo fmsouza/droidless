@@ -103,3 +103,7 @@ Task 11: complete (commits 50b1251..af7850a, review clean)
 Task 12: implementer dispatched (sonnet).
 Task 12: implementer DONE (2a846d3; cli 366, just check green; red 9/9 on a stub handler). `listing_app` carries expect(dead_code) until Task 13. Reviewer dispatched (sonnet).
 Task 12: Ruling: warnings alone still print "play/ is valid." after them — valid means no errors, as exit 20 is only for errors — cost: one line of wording in Task 16's docs.
+Task 12: review — spec ✅, approved, 0 C / 0 I / 6 M (task-12-review.md); `global.config` is the overlay option, so require_no_overlay refuses the right thing.
+Task 12: minor (deferred): the `--only nothing` test checks an error prefix and not empty stdout; `project_global` duplicates Home::project's writer; a bad `--only` reports a missing play/ first (brief's order); no test for a malformed app.yml when droidless.yml names the package.
+Task 12: complete (commits fa9dce0..2a846d3, review clean)
+Task 13: implementer dispatched (sonnet).

@@ -53,3 +53,4 @@ Task 5: ⚠️ resolved: the Decisions table (plan line 105) lists what `wire_en
 Carry-over to Task 6: `reveal`/`reveal_all` write `null` for `None`, so every generated `Option` field needs `skip_serializing_if` (plan line 103 says so); generated code calls `crate::wire_enum!` (`#[macro_export]`).
 Task 5: minor (deferred): `Call<R>`'s derived `Debug` bound; `on_root` trims every leading slash and `new`/`upload` document the slash differently; duplicate `wire_enum!` literals only warn.
 Task 5: complete (commits 03459af, review clean)
+Task 6: dispatched (BASE bbba557, opus), with Task 5's carry-over (skip_serializing_if; crate::wire_enum!) and the scratchpad copy of the discovery document for reference only.

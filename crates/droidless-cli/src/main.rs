@@ -17,6 +17,7 @@ use droidless_core::{Env, Messages};
 fn main() -> ExitCode {
     // Best effort: a system that refuses leaves the process as it was, and droidless still runs.
     let _ = droidless_sys::harden_process();
+    droidless_sys::cleanup::install();
     let args = std::env::args_os().collect();
     let stdin = std::io::stdin();
     let terminal = stdin.is_terminal();

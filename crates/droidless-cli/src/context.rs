@@ -59,17 +59,17 @@ pub(crate) struct Seams {
 impl Seams {
     /// The real clock, sleeper, random source and terminal, this program and the real user. On
     /// Unix a tool runs in a session of its own, so it cannot read the terminal, and a timeout
-    /// ends it with everything it started. A program that cannot be found fails only where it is
-    /// used, so `--help` still works.
+    /// ends it with everything it started, as does droidless being killed while `run` waits for
+    /// it (a spawned child, the unlock agent, outlives droidless). A program that cannot be found
+    /// fails only where it is used, so `--help` still works.
     pub(crate) fn real(env: &Env) -> Self {
         let runner = SystemProcessRunner::new(env.clone());
         #[cfg(unix)]
         let runner = runner.with_hooks(droidless_core::ProcessHooks {
             pre_spawn: droidless_sys::unix::own_session,
             kill_tree: droidless_sys::unix::kill_group,
-            // Task 3 wires the signal cleanup's `watch_group` and `forget_group` here.
-            started: |_| {},
-            ended: |_| {},
+            started: droidless_sys::cleanup::watch_group,
+            ended: droidless_sys::cleanup::forget_group,
         });
         Self {
             clock: Arc::new(SystemClock),

@@ -1,7 +1,7 @@
 //! The operating-system calls droidless makes that need `unsafe`: hardening the process, pinning
 //! the process at the other end of a local socket, children in their own session, locked memory,
 //! the time the machine has been awake, whether the screen is locked, the Windows Credential
-//! Manager, and Windows named pipes.
+//! Manager, Windows named pipes, and removing secret files when droidless is killed.
 //!
 //! This is the only crate allowed `unsafe`; every block says why it is sound.
 
@@ -11,6 +11,7 @@ use std::time::Duration;
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 compile_error!("droidless-sys supports Linux, macOS and Windows");
 
+pub mod cleanup;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -77,6 +78,13 @@ pub fn screen_locked() -> Option<bool> {
     return Some(macos::screen_locked());
     #[cfg(not(target_os = "macos"))]
     return None;
+}
+
+/// Whether the process `pid` exists (one that has ended but is not yet reaped still does). A pid
+/// of 0 names no process: false.
+#[must_use]
+pub fn process_alive(pid: u32) -> bool {
+    cleanup::process_alive(pid)
 }
 
 #[cfg(test)]

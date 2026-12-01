@@ -40,6 +40,9 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | How the discovery document becomes Rust (names, types, request builders) | `crates/droidless-play-gen/src/` |
 | A scripted response, or the loopback server | `crates/droidless-testkit/src/{transport,loopback}.rs` |
 | A command's test home (its config, store, transport and answers) | `Home` in `crates/droidless-cli/src/home_test.rs`; a Play command's: `with_play`, `edit`, `answer`, `empty`, `calls` |
+| A Play API call | A generated function sent by `Play` (`crates/droidless-play/src/`) |
+| The generator | `crates/droidless-play-gen/src/` |
+| Anything under `generated/` | Never by hand: `just gen-api` writes it |
 
 Other crates are planned in `docs/architecture.md`; add one only when a plan says so.
 
@@ -75,12 +78,16 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
 13. **HTTP only through `droidless-http`; no test reaches the network.** A request goes through its
     `Transport`; a test scripts it (`ScriptedTransport`) or aims it at the loopback server.
     (lanekeep `http-confined`, `no-restricted-calls`.)
+14. **Generated code is never edited by hand.** Everything under
+    `crates/droidless-play/src/generated/` is written by `just gen-api` from `api/androidpublisher-v3.json`.
+    (`just gen-api-check`, lanekeep `generated-header`.)
 
 ## Commands
 
 ```bash
 just check                         # everything CI runs
 just setup                         # install the git hooks
+just gen-api                       # regenerate the Play API code from the pin
 cargo nextest run -p droidless-core   # one crate's tests
 lanekeep check --format agent      # architecture rules
 ```

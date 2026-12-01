@@ -235,3 +235,13 @@ fn debug_hides_the_purchase_token_when_a_url_path_holds_one() {
     assert!(!text.contains("SECRET"), "{text}");
     assert!(text.contains("/tokens/<redacted>?a"), "{text}");
 }
+
+#[test]
+fn append_query_keeps_earlier_values_when_the_name_repeats() {
+    // Arrange
+    let start = url("https://iam.googleapis.com/x?id=a");
+    // Act
+    let both = start.append_query("id", "b");
+    // Assert
+    assert_eq!(both.query(), Some("id=a&id=b"));
+}

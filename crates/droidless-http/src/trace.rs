@@ -189,12 +189,16 @@ fn normalised(name: &str) -> String {
 
 /// Whether a JSON key or a query parameter holds a secret.
 fn is_secret_name(name: &str) -> bool {
+    matches!(normalised(name).as_str(), "value" | "privatekeydata") || is_secret_field(name)
+}
+
+/// Whether a field name is one the `secret-fields` rule holds a `Secret` for: it ends in a secret
+/// word, plural allowed, and is not one of Google's paging tokens.
+#[must_use]
+pub fn is_secret_field(name: &str) -> bool {
     let name = normalised(name);
     if PUBLIC_NAMES.contains(&name.as_str()) {
         return false;
-    }
-    if name == "value" || name == "privatekeydata" {
-        return true;
     }
     let singular = name.strip_suffix('s').unwrap_or(&name);
     SECRET_WORDS
@@ -279,7 +283,9 @@ fn hides_parameter(raw_name: &str) -> bool {
     let decoded = url::form_urlencoded::parse(raw_name.as_bytes())
         .next()
         .map_or_else(|| raw_name.to_string(), |(name, _)| name.into_owned());
-    decoded.eq_ignore_ascii_case("key") || is_secret_name(&decoded)
+    decoded.eq_ignore_ascii_case("key")
+        || decoded.eq_ignore_ascii_case("upload_id")
+        || is_secret_name(&decoded)
 }
 
 fn redact(value: &mut serde_json::Value) {

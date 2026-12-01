@@ -142,7 +142,9 @@ pub fn api_url(target: &str) -> Result<(Url, &'static str)> {
         )
         .with_fix("use a URL under https://androidpublisher.googleapis.com/androidpublisher/")
     };
-    let bare = target.starts_with("/androidpublisher/");
+    let bare = PUBLISHER_PREFIXES
+        .iter()
+        .any(|prefix| target.starts_with(prefix));
     let full = if bare {
         format!("https://{PUBLISHER_HOST}{target}")
     } else if target.contains("://") {

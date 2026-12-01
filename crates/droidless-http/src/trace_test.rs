@@ -339,3 +339,50 @@ fn a_path_token_is_redacted_when_the_path_ends_in_a_verb_and_the_answer_echoes_i
     assert!(!text.contains("PT0KEN"), "{text}");
     assert!(text.contains("tokens/<redacted>:acknowledge"), "{text}");
 }
+
+#[test]
+fn upload_id_is_hidden_when_an_upload_url_is_traced() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then_json(200, serde_json::json!({}));
+    let target = url(
+        "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/x?uploadType=resumable&upload_id=UPL0AD",
+    );
+    let request = Request::new(Method::Put, target.clone());
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    let expected = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/x?uploadType=resumable&upload_id=<redacted>";
+    assert!(text.contains(&format!("> PUT {expected}")), "{text}");
+    assert!(!text.contains("UPL0AD"), "{text}");
+    assert_eq!(shown_url(&target), expected);
+}
+
+#[test]
+fn is_secret_field_matches_the_lanekeep_vocabulary_when_asked() {
+    // Arrange
+    let secret = [
+        "purchaseToken",
+        "previousPageToken",
+        "client_secret",
+        "api-key",
+    ];
+    let public = [
+        "pageToken",
+        "nextPageToken",
+        "value",
+        "tokenPagination",
+        "packageName",
+    ];
+    // Act
+    let found: Vec<bool> = secret
+        .iter()
+        .chain(&public)
+        .map(|n| is_secret_field(n))
+        .collect();
+    // Assert
+    let mut expected = vec![true; secret.len()];
+    expected.extend(vec![false; public.len()]);
+    assert_eq!(found, expected);
+}

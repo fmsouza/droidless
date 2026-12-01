@@ -297,3 +297,36 @@ fn send_hides_the_purchase_token_when_the_request_is_refused() {
     assert!(text.contains("/tokens/"), "{text}");
     assert!(!text.contains("SECRET"), "{text}");
 }
+
+#[test]
+fn send_returns_a_resume_incomplete_answer_when_google_sends_308_without_a_location() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    server.then(308, &[("Range", "bytes=0-99")], b"");
+    let transport = transport(&server);
+    let put = request(
+        Method::Put,
+        "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/x?uploadType=resumable&upload_id=u1",
+    );
+    // Act
+    let response = transport.send(&put).unwrap();
+    // Assert
+    assert_eq!(response.status, 308);
+    assert_eq!(response.header("range"), Some("bytes=0-99"));
+}
+
+#[test]
+fn send_is_refused_when_a_308_names_a_location() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    server.then(308, &[("Location", "https://evil.example/steal")], b"");
+    let transport = transport(&server);
+    // Act
+    let failure = transport
+        .send(&request(Method::Put, PUBLISHER))
+        .unwrap_err();
+    // Assert
+    let text = refused(failure);
+    assert!(text.contains("redirect to evil.example"), "{text}");
+    assert!(text.contains("answered 308"), "{text}");
+}

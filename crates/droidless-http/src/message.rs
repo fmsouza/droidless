@@ -102,6 +102,14 @@ impl Url {
         self.0.as_str()
     }
 
+    /// This URL with `name=value` added after the parameters it has, earlier values of `name` kept.
+    #[must_use]
+    pub fn append_query(&self, name: &str, value: &str) -> Self {
+        let mut changed = self.0.clone();
+        changed.query_pairs_mut().append_pair(name, value);
+        Self(changed)
+    }
+
     /// This URL with the parameter `name` set to `value`, replacing any that were there.
     #[must_use]
     pub fn with_query(&self, name: &str, value: &str) -> Self {

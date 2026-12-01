@@ -74,7 +74,9 @@ impl UreqTransport {
             .run(http::Request::from_parts(parts, body.as_slice()))
             .map_err(|error| Failure::Network(network_error(method, host, &error)))?;
         let status = answer.status().as_u16();
-        if (300..400).contains(&status) {
+        // Google answers an upload's "resume incomplete" with a 308 that has no `Location`.
+        let resume_incomplete = status == 308 && answer.headers().get("location").is_none();
+        if (300..400).contains(&status) && !resume_incomplete {
             let target = redirect_host(&answer).unwrap_or_else(|| host.to_string());
             return Err(Failure::Refused(
                 Error::new(

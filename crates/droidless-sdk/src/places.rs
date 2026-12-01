@@ -11,4 +11,7 @@ pub struct Places<'a> {
     pub platform: Platform,
     /// The project whose `local.properties` may name an SDK.
     pub project: Option<&'a Path>,
+    /// Variables that hold a secret under a name the user chose, such as the upload key
+    /// `signing.uploadKey` names: kept, with their `_FILE` twins, from every tool the search runs.
+    pub scrub: &'a [String],
 }

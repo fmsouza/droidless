@@ -14,13 +14,14 @@ use droidless_manifest::BuildNumber;
 use droidless_sdk::{
     Jdk, Sdk, check_local_properties, require_jdk, require_native_build_host, require_sdk,
 };
+use droidless_sign::upload_key_variables;
 use droidless_store::{codes_on_play, next_code};
 use serde_json::{Value, json};
 
 use super::next_build::today;
 use super::prepare::require_gradle;
 use super::setup::{jdk_json, jdk_minimum, places, sdk_json};
-use super::signing::DEFAULT_ENTRY;
+use super::signing::{DEFAULT_ENTRY, key_variables};
 use super::{StageOutcome, in_stage, stage_record};
 use crate::cli::{BuildStageArgs, ToolFlags};
 use crate::context::Context;
@@ -112,7 +113,8 @@ pub(super) fn build_tools(
 ) -> Result<(Sdk, Jdk)> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = jdk_minimum(context, &pins)?;
-    let places = places(context, project);
+    let scrub = key_variables(context, None);
+    let places = places(context, project, &scrub);
     let sdk = require_sdk(&places, tools.sdk.as_deref())?;
     check_local_properties(project, &sdk)?;
     let jdk = require_jdk(
@@ -209,7 +211,7 @@ pub(crate) fn build_stage(
             sdk: &sdk,
             jdk: &jdk,
             init_script: &script,
-            scrub: vec![key.clone(), format!("{key}_PASSWORD")],
+            scrub: upload_key_variables(&key),
         })?;
         context
             .ui

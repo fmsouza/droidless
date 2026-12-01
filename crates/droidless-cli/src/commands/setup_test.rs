@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use droidless_core::{Arch, Os, Output, Platform, Streams, UserConfig};
+use droidless_core::{Arch, Os, Output, Platform, Streams, UserConfig, child_env};
 use droidless_sdk::tools_download;
 use droidless_testkit::{
     ScriptedProcessRunner, fake_jdk, fake_sdk, sha256_hex, tools_pins, tools_zip,
@@ -668,6 +668,48 @@ fn setup_download_skips_the_tools_when_cmdline_tools_is_present() {
     assert_eq!(ran_commands.len(), 1);
     assert_eq!(ran_commands[0].streams, Streams::Inherited);
     assert_eq!(ran_commands[0].args, sdkmanager_args(&target));
+}
+
+#[test]
+fn setup_download_keeps_a_custom_upload_key_name_from_sdkmanager_when_it_is_exported() {
+    // Arrange
+    let (home, project) = home();
+    let home = home
+        .with_runner(exited(0))
+        .with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2-store-password");
+    let project_file = project.join("droidless.yml");
+    std::fs::write(
+        &project_file,
+        "package: com.example.app\nsigning:\n  uploadKey: MY_KEY\n",
+    )
+    .unwrap();
+    let target = sdk(&home, "target-sdk", &["cmdline-tools;latest"]);
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--download",
+            "--sdk",
+            &shown(&target),
+            "--project",
+            &shown(&project),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let ran_commands = home.runner.ran();
+    assert_eq!(ran_commands.len(), 1);
+    assert_eq!(ran_commands[0].program, shown(&sdkmanager_of(&target)));
+    let names: Vec<String> = child_env(&home.env, &ran_commands[0])
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        names.iter().all(|name| !name.starts_with("MY_KEY")),
+        "{names:?}"
+    );
 }
 
 #[test]

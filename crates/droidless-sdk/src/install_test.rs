@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use droidless_core::{
-    Arch, EnvPolicy, Os, Output, Platform, SdkPins, Stage, Streams, fs, sdk_pins,
+    Arch, Env, EnvPolicy, Os, Output, Platform, SdkPins, Stage, Streams, child_env, fs, sdk_pins,
 };
 use droidless_http::{Failure, Response};
 use droidless_testkit::{ScriptedProcessRunner, ScriptedTransport, sha256_hex, tools_zip};
@@ -289,7 +289,7 @@ fn sdkmanager_inherits_the_terminal_when_licences_are_at_the_terminal() {
     let sdk = Path::new("sdk");
 
     // Act
-    let command = sdkmanager(sdk, &jdk(), &one_package(), Licences::AtTerminal);
+    let command = sdkmanager(sdk, &jdk(), &one_package(), Licences::AtTerminal, &[]);
 
     // Assert
     assert_eq!(command.streams, Streams::Inherited);
@@ -307,7 +307,7 @@ fn sdkmanager_answers_y_on_stdin_and_streams_to_stderr_when_accepted_by_flag() {
     let sdk = Path::new("sdk");
 
     // Act
-    let command = sdkmanager(sdk, &jdk(), &one_package(), Licences::AcceptedByFlag);
+    let command = sdkmanager(sdk, &jdk(), &one_package(), Licences::AcceptedByFlag, &[]);
 
     // Assert
     assert_eq!(command.streams, Streams::Stderr);
@@ -322,7 +322,7 @@ fn sdkmanager_passes_sdk_root_and_packages_when_two_are_missing() {
     let packages = names(&["platforms;android-36", "build-tools;36.0.0"]);
 
     // Act
-    let command = sdkmanager(sdk, &jdk(), &packages, Licences::AtTerminal);
+    let command = sdkmanager(sdk, &jdk(), &packages, Licences::AtTerminal, &[]);
 
     // Assert
     let program = Path::new("sdk")
@@ -343,6 +343,32 @@ fn sdkmanager_passes_sdk_root_and_packages_when_two_are_missing() {
 }
 
 #[test]
+fn sdkmanager_never_sees_a_custom_upload_key_name_when_it_is_exported() {
+    // Arrange
+    let scrub = ["MY_KEY".to_owned(), "MY_KEY_PASSWORD".to_owned()];
+    let parent = Env::from_pairs([
+        ("MY_KEY", "a2V5c3RvcmU="),
+        ("MY_KEY_FILE", "/keys/upload.p12"),
+        ("MY_KEY_PASSWORD", "hunter2-store-password"),
+        ("MY_KEY_PASSWORD_FILE", "/keys/password"),
+        ("PATH", "/bin"),
+    ]);
+
+    // Act
+    let commands = [Licences::AtTerminal, Licences::AcceptedByFlag]
+        .map(|licences| sdkmanager(Path::new("sdk"), &jdk(), &one_package(), licences, &scrub));
+
+    // Assert
+    for command in &commands {
+        let names: Vec<String> = child_env(&parent, command)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["DROIDLESS_NO_SECRET_STORE", "JAVA_HOME", "PATH"]);
+    }
+}
+
+#[test]
 fn run_sdkmanager_is_ok_when_it_exits_zero() {
     // Arrange
     let runner = ScriptedProcessRunner::new().then(exited(0));
@@ -351,6 +377,7 @@ fn run_sdkmanager_is_ok_when_it_exits_zero() {
         &jdk(),
         &one_package(),
         Licences::AtTerminal,
+        &[],
     );
 
     // Act
@@ -370,6 +397,7 @@ fn run_sdkmanager_is_exit_11_when_it_cannot_be_started() {
         &jdk(),
         &one_package(),
         Licences::AtTerminal,
+        &[],
     );
     // Act
     let error = run_sdkmanager(&runner, &command).unwrap_err();
@@ -390,6 +418,7 @@ fn run_sdkmanager_is_exit_11_when_it_fails() {
         &jdk(),
         &one_package(),
         Licences::AtTerminal,
+        &[],
     );
 
     // Act

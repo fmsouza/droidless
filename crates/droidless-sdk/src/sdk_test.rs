@@ -61,6 +61,7 @@ impl World {
                 config: &self.config,
                 platform: LINUX,
                 project,
+                scrub: &[],
             },
             flag,
         )
@@ -288,6 +289,7 @@ fn require_sdk_is_exit_11_when_no_place_has_one() {
         config: &world.config,
         platform: LINUX,
         project: None,
+        scrub: &[],
     };
 
     // Act

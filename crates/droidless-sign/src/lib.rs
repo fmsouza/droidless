@@ -20,7 +20,7 @@ mod keystore;
 mod keytool;
 
 pub use jarsigner::{Signed, sigalg, sign_bundle};
-pub use key::{UploadKey, resolve_upload_key};
+pub use key::{UploadKey, resolve_upload_key, upload_key_variables};
 pub use keystore::{TempKeystore, keystore_dir, reserve_keystore, sweep_stale, write_keystore};
 pub use keytool::{Made, certificate, create_key, import_key};
 
@@ -35,8 +35,9 @@ const QUOTED_LINE_MAX: usize = 300;
 const QUOTED_PASSWORD_MIN: usize = 16;
 
 /// A `Command` for the JDK tool `name`: `<java_home>/bin/<name>` (`.exe` on Windows), with
-/// droidless's secrets kept from it, its output captured and a deadline.
-pub(crate) fn tool(java_home: &Path, name: &str) -> Command {
+/// droidless's secrets and the variables named in `scrub` kept from it, its output captured and a
+/// deadline.
+pub(crate) fn tool(java_home: &Path, name: &str, scrub: &[String]) -> Command {
     let file = if cfg!(windows) {
         format!("{name}.exe")
     } else {
@@ -45,6 +46,7 @@ pub(crate) fn tool(java_home: &Path, name: &str) -> Command {
     let program = java_home.join("bin").join(file);
     Command::new(program.to_string_lossy().into_owned())
         .env_policy(EnvPolicy::Tool)
+        .scrub(scrub.iter().cloned())
         .streams(Streams::Captured)
         .timeout(TOOL_TIMEOUT)
 }

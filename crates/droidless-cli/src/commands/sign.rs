@@ -45,7 +45,7 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
 
     if args.dry.dry_run {
         let (key, password) = located_key(context, &base, developer.as_deref())?;
-        let jdk = jdk(context, &args.tools)?;
+        let jdk = jdk(context, &args.tools, Some(&base))?;
         let shown = alias.as_deref().unwrap_or("upload");
         let human = format!(
             "Would sign the checked bundle with the upload key {shown} from {}, with the JDK {}.",
@@ -71,7 +71,7 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
         developer.as_deref(),
         alias.as_deref(),
     )?;
-    let jdk = jdk(context, &args.tools)?;
+    let jdk = jdk(context, &args.tools, Some(&base))?;
     let received = FileRecord::of(BUNDLE, &input)?;
     let started = rfc3339(context.seams.clock.now());
     let partial = dir.begin(StageName::Sign)?;

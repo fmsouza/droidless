@@ -9,7 +9,8 @@ use droidless_testkit::{
 use super::*;
 use crate::keystore::{TempKeystore, write_keystore};
 use crate::support::{
-    Effect, KEYSTORE, after, assert_secret_free, java_home, ok, output, secret_names, secret_value,
+    Effect, KEYSTORE, after, assert_key_variables_kept, assert_secret_free, java_home, ok, output,
+    secret_names, secret_value,
 };
 use crate::{UploadKey, certificate, create_key};
 
@@ -28,6 +29,7 @@ fn upload_key(key_password: Option<&[u8]>) -> UploadKey {
         key_password: key_password.map(|p| Secret::new(p.to_vec())),
         alias: "upload".to_owned(),
         origin: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
+        entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     }
 }
 
@@ -181,6 +183,36 @@ fn sign_bundle_picks_sha256_with_ecdsa_when_the_key_is_ec() {
     assert_secret_free(&ran, &[b"store-pass", KEYSTORE]);
     assert_eq!(signed.signer_sha256, cert.sha256);
     assert_eq!(signed.sha256, read_bundle(&world.output).unwrap().sha256);
+}
+
+#[test]
+fn jarsigner_never_sees_a_custom_upload_key_name_when_it_is_exported() {
+    // Arrange
+    let key = UploadKey {
+        entry: "MY_KEY".to_owned(),
+        ..upload_key(Some(b"key-pass"))
+    };
+    let world = world(&key, &unsigned());
+    let signer = der(droidless_testkit::KeyAlgorithm::Rsa, "2052-04-17T12:00:00Z");
+    let cert = Certificate::parse(&signer).unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then_doing(ok(b"jar signed."), writes_signed(signer))
+        .then(ok(b"jar verified."));
+    // Act
+    let signed = sign_bundle(
+        &runner,
+        java_home(),
+        &key,
+        &world.key_file,
+        &cert,
+        &world.input,
+        &world.output,
+    );
+    // Assert
+    signed.unwrap();
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 2);
+    assert_key_variables_kept(&ran);
 }
 
 #[test]
@@ -378,6 +410,7 @@ fn create_then_sign_gives_a_bundle_whose_signer_is_the_new_key_when_real_tools_r
         &runner,
         &home,
         dir.path(),
+        "DROIDLESS_UPLOAD_KEYSTORE",
         "upload",
         "CN=droidless test",
         &OsRandom,
@@ -389,6 +422,7 @@ fn create_then_sign_gives_a_bundle_whose_signer_is_the_new_key_when_real_tools_r
         key_password: None,
         alias: made.alias.clone(),
         origin: "test".to_owned(),
+        entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     };
     let keystore = write_keystore(dir.path(), &key.keystore, &OsRandom).unwrap();
     let (exported, _) = certificate(&runner, &home, &keystore, &key).unwrap();

@@ -26,6 +26,17 @@ pub struct UploadKey {
     pub alias: String,
     /// Where the keystore was found: `the store entry <name>`, `<name>` or `<name>_FILE`.
     pub origin: String,
+    /// The entry it is held under (`signing.uploadKey`), whose variables every JDK tool is kept
+    /// from.
+    pub entry: String,
+}
+
+/// The variables that can hold the upload key under `entry` and its password: `<entry>` and
+/// `<entry>_PASSWORD`, each with its `_FILE` twin, which a child's environment drops as well. A
+/// name the user chose has no `DROIDLESS_` prefix to keep it from a child.
+#[must_use]
+pub fn upload_key_variables(entry: &str) -> Vec<String> {
+    vec![entry.to_owned(), format!("{entry}_PASSWORD")]
 }
 
 /// Finds the upload key held under `entry` (`signing.uploadKey`) and its password under
@@ -88,6 +99,7 @@ pub fn resolve_upload_key(
         key_password,
         alias,
         origin,
+        entry: entry.to_owned(),
     })
 }
 

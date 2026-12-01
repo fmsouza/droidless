@@ -200,13 +200,15 @@ pub enum Licences {
     AcceptedByFlag,
 }
 
-/// The command that installs `packages` into `sdk` with the `sdkmanager` of the tools there.
+/// The command that installs `packages` into `sdk` with the `sdkmanager` of the tools there,
+/// kept from the variables named in `scrub` and their `_FILE` twins.
 #[must_use]
 pub fn sdkmanager(
     sdk: &Path,
     jdk: &crate::Jdk,
     packages: &[String],
     licences: Licences,
+    scrub: &[String],
 ) -> Command {
     let program = ["cmdline-tools", "latest", "bin", "sdkmanager"]
         .iter()
@@ -215,7 +217,8 @@ pub fn sdkmanager(
         .arg(format!("--sdk_root={}", sdk.display()))
         .arg("--install")
         .env("JAVA_HOME", jdk.home.display().to_string())
-        .env_policy(EnvPolicy::Tool);
+        .env_policy(EnvPolicy::Tool)
+        .scrub(scrub.iter().cloned());
     for package in packages {
         command = command.arg(package.clone());
     }

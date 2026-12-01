@@ -173,7 +173,7 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         StageName::Sign => {
             let (base, developer, _) = names(context, None)?;
             let (key, password) = located_key(context, &base, developer.as_deref())?;
-            let jdk = jdk(context, &args.tools)?;
+            let jdk = jdk(context, &args.tools, Some(&base))?;
             let human = format!(
                 "Would sign with the upload key from {}, with the JDK {}.",
                 key.entry,

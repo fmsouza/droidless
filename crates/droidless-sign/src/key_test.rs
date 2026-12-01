@@ -243,6 +243,7 @@ fn upload_key_debug_shows_no_secret_when_every_secret_field_is_set() {
         key_password: Some(Secret::new(b"key-pass".to_vec())),
         alias: "upload".to_owned(),
         origin: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
+        entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     };
     // Act
     let shown = format!("{key:?}");

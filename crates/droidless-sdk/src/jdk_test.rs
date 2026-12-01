@@ -24,6 +24,8 @@ struct World {
     pairs: Vec<(String, String)>,
     dirs: Dirs,
     config: UserConfig,
+    /// The variables the search keeps from what it runs.
+    scrub: Vec<String>,
 }
 
 fn world() -> World {
@@ -41,6 +43,7 @@ fn world() -> World {
         pairs: Vec::new(),
         dirs,
         config: UserConfig::default(),
+        scrub: Vec::new(),
     }
 }
 
@@ -82,6 +85,7 @@ impl World {
                 config: &self.config,
                 platform,
                 project: None,
+                scrub: &self.scrub,
             },
             flag,
             minimum,
@@ -333,6 +337,36 @@ fn require_jdk_asks_java_home_when_path_java_is_apples_stub() {
     assert_eq!(ran[0].args, ["-v", "17+"]);
     assert_eq!(ran[0].env_policy, EnvPolicy::Tool);
     assert_eq!(ran[0].timeout, Some(std::time::Duration::from_secs(10)));
+}
+
+#[test]
+fn java_home_never_sees_a_custom_upload_key_name_when_it_is_exported() {
+    // Arrange
+    let mut world = world();
+    let home = world.jdk("installed", "21.0.4");
+    world.set("PATH", Path::new("/usr/bin"));
+    world.scrub = vec!["MY_KEY".to_owned(), "MY_KEY_PASSWORD".to_owned()];
+    let runner = ScriptedProcessRunner::new().then(answer(0, &format!("{}\n", home.display())));
+
+    // Act
+    let jdk = world.require(MACOS, None, 17, &runner);
+
+    // Assert
+    assert_eq!(jdk.unwrap().home, home);
+    let ran = runner.ran();
+    assert_eq!(ran[0].program, "/usr/libexec/java_home");
+    let parent = Env::from_pairs([
+        ("MY_KEY", "a2V5c3RvcmU="),
+        ("MY_KEY_FILE", "/keys/upload.p12"),
+        ("MY_KEY_PASSWORD", "hunter2-store-password"),
+        ("MY_KEY_PASSWORD_FILE", "/keys/password"),
+        ("PATH", "/usr/bin"),
+    ]);
+    let names: Vec<String> = droidless_core::child_env(&parent, &ran[0])
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["DROIDLESS_NO_SECRET_STORE", "PATH"]);
 }
 
 #[test]

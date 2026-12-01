@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
-use droidless_core::{Command, Os, Output};
+use droidless_core::{Arch, Command, Os, Output, Platform, child_env};
 use droidless_secrets::system_adapter;
 use droidless_testkit::{
     BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, fake_jdk, sha256_hex,
@@ -218,6 +218,65 @@ fn sign_puts_no_password_or_keystore_byte_in_any_argument_when_jarsigner_signs()
         for (name, value) in &command.secret_env {
             assert!(!holds(value), "{name} holds the keystore");
         }
+    }
+}
+
+#[test]
+fn jdk_tools_never_see_a_custom_upload_key_name_when_it_is_exported() {
+    // Arrange: `java` on PATH is Apple's stub, so `java_home` finds the JDK.
+    let jdk = tempfile::tempdir().unwrap();
+    fake_jdk(jdk.path(), "17.0.9").unwrap();
+    let home = Home::new(&[])
+        .with_env("PATH", "/usr/bin")
+        .with_env("MY_KEY", &STANDARD.encode(KEYSTORE))
+        .with_env("MY_KEY_PASSWORD", PASSWORD)
+        .with_runner(
+            ScriptedProcessRunner::new()
+                .then(ok(jdk.path().display().to_string().as_bytes()))
+                .then(ok(pem().as_bytes()))
+                .then_doing(
+                    ok(b""),
+                    Box::new(|command| {
+                        unsigned()
+                            .signed(&der())
+                            .write(Path::new(&after(command, "-signedjar")))
+                            .map_err(|e| std::io::Error::other(e.to_string()))
+                    }),
+                )
+                .then(ok(b"jar verified.")),
+        );
+    let project = home.project(&[(
+        "droidless.yml",
+        b"package: com.example.app\nsigning:\n  uploadKey: MY_KEY\n",
+    )]);
+    checked(&project);
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Macos,
+        arch: Arch::Aarch64,
+    };
+    let path = project.display().to_string();
+    // Act
+    let ran = home.run_seams(&["sign", "--project", &path], false, "", seams);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let programs: Vec<&str> = commands
+        .iter()
+        .map(|command| Path::new(&command.program).file_stem().unwrap())
+        .map(|stem| stem.to_str().unwrap())
+        .collect();
+    assert_eq!(programs, ["java_home", "keytool", "jarsigner", "jarsigner"]);
+    for command in &commands {
+        let names: Vec<String> = child_env(&home.env, command)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            names.iter().all(|name| !name.starts_with("MY_KEY")),
+            "{}: {names:?}",
+            command.program
+        );
     }
 }
 

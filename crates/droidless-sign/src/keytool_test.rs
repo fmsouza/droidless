@@ -9,8 +9,8 @@ use droidless_testkit::{ScriptedProcessRunner, SequenceRandom, x509_certificate}
 use super::*;
 use crate::keystore::write_keystore;
 use crate::support::{
-    Effect, KEYSTORE, after, assert_secret_free, java_home, ok, output, pem, real_java_home,
-    secret_names, secret_value,
+    Effect, KEYSTORE, after, assert_key_variables_kept, assert_secret_free, java_home, ok, output,
+    pem, real_java_home, secret_names, secret_value,
 };
 
 fn rsa_certificate() -> Vec<u8> {
@@ -41,6 +41,7 @@ fn create_key_passes_the_password_only_by_env_when_keytool_makes_the_key() {
         &runner,
         java_home(),
         dir.path(),
+        "DROIDLESS_UPLOAD_KEYSTORE",
         "upload",
         "CN=com.example.app",
         &SequenceRandom::new(),
@@ -130,6 +131,7 @@ fn create_key_removes_the_keystore_file_when_keytool_fails() {
         &runner,
         java_home(),
         dir.path(),
+        "DROIDLESS_UPLOAD_KEYSTORE",
         "upload",
         "CN=droidless upload key",
         &SequenceRandom::new(),
@@ -173,6 +175,7 @@ fn import_key_passes_both_passwords_by_env_when_the_key_password_differs() {
         &runner,
         java_home(),
         &work,
+        "DROIDLESS_UPLOAD_KEYSTORE",
         &source,
         &store_password,
         Some(&key_password),
@@ -260,6 +263,7 @@ fn import_key_requires_an_alias_when_the_file_holds_two() {
         &runner,
         java_home(),
         &work,
+        "DROIDLESS_UPLOAD_KEYSTORE",
         &source,
         &store_password,
         None,
@@ -321,6 +325,7 @@ fn import_key_takes_the_only_alias_when_the_file_holds_one() {
         &runner,
         java_home(),
         &work,
+        "DROIDLESS_UPLOAD_KEYSTORE",
         &source,
         &store_password,
         None,
@@ -337,6 +342,70 @@ fn import_key_takes_the_only_alias_when_the_file_holds_one() {
 }
 
 #[test]
+fn keytool_never_sees_a_custom_upload_key_name_when_it_is_exported() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("upload.p12");
+    std::fs::write(&source, b"p12").unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let der = rsa_certificate();
+    let listing = format!(
+        "Your keystore contains 1 entry\n\nAlias name: key0\n{}",
+        pem(&der)
+    );
+    let runner = ScriptedProcessRunner::new()
+        .then_doing(
+            ok(b""),
+            writes_keystore("-keystore", Arc::new(AtomicBool::new(false))),
+        )
+        .then(ok(pem(&der).as_bytes()))
+        .then(ok(listing.as_bytes()))
+        .then_doing(
+            ok(b""),
+            writes_keystore("-destkeystore", Arc::new(AtomicBool::new(false))),
+        )
+        .then(ok(pem(&der).as_bytes()))
+        .then(ok(pem(&der).as_bytes()));
+    let random = SequenceRandom::new();
+    let store_password = Secret::new(b"source-store-pass".to_vec());
+    let key = crate::UploadKey {
+        entry: "MY_KEY".to_owned(),
+        ..key_with(b"store-pass")
+    };
+    let keystore = write_keystore(dir.path(), &key.keystore, &random).unwrap();
+    // Act
+    let made = create_key(
+        &runner,
+        java_home(),
+        &work,
+        "MY_KEY",
+        "upload",
+        "CN=com.example.app",
+        &random,
+    );
+    let imported = import_key(
+        &runner,
+        java_home(),
+        &work,
+        "MY_KEY",
+        &source,
+        &store_password,
+        None,
+        None,
+        &random,
+    );
+    let exported = certificate(&runner, java_home(), &keystore, &key);
+    // Assert
+    made.unwrap();
+    imported.unwrap();
+    exported.unwrap();
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 6);
+    assert_key_variables_kept(&ran);
+}
+
+#[test]
 fn certificate_exports_the_pem_with_the_store_password_when_asked() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();
@@ -346,6 +415,7 @@ fn certificate_exports_the_pem_with_the_store_password_when_asked() {
         key_password: Some(Secret::new(b"key-pass".to_vec())),
         alias: "upload".to_owned(),
         origin: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
+        entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     };
     let keystore = write_keystore(dir.path(), &key.keystore, &SequenceRandom::new()).unwrap();
     let der = x509_certificate(droidless_testkit::KeyAlgorithm::Ec, "2052-04-17T12:00:00Z");
@@ -370,6 +440,7 @@ fn key_with(password: &[u8]) -> crate::UploadKey {
         key_password: None,
         alias: "upload".to_owned(),
         origin: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
+        entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     }
 }
 
@@ -460,7 +531,7 @@ fn import_converts_a_jks_with_its_own_key_password_when_real_tools_run() {
     let source = dir.path().join("ci.jks");
     let store_password = Secret::new(b"jks-store-pass".to_vec());
     let key_password = Secret::new(b"jks-key-pass".to_vec());
-    let made_jks = crate::tool(&home, "keytool")
+    let made_jks = crate::tool(&home, "keytool", &[])
         .arg("-genkeypair")
         .arg("-keystore")
         .arg(source.to_string_lossy())
@@ -489,6 +560,7 @@ fn import_converts_a_jks_with_its_own_key_password_when_real_tools_run() {
         &runner,
         &home,
         &work,
+        "DROIDLESS_UPLOAD_KEYSTORE",
         &source,
         &store_password,
         Some(&key_password),
@@ -503,6 +575,7 @@ fn import_converts_a_jks_with_its_own_key_password_when_real_tools_run() {
         key_password: None,
         alias: made.alias.clone(),
         origin: "test".to_owned(),
+        entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     };
     let keystore = write_keystore(&work, &key.keystore, &OsRandom).unwrap();
     let (again, text) = certificate(&runner, &home, &keystore, &key).unwrap();

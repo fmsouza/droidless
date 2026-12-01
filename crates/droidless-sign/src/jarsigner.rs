@@ -6,7 +6,7 @@ use droidless_artifact::{Certificate, KeyAlgorithm, read_bundle};
 use droidless_core::{Error, ProcessRunner, Result, Stage, fs};
 
 use crate::keystore::TempKeystore;
-use crate::{UploadKey, run_tool, tool};
+use crate::{UploadKey, run_tool, tool, upload_key_variables};
 
 const JARSIGNER: &str = "jarsigner";
 /// The variables `jarsigner` reads its passwords from.
@@ -43,6 +43,7 @@ pub fn sigalg(algorithm: &KeyAlgorithm) -> Result<&'static str> {
 /// Signs the unsigned bundle `input` into `output` with the upload key, then checks that
 /// `jarsigner -verify` accepts it and that its signer is `certificate`. A signed `input` is
 /// refused before anything runs; on any failure after `jarsigner` starts, `output` is deleted.
+/// `jarsigner` is kept from the variables of the key's entry (see [`upload_key_variables`]).
 ///
 /// # Errors
 ///
@@ -99,7 +100,8 @@ fn sign_and_check(
     input: &Path,
     output: &Path,
 ) -> Result<Signed> {
-    let mut command = tool(java_home, JARSIGNER)
+    let scrub = upload_key_variables(&key.entry);
+    let mut command = tool(java_home, JARSIGNER, &scrub)
         .arg("-keystore")
         .arg(keystore.path().to_string_lossy())
         .arg("-storepass:env")
@@ -131,7 +133,7 @@ fn sign_and_check(
          password needs DROIDLESS_UPLOAD_KEY_PASSWORD), or store the key with droidless signing \
          upload-key import",
     )?;
-    let verify = tool(java_home, JARSIGNER)
+    let verify = tool(java_home, JARSIGNER, &scrub)
         .arg("-verify")
         .arg(output.to_string_lossy());
     run_tool(

@@ -14,7 +14,7 @@ use super::build::{DEFAULT_MODULE, DEFAULT_VARIANT};
 use super::prepare::type_name;
 use super::setup::{jdk_json, jdk_minimum, places, sdk_json};
 use super::sign::origin;
-use super::signing::{names, resolver};
+use super::signing::{key_variables, names, resolver};
 use crate::cli::InspectArgs;
 use crate::context::Context;
 
@@ -166,8 +166,9 @@ fn project(context: &mut Context<'_>, args: &InspectArgs) -> Result<()> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = jdk_minimum(context, &pins)?;
     let runner = std::sync::Arc::clone(&context.seams.runner);
+    let scrub = key_variables(context, None);
     let (sdk, jdk) = {
-        let places = places(context, &dir);
+        let places = places(context, &dir, &scrub);
         (
             require_sdk(&places, args.tools.sdk.as_deref()),
             require_jdk(&places, args.tools.jdk.as_deref(), minimum, &*runner),

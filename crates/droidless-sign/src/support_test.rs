@@ -96,3 +96,31 @@ pub(crate) fn real_java_home() -> PathBuf {
     assert_eq!(env.get("DROIDLESS_TEST_REAL_JDK"), Some("1"));
     PathBuf::from(env.get("JAVA_HOME").unwrap())
 }
+
+/// Fails when a command's child would see a variable of the upload key `MY_KEY` or its password,
+/// or their `_FILE` twins, all of which the parent exports.
+pub(crate) fn assert_key_variables_kept(commands: &[Command]) {
+    let parent = Env::from_pairs([
+        ("MY_KEY", "a2V5c3RvcmU="),
+        ("MY_KEY_FILE", "/keys/upload.p12"),
+        ("MY_KEY_PASSWORD", "hunter2-store-password"),
+        ("MY_KEY_PASSWORD_FILE", "/keys/password"),
+        ("PATH", "/bin"),
+    ]);
+    for command in commands {
+        let names: Vec<String> = droidless_core::child_env(&parent, command)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            names.iter().all(|name| !name.starts_with("MY_KEY")),
+            "{}: {names:?}",
+            command.program
+        );
+        assert!(
+            names.iter().any(|name| name == "PATH"),
+            "{}",
+            command.program
+        );
+    }
+}

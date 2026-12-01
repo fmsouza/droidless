@@ -55,8 +55,8 @@ impl Jdk {
 
 /// Finds a JDK of at least `minimum` in the order of D10: the flag, `DROIDLESS_JDK`, `jdk.path`,
 /// `JAVA_HOME`, then `java` on `PATH`. On macOS, where `/usr/bin/java` is Apple's stub, the last
-/// asks `/usr/libexec/java_home` instead. A place that is set and is no good is an error: it is
-/// never skipped for the next one.
+/// asks `/usr/libexec/java_home` instead, kept from the variables `places.scrub` names. A place
+/// that is set and is no good is an error: it is never skipped for the next one.
 ///
 /// # Errors
 ///
@@ -110,7 +110,7 @@ fn java_on_path(
     for dir in path.split(separator).filter(|dir| !dir.is_empty()) {
         let candidate = PathBuf::from(format!("{dir}{slash}java{exe}"));
         if os == Os::Macos && candidate == Path::new(APPLE_STUB) {
-            return ask_java_home(minimum, runner);
+            return ask_java_home(minimum, places.scrub, runner);
         }
         if fs::is_executable_file(&candidate) {
             let resolved = fs::canonicalize(&candidate)?;
@@ -123,11 +123,16 @@ fn java_on_path(
     Ok(None)
 }
 
-fn ask_java_home(minimum: u32, runner: &dyn ProcessRunner) -> Result<Option<PathBuf>> {
+fn ask_java_home(
+    minimum: u32,
+    scrub: &[String],
+    runner: &dyn ProcessRunner,
+) -> Result<Option<PathBuf>> {
     let command = Command::new(JAVA_HOME_TOOL)
         .arg("-v")
         .arg(format!("{minimum}+"))
         .env_policy(EnvPolicy::Tool)
+        .scrub(scrub.iter().cloned())
         .timeout(Duration::from_secs(10));
     let output = runner.run(&command)?;
     if output.status != 0 {

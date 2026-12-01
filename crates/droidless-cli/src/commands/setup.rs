@@ -15,6 +15,7 @@ use droidless_sdk::{
 };
 use serde_json::{Value, json};
 
+use super::signing::key_variables;
 use crate::cli::SetupArgs;
 use crate::context::Context;
 
@@ -49,8 +50,9 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         Err(error) => (pins.jdk_min, Some(error)),
     };
     let runner = Arc::clone(&context.seams.runner);
+    let scrub = key_variables(context, None);
     let (sdk, jdk) = {
-        let places = places(context, &project);
+        let places = places(context, &project, &scrub);
         (
             require_sdk(&places, args.tools.sdk.as_deref()),
             require_jdk(&places, args.tools.jdk.as_deref(), minimum, &*runner),
@@ -205,8 +207,9 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     check_local_properties(&project, &chosen)?;
     let minimum = jdk_minimum(context, &pins)?;
     let runner = Arc::clone(&context.seams.runner);
+    let scrub = key_variables(context, None);
     let (jdk, record_path) = {
-        let places = places(context, &project);
+        let places = places(context, &project, &scrub);
         let jdk = require_jdk(&places, args.tools.jdk.as_deref(), minimum, &*runner)?;
         (jdk, !chosen_without_flag(&places, &target))
     };
@@ -302,7 +305,10 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
             absent.join(", "),
             target.display()
         ));
-        run_sdkmanager(&*runner, &sdkmanager(&target, &jdk, &absent, licences))?;
+        run_sdkmanager(
+            &*runner,
+            &sdkmanager(&target, &jdk, &absent, licences, &scrub),
+        )?;
         lines.push(format!(
             "Installed {} into {}.",
             absent.join(", "),
@@ -481,13 +487,20 @@ pub(super) fn jdk_minimum(context: &Context<'_>, pins: &SdkPins) -> Result<u32> 
         .unwrap_or(pins.jdk_min))
 }
 
-pub(super) fn places<'c>(context: &'c Context<'_>, project: &'c Path) -> SdkPlaces<'c> {
+/// Where the SDK and the JDK of `project` are looked for; every tool the search runs is kept from
+/// the variables `scrub` names (see [`key_variables`]).
+pub(super) fn places<'c>(
+    context: &'c Context<'_>,
+    project: &'c Path,
+    scrub: &'c [String],
+) -> SdkPlaces<'c> {
     SdkPlaces {
         env: context.env,
         dirs: &context.dirs,
         config: &context.config,
         platform: context.seams.platform,
         project: Some(project),
+        scrub,
     }
 }
 

@@ -6,6 +6,9 @@ closed testing tracks you make yourself. `tracks` reads them and makes new close
 
 Both take `--app <package>`. `--developer` picks the stored account when there are several.
 
+Releases are written to a track by [`upload` and the `release` commands](release.md). `tracks`
+only reads them and creates closed tracks.
+
 ## `tracks list` and `tracks show`
 
 ```bash

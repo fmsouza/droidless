@@ -10,8 +10,8 @@ droidless builds show 12 --app com.example.app
 ```
 
 All of them take `--app <package>`. `--developer` picks the stored account when there are
-several. `droidless builds` does not upload bundles yet; until a later milestone adds that, use
-[`droidless api --upload`](api.md#uploading-a-file).
+several. `droidless builds` does not upload bundles: use [`droidless upload`](release.md#upload) to
+send one and release it, and [`droidless release`](release.md) to move it between tracks.
 
 ## `builds list`
 
@@ -81,6 +81,11 @@ droidless builds wait 12 --timeout 1h --every 1m --app com.example.app
 | `--timeout` | How long to wait before giving up. Default `30m`. |
 | `--every` | How long to wait between two checks. Default `30s`. |
 
+Before it waits, droidless reads the builds Play has. A version code that Play holds neither as a
+bundle nor as an APK is `[account] version code 99 is not on Play for com.example.app — list them
+with droidless builds list` (exit 20) at once, not after the timeout, so a mistyped code does not
+wait for half an hour.
+
 A duration is seconds, minutes, hours or days: `30s`, `30m`, `8h`, `2d`. droidless says
 `Waiting for Play to process version code 12…` on stderr, then asks Google for the generated APKs
 at the start and again each `--every`. A 404 counts as "not ready yet", as in `show`. When the
@@ -112,8 +117,8 @@ Downloaded 48211234 bytes to app.apk.
 
 - `--out` must not exist: `[usage] app.apk exists — choose another path` (exit 64). droidless
   refuses a path that exists when it starts. The APK is written to a temporary file and moved into
-  place when the download ends, so a failure leaves no half file. A file that another program
-  creates at that path during the download is replaced.
+  place when the download ends, so a failure leaves no half file. droidless never replaces a file:
+  one that another program creates at that path during the download is refused and left as it is.
 - droidless looks up the universal APK in the list of generated APKs. When Play has none yet it is
   `[account] version code 12 has no universal APK yet — run droidless builds wait 12`.
 - When the generated APKs are for several signing keys, pass `--download-id` to choose one (the

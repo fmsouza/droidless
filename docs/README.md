@@ -12,6 +12,10 @@ droidless is not released yet, so these pages are for people who work on it.
 - [The `api` command](api.md): one request to a Google Play API host.
 - Changing an app on Play: [edits](edits.md) (every change is one edit and one commit),
   [apps](apps.md), [tracks and testers](tracks.md), [builds](builds.md), [reviews](reviews.md).
+- [Releases](release.md): `next-build`, `upload`, `release create`, `promote`, `notes`, `status`,
+  `rollout`, `testing share` and `release submit` with its pre-flight.
+- [Provision](provision.md): what the Google account lacks for a project, and the steps that
+  supply it.
 - [The listing as files](listing.md): the `play/` directory, and `store validate`, `pull` and
   `push`.
 - [Users and grants](users.md): who has access to the developer account, and to which apps.

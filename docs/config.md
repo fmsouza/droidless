@@ -30,7 +30,7 @@ unlock:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `developer` | none | Your developer account ID, 1 to 32 digits, from the Play Console. The `--developer` option wins over it. `auth`, `cloud` and `api` use it when the option is absent; the `secrets` commands use the option only. Set it with [`developer use`](credentials.md#one-service-account-per-developer-account). |
+| `developer` | none | Your developer account ID, 1 to 32 digits, from the Play Console. The `--developer` option wins over it, and then the `developer` key of the project's `droidless.yml` (see [below](#what-droidlessyml-gives-the-commands)). `auth`, `cloud` and `api` use it when the option is absent; the `secrets` commands use the option only. Set it with [`developer use`](credentials.md#one-service-account-per-developer-account). |
 | `secrets.backend` | `auto` | Where the secrets are kept: `auto`, `keychain`, `credential-manager`, `secret-service`, `vault` or `helper`. A system store that is not this system's is refused. See [how `auto` chooses](secrets.md#where-the-secrets-are-kept). |
 | `secrets.helper` | none | The name of the credential helper: the program `droidless-credential-<name>`. Lower-case letters, digits, `.`, `_` and `-`. Required when `secrets.backend` is `helper`. |
 | `unlock.duration` | `8h` | How long an unlock lasts from when you typed the passphrase. Not more than `unlock.maximum`. |
@@ -46,6 +46,24 @@ form and replace `unlock.duration` and `unlock.idle` for that unlock.
 The choice of store is remembered, once something is stored, in `secrets-backend.json` in the
 state directory (`$XDG_STATE_HOME/droidless`, else `~/.local/state/droidless`, and
 `%LOCALAPPDATA%\droidless` on Windows). `secrets.backend` overrides it.
+
+## What `droidless.yml` gives the commands
+
+`droidless.yml` is the project's file, next to `play/`. These keys are read by the commands of
+[releases](release.md) and [provision](provision.md); a key that is not listed in its own section
+is refused.
+
+| Key | Read by | Meaning |
+|---|---|---|
+| `package` | every command with `--app` | The app's package name. `--app` wins. |
+| `developer` | every command that picks a credential | The developer account ID. Order: `--developer`, then this key, then `developer` of `config.yml`. The project's file is nearer than your default, and it chooses the credential. A `droidless.yml` that cannot be read is a `[config]` error (exit 10) for these commands; `auth status` shows it on its `developer` line and goes on. |
+| `build` | [`next-build`](release.md#version-codes) | `next`, `dated` or an integer from 1 to 2100000000. Default `next`. |
+| `release.track` | `upload`, `release create` | The track when `--track` is absent. Default `internal`. |
+| `release.status` | `upload`, `release create`, `promote`, `submit` | `draft`, `inProgress`, `halted` or `completed`. `--status` wins. |
+| `release.userFraction` | the same | The rollout fraction, above 0 and below 1. Not read when `--status` is given. |
+| `testing.internal.testers`, `testing.internal.groups` | `provision` | The internal track's email lists (a manual step) and Google Groups. |
+| `testing.closed[].track`, `testing.closed[].groups` | `provision` | A closed track and its Google Groups. |
+| `signing.uploadKey` | `provision` | The name of the secret-store entry that holds the upload key. Default `DROIDLESS_UPLOAD_KEYSTORE`. |
 
 ## Environment variables
 

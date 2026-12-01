@@ -202,6 +202,36 @@ Where the agent cannot run on Linux (the kernel is older than 6.5, or its direct
 droidless goes through `linux-keyutils` to reach it, and probes it before trusting it.
 On macOS and Windows there is no such fallback: without an agent, `unlock` fails and each command asks the passphrase.
 
+## What is read from a bundle
+
+[`upload`](release.md#upload) and [`release submit`](release.md#release-submit) read the `.aab` you
+give them, and a bundle is a file from your build, not something droidless trusts. droidless
+reads it as data and **executes nothing from it**: no Java, no `bundletool`, no code from the
+file.
+
+- It reads the ZIP's central directory itself, and inflates entries through `flate2`. Reading is
+  bounded: the central directory at most 64 MiB and 100 000 entries, an entry at most 16 MiB, a
+  library's headers at most 64 KiB. Inflating stops at the size the entry declares, and an entry
+  whose size or checksum differs is refused.
+- It decodes the manifest (a protocol buffer) by hand: the package, version code, SDK levels,
+  `debuggable` and the permissions.
+- It reads `BundleConfig.pb` for the native library alignment, and the program headers of the
+  `.so` files under `lib/arm64-v8a/` and `lib/x86_64/` for the 16 KB rule.
+- It reads the first certificate of the signature block under `META-INF/` (a walk of the DER, no
+  cryptography) to show its SHA-256. It does not verify the signature.
+
+A file that is truncated, crafted or just wrong is a `[check]` error (exit 13) that names the path
+and what was wrong. It is never a crash and never more memory than the bounds above. The text of a
+bundle reaches the terminal only through the output layer, which cleans control characters.
+
+## What droidless ships
+
+The definitions the manifest and `BundleConfig.pb` decoders follow are copied, not compiled, into
+`crates/droidless-artifact/proto/`: `Resources.proto` and `Configuration.proto` from Android's
+`aapt2`, and `config.proto` from `bundletool`. All three are Apache-2.0, kept with their headers,
+the upstream notice and a `SOURCES.txt` that names the address, the revision and the licence. The
+list of third-party notices of a release must include them.
+
 ## Network
 
 droidless talks to Google over HTTPS, and to nothing else.

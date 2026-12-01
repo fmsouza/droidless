@@ -52,6 +52,17 @@ droidless-cli → droidless-store → droidless-play → droidless-http → droi
 `droidless-play`. `droidless-store` compares `play/` with what Play holds, and sends or pulls the
 difference. `droidless-cli` also uses `droidless-manifest` directly.
 
+Releases add a crate under the store ([releases](release.md)):
+
+```text
+droidless-store → droidless-artifact → droidless-core
+```
+
+`droidless-artifact` reads an `.aab`: ZIP, manifest, ELF and signer. It reads files only, so it
+never depends on `droidless-play` or `droidless-http`. `droidless-store` uses it for the version
+codes, the release commands and the pre-flight, and `droidless-cli` uses it to read the bundle
+before any token is made. The store also holds the model of [`provision`](provision.md).
+
 Two system stores go through a reviewed crate, not through `unsafe` of ours: the Linux kernel
 keyring through `linux-keyutils` (in `droidless-agent`), and the macOS Keychain through
 `security-framework` (in `droidless-secrets`). The Windows Credential Manager and the named pipes
@@ -64,7 +75,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 
 | Crate | Exists | Role |
 |---|---|---|
-| `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config |
+| `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config; Play's floors from `versions.env` |
 | `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, the process at the other end of a socket, children in their own session, the time the machine has been awake, the screen lock, the Windows Credential Manager and named pipes |
 | `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), the allowed hosts, tracing with redaction, retry, paging, Google's error bodies, multipart and resumable upload; planned: rate limit |
 | `droidless-google-auth` | yes | Service-account JWT to access token, workload identity federation, Application Default Credentials |
@@ -77,8 +88,8 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-vault` | yes | The encrypted file store: the adapter used where the system has no store |
 | `droidless-agent` | yes | The unlock agent of the vault, and its client |
 | `droidless-manifest` | yes | `droidless.yml`, `play/`: model, reader, validator; planned: overlays |
-| `droidless-store` | yes | `store pull`, `push`, the plan and its diff; planned: `provision`, the release pre-flight |
-| `droidless-artifact` | not yet | Reads `.aab` and `.apk`: manifest, version, SDK levels, permissions, ABIs, 16 KB alignment, signer certificates |
+| `droidless-store` | yes | `store pull`, `push`, the plan and its diff; version codes, release notes, bundle upload, rollout changes, the release pre-flight and `submit`; `provision`'s plan and apply |
+| `droidless-artifact` | yes | Reads an `.aab`: manifest, version, SDK levels, permissions, ABIs, 16 KB alignment, signer certificate. `.apk` files are not read yet (an APK's manifest is a second format) |
 | `droidless-sign` | not yet | Upload keys, keystores, `jarsigner`, fingerprints, key export |
 | `droidless-sdk` | not yet | JDK and Android SDK discovery, `setup`, SDK packs, the Docker image |
 | `droidless-build` | not yet | The pipeline stages and the project types |

@@ -72,9 +72,10 @@ file. The keystore may be a JKS or a PKCS #12 file; the JDK tells them apart.
 - **Gradle never sees the key.** The build runs [with signing switched off](build.md#the-init-script)
   and the key's names scrubbed from its environment.
 - **No tool sees the key's own variables.** `keytool`, `jarsigner`, `sdkmanager` and macOS's
-  `java_home` get droidless's environment without the names of the key and its password
-  (`signing.uploadKey`, or `--entry`, and its `_PASSWORD`, each with its `_FILE` twin). A tool
-  reads the key only from the file and the variables droidless gives it.
+  `java_home` get droidless's environment without the names of the key and its password: those
+  of `signing.uploadKey` and, when given, of `--entry`, each with its `_PASSWORD`, and all of them
+  with their `_FILE` twins. A tool reads the key only from the file and the variables droidless
+  gives it.
 - **The file is removed on every way out.** See [below](#when-droidless-is-killed).
 
 ## `signing upload-key`

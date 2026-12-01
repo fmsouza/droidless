@@ -10,7 +10,7 @@ use droidless_sign::{
 };
 use serde_json::json;
 
-use super::signing::{jdk, names, no_upload_key, project_alias, resolver};
+use super::signing::{jdk, key_variables, names, no_upload_key, project_alias, resolver};
 use super::{StageOutcome, in_stage, stage_record};
 use crate::cli::SignArgs;
 use crate::context::Context;
@@ -42,10 +42,11 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
     let input = dir.input(StageName::Sign)?;
     let (base, developer, _) = names(context, None)?;
     let alias = project_alias(context)?;
+    let scrub = key_variables(context, None);
 
     if args.dry.dry_run {
         let (key, password) = located_key(context, &base, developer.as_deref())?;
-        let jdk = jdk(context, &args.tools, Some(&base))?;
+        let jdk = jdk(context, &args.tools, &scrub)?;
         let shown = alias.as_deref().unwrap_or("upload");
         let human = format!(
             "Would sign the checked bundle with the upload key {shown} from {}, with the JDK {}.",
@@ -71,13 +72,13 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
         developer.as_deref(),
         alias.as_deref(),
     )?;
-    let jdk = jdk(context, &args.tools, Some(&base))?;
+    let jdk = jdk(context, &args.tools, &scrub)?;
     let received = FileRecord::of(BUNDLE, &input)?;
     let started = rfc3339(context.seams.clock.now());
     let partial = dir.begin(StageName::Sign)?;
     let (output, fingerprint) = in_stage(&partial, || {
         let keystore = write_keystore(&keys, &key.keystore, &*context.seams.random)?;
-        let (parsed, _) = certificate(&*context.seams.runner, &jdk.home, &keystore, &key)?;
+        let (parsed, _) = certificate(&*context.seams.runner, &jdk.home, &keystore, &key, &scrub)?;
         let kept = partial.path().join(BUNDLE);
         sign_bundle(
             &*context.seams.runner,

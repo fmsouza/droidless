@@ -1,6 +1,6 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use droidless_core::{Command, Os, Output};
+use droidless_core::{Arch, Command, Os, Output, Platform, child_env};
 use droidless_http::Body;
 use droidless_http::Method;
 use droidless_secrets::{EntryName, Kind, SecretStore, system_adapter};
@@ -767,4 +767,93 @@ fn enroll_asks_with_the_whole_kms_key_when_it_is_long() {
         "{}",
         ran.messages
     );
+}
+
+#[test]
+fn jdk_tools_never_see_the_project_upload_key_name_when_entry_names_another() {
+    // Arrange: droidless.yml names MY_KEY, which is exported; `java` on PATH is Apple's stub.
+    let jdk = tempfile::tempdir().unwrap();
+    fake_jdk(jdk.path(), "17.0.9").unwrap();
+    let java_home = || ok(jdk.path().display().to_string().as_bytes());
+    let runner = ScriptedProcessRunner::new()
+        .then(java_home())
+        .then_doing(
+            ok(b""),
+            Box::new(|command| std::fs::write(after(command, "-keystore"), KEYSTORE)),
+        )
+        .then(ok(pem().as_bytes()))
+        .then(java_home())
+        .then_doing(
+            ok(b""),
+            Box::new(|command| std::fs::write(after(command, "-destkeystore"), KEYSTORE)),
+        )
+        .then(ok(pem().as_bytes()))
+        .then(java_home())
+        .then(ok(pem().as_bytes()));
+    let home = Home::new(&[])
+        .with_env("PATH", "/usr/bin")
+        .with_env("MY_KEY", &STANDARD.encode(KEYSTORE))
+        .with_env("MY_KEY_PASSWORD", "hunter2-store-password")
+        .with_env("DROIDLESS_IMPORT_STORE_PASSWORD", "source-pw")
+        .with_runner(runner);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let project = home
+        .project(&[("droidless.yml", b"signing:\n  uploadKey: MY_KEY\n")])
+        .display()
+        .to_string();
+    let source = home.file("old.p12", "p12").display().to_string();
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Macos,
+        arch: Arch::Aarch64,
+    };
+    let at = ["--project", project.as_str()];
+    let commands: [&[&str]; 3] = [
+        &[
+            "signing",
+            "upload-key",
+            "create",
+            "--entry",
+            "OTHER",
+            "--dname",
+            "CN=t",
+        ],
+        &[
+            "signing",
+            "upload-key",
+            "import",
+            &source,
+            "--entry",
+            "THIRD",
+            "--alias",
+            "upload",
+        ],
+        &["signing", "upload-key", "export", "--entry", "OTHER"],
+    ];
+    // Act
+    let codes: Vec<(u8, String)> = commands
+        .iter()
+        .map(|args| {
+            let ran = home.run_seams(&[&at[..], args].concat(), false, "", seams.clone());
+            (ran.code, ran.messages)
+        })
+        .collect();
+    // Assert
+    assert!(codes.iter().all(|(code, _)| *code == 0), "{codes:?}");
+    let ran = home.runner.ran();
+    assert_eq!(ran.len(), 8);
+    for command in &ran {
+        let names: Vec<String> = child_env(&home.env, command)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            names.iter().all(|name| !name.starts_with("MY_KEY")),
+            "{}: {names:?}",
+            command.program
+        );
+    }
 }

@@ -72,12 +72,13 @@ pub(crate) fn create(context: &mut Context<'_>, args: &UploadKeyCreateArgs) -> R
             .require_app()
             .map_or_else(|_| DEFAULT_DNAME.to_owned(), |app| format!("CN={app}")),
     };
-    let jdk = jdk(context, &args.tools, Some(name.base()))?;
+    let scrub = key_variables(context, args.entry.as_deref());
+    let jdk = jdk(context, &args.tools, &scrub)?;
     let made = create_key(
         &*context.seams.runner,
         &jdk.home,
         &dir,
-        name.base(),
+        &scrub,
         &alias,
         &dname,
         &*context.seams.random,
@@ -119,14 +120,15 @@ pub(crate) fn import(context: &mut Context<'_>, args: &UploadKeyImportArgs) -> R
             .ui
             .result(&human, &document(&name, shown, None, true));
     }
-    let jdk = jdk(context, &args.tools, Some(name.base()))?;
+    let scrub = key_variables(context, args.entry.as_deref());
+    let jdk = jdk(context, &args.tools, &scrub)?;
     let store_password = store_password(context)?;
     let key_password = key_password(context)?;
     let made = import_key(
         &*context.seams.runner,
         &jdk.home,
         &dir,
-        name.base(),
+        &scrub,
         &args.file,
         &store_password,
         key_password.as_ref(),
@@ -531,9 +533,10 @@ fn exported_with(
         developer.as_deref(),
         alias.as_deref(),
     )?;
-    let jdk = jdk(context, tools, Some(&base))?;
+    let scrub = key_variables(context, entry);
+    let jdk = jdk(context, tools, &scrub)?;
     let keystore = write_keystore(&dir, &key.keystore, &*context.seams.random)?;
-    let (parsed, pem) = certificate(&*context.seams.runner, &jdk.home, &keystore, &key)?;
+    let (parsed, pem) = certificate(&*context.seams.runner, &jdk.home, &keystore, &key, &scrub)?;
     Ok((key.alias, parsed, pem))
 }
 
@@ -561,12 +564,19 @@ fn entry_of(context: &Context<'_>, flag: Option<&str>) -> Result<String> {
     })
 }
 
-/// The variables of the upload key `flag` or `droidless.yml` names and of its password, which no
-/// JDK tool and no `sdkmanager` may see (see [`upload_key_variables`]). With a `droidless.yml`
-/// that cannot be read, the default's, which droidless's prefix keeps from every child already.
+/// The variables of every upload key entry in play and of its password, which no JDK tool and no
+/// `sdkmanager` may see (see [`upload_key_variables`]): the one `flag` (`--entry`) names, and the
+/// one `droidless.yml` names, else the default. With a `droidless.yml` that cannot be read, the
+/// default's, which droidless's prefix keeps from every child already.
 pub(super) fn key_variables(context: &Context<'_>, flag: Option<&str>) -> Vec<String> {
-    let entry = entry_of(context, flag).unwrap_or_else(|_| DEFAULT_ENTRY.to_owned());
-    upload_key_variables(&entry)
+    let project = entry_of(context, None).unwrap_or_else(|_| DEFAULT_ENTRY.to_owned());
+    let mut names = upload_key_variables(&project);
+    for name in flag.map(upload_key_variables).unwrap_or_default() {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 /// `signing.alias` of `droidless.yml`.
@@ -582,15 +592,14 @@ pub(super) fn resolver<'c>(context: &'c Context<'_>) -> Resolver<'c> {
     Resolver::new(context.env, move || context.store().map(|(store, _)| store))
 }
 
-/// The JDK, as `setup` finds it, kept from the variables of the upload key `entry` (`--entry`,
-/// else `droidless.yml`'s).
-pub(super) fn jdk(context: &Context<'_>, tools: &ToolFlags, entry: Option<&str>) -> Result<Jdk> {
+/// The JDK, as `setup` finds it; `java_home` is kept from the variables `scrub` names (see
+/// [`key_variables`]).
+pub(super) fn jdk(context: &Context<'_>, tools: &ToolFlags, scrub: &[String]) -> Result<Jdk> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = super::setup::jdk_minimum(context, &pins)?;
     let project = context.project_dir();
     let runner = Arc::clone(&context.seams.runner);
-    let scrub = key_variables(context, entry);
-    let places = super::setup::places(context, &project, &scrub);
+    let places = super::setup::places(context, &project, scrub);
     require_jdk(&places, tools.jdk.as_deref(), minimum, &*runner)
 }
 

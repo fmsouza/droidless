@@ -410,7 +410,7 @@ fn create_then_sign_gives_a_bundle_whose_signer_is_the_new_key_when_real_tools_r
         &runner,
         &home,
         dir.path(),
-        "DROIDLESS_UPLOAD_KEYSTORE",
+        &[],
         "upload",
         "CN=droidless test",
         &OsRandom,
@@ -425,7 +425,7 @@ fn create_then_sign_gives_a_bundle_whose_signer_is_the_new_key_when_real_tools_r
         entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     };
     let keystore = write_keystore(dir.path(), &key.keystore, &OsRandom).unwrap();
-    let (exported, _) = certificate(&runner, &home, &keystore, &key).unwrap();
+    let (exported, _) = certificate(&runner, &home, &keystore, &key, &[]).unwrap();
     // Act
     let signed = sign_bundle(&runner, &home, &key, &keystore, &exported, &input, &output).unwrap();
     // Assert

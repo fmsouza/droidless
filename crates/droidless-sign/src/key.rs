@@ -26,8 +26,10 @@ pub struct UploadKey {
     pub alias: String,
     /// Where the keystore was found: `the store entry <name>`, `<name>` or `<name>_FILE`.
     pub origin: String,
-    /// The entry it is held under (`signing.uploadKey`), whose variables every JDK tool is kept
-    /// from.
+    /// The entry it is held under (`signing.uploadKey`), whose variables [`sign_bundle`]
+    /// keeps `jarsigner` from.
+    ///
+    /// [`sign_bundle`]: crate::sign_bundle
     pub entry: String,
 }
 

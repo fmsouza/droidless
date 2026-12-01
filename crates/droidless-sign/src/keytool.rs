@@ -11,7 +11,7 @@ use droidless_secrets::VALUE_MAX;
 use zeroize::Zeroizing;
 
 use crate::keystore::{TempKeystore, reserve_keystore};
-use crate::{UploadKey, run_tool, tool, upload_key_variables};
+use crate::{UploadKey, run_tool, tool};
 
 const KEYTOOL: &str = "keytool";
 /// The variables `keytool` reads its passwords from.
@@ -39,8 +39,9 @@ pub struct Made {
 
 /// Makes an RSA 4096 upload key valid for 10000 days, with a self-signed certificate for `dname`,
 /// in a new PKCS #12 keystore under a random password (D19). The keystore file is made by
-/// `keytool` in `dir` and removed before this returns. `keytool` is kept from the variables of
-/// the upload key `entry` (see [`upload_key_variables`]).
+/// `keytool` in `dir` and removed before this returns. `keytool` is kept from the variables
+/// `scrub` names, each with its `_FILE` twin: those of every upload key entry in play (see
+/// [`upload_key_variables`](crate::upload_key_variables)).
 ///
 /// # Errors
 ///
@@ -49,15 +50,14 @@ pub fn create_key(
     runner: &dyn ProcessRunner,
     java_home: &Path,
     dir: &Path,
-    entry: &str,
+    scrub: &[String],
     alias: &str,
     dname: &str,
     random: &dyn Random,
 ) -> Result<Made> {
-    let scrub = upload_key_variables(entry);
     let password = new_password(random)?;
     let keystore = reserve_keystore(dir, random)?;
-    let command = tool(java_home, KEYTOOL, &scrub)
+    let command = tool(java_home, KEYTOOL, scrub)
         .arg("-genkeypair")
         .arg("-keystore")
         .arg(path_arg(keystore.path()))
@@ -83,40 +83,39 @@ pub fn create_key(
         &[&password],
         "check the alias and the distinguished name, then run it again",
     )?;
-    made(runner, java_home, &scrub, &keystore, password, alias)
+    made(runner, java_home, scrub, &keystore, password, alias)
 }
 
 /// Converts the key `alias` of the keystore at `source` (JKS or PKCS #12) into a new PKCS #12
 /// keystore holding only that key, under one new random password (D22). Without `alias` the file
 /// must hold exactly one key. `key_password` is the key's own password when it is not the store's.
-/// `keytool` is kept from the variables of the upload key `entry` (see [`upload_key_variables`]).
+/// `keytool` is kept from the variables `scrub` names, as [`create_key`]'s is.
 ///
 /// # Errors
 ///
 /// `[sign]` when `alias` is needed and missing, `keytool` fails, or its certificate cannot be read.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the plan's signature: the tool, the two places, the entry, the source's two passwords, its alias and the random source"
+    reason = "the plan's signature: the tool, the two places, the names to scrub, the source's two passwords, its alias and the random source"
 )]
 pub fn import_key(
     runner: &dyn ProcessRunner,
     java_home: &Path,
     dir: &Path,
-    entry: &str,
+    scrub: &[String],
     source: &Path,
     store_password: &Secret,
     key_password: Option<&Secret>,
     alias: Option<&str>,
     random: &dyn Random,
 ) -> Result<Made> {
-    let scrub = upload_key_variables(entry);
     let alias = match alias {
         Some(alias) => alias.to_owned(),
-        None => only_alias(runner, java_home, &scrub, source, store_password)?,
+        None => only_alias(runner, java_home, scrub, source, store_password)?,
     };
     let password = new_password(random)?;
     let keystore = reserve_keystore(dir, random)?;
-    let mut command = tool(java_home, KEYTOOL, &scrub)
+    let mut command = tool(java_home, KEYTOOL, scrub)
         .arg("-importkeystore")
         .arg("-srckeystore")
         .arg(path_arg(source))
@@ -148,12 +147,12 @@ pub fn import_key(
         &passwords,
         "check the file, its passwords and the alias, then run it again",
     )?;
-    made(runner, java_home, &scrub, &keystore, password, &alias)
+    made(runner, java_home, scrub, &keystore, password, &alias)
 }
 
 /// The certificate of the upload key, parsed and as the PEM text `keytool -exportcert -rfc`
 /// printed.
-/// `keytool` is kept from the variables of the key's entry (see [`upload_key_variables`]).
+/// `keytool` is kept from the variables `scrub` names, as [`create_key`]'s is.
 ///
 /// # Errors
 ///
@@ -163,11 +162,12 @@ pub fn certificate(
     java_home: &Path,
     keystore: &TempKeystore,
     key: &UploadKey,
+    scrub: &[String],
 ) -> Result<(Certificate, String)> {
     export(
         runner,
         java_home,
-        &upload_key_variables(&key.entry),
+        scrub,
         keystore.path(),
         &key.password,
         &key.alias,

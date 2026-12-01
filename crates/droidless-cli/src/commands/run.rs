@@ -14,7 +14,7 @@ use super::check::check_stage;
 use super::prepare::{prepare_stage, require_gradle};
 use super::setup::{jdk_json, sdk_json};
 use super::sign::{located_key, origin, sign_stage};
-use super::signing::{jdk, names};
+use super::signing::{jdk, key_variables, names};
 use super::upload::{release_track, upload_stage};
 use crate::cli::{BuildStageArgs, CheckArgs, DryRun, PrepareArgs, RunArgs, SignArgs, UploadArgs};
 use crate::context::Context;
@@ -173,7 +173,7 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         StageName::Sign => {
             let (base, developer, _) = names(context, None)?;
             let (key, password) = located_key(context, &base, developer.as_deref())?;
-            let jdk = jdk(context, &args.tools, Some(&base))?;
+            let jdk = jdk(context, &args.tools, &key_variables(context, None))?;
             let human = format!(
                 "Would sign with the upload key from {}, with the JDK {}.",
                 key.entry,

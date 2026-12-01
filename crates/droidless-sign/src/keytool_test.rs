@@ -41,7 +41,7 @@ fn create_key_passes_the_password_only_by_env_when_keytool_makes_the_key() {
         &runner,
         java_home(),
         dir.path(),
-        "DROIDLESS_UPLOAD_KEYSTORE",
+        &[],
         "upload",
         "CN=com.example.app",
         &SequenceRandom::new(),
@@ -131,7 +131,7 @@ fn create_key_removes_the_keystore_file_when_keytool_fails() {
         &runner,
         java_home(),
         dir.path(),
-        "DROIDLESS_UPLOAD_KEYSTORE",
+        &[],
         "upload",
         "CN=droidless upload key",
         &SequenceRandom::new(),
@@ -175,7 +175,7 @@ fn import_key_passes_both_passwords_by_env_when_the_key_password_differs() {
         &runner,
         java_home(),
         &work,
-        "DROIDLESS_UPLOAD_KEYSTORE",
+        &[],
         &source,
         &store_password,
         Some(&key_password),
@@ -263,7 +263,7 @@ fn import_key_requires_an_alias_when_the_file_holds_two() {
         &runner,
         java_home(),
         &work,
-        "DROIDLESS_UPLOAD_KEYSTORE",
+        &[],
         &source,
         &store_password,
         None,
@@ -325,7 +325,7 @@ fn import_key_takes_the_only_alias_when_the_file_holds_one() {
         &runner,
         java_home(),
         &work,
-        "DROIDLESS_UPLOAD_KEYSTORE",
+        &[],
         &source,
         &store_password,
         None,
@@ -368,18 +368,16 @@ fn keytool_never_sees_a_custom_upload_key_name_when_it_is_exported() {
         .then(ok(pem(&der).as_bytes()))
         .then(ok(pem(&der).as_bytes()));
     let random = SequenceRandom::new();
+    let scrub = crate::upload_key_variables("MY_KEY");
     let store_password = Secret::new(b"source-store-pass".to_vec());
-    let key = crate::UploadKey {
-        entry: "MY_KEY".to_owned(),
-        ..key_with(b"store-pass")
-    };
+    let key = key_with(b"store-pass");
     let keystore = write_keystore(dir.path(), &key.keystore, &random).unwrap();
     // Act
     let made = create_key(
         &runner,
         java_home(),
         &work,
-        "MY_KEY",
+        &scrub,
         "upload",
         "CN=com.example.app",
         &random,
@@ -388,14 +386,14 @@ fn keytool_never_sees_a_custom_upload_key_name_when_it_is_exported() {
         &runner,
         java_home(),
         &work,
-        "MY_KEY",
+        &scrub,
         &source,
         &store_password,
         None,
         None,
         &random,
     );
-    let exported = certificate(&runner, java_home(), &keystore, &key);
+    let exported = certificate(&runner, java_home(), &keystore, &key, &scrub);
     // Assert
     made.unwrap();
     imported.unwrap();
@@ -421,7 +419,7 @@ fn certificate_exports_the_pem_with_the_store_password_when_asked() {
     let der = x509_certificate(droidless_testkit::KeyAlgorithm::Ec, "2052-04-17T12:00:00Z");
     let runner = ScriptedProcessRunner::new().then(ok(format!("\n{}", pem(&der)).as_bytes()));
     // Act
-    let (parsed, text) = certificate(&runner, java_home(), &keystore, &key).unwrap();
+    let (parsed, text) = certificate(&runner, java_home(), &keystore, &key, &[]).unwrap();
     // Assert
     let ran = runner.ran();
     assert_eq!(parsed.key_algorithm, KeyAlgorithm::Ec);
@@ -451,7 +449,7 @@ fn certificate_failing(password: &[u8], printed: &str) -> droidless_core::Error 
     let key = key_with(password);
     let keystore = write_keystore(dir.path(), &key.keystore, &SequenceRandom::new()).unwrap();
     let runner = ScriptedProcessRunner::new().then(output(1, printed.as_bytes(), b""));
-    certificate(&runner, java_home(), &keystore, &key).unwrap_err()
+    certificate(&runner, java_home(), &keystore, &key, &[]).unwrap_err()
 }
 
 const LONG_PASSWORD: &[u8] = b"Zq3-long-generated-store-password-0123456789";
@@ -560,7 +558,7 @@ fn import_converts_a_jks_with_its_own_key_password_when_real_tools_run() {
         &runner,
         &home,
         &work,
-        "DROIDLESS_UPLOAD_KEYSTORE",
+        &[],
         &source,
         &store_password,
         Some(&key_password),
@@ -578,7 +576,7 @@ fn import_converts_a_jks_with_its_own_key_password_when_real_tools_run() {
         entry: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
     };
     let keystore = write_keystore(&work, &key.keystore, &OsRandom).unwrap();
-    let (again, text) = certificate(&runner, &home, &keystore, &key).unwrap();
+    let (again, text) = certificate(&runner, &home, &keystore, &key, &[]).unwrap();
     assert_eq!(made.alias, "ci");
     assert_eq!(made.certificate.key_algorithm, KeyAlgorithm::Ec);
     assert_eq!(again, made.certificate);

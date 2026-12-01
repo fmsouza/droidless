@@ -46,6 +46,8 @@ const APPROVED = new Set([
   'ureq',
   // RS256 signing of the service-account JWT, locally; no decryption.
   'rsa',
+  // Inflates the deflated entries of an Android App Bundle.
+  'flate2',
   // Fake clock, sleeper and process runner for tests.
   'droidless-testkit',
 ]);

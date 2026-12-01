@@ -74,12 +74,16 @@ droidless-http = { version = "0.0.0", path = "crates/droidless-http" }
 droidless-google-auth = { version = "0.0.0", path = "crates/droidless-google-auth" }
 # The Google Cloud bootstrap: project, APIs, service account, key and the Play invitation.
 droidless-cloud = { version = "0.0.0", path = "crates/droidless-cloud" }
+# Inflates the deflated entries of an Android App Bundle.
+flate2 = "1.1"
 # The Play Developer API: calls, path encoding and the wire helpers of the generated types.
 droidless-play = { version = "0.0.0", path = "crates/droidless-play" }
 # The files a project holds: droidless.yml, play/app.yml and the parts a store command works on.
 droidless-manifest = { version = "0.0.0", path = "crates/droidless-manifest" }
 # The plan of a listing change and its rendering as a diff.
 droidless-store = { version = "0.0.0", path = "crates/droidless-store" }
+# Reads an Android App Bundle without Java: its zip, its manifest, its native libraries and its signer.
+droidless-artifact = { version = "0.0.0", path = "crates/droidless-artifact" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

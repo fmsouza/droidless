@@ -1,0 +1,497 @@
+//! The zip of a bundle: the central directory and the entries, read from untrusted bytes.
+#![cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the manifest reader of the next task reads it")
+)]
+
+use std::collections::HashSet;
+use std::io::{self, Read};
+use std::path::Path;
+
+use droidless_core::{Error, Result, Stage, fs, quoted};
+use flate2::{Crc, read::DeflateDecoder};
+
+/// The most an entry is read whole to: its inflated size.
+pub(crate) const MAX_ENTRY: u64 = 16 * 1024 * 1024;
+
+/// How an entry's bytes are stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Method {
+    Stored,
+    Deflated,
+    Other(u16),
+}
+
+/// One entry of the central directory.
+#[derive(Debug, Clone)]
+pub(crate) struct Entry {
+    pub name: String,
+    pub method: Method,
+    pub compressed: u64,
+    pub size: u64,
+    pub crc32: u32,
+    header: u64,
+}
+
+/// A zip opened for reading entries.
+#[derive(Debug)]
+pub(crate) struct Archive {
+    file: fs::OpenFile,
+    entries: Vec<Entry>,
+}
+
+/// The end of central directory is looked for in this many of the file's last bytes: its 22 bytes
+/// and a comment of at most 65 535.
+const EOCD_WINDOW: u64 = 65_557;
+/// The most the central directory may take.
+const MAX_DIRECTORY: u64 = 64 * 1024 * 1024;
+/// The most entries a zip may list.
+const MAX_ENTRIES: u64 = 100_000;
+/// How much of an entry is fetched from the file at a time while inflating.
+const CHUNK: usize = 64 * 1024;
+
+const EOCD: u32 = 0x0605_4b50;
+const EOCD64_LOCATOR: u32 = 0x0706_4b50;
+const EOCD64: u32 = 0x0606_4b50;
+const CENTRAL: u32 = 0x0201_4b50;
+const LOCAL: u32 = 0x0403_4b50;
+
+/// A refusal: `[check] <path> is not a readable bundle: <what> — build it again, or pass the .aab file`.
+fn bad(path: &Path, what: impl AsRef<str>) -> Error {
+    Error::new(
+        Stage::Check,
+        format!(
+            "{} is not a readable bundle: {}",
+            path.display(),
+            quoted(what.as_ref(), 200)
+        ),
+    )
+    .with_fix("build it again, or pass the .aab file")
+}
+
+/// Little-endian numbers read from a slice, never out of range.
+#[derive(Debug, Clone, Copy)]
+struct Bytes<'a>(&'a [u8]);
+
+impl Bytes<'_> {
+    fn take<const N: usize>(&self, at: usize) -> Option<[u8; N]> {
+        let end = at.checked_add(N)?;
+        self.0.get(at..end)?.try_into().ok()
+    }
+
+    fn u16(&self, at: usize) -> Option<u16> {
+        self.take(at).map(u16::from_le_bytes)
+    }
+
+    fn u32(&self, at: usize) -> Option<u32> {
+        self.take(at).map(u32::from_le_bytes)
+    }
+
+    fn u64(&self, at: usize) -> Option<u64> {
+        self.take(at).map(u64::from_le_bytes)
+    }
+
+    fn slice(&self, at: usize, len: usize) -> Option<&[u8]> {
+        self.0.get(at..at.checked_add(len)?)
+    }
+}
+
+/// Where the central directory is and how many entries it lists.
+#[derive(Debug, Clone, Copy)]
+struct Directory {
+    offset: u64,
+    size: u64,
+    count: u64,
+}
+
+impl Archive {
+    /// Opens a zip and reads its central directory; no entry is read yet.
+    pub(crate) fn open(path: &Path) -> Result<Self> {
+        let mut file = fs::open(path).map_err(|e| bad(path, e.cause()))?;
+        let directory = find_directory(path, &mut file)?;
+        let central = file
+            .read_at(
+                directory.offset,
+                usize::try_from(directory.size).unwrap_or(0),
+            )
+            .map_err(|e| bad(path, e.cause()))?;
+        if u64::try_from(central.len()).ok() != Some(directory.size) {
+            return Err(bad(path, "the central directory is cut short"));
+        }
+        let entries = parse_entries(path, &central, directory.count, file.len())?;
+        Ok(Self { file, entries })
+    }
+
+    /// The entries, in the order of the central directory.
+    pub(crate) fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// The entry named `name`.
+    pub(crate) fn find(&self, name: &str) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.name == name)
+    }
+
+    /// The whole of an entry, its size and CRC-32 checked. An entry over `max` (or [`MAX_ENTRY`])
+    /// is refused before anything is read.
+    pub(crate) fn read(&mut self, entry: &Entry, max: u64) -> Result<Vec<u8>> {
+        let path = self.file.path().to_path_buf();
+        let max = max.min(MAX_ENTRY);
+        if entry.size > max {
+            return Err(bad(
+                &path,
+                format!(
+                    "entry {} is {} bytes, over the {max} byte limit",
+                    quoted(&entry.name, 80),
+                    entry.size
+                ),
+            ));
+        }
+        let wanted = entry.size;
+        let bytes = self.inflate(entry, wanted.saturating_add(1))?;
+        if u64::try_from(bytes.len()).ok() != Some(entry.size) {
+            return Err(bad(
+                &path,
+                format!(
+                    "entry {} does not inflate to its declared {} bytes",
+                    quoted(&entry.name, 80),
+                    entry.size
+                ),
+            ));
+        }
+        let mut crc = Crc::new();
+        crc.update(&bytes);
+        if crc.sum() != entry.crc32 {
+            return Err(bad(
+                &path,
+                format!("entry {} fails its checksum", quoted(&entry.name, 80)),
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// The first `len` bytes of an entry (fewer when it is shorter), inflating no more than that.
+    /// The size and CRC-32 are not checked: the rest is not read.
+    pub(crate) fn read_prefix(&mut self, entry: &Entry, len: usize) -> Result<Vec<u8>> {
+        let len = u64::try_from(len).unwrap_or(u64::MAX).min(MAX_ENTRY);
+        self.inflate(entry, len.min(entry.size))
+    }
+
+    /// Up to `limit` bytes of an entry, inflated from the file chunk by chunk.
+    fn inflate(&mut self, entry: &Entry, limit: u64) -> Result<Vec<u8>> {
+        let path = self.file.path().to_path_buf();
+        let data = self.data_offset(entry)?;
+        let end = data
+            .checked_add(entry.compressed)
+            .filter(|end| *end <= self.file.len())
+            .ok_or_else(|| {
+                bad(
+                    &path,
+                    format!(
+                        "entry {} runs past the end of the file",
+                        quoted(&entry.name, 80)
+                    ),
+                )
+            })?;
+        let source = Ranged {
+            file: &mut self.file,
+            position: data,
+            end,
+        };
+        let mut out = Vec::new();
+        let read = match entry.method {
+            Method::Stored => {
+                if entry.compressed != entry.size {
+                    return Err(bad(
+                        &path,
+                        format!("stored entry {} has two sizes", quoted(&entry.name, 80)),
+                    ));
+                }
+                source.take(limit).read_to_end(&mut out)
+            }
+            Method::Deflated => DeflateDecoder::new(source)
+                .take(limit)
+                .read_to_end(&mut out),
+            Method::Other(code) => {
+                return Err(bad(
+                    &path,
+                    format!(
+                        "entry {} uses compression method {code}, which droidless does not read",
+                        quoted(&entry.name, 80)
+                    ),
+                ));
+            }
+        };
+        read.map_err(|e| {
+            bad(
+                &path,
+                format!("entry {} cannot be read: {e}", quoted(&entry.name, 80)),
+            )
+        })?;
+        Ok(out)
+    }
+
+    /// Where an entry's data starts: after its local header, whose own lengths count.
+    fn data_offset(&mut self, entry: &Entry) -> Result<u64> {
+        let path = self.file.path().to_path_buf();
+        let header = self
+            .file
+            .read_at(entry.header, 30)
+            .map_err(|e| bad(&path, e.cause()))?;
+        let bytes = Bytes(&header);
+        let local = || {
+            bad(
+                &path,
+                format!("entry {} has no local header", quoted(&entry.name, 80)),
+            )
+        };
+        if bytes.u32(0) != Some(LOCAL) {
+            return Err(local());
+        }
+        let name = u64::from(bytes.u16(26).ok_or_else(local)?);
+        let extra = u64::from(bytes.u16(28).ok_or_else(local)?);
+        entry
+            .header
+            .checked_add(30 + name + extra)
+            .ok_or_else(local)
+    }
+}
+
+/// A byte range of the file as a `Read`, fetched in chunks.
+struct Ranged<'a> {
+    file: &'a mut fs::OpenFile,
+    position: u64,
+    end: u64,
+}
+
+impl Read for Ranged<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.end.saturating_sub(self.position);
+        let want = usize::try_from(left)
+            .unwrap_or(usize::MAX)
+            .min(buf.len())
+            .min(CHUNK);
+        if want == 0 {
+            return Ok(0);
+        }
+        let bytes = self
+            .file
+            .read_at(self.position, want)
+            .map_err(|e| io::Error::other(e.cause().to_owned()))?;
+        if bytes.is_empty() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let Some(target) = buf.get_mut(..bytes.len()) else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        target.copy_from_slice(&bytes);
+        self.position += u64::try_from(bytes.len()).unwrap_or(0);
+        Ok(bytes.len())
+    }
+}
+
+impl std::fmt::Debug for Ranged<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ranged")
+            .field("position", &self.position)
+            .field("end", &self.end)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Finds the end of central directory, through the ZIP64 records when the zip has them.
+fn find_directory(path: &Path, file: &mut fs::OpenFile) -> Result<Directory> {
+    let len = file.len();
+    let not_zip = || bad(path, "it is not a zip file (no end of central directory)");
+    if len < 22 {
+        return Err(not_zip());
+    }
+    let window = len.min(EOCD_WINDOW);
+    let tail_start = len - window;
+    let tail = file
+        .read_at(tail_start, usize::try_from(window).unwrap_or(0))
+        .map_err(|e| bad(path, e.cause()))?;
+    let bytes = Bytes(&tail);
+    let eocd = (0..=tail.len().saturating_sub(22))
+        .rev()
+        .find(|at| {
+            bytes.u32(*at) == Some(EOCD)
+                && bytes
+                    .u16(at + 20)
+                    .is_some_and(|comment| at + 22 + usize::from(comment) <= tail.len())
+        })
+        .ok_or_else(not_zip)?;
+    let eocd_at = tail_start + eocd as u64;
+    let short = || bad(path, "the end of central directory is cut short");
+    if bytes.u16(eocd + 4).ok_or_else(short)? != 0 || bytes.u16(eocd + 6).ok_or_else(short)? != 0 {
+        return Err(bad(path, "a zip in several parts is not supported"));
+    }
+    let count = u64::from(bytes.u16(eocd + 10).ok_or_else(short)?);
+    let size = u64::from(bytes.u32(eocd + 12).ok_or_else(short)?);
+    let offset = u64::from(bytes.u32(eocd + 16).ok_or_else(short)?);
+
+    let locator = eocd
+        .checked_sub(20)
+        .filter(|at| bytes.u32(*at) == Some(EOCD64_LOCATOR));
+    let directory = if let Some(at) = locator {
+        let record = bytes.u64(at + 8).ok_or_else(short)?;
+        let end = record.checked_add(56).filter(|end| *end <= eocd_at);
+        let Some(end) = end else {
+            return Err(bad(path, "the ZIP64 record points outside the file"));
+        };
+        let raw = file.read_at(record, 56).map_err(|e| bad(path, e.cause()))?;
+        let zip64 = Bytes(&raw);
+        let corrupt = || bad(path, "the ZIP64 end of central directory is cut short");
+        if end - record != 56 || zip64.u32(0) != Some(EOCD64) {
+            return Err(bad(path, "the ZIP64 end of central directory is missing"));
+        }
+        Directory {
+            count: zip64.u64(32).ok_or_else(corrupt)?,
+            size: zip64.u64(40).ok_or_else(corrupt)?,
+            offset: zip64.u64(48).ok_or_else(corrupt)?,
+        }
+    } else {
+        Directory {
+            offset,
+            size,
+            count,
+        }
+    };
+    if directory.count > MAX_ENTRIES {
+        return Err(bad(
+            path,
+            format!(
+                "it lists {} entries, over the {MAX_ENTRIES} limit",
+                directory.count
+            ),
+        ));
+    }
+    if directory.size > MAX_DIRECTORY {
+        return Err(bad(
+            path,
+            format!(
+                "its central directory is {} bytes, over the {MAX_DIRECTORY} byte limit",
+                directory.size
+            ),
+        ));
+    }
+    let fits = directory
+        .offset
+        .checked_add(directory.size)
+        .is_some_and(|end| end <= eocd_at);
+    if !fits {
+        return Err(bad(
+            path,
+            "its central directory points past the end of the file",
+        ));
+    }
+    Ok(directory)
+}
+
+/// The entries of a central directory, each checked.
+fn parse_entries(path: &Path, central: &[u8], count: u64, file_len: u64) -> Result<Vec<Entry>> {
+    let bytes = Bytes(central);
+    let cut = || bad(path, "the central directory is cut short");
+    let mut entries = Vec::new();
+    let mut names = HashSet::new();
+    let mut at = 0usize;
+    for _ in 0..count {
+        if bytes.u32(at).ok_or_else(cut)? != CENTRAL {
+            return Err(bad(path, "the central directory holds a bad entry"));
+        }
+        let flags = bytes.u16(at + 8).ok_or_else(cut)?;
+        let method = bytes.u16(at + 10).ok_or_else(cut)?;
+        let crc32 = bytes.u32(at + 16).ok_or_else(cut)?;
+        let compressed32 = bytes.u32(at + 20).ok_or_else(cut)?;
+        let size32 = bytes.u32(at + 24).ok_or_else(cut)?;
+        let name_len = usize::from(bytes.u16(at + 28).ok_or_else(cut)?);
+        let extra_len = usize::from(bytes.u16(at + 30).ok_or_else(cut)?);
+        let comment_len = usize::from(bytes.u16(at + 32).ok_or_else(cut)?);
+        let header32 = bytes.u32(at + 42).ok_or_else(cut)?;
+        let name_at = at + 46;
+        let name_bytes = bytes.slice(name_at, name_len).ok_or_else(cut)?;
+        let extra = bytes.slice(name_at + name_len, extra_len).ok_or_else(cut)?;
+        at = name_at + name_len + extra_len + comment_len;
+        if at > central.len() {
+            return Err(cut());
+        }
+
+        let name = String::from_utf8(name_bytes.to_vec())
+            .map_err(|_| bad(path, "an entry's name is not UTF-8"))?;
+        let shown = quoted(&name, 80);
+        if flags & 1 != 0 {
+            return Err(bad(path, format!("entry {shown} is encrypted")));
+        }
+        if name.starts_with('/') || name.split(['/', '\\']).any(|part| part == "..") {
+            return Err(bad(path, format!("entry {shown} climbs out of the bundle")));
+        }
+        if !names.insert(name.clone()) {
+            return Err(bad(path, format!("entry {shown} appears twice")));
+        }
+
+        let wide = zip64_fields(extra, size32, compressed32, header32)
+            .ok_or_else(|| bad(path, format!("entry {shown} lacks its ZIP64 sizes")))?;
+        let (size, compressed, header) = wide;
+        if header >= file_len {
+            return Err(bad(
+                path,
+                format!("entry {shown} starts past the end of the file"),
+            ));
+        }
+        entries.push(Entry {
+            name,
+            method: match method {
+                0 => Method::Stored,
+                8 => Method::Deflated,
+                other => Method::Other(other),
+            },
+            compressed,
+            size,
+            crc32,
+            header,
+        });
+    }
+    Ok(entries)
+}
+
+/// The size, compressed size and header offset of an entry: the 32-bit values, or, for each one
+/// that is `0xFFFFFFFF`, the next 64-bit value of the ZIP64 extra field (id 1: size, compressed
+/// size, offset). `None` when the field is missing or too short for what the entry needs.
+fn zip64_fields(extra: &[u8], size: u32, compressed: u32, header: u32) -> Option<(u64, u64, u64)> {
+    let need = [size, compressed, header]
+        .iter()
+        .filter(|v| **v == u32::MAX)
+        .count();
+    if need == 0 {
+        return Some((size.into(), compressed.into(), header.into()));
+    }
+    let bytes = Bytes(extra);
+    let mut at = 0usize;
+    let data = loop {
+        let id = bytes.u16(at)?;
+        let len = usize::from(bytes.u16(at + 2)?);
+        let data = bytes.slice(at + 4, len)?;
+        if id == 1 {
+            break Bytes(data);
+        }
+        at += 4 + len;
+    };
+    let mut next = 0usize;
+    let mut value = |narrow: u32| -> Option<u64> {
+        if narrow == u32::MAX {
+            let wide = data.u64(next)?;
+            next += 8;
+            Some(wide)
+        } else {
+            Some(narrow.into())
+        }
+    };
+    let size = value(size)?;
+    let compressed = value(compressed)?;
+    let header = value(header)?;
+    Some((size, compressed, header))
+}
+
+#[cfg(test)]
+#[path = "zip_test.rs"]
+mod tests;

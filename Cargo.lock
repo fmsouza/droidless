@@ -424,6 +424,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-artifact"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-testkit",
+ "flate2",
+ "tempfile",
+]
+
+[[package]]
 name = "droidless-cli"
 version = "0.0.0"
 dependencies = [
@@ -588,6 +598,7 @@ dependencies = [
  "droidless-google-auth",
  "droidless-http",
  "droidless-secrets",
+ "flate2",
  "rsa",
  "serde_json",
  "sha2",

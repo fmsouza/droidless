@@ -19,6 +19,8 @@ droidless-core.workspace = true
 droidless-google-auth.workspace = true
 droidless-http = { workspace = true, features = ["testing"] }
 droidless-secrets = { workspace = true, features = ["contract"] }
+# Deflates and checksums the entries of a fixture bundle.
+flate2.workspace = true
 # Makes the test RSA key.
 rsa.workspace = true
 serde_json.workspace = true

@@ -43,7 +43,7 @@ impl World {
 
     fn sdk(&self, name: &str) -> PathBuf {
         let path = self.path(name);
-        fake_sdk(&path, &["platforms/android-35"]).unwrap();
+        fake_sdk(&path, &["platforms;android-35"]).unwrap();
         path
     }
 
@@ -67,6 +67,14 @@ impl World {
     }
 }
 
+/// An `sdk.dir` line as Java reads it: a backslash of a Windows path is doubled.
+fn properties_line(path: &Path) -> String {
+    format!(
+        "sdk.dir={}\n",
+        path.display().to_string().replace('\\', "\\\\")
+    )
+}
+
 fn write_local_properties(project: &Path, body: &str) {
     std::fs::create_dir_all(project).unwrap();
     std::fs::write(project.join("local.properties"), body).unwrap();
@@ -78,10 +86,7 @@ fn find_sdk_takes_the_flag_first_when_every_place_has_one() {
     let mut world = world();
     let flag = world.sdk("flag");
     let project = world.path("project");
-    write_local_properties(
-        &project,
-        &format!("sdk.dir={}\n", world.sdk("props").display()),
-    );
+    write_local_properties(&project, &properties_line(&world.sdk("props")));
     let (env_sdk, home, root) = (world.sdk("env"), world.sdk("home"), world.sdk("root"));
     world.set("DROIDLESS_ANDROID_SDK", &env_sdk);
     world.set("ANDROID_HOME", &home);
@@ -102,10 +107,7 @@ fn find_sdk_follows_the_spec_order_when_each_place_before_it_is_unset() {
     // Arrange
     let mut world = world();
     let project = world.path("project");
-    write_local_properties(
-        &project,
-        &format!("sdk.dir={}\n", world.sdk("props").display()),
-    );
+    write_local_properties(&project, &properties_line(&world.sdk("props")));
     let (home, root) = (world.sdk("home"), world.sdk("root"));
     world.set("ANDROID_SDK_ROOT", &root);
 
@@ -216,8 +218,12 @@ fn find_sdk_skips_android_studios_place_when_it_is_absent() {
 fn find_sdk_takes_the_data_directory_when_android_studios_place_also_exists() {
     // Arrange
     let world = world();
-    fake_sdk(&world.dirs.data.join("sdk"), &["build-tools/35.0.0"]).unwrap();
-    fake_sdk(&world.path("home/Android/Sdk"), &["platforms"]).unwrap();
+    fake_sdk(&world.dirs.data.join("sdk"), &["build-tools;35.0.0"]).unwrap();
+    fake_sdk(
+        &world.path("home").join("Android").join("Sdk"),
+        &["platforms"],
+    )
+    .unwrap();
 
     // Act
     let found = world.find(None, None).unwrap().unwrap();
@@ -231,8 +237,8 @@ fn find_sdk_takes_the_data_directory_when_android_studios_place_also_exists() {
 fn find_sdk_takes_android_studios_place_when_it_is_the_only_one() {
     // Arrange
     let world = world();
-    let studio = world.path("home/Android/Sdk");
-    fake_sdk(&studio, &["cmdline-tools/latest"]).unwrap();
+    let studio = world.path("home").join("Android").join("Sdk");
+    fake_sdk(&studio, &["cmdline-tools;latest"]).unwrap();
 
     // Act
     let found = world.find(None, None).unwrap().unwrap();
@@ -248,7 +254,7 @@ fn find_sdk_reads_local_properties_when_only_it_names_one() {
     let world = world();
     let sdk = world.sdk("props");
     let project = world.path("project");
-    write_local_properties(&project, &format!("sdk.dir={}\n", sdk.display()));
+    write_local_properties(&project, &properties_line(&sdk));
 
     // Act
     let found = world.find(None, Some(&project)).unwrap().unwrap();
@@ -338,7 +344,7 @@ fn check_local_properties_is_exit_11_when_it_names_another_sdk() {
         source: SdkSource::AndroidHome,
     };
     let project = world.path("project");
-    write_local_properties(&project, &format!("sdk.dir={}\n", named.display()));
+    write_local_properties(&project, &properties_line(&named));
 
     // Act
     let error = check_local_properties(&project, &chosen).unwrap_err();
@@ -398,7 +404,7 @@ fn check_local_properties_passes_when_it_names_the_same_sdk_through_a_symlink() 
         source: SdkSource::Flag,
     };
     let project = world.path("project");
-    write_local_properties(&project, &format!("sdk.dir={}\n", link.display()));
+    write_local_properties(&project, &properties_line(&link));
 
     // Act
     let result = check_local_properties(&project, &chosen);

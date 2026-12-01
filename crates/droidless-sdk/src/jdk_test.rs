@@ -282,6 +282,7 @@ fn require_jdk_is_exit_11_when_there_is_none() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn require_jdk_resolves_the_home_when_java_on_path_is_a_symlink() {
     // Arrange
@@ -289,8 +290,7 @@ fn require_jdk_resolves_the_home_when_java_on_path_is_a_symlink() {
     let home = world.jdk("real", "21.0.4");
     let bin = world.dir.path().join("pathdir");
     std::fs::create_dir_all(&bin).unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(home.join("bin/java"), bin.join("java")).unwrap();
+    std::os::unix::fs::symlink(home.join("bin").join("java"), bin.join("java")).unwrap();
     world.set("PATH", &bin);
 
     // Act

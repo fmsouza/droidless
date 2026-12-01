@@ -186,19 +186,16 @@ fn is_sdk(path: &Path) -> bool {
 /// Android Studio's own place, per
 /// <https://developer.android.com/tools/variables>.
 fn studio_place(places: &Places<'_>) -> Option<PathBuf> {
-    let env = places.env;
-    let (variable, tail) = match places.platform.os {
-        Os::Macos => ("HOME", "Library/Android/sdk"),
-        Os::Linux => ("HOME", "Android/Sdk"),
-        Os::Windows => ("LOCALAPPDATA", "Android\\Sdk"),
+    let (variable, tail): (&str, &[&str]) = match places.platform.os {
+        Os::Macos => ("HOME", &["Library", "Android", "sdk"]),
+        Os::Linux => ("HOME", &["Android", "Sdk"]),
+        Os::Windows => ("LOCALAPPDATA", &["Android", "Sdk"]),
     };
-    let base = env.get(variable).filter(|v| !v.is_empty())?;
-    let separator = if places.platform.os == Os::Windows {
-        '\\'
-    } else {
-        '/'
-    };
-    Some(PathBuf::from(format!("{base}{separator}{tail}")))
+    let base = places.env.get(variable).filter(|v| !v.is_empty())?;
+    Some(
+        tail.iter()
+            .fold(PathBuf::from(base), |p, part| p.join(part)),
+    )
 }
 
 /// The key and value of each entry of a Java properties file.

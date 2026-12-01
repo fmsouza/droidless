@@ -11,7 +11,10 @@ const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 pub fn fake_sdk(dir: &Path, packages: &[&str]) -> Result<()> {
     fs::create_dirs(dir)?;
     for package in packages {
-        fs::create_dirs(&dir.join(package.replace(';', "/")))?;
+        let path = package
+            .split(';')
+            .fold(dir.to_path_buf(), |p, part| p.join(part));
+        fs::create_dirs(&path)?;
     }
     Ok(())
 }

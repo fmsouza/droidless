@@ -719,6 +719,25 @@ fn refused_status_is_the_status_google_answered_when_the_error_is_that_calls_ref
 }
 
 #[test]
+fn refused_status_is_none_when_the_cause_has_the_prefix_but_no_status() {
+    // Arrange
+    let shown = crate::generated::generatedapks::list(APP, 7)
+        .unwrap()
+        .request;
+    let cause = format!("GET {} answered 404", shown_path(shown.url.path()));
+    let bare = Error::new(Stage::Account, cause.clone());
+    let with_status = Error::new(Stage::Account, cause).with_status(404);
+    // Act
+    let (without, with) = (
+        refused_status(&bare, &shown),
+        refused_status(&with_status, &shown),
+    );
+    // Assert
+    assert_eq!(without, None);
+    assert_eq!(with, Some(404));
+}
+
+#[test]
 fn refused_status_is_none_when_the_error_is_not_a_refusal() {
     // Arrange
     let error = Error::new(Stage::Usage, "no such track").with_fix("pass a track");

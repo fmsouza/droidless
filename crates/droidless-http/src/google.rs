@@ -1,6 +1,6 @@
 //! Google's error bodies as droidless errors.
 
-use droidless_core::{Error, Stage};
+use droidless_core::{Error, Stage, quoted};
 
 use crate::hosts::API_HOSTS;
 use crate::message::{Request, Response};
@@ -50,10 +50,10 @@ fn detail(request: &Request, response: &Response) -> Option<Detail> {
         reason,
         // Google may echo the path, and with it a purchase token; it is hidden before the cut.
         message: text(error, "message").map(|message| {
-            hide_path_secrets(&message, request.url.path())
-                .chars()
-                .take(MAX_MESSAGE)
-                .collect()
+            quoted(
+                &hide_path_secrets(&message, request.url.path()),
+                MAX_MESSAGE,
+            )
         }),
         permission,
     })

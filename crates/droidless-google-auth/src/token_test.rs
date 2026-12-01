@@ -148,3 +148,14 @@ fn oauth_refusal_is_cut_at_two_hundred_characters_when_the_description_is_long()
     // Assert
     assert_eq!(text.chars().count(), 200);
 }
+
+#[test]
+fn oauth_refusal_is_one_line_without_a_dash_when_the_description_has_both() {
+    // Arrange
+    let response =
+        answer(r#"{"error":"invalid_grant","error_description":"Token expired.\n — Log in."}"#);
+    // Act
+    let shown = oauth_refusal(&response);
+    // Assert
+    assert_eq!(shown, "invalid_grant: Token expired.; Log in.");
+}

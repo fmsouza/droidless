@@ -321,6 +321,28 @@ fn apply_names_the_subject_and_the_message_when_an_operation_fails() {
 }
 
 #[test]
+fn apply_puts_the_operations_message_on_one_line_when_it_has_newlines_and_dashes() {
+    // Arrange
+    let rig = rig();
+    let (request, plan) = new_project_plan(&rig, Wanted::Key);
+    rig.transport.then_json(
+        200,
+        serde_json::json!({
+            "name": "operations/op1",
+            "done": true,
+            "error": {"code": 8, "message": "Quota exceeded.\nRetry — later"},
+        }),
+    );
+    // Act
+    let failed = rig.cloud.apply(&request, &plan).unwrap_err();
+    // Assert
+    assert_eq!(
+        failed.error.cause(),
+        format!("project {PROJECT}: Quota exceeded. Retry; later")
+    );
+}
+
+#[test]
 fn apply_tells_to_run_again_when_an_operation_never_finishes() {
     // Arrange
     let rig = rig();

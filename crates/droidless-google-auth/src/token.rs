@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use droidless_core::{Clock, Result, Secret};
+use droidless_core::{Clock, Result, Secret, quoted};
 use droidless_http::Response;
 
 /// Google's token endpoint, the only one a key may name.
@@ -57,7 +57,7 @@ pub(crate) fn oauth_fields(response: &Response) -> (Option<String>, Option<Strin
 }
 
 /// `<error>: <error_description>` from a token endpoint's answer, and nothing else of it; empty
-/// when the answer has no such text. It is cut at 200 characters.
+/// when the answer has no such text. It is on one line, without ` — `, and cut at 200 characters.
 #[must_use]
 pub fn oauth_refusal(response: &Response) -> String {
     let shown = match oauth_fields(response) {
@@ -65,7 +65,7 @@ pub fn oauth_refusal(response: &Response) -> String {
         (Some(error), None) => error,
         (None, _) => String::new(),
     };
-    shown.chars().take(MAX_REFUSAL).collect()
+    quoted(&shown, MAX_REFUSAL)
 }
 
 /// How long before its end a token is no longer reused.

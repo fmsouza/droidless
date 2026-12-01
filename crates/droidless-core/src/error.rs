@@ -136,6 +136,30 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = core::result::Result<T, Error>;
 
+/// Text from outside droidless made fit for an error's cause: one line, no ` — `, at most `max`
+/// characters.
+///
+/// Every run of whitespace becomes one space and the ends are trimmed; ` — ` becomes `; `; the
+/// first `max` characters are kept; then trailing spaces and a trailing ` —` are dropped, so a cut
+/// never leaves a dash before droidless's own ` — `.
+#[must_use]
+pub fn quoted(text: &str, max: usize) -> String {
+    let mut line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A replacement's space can meet the next dash, as in `a — — b`.
+    while line.contains(" — ") {
+        line = line.replace(" — ", "; ");
+    }
+    let mut kept: String = line.chars().take(max).collect();
+    loop {
+        let trimmed = kept.trim_end_matches(' ');
+        let trimmed = trimmed.strip_suffix(" —").unwrap_or(trimmed);
+        if trimmed.len() == kept.len() {
+            return kept;
+        }
+        kept.truncate(trimmed.len());
+    }
+}
+
 #[cfg(test)]
 #[path = "error_test.rs"]
 mod tests;

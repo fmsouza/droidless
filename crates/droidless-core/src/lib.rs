@@ -18,7 +18,7 @@ mod time;
 pub use config::{Backend, StoreConfig, UnlockConfig, UserConfig};
 pub use dirs::Dirs;
 pub use env::Env;
-pub use error::{Error, Result, Stage};
+pub use error::{Error, Result, Stage, quoted};
 pub use interaction::Interaction;
 pub use os::Os;
 pub use output::{Captured, Messages, OutputMode, Ui, render_json};

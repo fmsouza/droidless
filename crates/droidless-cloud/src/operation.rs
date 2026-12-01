@@ -1,6 +1,6 @@
 //! Google's long-running operations, waited for through the `Sleeper`.
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::{Error, Result, Stage, quoted};
 use droidless_http::{Method, Response};
 
 use crate::{Cloud, POLL_EVERY, account_error};
@@ -25,14 +25,12 @@ fn parse(response: &Response) -> Result<Operation> {
         .get("error")
         .filter(|error| error.is_object())
         .map(|error| {
-            error
+            let message = error
                 .get("message")
                 .and_then(serde_json::Value::as_str)
                 .filter(|message| !message.is_empty())
-                .unwrap_or("Google gave no reason")
-                .chars()
-                .take(MAX_MESSAGE)
-                .collect()
+                .unwrap_or("Google gave no reason");
+            quoted(message, MAX_MESSAGE)
         });
     Ok(Operation {
         name: body

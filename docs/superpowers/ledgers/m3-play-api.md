@@ -84,3 +84,4 @@ Task 9: minor (deferred): a nightly comment on an unchanged open issue; no detai
 Task 9: fix round 1 dispatched (resume implementer, sonnet).
 Task 9: fix round 1 re-review: all 6 items fixed, no new Critical/Important.
 Task 9: complete (commits de9635b..8bab2e3, review clean after 1 round)
+CI on 9824ed8 (Tasks 0–8, the generated surface included): green on every leg. Task 10: dispatched (BASE fdb0c2d, opus), with Task 8's previouspagetoken carry-over and the context.rs split.

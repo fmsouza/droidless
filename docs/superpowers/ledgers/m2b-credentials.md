@@ -152,3 +152,14 @@ Task 17: implementer DONE (0b5f523). Reviewer dispatched (sonnet).
 Task 17: review round 0: spec ✅, quality approved, 0 Critical/Important, 6 Minor, 1 ⚠️ (the args' fields are checked by Tasks 18–20, which own them).
 Task 17: minor (deferred): `developer:` with an empty value or a tab before the comment loses the comment; `\"` escapes ignored; an LF line appended to a CRLF file; the "nested key" test is invalid YAML; the import/create/revoke stubs untested; `--dry-run` previews a change the file may refuse (carried to the final review).
 Task 17: complete (commits cb1aabc..0b5f523, review clean)
+Task 18: dispatched (BASE f39f35b, sonnet).
+Task 18: implementer DONE_WITH_CONCERNS (e3664f9): a local `in_file` helper names --file in parse errors. Reviewer dispatched (sonnet).
+Task 18: review round 0: spec ✅, 2 Important, 8 Minor, 2 ⚠️.
+Task 18: ⚠️ resolved: registry.rs:30–31 keeps import MayAsk and list Never; what the parsers quote is Task 11's brief (a foreign token endpoint's host on purpose).
+Ruling (I1): the carry-over "quotes nothing else of the file" was too strict; Task 11's brief names a foreign token endpoint's host on purpose, and a host is not secret. The rule is "nothing secret of the file, and the file's path" — the test stands — none.
+Ruling: the declined-replace Minor (`verified: true` and the new file's `clientEmail` reported though nothing was stored) joins fix round 1 for I2 — a JSON reader would trust a lie — a few lines.
+Task 18: minor (deferred): `in_file` duplicates Task 14's private `named`; the transport is built under --no-verify and --dry-run; no test asserts the requested scope.
+Carry-over to Task 22: docs note the null clientEmail/keyId/projectId of an imported external_account file.
+Task 18: fix round 1 dispatched (resume implementer, sonnet).
+Task 18: fix round 1 re-review: all three fixed, no new Critical/Important.
+Task 18: complete (commits e3664f9..687faa3, review clean after 1 round)

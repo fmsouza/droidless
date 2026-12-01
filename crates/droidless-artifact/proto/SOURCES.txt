@@ -1,0 +1,17 @@
+Resources.proto
+  URL:     https://android.googlesource.com/platform/frameworks/base/+/1cdfff555f4a21f71ccc978290e2e212e2f8b168/tools/aapt2/Resources.proto
+  Commit:  1cdfff555f4a21f71ccc978290e2e212e2f8b168 (frameworks/base, head of refs/heads/main when fetched, 2026-12-01)
+  Licence: Apache-2.0
+
+Configuration.proto
+  URL:     https://android.googlesource.com/platform/frameworks/base/+/1cdfff555f4a21f71ccc978290e2e212e2f8b168/tools/aapt2/Configuration.proto
+  Commit:  1cdfff555f4a21f71ccc978290e2e212e2f8b168 (frameworks/base, head of refs/heads/main when fetched, 2026-12-01)
+  Licence: Apache-2.0
+
+config.proto
+  URL:     https://github.com/google/bundletool/blob/1.18.3/src/main/proto/config.proto
+  Tag:     1.18.3 (the latest release when fetched, 2026-12-01)
+  Licence: Apache-2.0 (the bundletool repository's licence; the file carries no header of its own)
+
+Each .proto file is copied byte for byte as published (the aapt2 files were fetched through
+?format=TEXT and base64-decoded). Do not edit them: fetch again to refresh.

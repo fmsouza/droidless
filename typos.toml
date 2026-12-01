@@ -1,5 +1,5 @@
 [files]
-extend-exclude = ["target/", "*.lock", "api/", "crates/droidless-play/src/generated/"]
+extend-exclude = ["target/", "*.lock", "api/", "crates/droidless-play/src/generated/", "crates/droidless-artifact/proto/"]
 
 [default]
 # Abbreviated commit hashes in the ledgers (docs/superpowers/ledgers) are not words.

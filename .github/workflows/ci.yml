@@ -150,6 +150,8 @@ jobs:
             echo "droidless-cli would link d-bus or an async runtime"; exit 1
           fi
       - run: python3 -I scripts/check-doc-links.py --index docs/README.md README.md AGENTS.md CONTRIBUTING.md SECURITY.md $(find docs -name '*.md' | sort)
+      # crates/droidless-play/src/generated is what the pin gives, never edited by hand.
+      - run: ./scripts/gen-api-check.sh
 
   ci:
     if: always()

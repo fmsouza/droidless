@@ -529,6 +529,60 @@ fn methods_marks_token_pagination_when_the_answer_nests_it() {
     assert!(!text.contains("Paging::PageToken"), "{text}");
 }
 
+/// One method `m` in the resource `things`, at `path`, with `parameters` and the answer
+/// `response`.
+fn one_list(path: &str, parameters: &Value, response: &str) -> Document {
+    let order: Vec<&String> = parameters
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, parameter)| parameter["location"] == "path")
+        .map(|(wire, _)| wire)
+        .collect();
+    document_with(&json!({
+        "things": {
+            "methods": {
+                "m": {
+                    "id": "androidpublisher.things.m",
+                    "httpMethod": "GET",
+                    "path": path,
+                    "parameterOrder": order,
+                    "parameters": parameters,
+                    "response": { "$ref": response }
+                }
+            }
+        }
+    }))
+}
+
+#[test]
+fn methods_does_not_mark_paging_when_the_token_is_a_path_parameter() {
+    // Arrange
+    let document = one_list(
+        "androidpublisher/v3/things/{token}",
+        &json!({ "token": path("token") }),
+        "ReviewsListResponse",
+    );
+    // Act
+    let text = resource_rs(&document, "things").unwrap();
+    // Assert
+    assert!(!text.contains(".paged("), "{text}");
+}
+
+#[test]
+fn methods_does_not_mark_paging_when_the_answer_has_no_next_page_token() {
+    // Arrange
+    let document = one_list(
+        "androidpublisher/v3/things",
+        &json!({ "pageToken": { "type": "string", "location": "query" } }),
+        "AppEdit",
+    );
+    // Act
+    let text = resource_rs(&document, "things").unwrap();
+    // Assert
+    assert!(!text.contains(".paged("), "{text}");
+}
+
 #[test]
 fn methods_takes_a_secret_when_a_parameter_is_named_like_one() {
     // Arrange

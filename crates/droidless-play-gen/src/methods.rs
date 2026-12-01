@@ -583,7 +583,8 @@ fn path(
     Ok(format!("&format!({pattern:?}, {})", pieces.join(", ")))
 }
 
-/// How the answers of a list come page by page, when they do.
+/// How the answers of a list come page by page, when they do: the page token is a query
+/// parameter (a purchase method's path `token` is not one), and the answer carries the next.
 fn paging(doc: &Document, method: &Method) -> Option<&'static str> {
     let answers = |field: &str| {
         method
@@ -592,9 +593,15 @@ fn paging(doc: &Document, method: &Method) -> Option<&'static str> {
             .and_then(|response| doc.schemas.get(response))
             .is_some_and(|schema| schema.properties.contains_key(field))
     };
-    if method.parameters.contains_key("pageToken") && answers("nextPageToken") {
+    let asks = |wire: &str| {
+        method
+            .parameters
+            .get(wire)
+            .is_some_and(|parameter| parameter.location == "query")
+    };
+    if asks("pageToken") && answers("nextPageToken") {
         Some("PageToken")
-    } else if method.parameters.contains_key("token") && answers("tokenPagination") {
+    } else if asks("token") && answers("tokenPagination") {
         Some("TokenPagination")
     } else {
         None

@@ -2,4 +2,15 @@
 //! encoded, and the helpers its types are written with.
 
 pub mod call;
+// Google's descriptions hold bare URLs and bracketed words that are not links; the generator
+// copies them as written, so these two lints are allowed on its output by name.
+#[allow(rustdoc::bare_urls)]
+#[allow(rustdoc::broken_intra_doc_links)]
+pub mod generated;
 pub mod wire;
+
+pub use generated::types;
+
+#[cfg(test)]
+#[path = "generated_test.rs"]
+mod generated_tests;

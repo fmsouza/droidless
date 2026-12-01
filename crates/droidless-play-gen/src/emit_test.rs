@@ -77,7 +77,7 @@ fn write_removes_a_file_it_did_not_generate_when_one_is_left_in_the_directory() 
     let dir = tempfile::tempdir().unwrap();
     let stray = dir.path().join("old.rs");
     let kept = dir.path().join("notes.txt");
-    fs::write_atomic(&stray, b"// gone", &OsRandom).unwrap();
+    fs::write_atomic(&stray, format!("{HEADER}\n\n// gone").as_bytes(), &OsRandom).unwrap();
     fs::write_atomic(&kept, b"kept", &OsRandom).unwrap();
     // Act
     write(&document, dir.path(), &OsRandom).unwrap();
@@ -91,6 +91,47 @@ fn write_removes_a_file_it_did_not_generate_when_one_is_left_in_the_directory() 
         .filter(|name| name.ends_with(".rs"))
         .collect();
     assert_eq!(names, GENERATED);
+}
+
+#[test]
+fn write_keeps_a_rust_file_without_the_header_when_one_is_in_the_directory() {
+    // Arrange
+    let document = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let written_by_hand = dir.path().join("lib.rs");
+    fs::write_atomic(&written_by_hand, b"//! Written by hand.\n", &OsRandom).unwrap();
+    // Act
+    write(&document, dir.path(), &OsRandom).unwrap();
+    // Assert
+    let text = fs::read(&written_by_hand).unwrap();
+    assert_eq!(text, b"//! Written by hand.\n");
+}
+
+#[test]
+fn write_is_an_error_when_the_document_has_another_root_url() {
+    // Arrange
+    let document = parse(
+        json!({
+            "rootUrl": "https://elsewhere.googleapis.com/",
+            "schemas": {},
+            "resources": {}
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // Act
+    let error = write(&document, dir.path(), &OsRandom).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), droidless_core::Stage::Run);
+    assert!(
+        error
+            .to_string()
+            .contains("https://elsewhere.googleapis.com/"),
+        "{error}"
+    );
+    assert!(fs::list(dir.path()).unwrap().is_empty());
 }
 
 #[test]

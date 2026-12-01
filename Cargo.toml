@@ -29,8 +29,8 @@ zeroize = "1"
 assert_cmd = "2"
 # Fills a buffer from the operating system's random source (nonces, salts).
 getrandom = "0.4"
-# Reads the YAML files that hold the listing and the config, with unknown fields refused.
-serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
+# Reads and writes the YAML files that hold the listing and the config, with unknown fields refused.
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize", "serialize"] }
 # Temporary files and directories, for atomic writes and for tests.
 tempfile = "3"
 # Reads a passphrase from the terminal without echo.
@@ -76,6 +76,8 @@ droidless-google-auth = { version = "0.0.0", path = "crates/droidless-google-aut
 droidless-cloud = { version = "0.0.0", path = "crates/droidless-cloud" }
 # The Play Developer API: calls, path encoding and the wire helpers of the generated types.
 droidless-play = { version = "0.0.0", path = "crates/droidless-play" }
+# The files a project holds: droidless.yml, play/app.yml and the parts a store command works on.
+droidless-manifest = { version = "0.0.0", path = "crates/droidless-manifest" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

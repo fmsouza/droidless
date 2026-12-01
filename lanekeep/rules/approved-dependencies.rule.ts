@@ -16,7 +16,7 @@ const APPROVED = new Set([
   'assert_cmd',
   // Fills a buffer from the operating system's random source (nonces, salts).
   'getrandom',
-  // Reads the YAML files that hold the listing and the config, with unknown fields refused.
+  // Reads and writes the YAML files that hold the listing and the config, with unknown fields refused.
   'serde-saphyr',
   // Temporary files and directories, for atomic writes and for tests.
   'tempfile',

@@ -203,3 +203,4 @@ Task 22: complete (commits c5da0fe..144b6b9, review clean)
 All tasks complete. Final whole-branch review dispatched (opus), report to docs/superpowers/ledgers/m3-play-api-final-review.md.
 Final review: ready with fixes — 0 C / 0 I / 11 M (m3-play-api-final-review.md). Gate green in a worktree (1200 passed). M1–M8 before merge; M9 bidi → M4, M10 builds wait on a mistyped code → M5, M11 nightly drift comment → M4.
 Final review: fix wave dispatched (opus), one subagent, M1–M8.
+Final review: fix wave DONE_WITH_CONCERNS (60f6413..a02fed2, 9 commits; just check 1207 passed, gen-api-check clean). Scoped re-review dispatched (sonnet).

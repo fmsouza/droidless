@@ -138,3 +138,4 @@ Final review: dispatched (opus), whole branch 639d0e0..HEAD, writing ledgers/m4-
 Final review (opus): ready with fixes — 0 C / 0 I / 11 M ([review](m4-listing-final-review.md)); M1–M9 and M11 in one fix wave, M10 (sequential image reads, 8 per locale) deferred to M5; deferred minors: 8 fix now, 5 later milestone, 21 fine.
 Final review: Ruling: M10 waits for M5 — reads are correct, only slow, and M5's release commands are the next to read images — cost: a push on an app with many languages waits on hundreds of sequential reads until then.
 Fix wave: dispatched (sonnet), all ten findings in one dispatch.
+Fix wave: DONE_WITH_CONCERNS (562f112..a3f3831, 5 commits; just check 1467). M1–M9, M11 fixed; M3's double failure tested through its error builder only; M2 matches "answered 400" in the cause text; chmod tests are cfg(unix). Scoped re-review dispatched (sonnet).

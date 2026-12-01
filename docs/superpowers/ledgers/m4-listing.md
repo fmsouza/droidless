@@ -56,3 +56,8 @@ Task 6: implementer dispatched (sonnet).
 Task 6: implementer DONE_WITH_CONCERNS (2882b2e; store 18, just check green; red on an empty render). Reviewer dispatched (sonnet).
 Task 6: Ruling: `Step` takes a plain `#[expect(dead_code)]` instead of the brief's `cfg_attr(not(test), …)` — its fields are unread in the test build too, so the brief's form fails clippy `--all-targets` — cost: Task 9 removes the attribute when it reads `Step`, as it would have anyway.
 Task 6: Ruling: droidless-store does not yet depend on droidless-core, and the "unused workspace dependency droidless-store" warning stands until Task 9 — `cargo machete` refuses unused dependencies — cost: none.
+Task 6: review — spec ✅, approved, 0 C / 0 I / 5 M (task-6-review.md); both rulings held on the merits.
+Task 6: minor (deferred): render tells a hash from text only by the `sha256:` prefix (a text starting so would be shortened); the guard at render.rs:444 is a no-op; no test renders a shrinking position (`3: sha256 cc -> (none)`); `in_edit()` tests `!= DataSafety` instead of matching the three edit parts.
+Task 6: minor (→ Task 8 dispatch): `deletions()` counts a Delete change carrying media positions as 1 — Task 8 settles what a deleted media group's `fields` hold and makes the count one per dropped position (D9, F6).
+Task 6: complete (commits 7fc2d2f..2882b2e, review clean)
+Task 7: implementer dispatched (sonnet).

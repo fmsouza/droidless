@@ -100,6 +100,16 @@ struct Planned {
     groups: Vec<String>,
 }
 
+/// The testers to send in place of `found`, the testers as read: `testers.update` replaces the
+/// whole resource, so it starts from what was read, and a field the pin does not list is sent
+/// back as Google gave it.
+fn replacement(found: Testers, planned: &Planned) -> Testers {
+    Testers {
+        google_groups: Some(planned.groups.clone()),
+        ..found
+    }
+}
+
 /// `droidless testers add`: the given groups that do not already test the track; nothing is sent
 /// when there are none, or under `--dry-run`.
 ///
@@ -115,8 +125,8 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
     let changed = context
         .play()?
         .change(&app, args.commit.options(), |edit| {
-            let found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
-            let mut groups = found.google_groups.unwrap_or_default();
+            let mut found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
+            let mut groups = found.google_groups.take().unwrap_or_default();
             let added: Vec<String> = wanted
                 .iter()
                 .filter(|group| !contains(&groups, group))
@@ -130,10 +140,7 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
             if planned.changed.is_empty() || dry_run {
                 return Ok(Change::Discard(planned));
             }
-            let body = Testers {
-                google_groups: Some(planned.groups.clone()),
-                ..Testers::default()
-            };
+            let body = replacement(found, &planned);
             edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
             Ok(Change::Commit(planned))
         })?;
@@ -183,8 +190,8 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<
     let dry_run = args.dry.dry_run;
     let play = context.play()?;
     let changed = play.change(&app, args.commit.options(), |edit| {
-        let found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
-        let groups = found.google_groups.unwrap_or_default();
+        let mut found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
+        let groups = found.google_groups.take().unwrap_or_default();
         let (removed, kept): (Vec<String>, Vec<String>) = groups
             .into_iter()
             .partition(|group| contains(&unwanted, group));
@@ -209,10 +216,7 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<
         if !context.confirm(&question)? {
             return Ok(Change::Discard(planned));
         }
-        let body = Testers {
-            google_groups: Some(planned.groups.clone()),
-            ..Testers::default()
-        };
+        let body = replacement(found, &planned);
         edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
         Ok(Change::Commit(planned))
     })?;

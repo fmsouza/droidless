@@ -389,3 +389,59 @@ fn testers_remove_replaces_the_groups_with_none_when_removing_the_last_one() {
         ]
     );
 }
+
+#[test]
+fn testers_add_and_remove_send_back_the_fields_the_pin_does_not_list_when_google_has_them() {
+    // Arrange
+    let read = json!({
+        "googleGroups": ["a@x.example", "b@x.example"],
+        "newThing": {"kept": true},
+    });
+    let homes = [Home::new(&[]).with_play(), Home::new(&[]).with_play()];
+    for home in &homes {
+        home.edit("e1");
+        home.answer(200, read.clone());
+        home.answer(200, json!({}));
+        home.answer(200, json!({"id": "e1"}));
+    }
+    // Act
+    let added = run(
+        &homes[0],
+        &[
+            "testers",
+            "add",
+            "--track",
+            "beta",
+            "c@x.example",
+            "--app",
+            APP,
+        ],
+    );
+    let removed = run(
+        &homes[1],
+        &[
+            "--yes",
+            "testers",
+            "remove",
+            "--track",
+            "beta",
+            "a@x.example",
+            "--app",
+            APP,
+        ],
+    );
+    // Assert
+    assert_eq!(added.code, 0, "{}", added.messages);
+    assert_eq!(removed.code, 0, "{}", removed.messages);
+    assert_eq!(
+        replaced(&homes[0]),
+        [json!({
+            "googleGroups": ["a@x.example", "b@x.example", "c@x.example"],
+            "newThing": {"kept": true},
+        })]
+    );
+    assert_eq!(
+        replaced(&homes[1]),
+        [json!({"googleGroups": ["b@x.example"], "newThing": {"kept": true}})]
+    );
+}

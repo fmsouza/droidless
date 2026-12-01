@@ -116,7 +116,8 @@ You name Google Groups by their email address. An argument that is not one addre
 
 droidless reads the track's groups and writes back the whole list: `add` sends the groups that are
 there plus the new ones, `remove` sends the ones that are left. The write is
-`edits.testers.update`, and it replaces the track's list.
+`edits.testers.update`, and it replaces the track's testers. Every other field Google returned
+with them is sent back as it was, so nothing droidless does not know about is lost.
 
 - `add` skips a group the track already has. When there is nothing to add it sends nothing and
   prints `Every group given already tests internal.`

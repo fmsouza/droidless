@@ -227,6 +227,59 @@ fn ensure_image_uses_the_projects_image_without_building_when_image_is_set() {
 }
 
 #[test]
+fn image_for_builds_nothing_and_names_the_absent_image_when_none_is_built() {
+    // Arrange
+    let pin = image_base(Some(17)).unwrap();
+    let tag = format!(
+        "droidless:{}-jdk17-{}",
+        env!("CARGO_PKG_VERSION"),
+        recipe_of(&pin)
+    );
+    let runner = ScriptedProcessRunner::new().then(output(1, ""));
+    let docker = Docker { runner: &runner };
+    // Act
+    let choice = docker.image_for(Some("droidless:latest"), 17).unwrap();
+    // Assert
+    let ImageChoice::Own(image) = &choice else {
+        panic!("{choice:?}");
+    };
+    assert_eq!(image.tag, tag);
+    assert!(!image.present);
+    assert_eq!(choice.name(), tag);
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 1);
+    assert_eq!(ran[0].args, inspect_args(&tag));
+}
+
+#[test]
+fn image_for_names_the_projects_image_without_asking_docker_when_image_is_set() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new();
+    let docker = Docker { runner: &runner };
+    // Act
+    let choice = docker.image_for(Some("ghcr.io/me/android:1"), 17).unwrap();
+    // Assert
+    assert_eq!(
+        choice,
+        ImageChoice::Project("ghcr.io/me/android:1".to_owned())
+    );
+    assert_eq!(choice.name(), "ghcr.io/me/android:1");
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn image_for_is_exit_10_when_the_image_name_starts_with_a_dash() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new();
+    let docker = Docker { runner: &runner };
+    // Act
+    let error = docker.image_for(Some("--network=host"), 17).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
 fn ensure_image_is_exit_10_when_the_image_name_starts_with_a_dash() {
     // Arrange
     let names = ["--network=host", "-it", "Ubuntu", "ubuntu latest", ""];

@@ -110,6 +110,8 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
             &BuildStageArgs {
                 tools: args.tools.clone(),
                 version_code: args.version_code,
+                // Task 4 takes it from `run --docker`.
+                docker: false,
                 dry,
             },
         ),

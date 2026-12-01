@@ -10,7 +10,7 @@ mod places;
 mod sdk;
 
 pub use build_host::require_native_build_host;
-pub use docker::{DOCKERFILE, Docker, OwnImage};
+pub use docker::{DOCKERFILE, Docker, ImageChoice, OwnImage};
 pub use install::{
     CMDLINE_TOOLS_BASE, Licences, ToolsDownload, fetch, install_tools, run_sdkmanager, sdkmanager,
     tools_download,
@@ -20,7 +20,7 @@ pub use needs::{Installed, Needs, installed, missing, project_needs};
 pub use pack::{
     PACK_DROIDLESS, PACK_PATH, PACK_TOOLS, PACK_VOLUME, PackManifest, PackSource, PackState,
     check_linux_sdk, copy_into_pack, fill_pack, is_linux_sdk, pack_exists, pack_packages,
-    pack_state, read_pack, require_pack, unpack_tools, write_pack_manifest,
+    pack_state, read_pack, require_pack, require_pack_volume, unpack_tools, write_pack_manifest,
 };
 pub use places::Places;
 pub use sdk::{

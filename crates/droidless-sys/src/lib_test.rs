@@ -50,6 +50,18 @@ fn user_id_is_the_real_user_id_when_on_unix() {
     assert_eq!(id, real);
 }
 
+#[cfg(unix)]
+#[test]
+fn group_id_is_the_real_group_id_when_on_unix() {
+    // Arrange
+    // SAFETY: getgid reads this process's real group id and cannot fail.
+    let real = unsafe { libc::getgid() };
+    // Act
+    let id = group_id();
+    // Assert
+    assert_eq!(id, real);
+}
+
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn deny_attach_is_ok_when_not_on_macos() {

@@ -1266,6 +1266,9 @@ pub(crate) struct BuildStageArgs {
         value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
     )]
     pub(crate) version_code: Option<u32>,
+    /// Build in Docker: droidless's build image and the SDK pack, not this system's SDK and JDK
+    #[arg(long, conflicts_with_all = ["jdk", "sdk"])]
+    pub(crate) docker: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

@@ -51,6 +51,25 @@ pub struct OwnImage {
     pub present: bool,
 }
 
+/// The image a build container runs: the one `droidless.yml`'s `image:` names, or droidless's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageChoice {
+    /// The project's own image, which droidless neither builds nor checks.
+    Project(String),
+    Own(OwnImage),
+}
+
+impl ImageChoice {
+    /// The name `docker run` takes.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Project(name) => name,
+            Self::Own(image) => &image.tag,
+        }
+    }
+}
+
 impl<'r> Docker<'r> {
     /// The Docker CLI, once its daemon answers `docker version`.
     ///
@@ -100,6 +119,24 @@ impl<'r> Docker<'r> {
         jdk_major: u32,
         ui: &Ui<'_>,
     ) -> Result<String> {
+        match self.image_for(project_image, jdk_major)? {
+            ImageChoice::Project(name) => Ok(name),
+            ImageChoice::Own(image) => {
+                if !image.present {
+                    self.build_image(&image, ui)?;
+                }
+                Ok(image.tag)
+            }
+        }
+    }
+
+    /// The image the build container would run, as [`Docker::ensure_image`] chooses it, without
+    /// building anything: the project's own is named without asking Docker.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Docker::ensure_image`] does, but never in `docker build`.
+    pub fn image_for(&self, project_image: Option<&str>, jdk_major: u32) -> Result<ImageChoice> {
         if let Some(name) = project_image {
             if !is_image_name(name) {
                 return Err(Error::new(
@@ -109,14 +146,10 @@ impl<'r> Docker<'r> {
                 .with_fix("fix image"));
             }
             if !OWN_NAMES.contains(&name) {
-                return Ok(name.to_owned());
+                return Ok(ImageChoice::Project(name.to_owned()));
             }
         }
-        let image = self.own_image(jdk_major)?;
-        if !image.present {
-            self.build_image(&image, ui)?;
-        }
-        Ok(image.tag)
+        Ok(ImageChoice::Own(self.own_image(jdk_major)?))
     }
 
     /// droidless's own image for `jdk_major`, and whether it is there with its recipe's label.
@@ -211,7 +244,8 @@ impl<'r> Docker<'r> {
     }
 
     /// The runner `docker` commands go through.
-    pub(crate) fn runner(&self) -> &'r dyn ProcessRunner {
+    #[must_use]
+    pub fn runner(&self) -> &'r dyn ProcessRunner {
         self.runner
     }
 

@@ -450,3 +450,542 @@ fn build_is_exit_10_when_the_type_is_not_gradle() {
     );
     assert!(home.runner.ran().is_empty());
 }
+
+// `build --docker` (M7b Task 3): every `docker` command is answered by the scripted runner.
+
+const PACK_VOLUME: &str = "droidless-sdk";
+/// What `docker info --format '{{.SecurityOptions}}'` prints for a daemon run as root.
+const ROOTFUL: &str = "[name=seccomp,profile=builtin name=cgroupns]\n";
+/// What it prints for a rootless daemon.
+const ROOTLESS: &str = "[name=seccomp,profile=builtin name=rootless name=cgroupns]\n";
+
+/// The tag of droidless's own JDK 17 image.
+fn own_tag() -> String {
+    let base = droidless_core::image_base(Some(17)).unwrap();
+    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), 17, &base)
+}
+
+/// The recipe label `docker image inspect` prints for droidless's own JDK 17 image.
+fn recipe() -> String {
+    own_tag().rsplit('-').next().unwrap().to_owned()
+}
+
+fn answered(status: i32, stdout: &str) -> Output {
+    Output {
+        status,
+        stdout: stdout.as_bytes().to_vec().into(),
+        stderr: Default::default(),
+    }
+}
+
+/// The packages the sample project needs: `compileSdk = 36` and the pinned build tools.
+fn needed() -> Vec<String> {
+    let pins = droidless_testkit::tools_pins().unwrap();
+    vec![
+        "platforms;android-36".to_owned(),
+        format!("build-tools;{}", pins.build_tools),
+    ]
+}
+
+/// The pack's manifest listing `packages`.
+fn pack_manifest(packages: &[String]) -> String {
+    json!({
+        "packages": packages,
+        "source": "download",
+        "createdAt": "2023-01-01T00:00:00Z",
+        "droidless": "0.0.0",
+    })
+    .to_string()
+}
+
+/// A runner whose daemon answers, whose image is built and whose pack holds `packages`.
+fn docker_ready(packages: &[String]) -> ScriptedProcessRunner {
+    ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(0, &format!("{}\n", recipe())))
+        .then(answered(0, "[]"))
+        .then(answered(0, &pack_manifest(packages)))
+}
+
+/// The project a build container binds at `/work`.
+fn bound_project(command: &droidless_core::Command) -> PathBuf {
+    command
+        .args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("type=bind,source="))
+        .and_then(|rest| rest.strip_suffix(",target=/work"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// `runner`, with a build container queued that exits 0 and writes an unsigned bundle with
+/// version code `code` where Gradle writes the release bundle of `app` in the bound project.
+fn container_writing(runner: ScriptedProcessRunner, code: u32) -> ScriptedProcessRunner {
+    runner.then_doing(
+        status(0),
+        Box::new(move |command| {
+            let file = bound_project(command).join(OUTPUT);
+            std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+            std::fs::write(file, unsigned(code))
+        }),
+    )
+}
+
+/// A home with no SDK and no JDK whose Docker builds a bundle with code `code` on Linux.
+fn home_in_docker(code: u32) -> Home {
+    let runner = docker_ready(&needed()).then(answered(0, ROOTFUL));
+    Home::new(&[]).with_runner(container_writing(runner, code))
+}
+
+fn build_in_docker(home: &Home, project: &Path, extra: &[&str]) -> Ran {
+    build(home, project, &[&["--docker"], extra].concat())
+}
+
+/// A run of `build --docker` on `platform`, as the user 1234 of group 5678.
+fn build_on(home: &Home, project: &Path, platform: droidless_core::Platform) -> Ran {
+    let path = shown(project);
+    let mut seams = home.seams();
+    seams.platform = platform;
+    seams.user_id = 1234;
+    seams.group_id = 5678;
+    home.run_seams(&["build", "--docker", "--project", &path], false, "", seams)
+}
+
+/// The build container among what ran: the `docker run` that runs the wrapper.
+fn gradle_container(home: &Home) -> droidless_core::Command {
+    home.runner
+        .ran()
+        .into_iter()
+        .find(|command| command.args.iter().any(|arg| arg == "./gradlew"))
+        .unwrap()
+}
+
+/// The first argument of each `docker` command that ran.
+fn docker_steps(home: &Home) -> Vec<String> {
+    home.runner
+        .ran()
+        .iter()
+        .map(|command| command.args[0].clone())
+        .collect()
+}
+
+#[test]
+fn build_docker_keeps_the_bundle_and_verifies_its_code_when_gradle_succeeds() {
+    // Arrange
+    let home = home_in_docker(43);
+    let project = project(
+        &home,
+        "package: com.example.app\nbuild: 43\nversion: 1.2.3\n",
+    );
+    let canonical = droidless_core::fs::canonicalize(&project).unwrap();
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        "Built com.example.app 1.2.3 (43) into .droidless/build/build/app.aab.\n"
+    );
+    assert_eq!(
+        docker_steps(&home),
+        ["version", "image", "volume", "run", "info", "run"]
+    );
+    let gradle = gradle_container(&home);
+    assert_eq!(gradle.program, "docker");
+    assert_eq!(bound_project(&gradle), canonical);
+    assert!(
+        gradle
+            .args
+            .contains(&"/work/.droidless/build/build.partial/droidless.init.gradle".to_owned()),
+        "{:?}",
+        gradle.args
+    );
+    assert!(gradle.args.contains(&own_tag()), "{:?}", gradle.args);
+    let done = project.join(".droidless").join("build").join("build");
+    let kept = std::fs::read_to_string(done.join("droidless.init.gradle")).unwrap();
+    assert!(kept.contains("o.versionCode.set(43)"), "{kept}");
+    assert_eq!(std::fs::read(done.join("app.aab")).unwrap(), unsigned(43));
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn build_docker_is_exit_12_when_the_code_gradle_wrote_in_the_container_differs() {
+    // Arrange
+    let home = home_in_docker(41);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("the bundle Gradle wrote has version code 41, not 43"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("build")
+            .exists()
+    );
+}
+
+#[test]
+fn build_json_holds_docker_image_and_pack_when_built_in_docker() {
+    // Arrange
+    let home = home_in_docker(43);
+    let project = project(&home, "package: com.example.app\nbuild: 43\n");
+    // Act
+    let ran = build_in_docker(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let want = json!({
+        "image": own_tag(),
+        "pack": {"volume": PACK_VOLUME, "packages": needed()},
+    });
+    let json = ran.json();
+    assert_eq!(json["sdk"], json!(null));
+    assert_eq!(json["jdk"], json!(null));
+    assert_eq!(json["docker"], want);
+    assert_eq!(json["dryRun"], false);
+    let done = project.join(".droidless").join("build").join("build");
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(done.join("build.json")).unwrap()).unwrap();
+    assert_eq!(record["sdk"], json!(null));
+    assert_eq!(record["jdk"], json!(null));
+    assert_eq!(record["docker"], want);
+}
+
+#[test]
+fn build_container_passes_no_secret_or_credential_when_both_are_in_the_environment() {
+    // Arrange
+    let home = home_in_docker(43)
+        .with_play()
+        .with_env("MY_KEY", "a2V5c3RvcmUgYnl0ZXM=")
+        .with_env("MY_KEY_PASSWORD", "hunter2-upload")
+        .with_env("DROIDLESS_UPLOAD_KEYSTORE", "ZHJvaWRsZXNzIGtleQ==")
+        .with_env("DROIDLESS_UPLOAD_KEY_PASSWORD", "hunter2-default");
+    holding_42(&home);
+    let project = project(
+        &home,
+        "package: com.example.app\nbuild: next\nsigning:\n  uploadKey: MY_KEY\n",
+    );
+    let account = home
+        .env
+        .get("DROIDLESS_SERVICE_ACCOUNT")
+        .unwrap()
+        .to_owned();
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let secrets = [
+        account.as_str(),
+        "a2V5c3RvcmUgYnl0ZXM=",
+        "hunter2-upload",
+        "ZHJvaWRsZXNzIGtleQ==",
+        "hunter2-default",
+    ];
+    for command in home.runner.ran() {
+        let env = droidless_core::child_env(&home.env, &command);
+        let names: Vec<&str> = env
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .chain(command.secret_env.iter().map(|(name, _)| name.as_str()))
+            .collect();
+        for name in [
+            "DROIDLESS_SERVICE_ACCOUNT",
+            "MY_KEY",
+            "MY_KEY_PASSWORD",
+            "DROIDLESS_UPLOAD_KEYSTORE",
+            "DROIDLESS_UPLOAD_KEY_PASSWORD",
+        ] {
+            assert!(!names.contains(&name), "{name} reached docker");
+            assert!(
+                !command.args.iter().any(|arg| arg.contains(name)),
+                "{name} reached docker's arguments"
+            );
+        }
+        let values: Vec<&str> = env
+            .iter()
+            .map(|(_, value)| value.as_str())
+            .chain(command.secret_env.iter().map(|(_, value)| value.as_str()))
+            .chain(command.args.iter().map(String::as_str))
+            .collect();
+        for secret in secrets {
+            assert!(
+                !values.iter().any(|value| value.contains(secret)),
+                "a secret reached docker"
+            );
+        }
+        assert!(command.stdin.is_none());
+    }
+}
+
+#[test]
+fn build_container_runs_as_the_user_when_on_linux() {
+    // Arrange
+    let home = home_in_docker(43);
+    let project = project(&home, "build: 43\n");
+    let linux = droidless_core::Platform {
+        os: droidless_core::Os::Linux,
+        arch: droidless_core::Arch::X86_64,
+    };
+    // Act
+    let ran = build_on(&home, &project, linux);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let info = &home.runner.ran()[4];
+    assert_eq!(info.args, ["info", "--format", "{{.SecurityOptions}}"]);
+    let gradle = gradle_container(&home);
+    let at = gradle.args.iter().position(|arg| arg == "--user").unwrap();
+    assert_eq!(gradle.args[at + 1], "1234:5678");
+    assert_eq!(gradle.args[at + 2], own_tag());
+}
+
+#[test]
+fn build_container_has_no_user_flag_when_on_macos() {
+    // Arrange
+    let runner = container_writing(docker_ready(&needed()), 43);
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, "build: 43\n");
+    let macos = droidless_core::Platform {
+        os: droidless_core::Os::Macos,
+        arch: droidless_core::Arch::Aarch64,
+    };
+    // Act
+    let ran = build_on(&home, &project, macos);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        docker_steps(&home),
+        ["version", "image", "volume", "run", "run"]
+    );
+    let gradle = gradle_container(&home);
+    assert!(
+        !gradle.args.contains(&"--user".to_owned()),
+        "{:?}",
+        gradle.args
+    );
+}
+
+#[test]
+fn build_container_has_no_user_flag_when_docker_is_rootless() {
+    // Arrange
+    let runner = docker_ready(&needed()).then(answered(0, ROOTLESS));
+    let home = Home::new(&[]).with_runner(container_writing(runner, 43));
+    let project = project(&home, "build: 43\n");
+    let linux = droidless_core::Platform {
+        os: droidless_core::Os::Linux,
+        arch: droidless_core::Arch::X86_64,
+    };
+    // Act
+    let ran = build_on(&home, &project, linux);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let gradle = gradle_container(&home);
+    assert!(
+        !gradle.args.contains(&"--user".to_owned()),
+        "{:?}",
+        gradle.args
+    );
+}
+
+#[test]
+fn build_docker_is_exit_11_when_local_properties_names_an_sdk() {
+    // Arrange
+    let home = home_in_docker(43);
+    let project = project(&home, "build: 43\n");
+    std::fs::write(
+        project.join("local.properties"),
+        "sdk.dir=/Users/me/Library/Android/sdk\n",
+    )
+    .unwrap();
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 11, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[sdk] local.properties names the SDK /Users/me/Library/Android/sdk; the container \
+             uses the SDK pack — remove sdk.dir from local.properties (Android Studio writes it \
+             again when it opens the project)"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(docker_steps(&home), ["version"]);
+    assert_eq!(
+        std::fs::read_to_string(project.join("local.properties")).unwrap(),
+        "sdk.dir=/Users/me/Library/Android/sdk\n"
+    );
+}
+
+#[test]
+fn build_docker_is_exit_2_when_the_pack_lacks_the_platform() {
+    // Arrange
+    let pins = droidless_testkit::tools_pins().unwrap();
+    let packages = vec![
+        "platforms;android-35".to_owned(),
+        format!("build-tools;{}", pins.build_tools),
+    ];
+    let home = Home::new(&[]).with_runner(docker_ready(&packages));
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[run] the SDK pack lacks platforms;android-36 — run droidless setup --docker \
+             --download"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(docker_steps(&home), ["version", "image", "volume", "run"]);
+    assert!(!project.join(".droidless").exists());
+}
+
+#[test]
+fn build_docker_is_exit_2_naming_binfmt_when_the_container_cannot_exec_amd64() {
+    // Arrange
+    let runner = docker_ready(&needed())
+        .then(answered(0, ROOTFUL))
+        .then(status(1))
+        .then(Output {
+            status: 255,
+            stdout: Default::default(),
+            stderr: b"exec /usr/bin/true: exec format error\n".to_vec().into(),
+        });
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, "build: 43\n");
+    let arm = droidless_core::Platform {
+        os: droidless_core::Os::Linux,
+        arch: droidless_core::Arch::Aarch64,
+    };
+    // Act
+    let ran = build_on(&home, &project, arm);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(ran.messages.contains("[run] "), "{}", ran.messages);
+    assert!(
+        ran.messages.contains("exec format error"),
+        "{}",
+        ran.messages
+    );
+    assert!(ran.messages.contains("binfmt"), "{}", ran.messages);
+    assert_eq!(
+        docker_steps(&home),
+        ["version", "image", "volume", "run", "info", "run", "run"]
+    );
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("build.partial")
+            .exists()
+    );
+}
+
+#[test]
+fn build_docker_is_exit_2_naming_wsl_when_the_host_is_windows() {
+    // Arrange
+    let home = home_in_docker(43);
+    let project = project(&home, "build: 43\n");
+    let windows = droidless_core::Platform {
+        os: droidless_core::Os::Windows,
+        arch: droidless_core::Arch::X86_64,
+    };
+    // Act
+    let ran = build_on(&home, &project, windows);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[run] --docker runs on Linux and macOS — run droidless in WSL, or leave out --docker"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn build_docker_dry_run_needs_no_host_sdk_when_docker_and_a_pack_exist() {
+    // Arrange
+    let home = Home::new(&[]).with_runner(docker_ready(&needed()));
+    let project = project(&home, "package: com.example.app\nbuild: 43\n");
+    // Act
+    let ran = build_in_docker(&home, &project, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["versionCode"], 43);
+    assert_eq!(json["sdk"], json!(null));
+    assert_eq!(json["jdk"], json!(null));
+    assert_eq!(
+        json["docker"],
+        json!({"image": own_tag(), "pack": {"volume": PACK_VOLUME, "packages": needed()}})
+    );
+    assert_eq!(docker_steps(&home), ["version", "image", "volume", "run"]);
+    assert!(!project.join(".droidless").exists());
+}
+
+#[test]
+fn build_docker_dry_run_builds_nothing_when_the_image_is_absent() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(0, "[]"));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build_in_docker(&home, &project, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(ran.out.contains(":app:bundleRelease"), "{}", ran.out);
+    assert!(ran.out.contains(&own_tag()), "{}", ran.out);
+    assert!(ran.out.contains("built first"), "{}", ran.out);
+    assert_eq!(docker_steps(&home), ["version", "image", "volume"]);
+}
+
+#[test]
+fn build_docker_dry_run_is_exit_2_when_there_is_no_pack_and_no_image() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(1, ""));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build_in_docker(&home, &project, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("[run] there is no SDK pack — "),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(docker_steps(&home), ["version", "image", "volume"]);
+}
+
+#[test]
+fn build_docker_is_a_usage_error_when_given_with_jdk_or_sdk() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let codes: Vec<u8> = [["--jdk", "/jdk"], ["--sdk", "/sdk"]]
+        .iter()
+        .map(|extra| build_in_docker(&home, &project, extra).code)
+        .collect();
+    // Assert
+    assert_eq!(codes, [64, 64]);
+    assert!(home.runner.ran().is_empty());
+}

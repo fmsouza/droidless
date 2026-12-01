@@ -200,6 +200,7 @@ impl Home {
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
+            group_id: crate::home::GROUP,
             system_store: Some(
                 Arc::new(MemoryStore::new(system_adapter(Os::current()))) as Arc<dyn SecretStore>
             ),

@@ -43,6 +43,8 @@ pub(crate) struct Seams {
     /// The running program, or why it could not be found; [`Context::program`] reports it.
     pub(crate) program: std::result::Result<PathBuf, String>,
     pub(crate) user_id: u32,
+    /// The real group id: with `user_id`, whom a Linux build container runs as (M7b D9).
+    pub(crate) group_id: u32,
     pub(crate) system_store: Option<Arc<dyn SecretStore>>,
     pub(crate) holder: Option<Arc<dyn KeyCache>>,
     /// Whether the kernel can pin an agent's callers: [`droidless_agent::kernel_pins_callers`].
@@ -84,6 +86,7 @@ impl Seams {
             asker: Arc::new(TtyPassphrase),
             program: Env::current_program().map_err(|e| e.cause().to_owned()),
             user_id: droidless_sys::user_id(),
+            group_id: droidless_sys::group_id(),
             system_store: None,
             holder: None,
             pins_callers: droidless_agent::kernel_pins_callers,

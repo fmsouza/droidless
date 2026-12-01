@@ -452,6 +452,37 @@ fn require_pack_is_exit_2_when_there_is_no_pack() {
 }
 
 #[test]
+fn require_pack_volume_is_exit_2_and_runs_no_container_when_there_is_no_pack() {
+    // Arrange
+    let runner = runner(&[(1, "")]);
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let error = require_pack_volume(&docker).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(
+        error.to_string(),
+        "[run] there is no SDK pack — run droidless setup --docker --download, or droidless \
+         setup --docker --sdk <linux sdk>"
+    );
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 2);
+    assert_eq!(ran[1].args, ["volume", "inspect", "droidless-sdk"]);
+}
+
+#[test]
+fn require_pack_volume_is_ok_when_the_volume_is_there() {
+    // Arrange
+    let runner = runner(&[(0, "[]")]);
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let answer = require_pack_volume(&docker);
+    // Assert
+    assert!(answer.is_ok(), "{answer:?}");
+    assert_eq!(runner.ran().len(), 2);
+}
+
+#[test]
 fn require_pack_is_exit_2_when_the_pack_has_no_manifest() {
     // Arrange
     let runner = runner(&[(0, "[]"), (1, "")]);

@@ -145,11 +145,7 @@ pub fn read_pack(docker: &Docker<'_>, image: &str) -> Result<Option<PackManifest
 /// Fails in the `run` stage when there is no pack, when it has no manifest, when it lacks a
 /// package, or as [`pack_state`] does.
 pub fn require_pack(docker: &Docker<'_>, image: &str, needs: &Needs) -> Result<PackManifest> {
-    let manifest = read_pack(docker, image)?.ok_or_else(|| {
-        Error::new(Stage::Run, "there is no SDK pack").with_fix(
-            "run droidless setup --docker --download, or droidless setup --docker --sdk <linux sdk>",
-        )
-    })?;
+    let manifest = read_pack(docker, image)?.ok_or_else(no_pack)?;
     let lacks = missing(needs, &Installed::from_ids(&manifest.packages));
     if !lacks.is_empty() {
         return Err(Error::new(
@@ -159,6 +155,20 @@ pub fn require_pack(docker: &Docker<'_>, image: &str, needs: &Needs) -> Result<P
         .with_fix("run droidless setup --docker --download"));
     }
     Ok(manifest)
+}
+
+/// Fails when there is no SDK pack, asking only `docker volume inspect`: for when the pack cannot
+/// be read yet, its image not being built.
+///
+/// # Errors
+///
+/// Fails in the `run` stage when there is no pack, or as [`pack_exists`] does.
+pub fn require_pack_volume(docker: &Docker<'_>) -> Result<()> {
+    if pack_exists(docker)? {
+        Ok(())
+    } else {
+        Err(no_pack())
+    }
 }
 
 /// What the pack's directories hold, as `sdkmanager` ids in [`Installed`]'s order: read from the
@@ -443,6 +453,12 @@ fn bind(source: &Path, target: &str, readonly: bool) -> Result<String> {
     }
     let mode = if readonly { ",readonly" } else { "" };
     Ok(format!("type=bind,source={shown},target={target}{mode}"))
+}
+
+fn no_pack() -> Error {
+    Error::new(Stage::Run, "there is no SDK pack").with_fix(
+        "run droidless setup --docker --download, or droidless setup --docker --sdk <linux sdk>",
+    )
 }
 
 fn no_manifest() -> Error {

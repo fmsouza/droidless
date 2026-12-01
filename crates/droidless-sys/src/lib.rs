@@ -59,6 +59,15 @@ pub fn user_id() -> u32 {
     return 0;
 }
 
+/// The real group id of this process; 0 on Windows.
+#[must_use]
+pub fn group_id() -> u32 {
+    #[cfg(unix)]
+    return unix::group_id();
+    #[cfg(windows)]
+    return 0;
+}
+
 /// How long the machine has been awake: a clock that does not go back and does not count sleep.
 #[must_use]
 pub fn awake_time() -> Duration {

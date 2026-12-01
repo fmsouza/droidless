@@ -23,6 +23,8 @@ use tempfile::TempDir;
 use crate::app::{Io, run_with};
 use crate::context::Seams;
 
+/// The group id a home's runs have: fixed, never the real one (M7b pre-flight 7).
+pub(crate) const GROUP: u32 = 4242;
 /// The passphrase of the vault `Home::vault` makes.
 pub(crate) const PASS: &str = "correct horse";
 /// Where every token request goes.
@@ -330,6 +332,7 @@ impl Home {
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
+            group_id: GROUP,
             system_store: Some(self.system.clone()),
             holder: Some(Arc::new(Held)),
             pins_callers: || true,

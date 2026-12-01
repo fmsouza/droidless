@@ -1,18 +1,22 @@
-//! `droidless build`: the version code chosen, Gradle run with droidless's init script, and the
-//! unsigned bundle it wrote kept in `.droidless/build/build/` (D11–D16).
+//! `droidless build`: the version code chosen, Gradle run with droidless's init script (on this
+//! system, or with `--docker` in droidless's image, M7b D9), and the unsigned bundle it wrote kept
+//! in `.droidless/build/build/` (D11–D16).
 
 use std::path::Path;
 use std::sync::Arc;
 
 use droidless_artifact::{Attr, BundleInfo, read_bundle};
 use droidless_build::{
-    BuildDir, FileRecord, GradleBuild, Partial, StageName, bundle_task, find_output,
-    gradle_command, gradle_failed, init_script, verify_built,
+    BuildContainer, BuildDir, FileRecord, GradleBuild, Partial, StageName, build_container_command,
+    build_container_failed, bundle_task, find_output, gradle_command, gradle_failed, init_script,
+    verify_built,
 };
-use droidless_core::{Error, Result, Stage, fs, rfc3339};
+use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
 use droidless_manifest::BuildNumber;
 use droidless_sdk::{
-    Jdk, Sdk, check_local_properties, require_jdk, require_native_build_host, require_sdk,
+    Docker, ImageChoice, Jdk, PACK_VOLUME, Sdk, check_local_properties, local_properties_sdk,
+    project_needs, require_jdk, require_native_build_host, require_pack, require_pack_volume,
+    require_sdk,
 };
 use droidless_sign::upload_key_variables;
 use droidless_store::{codes_on_play, next_code};
@@ -126,20 +130,175 @@ pub(super) fn build_tools(
     Ok((sdk, jdk))
 }
 
-/// The build stage.
+/// Where Gradle runs: on this system with its SDK and JDK (D11), or in a container with the SDK
+/// pack (M7b D9).
+enum Builder<'r> {
+    Host { sdk: Sdk, jdk: Jdk },
+    Docker(InDocker<'r>),
+}
+
+/// A build in Docker: the image, the pack's packages, and whom the container runs as.
+struct InDocker<'r> {
+    docker: Docker<'r>,
+    image: String,
+    /// Whether the image is still to be built: only a dry run leaves it so.
+    to_build: bool,
+    /// What the SDK pack holds; `None` when a dry run could not read it, the image not being
+    /// built.
+    packages: Option<Vec<String>>,
+    /// Linux's user and group, unless the daemon is rootless (pre-flight 7, 8).
+    user: Option<(u32, u32)>,
+}
+
+impl Builder<'_> {
+    /// `sdk`, `jdk` and `docker` of the build's record: the host's tools, or the image and the
+    /// pack with no host SDK or JDK (pre-flight 30).
+    fn fields(&self) -> [(&'static str, Value); 3] {
+        match self {
+            Self::Host { sdk, jdk } => [
+                ("sdk", sdk_json(sdk)),
+                ("jdk", jdk_json(jdk)),
+                ("docker", Value::Null),
+            ],
+            Self::Docker(docker) => [
+                ("sdk", Value::Null),
+                ("jdk", Value::Null),
+                (
+                    "docker",
+                    json!({
+                        "image": docker.image,
+                        "pack": {"volume": PACK_VOLUME, "packages": docker.packages},
+                    }),
+                ),
+            ],
+        }
+    }
+
+    /// What a dry run would build with, as the end of its sentence.
+    fn described(&self) -> String {
+        match self {
+            Self::Host { sdk, jdk } => format!(
+                ", the SDK {} and the JDK {}",
+                sdk.path.display(),
+                jdk.home.display()
+            ),
+            Self::Docker(docker) => {
+                let built = if docker.to_build {
+                    ", built first,"
+                } else {
+                    ""
+                };
+                let pack = match &docker.packages {
+                    Some(packages) => format!("{PACK_VOLUME} ({})", packages.join(", ")),
+                    None => format!("{PACK_VOLUME}, read once the image is built"),
+                };
+                format!(
+                    " in Docker, with the image {}{built} and the SDK pack {pack}",
+                    docker.image
+                )
+            }
+        }
+    }
+}
+
+/// Stops a Docker build whose `local.properties` names an SDK: the container's is the pack, and
+/// droidless never changes the file or lays another over it (M7b D9, pre-flight 18).
+fn refuse_local_sdk(project: &Path) -> Result<()> {
+    let Some(named) = local_properties_sdk(project)? else {
+        return Ok(());
+    };
+    Err(Error::new(
+        Stage::Sdk,
+        format!(
+            "local.properties names the SDK {}; the container uses the SDK pack",
+            named.display()
+        ),
+    )
+    .with_fix(
+        "remove sdk.dir from local.properties (Android Studio writes it again when it opens the \
+         project)",
+    ))
+}
+
+/// What a Docker build of `module` runs with: the image, made when it is not there, and the SDK
+/// pack, which must hold what the module needs. A dry run builds nothing, and reads the pack only
+/// with an image that is there.
+///
+/// # Errors
+///
+/// Fails in the `sdk` stage when `local.properties` names an SDK; in the `config` stage when
+/// `droidless.yml`'s `image:` is not an image name or its `jdk:` has no droidless image, or the
+/// module has no build file; in the `run` stage when the image cannot be built, there is no pack
+/// or it lacks a package.
+fn in_docker<'r>(
+    context: &Context<'_>,
+    docker: Docker<'r>,
+    project: &Path,
+    module: &str,
+    dry: bool,
+) -> Result<InDocker<'r>> {
+    refuse_local_sdk(project)?;
+    let file = context.project_file()?;
+    let major = file.and_then(|file| file.jdk).unwrap_or(IMAGE_JDK_DEFAULT);
+    let project_image = file.and_then(|file| file.image.as_deref());
+    let needs = project_needs(project, module, &(context.seams.sdk_pins)()?)?;
+    if dry {
+        let choice = docker.image_for(project_image, major)?;
+        let to_build = matches!(&choice, ImageChoice::Own(image) if !image.present);
+        let packages = if to_build {
+            require_pack_volume(&docker)?;
+            None
+        } else {
+            Some(require_pack(&docker, choice.name(), &needs)?.packages)
+        };
+        return Ok(InDocker {
+            image: choice.name().to_owned(),
+            docker,
+            to_build,
+            packages,
+            user: None,
+        });
+    }
+    let image = docker.ensure_image(project_image, major, &context.ui)?;
+    let pack = require_pack(&docker, &image, &needs)?;
+    let user = if context.seams.platform.os == Os::Linux && !docker.rootless()? {
+        Some((context.seams.user_id, context.seams.group_id))
+    } else {
+        None
+    };
+    Ok(InDocker {
+        docker,
+        image,
+        to_build: false,
+        packages: Some(pack.packages),
+        user,
+    })
+}
+
+/// The build stage, on this system or, with `--docker`, in a container (M7b D9).
 ///
 /// # Errors
 ///
 /// Fails in the `sdk` stage on a system droidless does not build on (D11), without an SDK or a
-/// JDK, or when `local.properties` names another SDK (D8); in the `usage` stage with `--config`;
-/// in the `config` stage for a type other than `gradle` or a module or variant Gradle cannot
-/// take; as Play's read does for `next` and `dated`; and in the `build` stage when the project
-/// has no wrapper, Gradle fails, or the bundle it wrote is not the one droidless asked for (D13).
+/// JDK, or when `local.properties` names another SDK (D8), or with `--docker` when it names one;
+/// in the `run` stage with `--docker` on Windows, without Docker, without an SDK pack holding what
+/// the module needs, or when the container cannot run; in the `usage` stage with `--config`; in
+/// the `config` stage for a type other than `gradle` or a module or variant Gradle cannot take; as
+/// Play's read does for `next` and `dated`; and in the `build` stage when the project has no
+/// wrapper, Gradle fails, or the bundle it wrote is not the one droidless asked for (D13).
 pub(crate) fn build_stage(
     context: &mut Context<'_>,
     args: &BuildStageArgs,
 ) -> Result<StageOutcome> {
-    require_native_build_host(context.seams.platform)?;
+    let runner = Arc::clone(&context.seams.runner);
+    // Docker comes first: its containers run amd64 on any Linux or macOS host (D12), so M7a's
+    // refusal of a host it cannot build on does not apply.
+    let docker = if args.docker {
+        Some(Docker::require(&*runner, context.seams.platform)?)
+    } else {
+        require_native_build_host(context.seams.platform)?;
+        None
+    };
     context.require_no_overlay()?;
     require_gradle(context)?;
     let file = context.project_file()?;
@@ -158,20 +317,35 @@ pub(crate) fn build_stage(
     let task = bundle_task(&module, &variant)?;
     // Absolute, so the wrapper and the init script are found whatever the current directory.
     let project = fs::canonicalize(&context.project_dir())?;
-    let runner = Arc::clone(&context.seams.runner);
-    let (sdk, jdk) = build_tools(context, &project, &args.tools)?;
+    let builder = match docker {
+        Some(docker) => Builder::Docker(in_docker(
+            context,
+            docker,
+            &project,
+            &module,
+            args.dry.dry_run,
+        )?),
+        None => {
+            let (sdk, jdk) = build_tools(context, &project, &args.tools)?;
+            Builder::Host { sdk, jdk }
+        }
+    };
     let code = version_code(context, args.version_code)?;
     // build.json; the result adds the package, the kept bundle and whether it was a dry run.
     let record = |name: Option<&str>| -> Value {
-        json!({
+        let mut value = json!({
             "versionCode": code,
             "versionName": name,
             "module": module,
             "variant": variant,
             "task": task,
-            "sdk": sdk_json(&sdk),
-            "jdk": jdk_json(&jdk),
-        })
+        });
+        if let Value::Object(fields) = &mut value {
+            for (key, field) in builder.fields() {
+                fields.insert(key.to_owned(), field);
+            }
+        }
+        value
     };
     let document = |package: Option<&str>, name: Option<&str>, bundle: Option<&str>| -> Value {
         let mut value = record(name);
@@ -185,9 +359,8 @@ pub(crate) fn build_stage(
 
     if args.dry.dry_run {
         let human = format!(
-            "Would run {task} with version code {code}, the SDK {} and the JDK {}.",
-            sdk.path.display(),
-            jdk.home.display()
+            "Would run {task} with version code {code}{}.",
+            builder.described()
         );
         let package = context.require_app().ok();
         let json = document(package, wanted_name.as_deref(), None);
@@ -204,32 +377,60 @@ pub(crate) fn build_stage(
         let script = partial.path().join(INIT_SCRIPT);
         let text = init_script(&module, code, wanted_name.as_deref())?;
         fs::create_file(&script, text.as_bytes())?;
-        let command = gradle_command(&GradleBuild {
-            project: &project,
-            module: &module,
-            variant: &variant,
-            sdk: &sdk,
-            jdk: &jdk,
-            init_script: &script,
-            scrub: upload_key_variables(&key),
-        })?;
-        context
-            .ui
-            .message(&format!("Running {task} with version code {code} …"));
-        // A wrapper that cannot be started (one unpacked from a ZIP loses its execute bit) is a
-        // build failure, not droidless's own.
-        let ran = runner.run(&command).map_err(|e| {
-            if e.stage() == Stage::Run {
-                Error::new(Stage::Build, e.cause().to_owned()).with_fix(
-                    "check that gradlew can run (chmod +x gradlew), then run droidless run \
-                     --from build",
-                )
-            } else {
-                e
+        let running = format!("Running {task} with version code {code}");
+        match &builder {
+            Builder::Host { sdk, jdk } => {
+                let command = gradle_command(&GradleBuild {
+                    project: &project,
+                    module: &module,
+                    variant: &variant,
+                    sdk,
+                    jdk,
+                    init_script: &script,
+                    scrub: upload_key_variables(&key),
+                })?;
+                context.ui.message(&format!("{running} …"));
+                // A wrapper that cannot be started (one unpacked from a ZIP loses its execute
+                // bit) is a build failure, not droidless's own.
+                let ran = runner.run(&command).map_err(|e| {
+                    if e.stage() == Stage::Run {
+                        Error::new(Stage::Build, e.cause().to_owned()).with_fix(
+                            "check that gradlew can run (chmod +x gradlew), then run droidless \
+                             run --from build",
+                        )
+                    } else {
+                        e
+                    }
+                })?;
+                if ran.status != 0 {
+                    return Err(gradle_failed(ran.status));
+                }
             }
-        })?;
-        if ran.status != 0 {
-            return Err(gradle_failed(ran.status));
+            Builder::Docker(docker) => {
+                let command = build_container_command(
+                    &docker.docker,
+                    &BuildContainer {
+                        image: &docker.image,
+                        project: &project,
+                        module: &module,
+                        variant: &variant,
+                        init_script: &script,
+                        user: docker.user,
+                    },
+                )?;
+                context
+                    .ui
+                    .message(&format!("{running} in {} …", docker.image));
+                let ran = runner.run(&command)?;
+                if ran.status != 0 {
+                    return Err(build_container_failed(
+                        &docker.docker,
+                        &docker.image,
+                        ran.status,
+                        context.seams.platform.arch,
+                    ));
+                }
+            }
         }
         let built = find_output(&project, &module, &variant)?;
         let info = read_bundle(&built)?;

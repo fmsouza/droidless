@@ -75,3 +75,4 @@ Controller fix: `just pin-api` gets `curl --create-dirs` (review Minor 1; one fl
 Carry-over to Task 10: `previousPageToken` is generated as `Option<Secret>` because only `pagetoken`/`nextpagetoken` are public names; add `previouspagetoken` to the public names in trace.rs and lanekeep's secret-fields rule (their equality test keeps them together) and regenerate.
 Task 8: minor (deferred): the foreign-rootUrl refusal's fix text should name ROOT_URL and call::ROOT.
 Task 8: complete (commits 7cfe678 + the controller's pin-api fix, review clean)
+Task 9: dispatched (BASE 9824ed8, sonnet).

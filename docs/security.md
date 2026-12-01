@@ -240,8 +240,14 @@ the time, the headers, and the JSON bodies. It hides:
 - a form body's values (the names show), a body that is not JSON (its size shows), and a JSON body
   over 16 KiB (its length shows).
 
-Errors hide the same things. A test fails the build when the list of secret words differs from
-the one the `secret-fields` rule uses.
+A test fails the build when the list of secret words differs from the one the `secret-fields`
+rule uses.
+
+Errors follow a narrower rule of their own. They name a host, or a method and a path with the
+purchase token hidden; never a query, a header or a body. Of Google's answer they quote only the
+`error` and `error_description` of a token endpoint (up to 200 characters) and the `message` of an
+API error or a failed operation (up to 300), with any purchase token in an API error's message
+hidden.
 
 ### The `test-endpoint` feature
 
@@ -257,6 +263,13 @@ that is for the distribution milestone to settle.
   command runs, and forgotten when it ends. droidless writes it nowhere: not to a file, not to the
   store, not to a log. Google's tokens last an hour. droidless asks for a new one a minute before,
   and once more when Google answers 401.
+- **Wiping is best-effort.** The token droidless keeps, and the request that carries it, are wiped
+  from memory when they are dropped. The copies on the way in are not: the buffer the answer is
+  read into, the TLS library's own buffers, and the JSON parse that reads the token from the
+  answer. So an access token can stay in freed memory, for its hour at most, readable by whatever
+  can already read droidless's memory, which the [process hardening](#process-hardening) makes
+  harder. The long-lived secrets (a key, a refresh token, a client secret) are deserialized
+  straight into wiped memory, never into a parsed JSON value.
 - **Your Cloud login is read, not kept.** `cloud bootstrap` reads the file `gcloud` wrote, or the
   token you gave it, and uses it for that command. droidless stores no copy and has no sign-in of
   its own.

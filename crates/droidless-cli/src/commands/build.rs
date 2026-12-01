@@ -14,7 +14,7 @@ use droidless_build::{
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
 use droidless_manifest::BuildNumber;
 use droidless_sdk::{
-    Docker, ImageChoice, Jdk, PACK_VOLUME, Sdk, check_local_properties, local_properties_sdk,
+    Docker, ImageChoice, Jdk, PACK_VOLUME, Pull, Sdk, check_local_properties, local_properties_sdk,
     project_needs, require_jdk, require_native_build_host, require_pack, require_pack_volume,
     require_sdk,
 };
@@ -141,13 +141,20 @@ enum Builder<'r> {
 struct InDocker<'r> {
     docker: Docker<'r>,
     image: String,
-    /// Whether the image is still to be built: only a dry run leaves it so.
-    to_build: bool,
+    /// How the image comes here when it is not: only a dry run leaves it so.
+    fetched: Option<Fetch>,
     /// What the SDK pack holds; `None` when a dry run could not read it, the image not being
-    /// built.
+    /// here.
     packages: Option<Vec<String>>,
     /// Linux's user and group, unless the daemon is rootless (pre-flight 7, 8).
     user: Option<(u32, u32)>,
+}
+
+/// How an image that is not here comes: droidless builds its own, Docker pulls the project's.
+#[derive(Debug, Clone, Copy)]
+enum Fetch {
+    Build,
+    Pull,
 }
 
 impl Builder<'_> {
@@ -183,14 +190,14 @@ impl Builder<'_> {
                 jdk.home.display()
             ),
             Self::Docker(docker) => {
-                let built = if docker.to_build {
-                    ", built first,"
-                } else {
-                    ""
+                let built = match docker.fetched {
+                    None => "",
+                    Some(Fetch::Build) => ", built first,",
+                    Some(Fetch::Pull) => ", pulled first,",
                 };
                 let pack = match &docker.packages {
                     Some(packages) => format!("{PACK_VOLUME} ({})", packages.join(", ")),
-                    None => format!("{PACK_VOLUME}, read once the image is built"),
+                    None => format!("{PACK_VOLUME}, read once the image is here"),
                 };
                 format!(
                     " in Docker, with the image {}{built} and the SDK pack {pack}",
@@ -221,8 +228,9 @@ fn refuse_local_sdk(project: &Path) -> Result<()> {
 }
 
 /// What a Docker build of `module` runs with: the image, made when it is not there, and the SDK
-/// pack, which must hold what the module needs. A dry run builds nothing, and reads the pack only
-/// with an image that is there.
+/// pack, which must hold what the module needs. The pack is read with the build's own image: a
+/// project's `image:` may be pulled for it, as the build container would; droidless's own never
+/// is. A dry run builds and pulls nothing, and reads the pack only with an image that is here.
 ///
 /// # Errors
 ///
@@ -231,7 +239,7 @@ fn refuse_local_sdk(project: &Path) -> Result<()> {
 /// module has no build file; in the `run` stage when the image cannot be built, there is no pack
 /// or it lacks a package.
 fn in_docker<'r>(
-    context: &Context<'_>,
+    context: &mut Context<'_>,
     docker: Docker<'r>,
     project: &Path,
     module: &str,
@@ -240,27 +248,47 @@ fn in_docker<'r>(
     refuse_local_sdk(project)?;
     let file = context.project_file()?;
     let major = file.and_then(|file| file.jdk).unwrap_or(IMAGE_JDK_DEFAULT);
-    let project_image = file.and_then(|file| file.image.as_deref());
+    let project_image = file.and_then(|file| file.image.clone());
+    let project_image = project_image.as_deref();
     let needs = project_needs(project, module, &(context.seams.sdk_pins)()?)?;
     if dry {
         let choice = docker.image_for(project_image, major)?;
-        let to_build = matches!(&choice, ImageChoice::Own(image) if !image.present);
-        let packages = if to_build {
+        let fetched = match &choice {
+            ImageChoice::Own(image) => (!image.present).then_some(Fetch::Build),
+            ImageChoice::Project(name) => (!docker.has_image(name)?).then_some(Fetch::Pull),
+        };
+        let packages = if fetched.is_some() {
             require_pack_volume(&docker)?;
             None
         } else {
-            Some(require_pack(&docker, choice.name(), &needs)?.packages)
+            Some(require_pack(&docker, choice.name(), &needs, Pull::Never)?.packages)
         };
         return Ok(InDocker {
             image: choice.name().to_owned(),
             docker,
-            to_build,
+            fetched,
             packages,
             user: None,
         });
     }
-    let image = docker.ensure_image(project_image, major, &context.ui)?;
-    let pack = require_pack(&docker, &image, &needs)?;
+    // As `ensure_image`, knowing whose image it is: the project's own is pulled by the pack's read
+    // when it is not here, as the build container would pull it; droidless's own is built when
+    // it is not here, and never pulled.
+    let (image, pull) = match docker.image_for(project_image, major)? {
+        ImageChoice::Project(name) => {
+            context.ui.message(&format!(
+                "Reading the SDK pack with {name}, which docker pulls first if it is not here …"
+            ));
+            (name, Pull::Missing)
+        }
+        ImageChoice::Own(own) => {
+            if !own.present {
+                docker.build_image(&own, &context.ui)?;
+            }
+            (own.tag, Pull::Never)
+        }
+    };
+    let pack = require_pack(&docker, &image, &needs, pull)?;
     let user = if context.seams.platform.os == Os::Linux && !docker.rootless()? {
         Some((context.seams.user_id, context.seams.group_id))
     } else {
@@ -269,7 +297,7 @@ fn in_docker<'r>(
     Ok(InDocker {
         docker,
         image,
-        to_build: false,
+        fetched: None,
         packages: Some(pack.packages),
         user,
     })
@@ -427,7 +455,7 @@ pub(crate) fn build_stage(
                         &docker.docker,
                         &docker.image,
                         ran.status,
-                        context.seams.platform.arch,
+                        context.seams.platform,
                     ));
                 }
             }

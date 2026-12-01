@@ -8,7 +8,7 @@ use std::sync::Arc;
 use droidless_core::{Arch, Error, IMAGE_JDK_DEFAULT, Os, Platform, Result, Stage, rfc3339};
 use droidless_sdk::{
     Docker, Installed, Licences, Needs, OwnImage, PACK_DROIDLESS, PACK_TOOLS, PACK_VOLUME,
-    PackManifest, PackSource, PackState, check_linux_sdk, copy_into_pack, fetch, fill_pack,
+    PackManifest, PackSource, PackState, Pull, check_linux_sdk, copy_into_pack, fetch, fill_pack,
     missing, pack_exists, pack_packages, pack_state, run_sdkmanager, tools_download, unpack_tools,
     write_pack_manifest,
 };
@@ -105,7 +105,7 @@ fn docker_report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let docker = Docker::require(&*runner, context.seams.platform)?;
     let image = docker.own_image(image_major(context)?)?;
     let state = if image.present {
-        Some(pack_state(&docker, &image.tag)?)
+        Some(pack_state(&docker, &image.tag, Pull::Never)?)
     } else if pack_exists(&docker)? {
         None
     } else {
@@ -281,7 +281,7 @@ fn docker_download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         docker.build_image(&image, &context.ui)?;
         outcome.image_built = true;
     }
-    let previous = match pack_state(&docker, &image.tag)? {
+    let previous = match pack_state(&docker, &image.tag, Pull::Never)? {
         PackState::Filled(manifest) => Some(manifest),
         PackState::Absent | PackState::NoManifest => None,
     };

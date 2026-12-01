@@ -82,31 +82,39 @@ pub fn pack_exists(docker: &Docker<'_>) -> Result<bool> {
     }
 }
 
-/// The pack and its manifest, read with `image` (which must be there: it is never pulled or
-/// built here). The volume is never created: an absent one is [`PackState::Absent`] with no
+/// Whether the container that reads the pack may pull its image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pull {
+    /// The image must be here: droidless's own, which it builds and never pulls.
+    Never,
+    /// Docker pulls the image when it is not here: a project's own `image:`, which the build
+    /// container would pull too. The read then has no time limit, as a pull may be long.
+    Missing,
+}
+
+/// The pack and its manifest, read with `image`, which is built nowhere here and pulled only as
+/// `pull` allows. The volume is never created: an absent one is [`PackState::Absent`] with no
 /// container run.
 ///
 /// # Errors
 ///
 /// Fails in the `run` stage when `docker` fails or the manifest is not valid.
-pub fn pack_state(docker: &Docker<'_>, image: &str) -> Result<PackState> {
+pub fn pack_state(docker: &Docker<'_>, image: &str, pull: Pull) -> Result<PackState> {
     if !pack_exists(docker)? {
         return Ok(PackState::Absent);
     }
-    let cat = docker
-        .command()
-        .arg("run")
-        .arg("--rm")
-        .arg("--pull")
-        .arg("never")
+    let mut cat = docker.command().arg("run").arg("--rm");
+    if pull == Pull::Never {
+        cat = cat.arg("--pull").arg("never").timeout(SHORT_RUN);
+    }
+    let cat = cat
         .arg("--platform")
         .arg("linux/amd64")
         .arg("-v")
         .arg(format!("{PACK_VOLUME}:{PACK_PATH}:ro"))
         .arg(image)
         .arg("cat")
-        .arg(format!("{PACK_PATH}/{MANIFEST}"))
-        .timeout(SHORT_RUN);
+        .arg(format!("{PACK_PATH}/{MANIFEST}"));
     let output = docker.runner().run(&cat)?;
     match output.status {
         0 => serde_json::from_slice(&output.stdout)
@@ -129,8 +137,8 @@ pub fn pack_state(docker: &Docker<'_>, image: &str) -> Result<PackState> {
 /// # Errors
 ///
 /// Fails in the `run` stage when the pack has no manifest, or as [`pack_state`] does.
-pub fn read_pack(docker: &Docker<'_>, image: &str) -> Result<Option<PackManifest>> {
-    match pack_state(docker, image)? {
+pub fn read_pack(docker: &Docker<'_>, image: &str, pull: Pull) -> Result<Option<PackManifest>> {
+    match pack_state(docker, image, pull)? {
         PackState::Absent => Ok(None),
         PackState::NoManifest => Err(no_manifest()),
         PackState::Filled(manifest) => Ok(Some(manifest)),
@@ -144,8 +152,13 @@ pub fn read_pack(docker: &Docker<'_>, image: &str) -> Result<Option<PackManifest
 ///
 /// Fails in the `run` stage when there is no pack, when it has no manifest, when it lacks a
 /// package, or as [`pack_state`] does.
-pub fn require_pack(docker: &Docker<'_>, image: &str, needs: &Needs) -> Result<PackManifest> {
-    let manifest = read_pack(docker, image)?.ok_or_else(no_pack)?;
+pub fn require_pack(
+    docker: &Docker<'_>,
+    image: &str,
+    needs: &Needs,
+    pull: Pull,
+) -> Result<PackManifest> {
+    let manifest = read_pack(docker, image, pull)?.ok_or_else(no_pack)?;
     let lacks = missing(needs, &Installed::from_ids(&manifest.packages));
     if !lacks.is_empty() {
         return Err(Error::new(

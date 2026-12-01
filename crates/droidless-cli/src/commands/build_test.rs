@@ -590,6 +590,9 @@ fn build_docker_keeps_the_bundle_and_verifies_its_code_when_gradle_succeeds() {
         docker_steps(&home),
         ["version", "image", "volume", "run", "info", "run"]
     );
+    // droidless's own image is read as it is here: never pulled.
+    let read = &home.runner.ran()[3];
+    assert_eq!(read.args[2..4], ["--pull".to_owned(), "never".to_owned()]);
     let gradle = gradle_container(&home);
     assert_eq!(gradle.program, "docker");
     assert_eq!(bound_project(&gradle), canonical);
@@ -988,4 +991,105 @@ fn build_docker_is_a_usage_error_when_given_with_jdk_or_sdk() {
     // Assert
     assert_eq!(codes, [64, 64]);
     assert!(home.runner.ran().is_empty());
+}
+
+/// An image of the project's own, as `droidless.yml` names it.
+const PROJECT_IMAGE: &str = "ghcr.io/me/android-build:1.0";
+
+#[test]
+fn build_docker_lets_the_pack_read_pull_a_project_image_when_it_is_not_local() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(0, "[]"))
+        .then(answered(0, &pack_manifest(&needed())))
+        .then(answered(0, ROOTFUL));
+    let home = Home::new(&[]).with_runner(container_writing(runner, 43));
+    let project = project(&home, &format!("build: 43\nimage: {PROJECT_IMAGE}\n"));
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        docker_steps(&home),
+        ["version", "volume", "run", "info", "run"]
+    );
+    assert!(
+        ran.messages.contains(&format!(
+            "Reading the SDK pack with {PROJECT_IMAGE}, which docker pulls first if it is not \
+             here …"
+        )),
+        "{}",
+        ran.messages
+    );
+    let read = &home.runner.ran()[2];
+    assert!(!read.args.contains(&"--pull".to_owned()), "{:?}", read.args);
+    assert!(
+        read.args.contains(&PROJECT_IMAGE.to_owned()),
+        "{:?}",
+        read.args
+    );
+    let gradle = gradle_container(&home);
+    assert!(
+        gradle.args.contains(&PROJECT_IMAGE.to_owned()),
+        "{:?}",
+        gradle.args
+    );
+}
+
+#[test]
+fn build_docker_dry_run_pulls_nothing_when_the_project_image_is_absent() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(0, "[]"));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, &format!("build: 43\nimage: {PROJECT_IMAGE}\n"));
+    // Act
+    let ran = build_in_docker(&home, &project, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["docker"],
+        json!({"image": PROJECT_IMAGE, "pack": {"volume": PACK_VOLUME, "packages": null}})
+    );
+    assert_eq!(docker_steps(&home), ["version", "image", "volume"]);
+    let inspect = &home.runner.ran()[1];
+    assert_eq!(
+        inspect.args[0..2],
+        ["image".to_owned(), "inspect".to_owned()]
+    );
+    assert!(
+        inspect.args.contains(&PROJECT_IMAGE.to_owned()),
+        "{:?}",
+        inspect.args
+    );
+}
+
+#[test]
+fn build_docker_dry_run_says_the_project_image_is_pulled_first_when_it_is_absent() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(0, "[]"));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, &format!("build: 43\nimage: {PROJECT_IMAGE}\n"));
+    // Act
+    let ran = build_in_docker(&home, &project, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out
+            .contains(&format!("the image {PROJECT_IMAGE}, pulled first,")),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains("read once the image is here"),
+        "{}",
+        ran.out
+    );
 }

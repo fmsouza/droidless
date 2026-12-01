@@ -5,7 +5,7 @@
 use std::path::{Component, Path};
 use std::time::Duration;
 
-use droidless_core::{Arch, Command, Error, Result, Stage, Streams, fs};
+use droidless_core::{Arch, Command, Error, Os, Platform, Result, Stage, Streams, fs};
 use droidless_sdk::{Docker, PACK_PATH, PACK_VOLUME};
 
 use crate::gradle::{bundle_task, gradle_failed};
@@ -19,6 +19,8 @@ const GRADLE_VOLUME: &str = "droidless-gradle";
 const GRADLE_HOME: &str = "/gradle";
 /// `docker run`'s own exit when it could not start the container at all.
 const DOCKER_FAILED: i32 = 125;
+/// The container's init's exit when the command it runs cannot be executed.
+const CANNOT_EXECUTE: i32 = 126;
 /// How long the check that the system runs `linux/amd64` programs may take, emulated.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -98,10 +100,16 @@ pub fn build_container_command(docker: &Docker<'_>, build: &BuildContainer<'_>) 
 }
 
 /// The error for a build container that exited with `status`: Docker's own failure to start it,
-/// a system that cannot run `linux/amd64` programs (D12, pre-flight 32), else Gradle's failure. On
-/// a host that is not x86-64 a short container of `image` tells the second from the third.
+/// a wrapper the container cannot execute, a Linux system that cannot run `linux/amd64` programs
+/// (D12, pre-flight 32), else Gradle's failure. On a Linux host that is not x86-64 a short
+/// container of `image` tells the third from the fourth; macOS's Docker always emulates amd64.
 #[must_use]
-pub fn build_container_failed(docker: &Docker<'_>, image: &str, status: i32, host: Arch) -> Error {
+pub fn build_container_failed(
+    docker: &Docker<'_>,
+    image: &str,
+    status: i32,
+    host: Platform,
+) -> Error {
     if status == DOCKER_FAILED {
         return Error::new(
             Stage::Run,
@@ -109,7 +117,17 @@ pub fn build_container_failed(docker: &Docker<'_>, image: &str, status: i32, hos
         )
         .with_fix("read docker's output above, then run it again");
     }
-    if host != Arch::X86_64 && cannot_exec_amd64(docker, image) {
+    if status == CANNOT_EXECUTE {
+        // As on the host: a wrapper unpacked from a ZIP loses its execute bit.
+        return Error::new(
+            Stage::Build,
+            format!("the build container could not run ./gradlew (exit {status})"),
+        )
+        .with_fix(
+            "check that gradlew can run (chmod +x gradlew), then run droidless run --from build",
+        );
+    }
+    if host.os == Os::Linux && host.arch != Arch::X86_64 && cannot_exec_amd64(docker, image) {
         return Error::new(
             Stage::Run,
             "this system's docker cannot run linux/amd64 programs (exec format error)",

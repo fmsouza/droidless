@@ -152,6 +152,23 @@ impl<'r> Docker<'r> {
         Ok(ImageChoice::Own(self.own_image(jdk_major)?))
     }
 
+    /// Whether an image named `name` is here; it pulls nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage when `docker` cannot be run.
+    pub fn has_image(&self, name: &str) -> Result<bool> {
+        let inspect = self
+            .command()
+            .arg("image")
+            .arg("inspect")
+            .arg("--format")
+            .arg("{{.Id}}")
+            .arg(name)
+            .timeout(ASK_TIMEOUT);
+        Ok(self.runner.run(&inspect)?.status == 0)
+    }
+
     /// droidless's own image for `jdk_major`, and whether it is there with its recipe's label.
     /// It only asks; it builds nothing.
     ///

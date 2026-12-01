@@ -268,6 +268,40 @@ fn image_for_names_the_projects_image_without_asking_docker_when_image_is_set() 
 }
 
 #[test]
+fn has_image_is_false_and_pulls_nothing_when_docker_finds_no_such_image() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(output(1, ""));
+    let docker = Docker { runner: &runner };
+    // Act
+    let found = docker.has_image("ghcr.io/me/android:1").unwrap();
+    // Assert
+    assert!(!found);
+    let ran = runner.ran();
+    assert_eq!(
+        args(&ran[0]),
+        [
+            "image",
+            "inspect",
+            "--format",
+            "{{.Id}}",
+            "ghcr.io/me/android:1"
+        ]
+    );
+    assert_eq!(ran[0].timeout, Some(Duration::from_secs(15)));
+}
+
+#[test]
+fn has_image_is_true_when_docker_inspects_the_image() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(output(0, "sha256:ab\n"));
+    let docker = Docker { runner: &runner };
+    // Act
+    let found = docker.has_image("ghcr.io/me/android:1").unwrap();
+    // Assert
+    assert!(found);
+}
+
+#[test]
 fn image_for_is_exit_10_when_the_image_name_starts_with_a_dash() {
     // Arrange
     let runner = ScriptedProcessRunner::new();

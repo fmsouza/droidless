@@ -13,6 +13,10 @@ const LINUX: Platform = Platform {
     os: Os::Linux,
     arch: Arch::X86_64,
 };
+const LINUX_ARM: Platform = Platform {
+    os: Os::Linux,
+    arch: Arch::Aarch64,
+};
 
 fn output(status: i32, stderr: &str) -> Output {
     Output {
@@ -258,7 +262,7 @@ fn build_container_failed_is_gradle_s_failure_without_a_probe_when_the_host_is_x
     let runner = runner(Vec::new());
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = build_container_failed(&docker, IMAGE, 1, Arch::X86_64);
+    let error = build_container_failed(&docker, IMAGE, 1, LINUX);
     // Assert
     assert_eq!(error.exit_code(), 12);
     assert_eq!(error.cause(), "gradle failed with exit 1");
@@ -271,7 +275,7 @@ fn build_container_failed_is_exit_2_naming_binfmt_when_amd64_cannot_exec() {
     let runner = runner(vec![output(255, "exec /usr/bin/true: exec format error\n")]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = build_container_failed(&docker, IMAGE, 1, Arch::Aarch64);
+    let error = build_container_failed(&docker, IMAGE, 1, LINUX_ARM);
     // Assert
     assert_eq!(error.stage(), Stage::Run);
     assert_eq!(error.exit_code(), 2);
@@ -307,7 +311,7 @@ fn build_container_failed_is_gradle_s_failure_when_amd64_runs_on_an_arm_host() {
     let runner = runner(vec![output(0, "")]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = build_container_failed(&docker, IMAGE, 1, Arch::Aarch64);
+    let error = build_container_failed(&docker, IMAGE, 1, LINUX_ARM);
     // Assert
     assert_eq!(error.exit_code(), 12);
     assert_eq!(error.cause(), "gradle failed with exit 1");
@@ -320,7 +324,7 @@ fn build_container_failed_is_exit_2_when_docker_cannot_start_the_container() {
     let runner = runner(Vec::new());
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = build_container_failed(&docker, IMAGE, 125, Arch::Aarch64);
+    let error = build_container_failed(&docker, IMAGE, 125, LINUX_ARM);
     // Assert
     assert_eq!(
         error.to_string(),
@@ -328,5 +332,39 @@ fn build_container_failed_is_exit_2_when_docker_cannot_start_the_container() {
          above, then run it again"
     );
     assert_eq!(error.exit_code(), 2);
+    assert_eq!(runner.ran().len(), 1);
+}
+
+#[test]
+fn build_container_failed_runs_no_probe_when_the_host_is_macos_on_arm() {
+    // Arrange
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    let macos = Platform {
+        os: Os::Macos,
+        arch: Arch::Aarch64,
+    };
+    // Act
+    let error = build_container_failed(&docker, IMAGE, 1, macos);
+    // Assert
+    assert_eq!(error.cause(), "gradle failed with exit 1");
+    assert_eq!(runner.ran().len(), 1);
+}
+
+#[test]
+fn build_container_failed_is_exit_12_naming_chmod_when_gradlew_cannot_be_executed() {
+    // Arrange
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let error = build_container_failed(&docker, IMAGE, 126, LINUX_ARM);
+    // Assert
+    assert_eq!(error.exit_code(), 12);
+    assert_eq!(
+        error.to_string(),
+        "[build] the build container could not run ./gradlew (exit 126) — check that gradlew can \
+         run (chmod +x gradlew), then run droidless run --from build"
+    );
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
     assert_eq!(runner.ran().len(), 1);
 }

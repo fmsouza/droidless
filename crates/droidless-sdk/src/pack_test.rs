@@ -409,7 +409,7 @@ fn require_pack_is_exit_2_naming_setup_when_a_platform_is_missing() {
     let runner = runner(&[(0, "[]"), (0, &read)]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = require_pack(&docker, IMAGE, &needs(36)).unwrap_err();
+    let error = require_pack(&docker, IMAGE, &needs(36), Pull::Never).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 2);
     assert_eq!(
@@ -434,12 +434,54 @@ fn require_pack_is_exit_2_naming_setup_when_a_platform_is_missing() {
 }
 
 #[test]
+fn require_pack_reads_with_pull_never_and_a_limit_when_the_image_is_droidless_own() {
+    // Arrange
+    let read = manifest(&["platforms;android-36", "build-tools;36.0.0"], "0.0.0");
+    let runner = runner(&[(0, "[]"), (0, &read)]);
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    require_pack(&docker, IMAGE, &needs(36), Pull::Never).unwrap();
+    // Assert
+    let ran = runner.ran();
+    assert_eq!(ran[2].args[2..4], strings(&["--pull", "never"]));
+    assert_eq!(ran[2].timeout, Some(std::time::Duration::from_secs(120)));
+}
+
+#[test]
+fn require_pack_reads_without_pull_never_when_the_image_may_be_pulled() {
+    // Arrange
+    let image = "ghcr.io/me/android-build:1.0";
+    let read = manifest(&["platforms;android-36", "build-tools;36.0.0"], "0.0.0");
+    let runner = runner(&[(0, "[]"), (0, &read)]);
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let pack = require_pack(&docker, image, &needs(36), Pull::Missing).unwrap();
+    // Assert
+    assert_eq!(pack.packages.len(), 2);
+    let ran = runner.ran();
+    let want = strings(&[
+        "run",
+        "--rm",
+        "--platform",
+        "linux/amd64",
+        "-v",
+        "droidless-sdk:/opt/android-sdk:ro",
+        image,
+        "cat",
+        "/opt/android-sdk/droidless-pack.json",
+    ]);
+    assert_eq!(ran[2].args, want);
+    // A pull can take longer than a read of a local image.
+    assert_eq!(ran[2].timeout, None);
+}
+
+#[test]
 fn require_pack_is_exit_2_when_there_is_no_pack() {
     // Arrange
     let runner = runner(&[(1, "")]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = require_pack(&docker, IMAGE, &needs(36)).unwrap_err();
+    let error = require_pack(&docker, IMAGE, &needs(36), Pull::Never).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 2);
     assert_eq!(
@@ -488,7 +530,7 @@ fn require_pack_is_exit_2_when_the_pack_has_no_manifest() {
     let runner = runner(&[(0, "[]"), (1, "")]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = require_pack(&docker, IMAGE, &needs(36)).unwrap_err();
+    let error = require_pack(&docker, IMAGE, &needs(36), Pull::Never).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 2);
     assert_eq!(
@@ -504,7 +546,7 @@ fn require_pack_accepts_a_pack_of_another_droidless_version_when_the_packages_ma
     let runner = runner(&[(0, "[]"), (0, &read)]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let pack = require_pack(&docker, IMAGE, &needs(36)).unwrap();
+    let pack = require_pack(&docker, IMAGE, &needs(36), Pull::Never).unwrap();
     // Assert
     assert_eq!(pack.droidless, "9.9.9");
     assert_eq!(
@@ -519,7 +561,7 @@ fn read_pack_is_exit_2_when_the_manifest_is_not_json() {
     let runner = runner(&[(0, "[]"), (0, "not json")]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = read_pack(&docker, IMAGE).unwrap_err();
+    let error = read_pack(&docker, IMAGE, Pull::Never).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 2);
     assert!(
@@ -536,7 +578,7 @@ fn read_pack_is_none_and_runs_no_container_when_there_is_no_pack() {
     let runner = runner(&[(1, "")]);
     let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let pack = read_pack(&docker, IMAGE).unwrap();
+    let pack = read_pack(&docker, IMAGE, Pull::Never).unwrap();
     // Assert
     assert!(pack.is_none());
     assert_eq!(runner.ran().len(), 2);

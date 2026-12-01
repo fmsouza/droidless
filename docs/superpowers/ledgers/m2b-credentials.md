@@ -170,3 +170,10 @@ Task 19: fix round 1 dispatched (resume implementer, sonnet): raw bytes through 
 Task 19: fix round 1 re-review: both fixed, no new Critical/Important; new Minor (deferred): a percent-encoded `%3A` in the token segment is not split (Google uses a literal `:`).
 Task 19: minor (deferred): the 5 Minors of task-19-review.md (the declined-DELETE test asserts no output, among them).
 Task 19: complete (commits 943d794..c11c150, review clean after 1 round)
+Task 20: dispatched (BASE 5d775a8, opus), with the Task 2 carry-over (rescue names the path at a dir-sync failure) and Task 15's `by_hand -> Result`.
+Task 20: implementer DONE_WITH_CONCERNS (516c2d8): rescue names the path at a dir-sync failure (rescue.rs); revoke with no projectId is refused by delete_key's email check. Reviewer dispatched (opus).
+Task 20: review round 0: spec ✅ (⚠️ the brief's `-` project cannot pass Task 15's email check), 1 Important, 5 Minor.
+Ruling: an entry with no `projectId` takes the project from its email's host (`<id>@<project>.iam.gserviceaccount.com`), not `-`; `delete_key`'s ID-check errors met from a stored entry are restaged to `[account]` — the brief's `-` contradicts Task 15's URL safety, and a stored entry is not the user's argument — an entry whose email is not a service account's email stays unrevocable, with an `[account]` error naming it.
+Task 20: fix round 1 dispatched (resume implementer, opus).
+Task 20: fix round 1 re-review: fixed, no new Critical/Important; Minors (deferred): the no-login console link uses the unvalidated email project (display only); the removal fix omits `--store`; plus the 5 Minors of task-20-review.md.
+Task 20: complete (commits 516c2d8..c15ce18, review clean after 1 round)

@@ -230,7 +230,7 @@ pub(super) fn with_context_seams<T>(
     seams: Seams,
     act: impl FnOnce(&mut Context<'_>) -> T,
 ) -> (T, String) {
-    let settings = Settings::from(global, &home.env, true, prompts_at(path)).unwrap();
+    let settings = Settings::from(global, &home.env, true, true, prompts_at(path)).unwrap();
     let (messages, captured) = Messages::capture();
     let mut out = Vec::new();
     let mut input = Cursor::new(b"y\n".to_vec());
@@ -722,7 +722,8 @@ fn store_chooses_the_systems_by_its_probe_alone_when_nothing_else_decides() {
     let adapter = system_adapter(home.env.os());
     let mut seams = home.seams();
     seams.system_store = Some(Arc::new(ProbeOnly(MemoryStore::new(adapter))));
-    let settings = Settings::from(&global(), &home.env, true, prompts_at("secrets list")).unwrap();
+    let settings =
+        Settings::from(&global(), &home.env, true, true, prompts_at("secrets list")).unwrap();
     let (messages, _) = Messages::capture();
     let mut out = Vec::new();
     let mut input = Cursor::new(Vec::new());
@@ -804,7 +805,7 @@ fn program_is_a_run_error_with_a_fix_when_the_running_program_was_not_found() {
     let home = Home::new(&[]);
     let mut seams = home.seams();
     seams.program = Err("could not find the running program: gone".to_owned());
-    let settings = Settings::from(&global(), &home.env, true, prompts_at("unlock")).unwrap();
+    let settings = Settings::from(&global(), &home.env, true, true, prompts_at("unlock")).unwrap();
     let (messages, _) = Messages::capture();
     let mut out = Vec::new();
     let mut input = Cursor::new(Vec::new());

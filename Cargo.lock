@@ -580,6 +580,8 @@ dependencies = [
  "droidless-core",
  "droidless-http",
  "droidless-testkit",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "zeroize",

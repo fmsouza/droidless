@@ -25,6 +25,36 @@ pub struct Installed {
     pub cmdline_tools: bool,
 }
 
+impl Installed {
+    /// What a list of `sdkmanager` ids holds, such as an SDK pack's manifest: `platforms;android-<n>`,
+    /// `build-tools;<v>`, `ndk;<v>` and `cmdline-tools;latest`. Any other id is not counted.
+    #[must_use]
+    pub fn from_ids(ids: &[String]) -> Installed {
+        let mut have = Installed::default();
+        for id in ids {
+            match id.split_once(';') {
+                Some(("platforms", platform)) => {
+                    if let Some(level) = platform
+                        .strip_prefix("android-")
+                        .and_then(|n| n.parse().ok())
+                    {
+                        have.platforms.insert(level);
+                    }
+                }
+                Some(("build-tools", version)) => {
+                    have.build_tools.insert(version.to_owned());
+                }
+                Some(("ndk", version)) => {
+                    have.ndk.insert(version.to_owned());
+                }
+                Some(("cmdline-tools", "latest")) => have.cmdline_tools = true,
+                _ => {}
+            }
+        }
+        have
+    }
+}
+
 /// A piece of a build file the scan looks at; comments and spaces are gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {

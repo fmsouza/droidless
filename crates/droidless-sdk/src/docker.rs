@@ -28,7 +28,7 @@ const DOCKER_VARIABLES: [&str; 9] = [
     "HOME",
 ];
 /// How long a question to the daemon may take.
-const ASK_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const ASK_TIMEOUT: Duration = Duration::from_secs(15);
 /// The names `droidless.yml`'s `image:` gives droidless's own image (pre-flight 33).
 const OWN_NAMES: [&str; 2] = ["droidless", "droidless:latest"];
 
@@ -208,6 +208,11 @@ impl<'r> Docker<'r> {
         Ok(String::from_utf8_lossy(&output.stdout)
             .split(|c: char| !c.is_ascii_alphanumeric())
             .any(|word| word == "rootless"))
+    }
+
+    /// The runner `docker` commands go through.
+    pub(crate) fn runner(&self) -> &'r dyn ProcessRunner {
+        self.runner
     }
 
     /// `docker`, with only the parent's variables the CLI needs to reach its daemon (D9).

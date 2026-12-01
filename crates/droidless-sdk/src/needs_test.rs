@@ -251,3 +251,34 @@ fn installed_reports_nothing_when_the_directory_is_empty() {
     // Assert
     assert_eq!(found, Installed::default());
 }
+
+#[test]
+fn from_ids_reads_each_kind_when_given_sdkmanager_ids() {
+    // Arrange
+    let ids = [
+        "platforms;android-36",
+        "build-tools;36.0.0",
+        "ndk;30.0.1",
+        "cmdline-tools;latest",
+        "platform-tools",
+        "platforms;android-x",
+    ]
+    .map(str::to_owned);
+    // Act
+    let have = Installed::from_ids(&ids);
+    // Assert
+    assert_eq!(have.platforms.into_iter().collect::<Vec<_>>(), [36]);
+    assert_eq!(have.build_tools.into_iter().collect::<Vec<_>>(), ["36.0.0"]);
+    assert_eq!(have.ndk.into_iter().collect::<Vec<_>>(), ["30.0.1"]);
+    assert!(have.cmdline_tools);
+}
+
+#[test]
+fn from_ids_has_no_tools_when_only_another_cmdline_tools_version_is_listed() {
+    // Arrange
+    let ids = ["cmdline-tools;19.0".to_owned()];
+    // Act
+    let have = Installed::from_ids(&ids);
+    // Assert
+    assert_eq!(have, Installed::default());
+}

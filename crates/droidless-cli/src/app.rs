@@ -13,12 +13,13 @@ use crate::context::{Context, Seams};
 use crate::registry::{path_of, prompts_of};
 use crate::settings::Settings;
 
-/// The process's streams, and whether stdin is a terminal.
+/// The process's streams, and whether stdin and stdout are terminals.
 pub(crate) struct Io<'a> {
     pub(crate) input: &'a mut dyn BufRead,
     pub(crate) out: &'a mut dyn Write,
     pub(crate) messages: Messages,
     pub(crate) terminal: bool,
+    pub(crate) stdout_terminal: bool,
 }
 
 /// Run droidless with `args` (the program name first) and return the exit code.
@@ -33,6 +34,7 @@ pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>)
         out,
         messages,
         terminal,
+        stdout_terminal,
     } = io;
     let mut cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
@@ -65,7 +67,8 @@ pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>)
             commands::agent(args),
         );
     }
-    let settings = match Settings::from(&cli.global, env, terminal, prompts_of(&cli.command)) {
+    let prompts = prompts_of(&cli.command);
+    let settings = match Settings::from(&cli.global, env, terminal, stdout_terminal, prompts) {
         Ok(settings) => settings,
         Err(error) => return finish(&mut Ui::new(out, messages, OutputMode::Human), Err(error)),
     };

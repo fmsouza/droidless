@@ -18,14 +18,14 @@ use crate::require_native_build_host;
 pub const CMDLINE_TOOLS_BASE: &str = "https://dl.google.com/android/repository/";
 
 /// What the unpacked tools may take: the real ones are a few hundred files.
-const LIMITS: ExtractLimits = ExtractLimits {
+pub(crate) const LIMITS: ExtractLimits = ExtractLimits {
     max_total: 1 << 30,
     max_entries: 20_000,
 };
 
 /// How many "y" answers a run of `sdkmanager` is given when the licences are accepted by flag:
 /// more than Google has licences.
-const ANSWERS: usize = 64;
+pub(crate) const ANSWERS: usize = 64;
 
 /// The command-line tools zip for a system, and the SHA-256 it must have.
 #[derive(Debug, Clone, PartialEq, Eq)]

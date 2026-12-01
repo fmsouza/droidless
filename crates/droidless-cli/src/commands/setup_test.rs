@@ -1118,19 +1118,455 @@ fn setup_image_only_is_a_usage_error_when_given_without_docker_or_with_download_
     assert!(home.runner.ran().is_empty());
 }
 
+/// The recipe label of droidless's own JDK 17 image, as `docker image inspect` prints it.
+fn recipe() -> String {
+    own_tag(17).rsplit('-').next().unwrap().to_owned()
+}
+
+/// A runner whose daemon answers `docker version`, then each of `answers` in turn.
+fn docker_answers(answers: &[(i32, &str)]) -> ScriptedProcessRunner {
+    answers.iter().fold(
+        ScriptedProcessRunner::new().then(answered(0, "linux\n")),
+        |runner, (status, stdout)| runner.then(answered(*status, stdout)),
+    )
+}
+
+/// `(program, first argument)` of each command the runner ran.
+fn first_args(home: &Home) -> Vec<(String, String)> {
+    home.runner
+        .ran()
+        .iter()
+        .map(|command| (command.program.clone(), command.args[0].clone()))
+        .collect()
+}
+
+fn docker_steps(steps: &[&str]) -> Vec<(String, String)> {
+    steps
+        .iter()
+        .map(|step| ("docker".to_owned(), (*step).to_owned()))
+        .collect()
+}
+
+/// A pack manifest listing `packages`.
+fn pack_manifest(packages: &[&str]) -> String {
+    serde_json::json!({
+        "packages": packages,
+        "source": "download",
+        "createdAt": "2023-01-01T00:00:00Z",
+        "droidless": "0.0.0",
+    })
+    .to_string()
+}
+
+/// The JSON a command wrote on the stdin of `command`.
+fn stdin_json(command: &droidless_core::Command) -> serde_json::Value {
+    serde_json::from_slice(command.stdin.as_ref().unwrap()).unwrap()
+}
+
+fn pack_tools(home: &Home) -> PathBuf {
+    home.dirs.cache.join("pack-tools")
+}
+
+const LINUX_X86_64: Platform = Platform {
+    os: Os::Linux,
+    arch: Arch::X86_64,
+};
+
 #[test]
-fn setup_docker_is_a_usage_error_naming_image_only_when_given_alone() {
+fn setup_docker_download_is_exit_23_and_runs_no_container_when_yes_without_terminal() {
     // Arrange
     let (home, project) = home();
     // Act
+    let ran = home.run(
+        &[
+            "--yes",
+            "setup",
+            "--docker",
+            "--download",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(ran.messages.contains(NEEDS_ACCEPTANCE), "{}", ran.messages);
+    assert!(home.runner.ran().is_empty());
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn setup_docker_download_asks_before_downloading_the_linux_tools_when_at_a_terminal() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(docker_answers(&[(0, &recipe()), (1, ""), (0, ""), (0, "")]));
+    home.bytes(200, &tools_zip());
+    let download = tools_download(LINUX_X86_64, &tools_pins().unwrap()).unwrap();
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Macos,
+        arch: Arch::Aarch64,
+    };
+    // Act
+    let ran = home.run_seams(
+        &[
+            "setup",
+            "--docker",
+            "--download",
+            "--project",
+            &shown(&project),
+        ],
+        true,
+        "y\n",
+        seams,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let asked = ran
+        .messages
+        .find(&format!("{QUESTION} the SDK pack droidless-sdk?"))
+        .unwrap_or_else(|| panic!("{}", ran.messages));
+    let downloading = ran.messages.find("Downloading").unwrap();
+    assert!(asked < downloading, "{}", ran.messages);
+    let sent = home.transport.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].url.as_str(), download.url);
+    assert!(download.file.starts_with("commandlinetools-linux-"));
+    assert!(pack_tools(&home).join("bin").join("sdkmanager").exists());
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "volume", "run", "run"])
+    );
+    let ran_commands = home.runner.ran();
+    let fill = &ran_commands[3];
+    assert_eq!(fill.streams, Streams::Inherited);
+    assert!(fill.args.contains(&"-t".to_owned()), "{fill:?}");
+    assert!(
+        fill.args.contains(&format!(
+            "type=bind,source={},target=/tools,readonly",
+            shown(&pack_tools(&home))
+        )),
+        "{fill:?}"
+    );
+    assert!(fill.args.ends_with(&names(&NEEDED)), "{fill:?}");
+    let written = stdin_json(&ran_commands[4]);
+    assert_eq!(
+        written["packages"],
+        serde_json::json!(["cmdline-tools;latest", NEEDED[0], NEEDED[1]])
+    );
+    assert_eq!(written["source"], "download");
+    assert_eq!(written["createdAt"], "2023-11-14T22:13:20Z");
+}
+
+#[test]
+fn setup_docker_download_skips_the_gate_and_download_when_the_pack_has_the_tools() {
+    // Arrange
+    let (home, project) = home();
+    let manifest = pack_manifest(&["cmdline-tools;latest"]);
+    let home = home.with_runner(docker_answers(&[
+        (0, &recipe()),
+        (0, "[]"),
+        (0, &manifest),
+        (0, ""),
+        (0, ""),
+    ]));
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--docker",
+            "--download",
+            "--accept-licenses",
+            "--project",
+            &shown(&project),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!ran.messages.contains(QUESTION), "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+    assert!(!pack_tools(&home).exists());
+    let ran_commands = home.runner.ran();
+    assert_eq!(ran_commands.len(), 6, "{ran_commands:?}");
+    let fill = &ran_commands[4];
+    assert!(!fill.args.contains(&"--mount".to_owned()), "{fill:?}");
+    assert!(fill.args.ends_with(&names(&NEEDED)), "{fill:?}");
+    assert_eq!(
+        stdin_json(&ran_commands[5])["packages"],
+        serde_json::json!(["cmdline-tools;latest", NEEDED[0], NEEDED[1]])
+    );
+    let json = ran.json();
+    assert_eq!(json["downloaded"], false);
+    assert_eq!(json["installed"], serde_json::json!(NEEDED));
+}
+
+#[test]
+fn setup_docker_download_removes_the_old_pack_tools_when_it_fills_a_second_time() {
+    // Arrange
+    let (home, project) = home();
+    let stale = pack_tools(&home).join("stale");
+    std::fs::create_dir_all(&stale).unwrap();
+    // The first fill was interrupted: the volume is there, with no manifest.
+    let home = home.with_runner(docker_answers(&[
+        (0, &recipe()),
+        (0, "[]"),
+        (1, ""),
+        (0, ""),
+        (0, ""),
+    ]));
+    home.bytes(200, &tools_zip());
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--docker",
+            "--download",
+            "--accept-licenses",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!stale.exists());
+    assert!(pack_tools(&home).join("bin").join("sdkmanager").exists());
+    let ran_commands = home.runner.ran();
+    let fill = &ran_commands[4];
+    assert_eq!(fill.streams, Streams::Stderr);
+    assert!(!fill.args.contains(&"-t".to_owned()), "{fill:?}");
+    assert_eq!(fill.stdin.as_ref().unwrap().to_vec(), b"y\n".repeat(64));
+}
+
+#[test]
+fn setup_docker_download_runs_no_container_when_the_pack_has_what_the_project_needs() {
+    // Arrange
+    let (home, project) = home();
+    let manifest = pack_manifest(&["cmdline-tools;latest", NEEDED[0], NEEDED[1]]);
+    let home = home.with_runner(docker_answers(&[(0, &recipe()), (0, "[]"), (0, &manifest)]));
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--docker",
+            "--download",
+            "--project",
+            &shown(&project),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out
+            .contains("Nothing to install: the SDK pack droidless-sdk has what"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(home.runner.ran().len(), 4);
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn setup_docker_reports_without_changing_anything_when_run_alone() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(docker_answers(&[(1, ""), (0, "[]")]));
+    // Act
+    let ran = home.run(
+        &["--json", "setup", "--docker", "--project", &shown(&project)],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "volume"])
+    );
+    let json = ran.json();
+    assert_eq!(json["image"]["tag"], own_tag(17));
+    assert_eq!(json["image"]["present"], false);
+    assert_eq!(json["pack"]["present"], true);
+    assert_eq!(json["pack"]["read"], false);
+    assert_eq!(json["needs"], serde_json::json!(NEEDED));
+    assert_eq!(json["ready"], false);
+    assert!(home.transport.sent().is_empty());
+    assert!(!config_file(&home).exists());
+}
+
+#[test]
+fn setup_docker_reports_what_the_pack_lacks_when_it_is_read() {
+    // Arrange
+    let (home, project) = home();
+    let manifest = pack_manifest(&["cmdline-tools;latest", NEEDED[1]]);
+    let home = home.with_runner(docker_answers(&[(0, &recipe()), (0, "[]"), (0, &manifest)]));
+    // Act
     let ran = home.run(&["setup", "--docker", "--project", &shown(&project)], false);
     // Assert
-    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(
-        ran.messages
-            .contains("— pass --image-only to build droidless's image alone"),
+        ran.out.contains("Missing: platforms;android-36"),
         "{}",
-        ran.messages
+        ran.out
     );
+    assert!(
+        ran.out
+            .contains("Next: droidless setup --docker --download"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(home.runner.ran().len(), 4);
+}
+
+#[test]
+fn setup_docker_dry_run_runs_only_inspections_when_downloading() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(docker_answers(&[(1, ""), (1, "")]));
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--docker",
+            "--download",
+            "--dry-run",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "volume"])
+    );
+    assert!(
+        ran.out.contains(&format!(
+            "Would build the droidless image {} (JDK 17).",
+            own_tag(17)
+        )),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(
+            "Would download the command-line tools (182 MB) for Linux into the SDK pack \
+             droidless-sdk."
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(&format!(
+            "Would install {} into the SDK pack droidless-sdk.",
+            NEEDED.join(", ")
+        )),
+        "{}",
+        ran.out
+    );
+    assert!(home.transport.sent().is_empty());
+    assert!(!pack_tools(&home).exists());
+}
+
+/// A Linux SDK at `<home>/<name>`: `platforms;android-36` and `build-tools;36.0.0`, whose `aapt2`
+/// is an ELF binary.
+fn linux_sdk(home: &Home, name: &str) -> PathBuf {
+    let dir = sdk(home, name, &NEEDED);
+    let aapt2 = dir.join("build-tools").join("36.0.0").join("aapt2");
+    std::fs::write(aapt2, b"\x7fELF\x02\x01\x01\x00").unwrap();
+    dir
+}
+
+#[test]
+fn setup_docker_sdk_copies_a_linux_sdk_into_the_pack_when_given_one() {
+    // Arrange
+    let (home, project) = home();
+    let linux = linux_sdk(&home, "linux-sdk");
+    let home = home.with_runner(docker_answers(&[(0, &recipe()), (0, ""), (0, "")]));
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--docker",
+            "--sdk",
+            &shown(&linux),
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "run", "run"])
+    );
+    let ran_commands = home.runner.ran();
+    let canonical = std::fs::canonicalize(&linux).unwrap();
+    assert!(
+        ran_commands[2].args.contains(&format!(
+            "type=bind,source={},target=/from,readonly",
+            shown(&canonical)
+        )),
+        "{:?}",
+        ran_commands[2]
+    );
+    assert_eq!(stdin_json(&ran_commands[3])["source"], "copy");
+    assert_eq!(ran.json()["copied"], shown(&canonical));
+    assert!(!config_file(&home).exists());
+}
+
+#[test]
+fn setup_docker_sdk_dry_run_runs_only_inspections_when_copying() {
+    // Arrange
+    let (home, project) = home();
+    let linux = linux_sdk(&home, "linux-sdk");
+    let home = home.with_runner(docker_answers(&[(0, &recipe())]));
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--docker",
+            "--sdk",
+            &shown(&linux),
+            "--dry-run",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(first_args(&home), docker_steps(&["version", "image"]));
+    assert!(
+        ran.out.contains("into the SDK pack droidless-sdk."),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn setup_docker_is_a_usage_error_when_given_download_and_sdk() {
+    // Arrange
+    let (home, project) = home();
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--docker",
+            "--download",
+            "--sdk",
+            "/sdk",
+            "--project",
+            &shown(&project),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(home.runner.ran().is_empty());
 }

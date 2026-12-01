@@ -22,6 +22,10 @@ droidless-artifact.workspace = true
 droidless-http.workspace = true
 # Hashes the download as it is written.
 sha2.workspace = true
+# Derives the SDK pack's manifest, `droidless-pack.json`.
+serde.workspace = true
+# Reads and writes the SDK pack's manifest.
+serde_json.workspace = true
 
 [dev-dependencies]
 # Builds the SDK and JDK trees the tests look at.

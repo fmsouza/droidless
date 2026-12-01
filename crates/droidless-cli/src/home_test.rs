@@ -395,6 +395,7 @@ impl Home {
                 out: &mut out,
                 messages,
                 terminal,
+                stdout_terminal: terminal,
             },
         );
         Ran {

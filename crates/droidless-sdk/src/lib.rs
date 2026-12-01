@@ -5,6 +5,7 @@ mod docker;
 mod install;
 mod jdk;
 mod needs;
+mod pack;
 mod places;
 mod sdk;
 
@@ -16,6 +17,11 @@ pub use install::{
 };
 pub use jdk::{Jdk, JdkSource, require_jdk};
 pub use needs::{Installed, Needs, installed, missing, project_needs};
+pub use pack::{
+    PACK_PATH, PACK_VOLUME, PackManifest, PackSource, PackState, check_linux_sdk, copy_into_pack,
+    fill_pack, is_linux_sdk, pack_exists, pack_state, read_pack, require_pack, unpack_tools,
+    write_pack_manifest,
+};
 pub use places::Places;
 pub use sdk::{
     Sdk, SdkSource, check_local_properties, find_sdk, local_properties_sdk, require_sdk,

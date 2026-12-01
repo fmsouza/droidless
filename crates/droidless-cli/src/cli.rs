@@ -1082,13 +1082,15 @@ pub(crate) struct GlobalArgs {
 pub(crate) struct SetupArgs {
     #[command(flatten)]
     pub(crate) tools: ToolFlags,
-    /// Download Google's command-line tools and install what the project needs
+    /// Download Google's command-line tools and install what the project needs; with --docker,
+    /// into the SDK pack
     #[arg(long)]
     pub(crate) download: bool,
     /// Accept Google's SDK licences, which are still shown, without being asked
     #[arg(long, requires = "download")]
     pub(crate) accept_licenses: bool,
-    /// Set up building in Docker: droidless's build image and the SDK pack, not this system
+    /// Set up building in Docker: droidless's build image and the SDK pack, not this system;
+    /// --sdk then names a Linux SDK to copy into the pack, and excludes --download
     #[arg(long, conflicts_with = "jdk")]
     pub(crate) docker: bool,
     /// Only build droidless's build image when it is not there, then stop

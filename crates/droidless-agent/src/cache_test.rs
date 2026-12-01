@@ -69,6 +69,7 @@ fn runtime() -> (tempfile::TempDir, Dirs) {
         config: runtime.path().join("config"),
         data: runtime.path().join("data"),
         state: runtime.path().join("state"),
+        cache: runtime.path().join("cache"),
         runtime: Some(runtime.path().to_path_buf()),
     };
     (runtime, dirs)

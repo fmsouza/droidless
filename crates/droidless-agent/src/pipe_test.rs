@@ -31,6 +31,7 @@ fn dirs() -> Dirs {
         config: "config".into(),
         data: "data".into(),
         state: "state".into(),
+        cache: "cache".into(),
         runtime: None,
     }
 }

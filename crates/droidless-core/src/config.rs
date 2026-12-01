@@ -1,5 +1,6 @@
 //! The user config, `<config>/config.yml`.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -11,6 +12,10 @@ pub struct UserConfig {
     pub developer: Option<String>,
     pub store: StoreConfig,
     pub unlock: UnlockConfig,
+    /// `sdk.path`: the Android SDK to use; absolute.
+    pub sdk_path: Option<PathBuf>,
+    /// `jdk.path`: the JDK to use; absolute.
+    pub jdk_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -95,6 +100,16 @@ struct RawConfig {
     store: RawStore,
     #[serde(default)]
     unlock: RawUnlock,
+    #[serde(default)]
+    sdk: RawTool,
+    #[serde(default)]
+    jdk: RawTool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawTool {
+    path: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -171,6 +186,8 @@ impl UserConfig {
                 "set secrets.helper to the helper's name",
             ));
         }
+        let sdk_path = tool_path(raw.sdk.path, "sdk.path", shown_path)?;
+        let jdk_path = tool_path(raw.jdk.path, "jdk.path", shown_path)?;
         let defaults = UnlockConfig::default();
         let duration = span(
             &raw.unlock.duration,
@@ -208,6 +225,8 @@ impl UserConfig {
                     .lock_on_screen_lock
                     .unwrap_or(defaults.lock_on_screen_lock),
             },
+            sdk_path,
+            jdk_path,
         })
     }
 
@@ -260,6 +279,165 @@ impl UserConfig {
         }
         fs::write_atomic(&path, after.as_bytes(), random)
     }
+
+    /// Sets `sdk.path` in `<config>/config.yml`, as `set_developer` sets `developer`: the rest of
+    /// the file is kept as it is.
+    pub fn set_sdk_path(dirs: &Dirs, path: &Path, random: &dyn Random) -> Result<()> {
+        set_tool_path(dirs, "sdk", path, random, |config| {
+            config.sdk_path.as_deref()
+        })
+    }
+
+    /// Sets `jdk.path` in `<config>/config.yml`; see `set_sdk_path`.
+    pub fn set_jdk_path(dirs: &Dirs, path: &Path, random: &dyn Random) -> Result<()> {
+        set_tool_path(dirs, "jdk", path, random, |config| {
+            config.jdk_path.as_deref()
+        })
+    }
+}
+
+/// An absolute `key` value from the file, or a config error.
+fn tool_path(value: Option<String>, key: &str, shown: &str) -> Result<Option<PathBuf>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(value);
+    if !path.is_absolute() {
+        return Err(Error::new(
+            Stage::Config,
+            format!("{key} in {shown} is not an absolute path"),
+        )
+        .with_fix(format!(
+            "write an absolute path, or run droidless setup --{} <path>",
+            key.trim_end_matches(".path")
+        )));
+    }
+    Ok(Some(path))
+}
+
+/// `value` as a double-quoted YAML scalar.
+fn yaml_quoted(value: &str) -> String {
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Sets `<section>.path` by editing the file's text: the one `<section>:` line gets a `  path:`
+/// line (replaced when it has one, else added under it), or a new block is appended. Nothing is
+/// written when the result would not read back as `path`.
+fn set_tool_path(
+    dirs: &Dirs,
+    section: &str,
+    path: &Path,
+    random: &dyn Random,
+    read: impl Fn(&UserConfig) -> Option<&Path>,
+) -> Result<()> {
+    let file = dirs.config.join("config.yml");
+    let shown = file.display().to_string();
+    let key = format!("{section}.path");
+    let cannot = || {
+        Error::new(
+            Stage::Config,
+            format!("{shown}: droidless cannot place the {key} line in this file"),
+        )
+        .with_fix(format!("set {key} yourself"))
+    };
+    let text = path
+        .to_str()
+        .filter(|_| path.is_absolute())
+        .ok_or_else(|| {
+            Error::new(
+                Stage::Config,
+                format!("{key} {} is not an absolute path", path.display()),
+            )
+            .with_fix("give an absolute path")
+        })?;
+    let line = format!("  path: {}", yaml_quoted(text));
+    let header = format!("{section}:");
+    let block = format!("{header}\n{line}\n");
+    let Some(bytes) = fs::read_optional(&file)? else {
+        fs::create_private_dir(&dirs.config)?;
+        return fs::write_atomic(&file, block.as_bytes(), random);
+    };
+    let before = String::from_utf8(bytes)
+        .map_err(|_| refused(&shown, "the file is not valid UTF-8", "save it as UTF-8"))?;
+    let lines: Vec<&str> = before.split_inclusive('\n').collect();
+    let heads: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, text)| text.starts_with(&header))
+        .map(|(i, _)| i)
+        .collect();
+    let after = match heads.as_slice() {
+        [] => {
+            let gap = if before.is_empty() || before.ends_with('\n') {
+                ""
+            } else {
+                "\n"
+            };
+            format!("{before}{gap}{block}")
+        }
+        [head] => {
+            // Only a bare `section:` line (with a comment at most) opens a block droidless edits.
+            let rest = lines
+                .get(*head)
+                .and_then(|text| text.get(header.len()..))
+                .map_or("x", |rest| rest.trim());
+            if !(rest.is_empty() || rest.starts_with('#')) {
+                return Err(cannot());
+            }
+            let end = lines
+                .iter()
+                .enumerate()
+                .skip(head + 1)
+                .find(|(_, text)| {
+                    !text.trim().is_empty() && !text.starts_with(' ') && !text.starts_with('\t')
+                })
+                .map_or(lines.len(), |(i, _)| i);
+            let own = lines
+                .iter()
+                .enumerate()
+                .take(end)
+                .skip(head + 1)
+                .find(|(_, text)| text.trim_start().starts_with("path:"))
+                .map(|(i, _)| i);
+            let mut out = String::new();
+            for (i, text) in lines.iter().enumerate() {
+                if Some(i) == own {
+                    out.push_str(&replaced_path_line(text, &line));
+                    continue;
+                }
+                out.push_str(text);
+                if i == *head && own.is_none() {
+                    if !text.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(&format!("{line}\n"));
+                }
+            }
+            out
+        }
+        _ => return Err(cannot()),
+    };
+    let reads_back =
+        UserConfig::parse(&after, &shown).is_ok_and(|config| read(&config) == Some(path));
+    if !reads_back {
+        return Err(cannot());
+    }
+    fs::write_atomic(&file, after.as_bytes(), random)
+}
+
+/// `old`, a `  path:` line, with its value replaced by `line`'s and its line ending kept.
+fn replaced_path_line(old: &str, line: &str) -> String {
+    let ending = &old[old.trim_end_matches(['\r', '\n']).len()..];
+    format!("{line}{ending}")
 }
 
 /// `old`, a `developer:` line, with its value replaced by `line`'s and its comment and line

@@ -34,6 +34,7 @@ fn dirs(root: &TempDir, runtime: bool) -> Dirs {
         config: root.path().join("config"),
         data: root.path().join("data"),
         state: root.path().join("state"),
+        cache: root.path().join("cache"),
         runtime: runtime.then(|| root.path().join("run")),
     }
 }
@@ -161,6 +162,7 @@ fn store_or_rescue_says_the_secret_is_lost_when_no_directory_can_be_made() {
         config: root.path().join("config"),
         data: blocker.join("data"),
         state: root.path().join("state"),
+        cache: root.path().join("cache"),
         runtime: Some(root.path().join("run")),
     };
     let secret = Secret::new(b"s3cret-value".to_vec());

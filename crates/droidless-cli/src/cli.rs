@@ -1058,6 +1058,21 @@ pub(crate) struct GlobalArgs {
     pub(crate) config: Option<PathBuf>,
 }
 
+/// Where the Android SDK and the JDK are, for the commands that build, run or sign.
+#[derive(Debug, clap::Args)]
+#[expect(
+    dead_code,
+    reason = "flattened by setup, build, run and sign in the tasks that follow"
+)]
+pub(crate) struct ToolFlags {
+    /// The Android SDK to use, instead of the one in the config or the cache
+    #[arg(long, value_name = "PATH")]
+    pub(crate) sdk: Option<PathBuf>,
+    /// The JDK to use, instead of the one in the config or on the path
+    #[arg(long, value_name = "PATH")]
+    pub(crate) jdk: Option<PathBuf>,
+}
+
 #[cfg(test)]
 #[path = "cli_test.rs"]
 mod tests;

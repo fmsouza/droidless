@@ -13,7 +13,8 @@ use droidless_agent::{AgentSettings, CacheDeps, Places};
 use droidless_core::{
     Backend, Clock, Dirs, Env, Error, Interaction, Messages, OsRandom, OutputMode,
     PassphraseSource, ProcessRunner, Random, Result, Secret, Sleeper, Stage, SystemClock,
-    SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
+    SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig, licence_declined,
+    licence_needed,
 };
 use droidless_http::Transport;
 use droidless_manifest::{ProjectFile, load_project};
@@ -166,6 +167,39 @@ impl<'a> Context<'a> {
         may_prompt(self.path)?;
         self.ui
             .confirm(&self.settings.interaction, question, self.input)
+    }
+
+    /// Asks whether the user accepts Google's SDK licences, which only `accepted` (the user's
+    /// `--accept-licenses`) or a typed `y` answers: never `--yes`. Under `--json` nothing is
+    /// asked, so without `accepted` it is refused.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage for a command registered as never prompting, and in the `input`
+    /// stage when the licence is not accepted.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "setup --download and build call it in the tasks that follow"
+        )
+    )]
+    pub(crate) fn accept_licence(&mut self, question: &str, accepted: bool) -> Result<()> {
+        if !accepted {
+            may_prompt(self.path)?;
+            if self.ui.mode() == OutputMode::Json {
+                return Err(licence_needed());
+            }
+        }
+        let interaction = self.settings.interaction;
+        if self
+            .ui
+            .accept_licence(&interaction, question, accepted, self.input)?
+        {
+            Ok(())
+        } else {
+            Err(licence_declined())
+        }
     }
 
     /// The command's own input, to its end.

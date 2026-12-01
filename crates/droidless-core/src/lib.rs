@@ -20,8 +20,8 @@ pub use config::{Backend, StoreConfig, UnlockConfig, UserConfig, parse_yaml};
 pub use dirs::Dirs;
 pub use env::Env;
 pub use error::{Error, Result, Stage, quoted};
-pub use interaction::Interaction;
-pub use os::Os;
+pub use interaction::{Interaction, licence_declined, licence_needed};
+pub use os::{Arch, Os, Platform};
 pub use output::{Captured, Messages, OutputMode, Ui, render_json};
 pub use passphrase::{PassphraseSource, TtyPassphrase};
 pub use process::{
@@ -32,4 +32,4 @@ pub use random::{OsRandom, Random};
 pub use secret::Secret;
 pub use text::{parse_date, parse_duration, parse_rfc3339, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};
-pub use versions::{PlayFloors, play_floors};
+pub use versions::{PlayFloors, SdkPins, play_floors, sdk_pins};

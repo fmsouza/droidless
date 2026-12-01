@@ -25,6 +25,54 @@ fn play_floors_parse_when_read_from_versions_env() {
 }
 
 #[test]
+fn sdk_pins_parse_when_read_from_versions_env() {
+    // Arrange
+    let want_linux = "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583";
+    // Act
+    let pins = sdk_pins().unwrap();
+    // Assert
+    assert_eq!(pins.platform, 36);
+    assert_eq!(pins.build_tools, "36.0.0");
+    assert_eq!(pins.ndk, "30.0.16248370");
+    assert_eq!(pins.cmdline_tools_build, "15859902");
+    assert_eq!(pins.cmdline_tools_sha256_linux, want_linux);
+    assert_eq!(
+        pins.cmdline_tools_sha256_mac_x86_64,
+        "c5a6378ab5cf7e0d5701921405115befff13e9ff7417fb588389338f8bd050f3"
+    );
+    assert_eq!(
+        pins.cmdline_tools_sha256_mac_arm64,
+        "835b62a26162b229b441d1f6d4680383815a270809eb33522c0d480fa5002c4e"
+    );
+    assert_eq!(pins.jdk_min, 17);
+}
+
+#[test]
+fn parse_sdk_names_the_line_when_a_hash_is_not_a_sha_256() {
+    // Arrange
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))
+        .unwrap()
+        .replace(
+            "SDK_CMDLINE_TOOLS_SHA256_LINUX=4e4c",
+            "SDK_CMDLINE_TOOLS_SHA256_LINUX=4E4C",
+        );
+    // Act
+    let error = parse_sdk(&text).unwrap_err();
+    // Assert
+    assert!(error.ends_with("SDK_CMDLINE_TOOLS_SHA256_LINUX is not a SHA-256 in lower-case hex"));
+}
+
+#[test]
+fn parse_sdk_names_the_key_when_one_is_missing() {
+    // Arrange
+    let text = GOOD.to_owned();
+    // Act
+    let error = parse_sdk(&text).unwrap_err();
+    // Assert
+    assert_eq!(error, "SDK_PLATFORM is missing");
+}
+
+#[test]
 fn parse_skips_comments_and_blank_lines_when_the_file_has_them() {
     // Arrange
     let text = format!("# a comment\n\n   \n{GOOD}# the end\n");

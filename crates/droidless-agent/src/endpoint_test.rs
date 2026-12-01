@@ -22,6 +22,7 @@ fn dirs_with_runtime(runtime: &Path) -> Dirs {
         config: runtime.join("config"),
         data: runtime.join("data"),
         state: runtime.join("state"),
+        cache: runtime.join("cache"),
         runtime: Some(runtime.to_path_buf()),
     }
 }
@@ -130,6 +131,7 @@ fn lease_is_a_pipe_of_this_user_when_the_random_source_counts_from_zero() {
         config: "config".into(),
         data: "data".into(),
         state: "state".into(),
+        cache: "cache".into(),
         runtime: None,
     };
     let sid = droidless_sys::windows::pipe::user_sid().unwrap();

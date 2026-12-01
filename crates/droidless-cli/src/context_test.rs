@@ -258,6 +258,52 @@ fn confirm_is_a_run_error_when_the_command_is_registered_as_never_prompting() {
 }
 
 #[test]
+fn accept_licence_is_exit_23_under_json_without_the_flag_when_at_a_terminal() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut json = global();
+    json.json = true;
+    // Act
+    let (answer, shown) = with_context(&home, &json, "secrets init", |context| {
+        context.accept_licence("Accept?", false)
+    });
+    // Assert
+    let error = answer.unwrap_err();
+    assert_eq!(error.exit_code(), 23);
+    assert_eq!(error.stage(), Stage::Input);
+    assert!(!shown.contains("[y/N]"), "{shown}");
+}
+
+#[test]
+fn accept_licence_is_ok_under_json_when_the_flag_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut json = global();
+    json.json = true;
+    // Act
+    let (answer, _) = with_context(&home, &json, "secrets init", |context| {
+        context.accept_licence("Accept?", true)
+    });
+    // Assert
+    assert!(answer.is_ok());
+}
+
+#[test]
+fn accept_licence_takes_a_typed_y_and_ignores_yes_when_at_a_terminal() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut yes = global();
+    yes.yes = true;
+    // Act
+    let (answer, shown) = with_context(&home, &yes, "secrets init", |context| {
+        context.accept_licence("Accept?", false)
+    });
+    // Assert
+    assert!(answer.is_ok());
+    assert!(shown.contains("Accept? [y/N]"), "{shown}");
+}
+
+#[test]
 fn passphrase_is_a_run_error_when_the_command_is_registered_as_never_prompting() {
     // Arrange
     let home = Home::new(&[PASS]);

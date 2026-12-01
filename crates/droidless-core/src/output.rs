@@ -223,6 +223,22 @@ impl<'a> Ui<'a> {
         interaction.confirm(question, input, &self.messages)
     }
 
+    /// Ask whether the user accepts a licence; see [`Interaction::accept_licence`].
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `input` stage when the question would have to be asked but asking is not
+    /// allowed.
+    pub fn accept_licence(
+        &mut self,
+        interaction: &Interaction,
+        question: &str,
+        accepted: bool,
+        input: &mut dyn BufRead,
+    ) -> Result<bool> {
+        interaction.accept_licence(question, accepted, input, &self.messages)
+    }
+
     /// Write a progress or status line to stderr. Write failures are ignored.
     pub fn message(&mut self, text: &str) {
         self.messages.line(text);

@@ -16,3 +16,4 @@ Task 0: minor (deferred): no test for the no-access human message, no-access und
 Task 0: minor (deferred): a hand-written comment on the drift issue makes the next run post a duplicate (by design).
 Task 0: complete (commits cc302c2..0729d67, review clean)
 Task 1: implementer dispatched (sonnet).
+Task 1: implementer DONE (00020a4; core 149 passed, just check green; red = compile). Reviewer dispatched (sonnet).

@@ -2,6 +2,7 @@
 //! works on.
 
 mod app;
+mod csv;
 mod image;
 mod layout;
 mod lock;
@@ -9,11 +10,13 @@ mod parts;
 mod project;
 mod text;
 mod tree;
+mod validate;
 
 /// What a parse refusal tells the user to do.
 const FIX: &str = "fix the YAML and use only the documented keys";
 
 pub use app::{APP_FILE, AppFile, Availability, Contact, load_app, package_conflict};
+pub use csv::{CsvProblem, csv_rows};
 pub use image::{ImageFile, ImageFormat, ImageInfo, ImageKind, image_info};
 pub use layout::{DATA_SAFETY, PLAY_DIR, image_name, owner};
 pub use lock::{
@@ -26,3 +29,4 @@ pub use project::{
 };
 pub use text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count, normalise, text_file_bytes};
 pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load};
+pub use validate::{Finding, Severity, data_safety_findings, errors, validate};

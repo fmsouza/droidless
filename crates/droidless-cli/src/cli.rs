@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
+use droidless_core::Result;
+use droidless_manifest::ProjectFile;
 use droidless_play::{CommitOptions, IfInReview};
+use droidless_store::{Wanted, parse_status};
 
 #[derive(Debug, clap::Parser)]
 #[command(
@@ -50,6 +53,8 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// Upload a signed bundle and release it on a testing track
+    Upload(UploadArgs),
     /// The Play listing, kept as files under play/
     // Named `Listing`: `Store` is `secrets`, and a variant named after secrets trips `secret-fields`.
     #[command(name = "store")]
@@ -608,6 +613,66 @@ pub(crate) struct ReviewReplyArgs {
     pub(crate) file: Option<PathBuf>,
     #[command(flatten)]
     pub(crate) dry: DryRun,
+}
+
+/// `droidless upload`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadArgs {
+    /// The signed .aab
+    #[arg(value_name = "FILE")]
+    pub(crate) file: PathBuf,
+    /// The track to release on; else release.track of droidless.yml, else internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// What a command that writes a release says about it; `upload`, `release create`,
+/// `release promote` and `release submit` share them.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseFlags {
+    /// draft, inProgress, halted or completed; else release.status of droidless.yml
+    #[arg(long, value_name = "STATUS")]
+    pub(crate) status: Option<String>,
+    /// The fraction of users, above 0 and below 1, for inProgress or halted
+    #[arg(long, value_name = "FRACTION")]
+    pub(crate) fraction: Option<f64>,
+    /// The release's name in Play Console
+    #[arg(long, value_name = "NAME")]
+    pub(crate) name: Option<String>,
+}
+
+impl ReleaseFlags {
+    /// The status and fraction a release is written with (D14): the flag, else the project's
+    /// `release` section, else `completed` without a fraction. A fraction in the project is not
+    /// read when `--status` is given.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `usage` stage for a status that is not one, and for a fraction that does not
+    /// fit the status.
+    pub(crate) fn wanted(&self, project: Option<&ProjectFile>) -> Result<Wanted> {
+        let section = project.and_then(|file| file.release.as_ref());
+        let status = match self.status.as_deref() {
+            Some(text) => parse_status(text)?,
+            None => section
+                .and_then(|release| release.status)
+                .unwrap_or(droidless_manifest::ReleaseStatus::Completed),
+        };
+        let fraction = self.fraction.or_else(|| {
+            if self.status.is_some() {
+                None
+            } else {
+                section.and_then(|release| release.user_fraction)
+            }
+        });
+        Wanted::new(status, fraction)
+    }
 }
 
 /// How a command that changes an app commits its edit.

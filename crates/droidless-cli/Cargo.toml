@@ -35,6 +35,8 @@ droidless-play = { workspace = true }
 droidless-manifest = { workspace = true }
 # `store push` and `store pull` plan and send the listing through it.
 droidless-store = { workspace = true }
+# `upload` reads the bundle it sends.
+droidless-artifact = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

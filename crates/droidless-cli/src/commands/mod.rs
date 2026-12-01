@@ -24,6 +24,7 @@ mod store;
 mod testers;
 mod tracks;
 mod unlock;
+mod upload;
 mod users;
 
 pub(crate) use agent::agent;
@@ -128,6 +129,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
                 DataSafetyCommand::Push(dry) => store::data_safety_push(context, dry),
             },
         },
+        Commands::Upload(args) => upload::upload(context, args),
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),
     }

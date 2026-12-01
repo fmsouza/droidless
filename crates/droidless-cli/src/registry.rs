@@ -66,6 +66,7 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("store pull", Prompts::MayAsk),
     ("store data-safety pull", Prompts::Never),
     ("store data-safety push", Prompts::Never),
+    ("upload", Prompts::Never),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
@@ -151,6 +152,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
                 DataSafetyCommand::Push(_) => "store data-safety push",
             },
         },
+        Commands::Upload(_) => "upload",
         Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",
     }

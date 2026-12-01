@@ -1,0 +1,115 @@
+//! `droidless upload`: a signed bundle, sent and released on a testing track.
+
+use droidless_artifact::read_bundle;
+use droidless_core::{Result, Stage};
+use droidless_manifest::load;
+use droidless_play::Change;
+use droidless_play::call::segment;
+use droidless_store::{
+    OnPlay, check_bundle, form_factor, new_release, refuse_other_app, refuse_production,
+    release_notes, send_bundle, version_code, would_send, write_release,
+};
+use serde_json::json;
+
+use crate::cli::UploadArgs;
+use crate::context::Context;
+
+/// The track a release goes to when neither the flag nor `droidless.yml` names one (D30).
+const DEFAULT_TRACK: &str = "internal";
+
+/// `droidless upload`: reads the bundle and refuses what Play would, before any token; then, in
+/// one edit, sends the bundle (or finds it on Play), writes the release and commits. Under
+/// `--dry-run` it reads what Play holds and sends nothing.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app`, for a bundle of another app, for a
+/// production track, and for a status or fraction that do not fit; in the `check` stage for a
+/// bundle it cannot read, a debuggable or unsigned one, and a version code Play holds with other
+/// contents; in the `listing` stage for release notes `store validate` refuses; and in the
+/// `upload` stage when Google refuses a request.
+pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let bundle = read_bundle(&args.file)?;
+    let app = context.require_app()?.to_owned();
+    refuse_other_app(&bundle, &app)?;
+    let project = context.project_file()?;
+    let track = args
+        .track
+        .clone()
+        .or_else(|| {
+            project
+                .and_then(|file| file.release.as_ref())
+                .and_then(|release| release.track.clone())
+        })
+        .unwrap_or_else(|| DEFAULT_TRACK.to_owned());
+    segment("track", &track)?;
+    form_factor(&track)?;
+    refuse_production(&track, "upload")?;
+    let wanted = args.release.wanted(project)?;
+    let notes = match load(&context.play_dir())? {
+        Some(local) => release_notes(&local)?,
+        None => Vec::new(),
+    };
+    for warning in check_bundle(&bundle, &app, &track, context.seams.clock.now())? {
+        context.ui.message(&warning);
+    }
+    let code = version_code(&bundle)?;
+    let release = new_release(&[code], &wanted, args.release.name.as_deref(), notes);
+    let status = release
+        .status
+        .as_ref()
+        .map_or("", |status| status.as_str())
+        .to_owned();
+    let dry_run = args.dry.dry_run;
+    let play = context.play()?;
+    let changed = play
+        .change(&app, args.commit.options(), |edit| {
+            if dry_run {
+                let found = would_send(edit, &bundle)?;
+                return Ok(Change::Discard(found == OnPlay::Held));
+            }
+            let sent = send_bundle(edit, &bundle)?;
+            write_release(edit, &track, release)?;
+            Ok(Change::Commit(sent.reused))
+        })
+        .map_err(|error| error.restaged(Stage::Account, Stage::Upload))?;
+    let reused = changed.value;
+    let committed = changed.committed.is_some();
+    let rollout = match wanted.user_fraction {
+        Some(fraction) => format!("{status}, {fraction}"),
+        None => status.clone(),
+    };
+    let human = match (committed, reused) {
+        (true, false) => {
+            format!("Uploaded version {code} to {app} and released it on {track} ({rollout}).")
+        }
+        (true, true) => {
+            format!("Found version {code} on Play already; released it on {track} ({rollout}).")
+        }
+        (false, false) => {
+            format!("Would upload version {code} to {app} and release it on {track} ({rollout}).")
+        }
+        (false, true) => format!(
+            "Would find version {code} on Play already, and release it on {track} ({rollout})."
+        ),
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "packageName": app,
+            "versionCode": code,
+            "sha256": bundle.sha256,
+            "track": track,
+            "status": status,
+            "userFraction": wanted.user_fraction,
+            "reused": reused,
+            "committed": committed,
+            "dryRun": dry_run,
+        }),
+    )
+}
+
+#[cfg(test)]
+#[path = "upload_test.rs"]
+mod tests;

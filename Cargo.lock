@@ -443,6 +443,7 @@ dependencies = [
  "base64",
  "clap",
  "droidless-agent",
+ "droidless-artifact",
  "droidless-cloud",
  "droidless-core",
  "droidless-google-auth",

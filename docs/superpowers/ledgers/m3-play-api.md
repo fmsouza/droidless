@@ -44,3 +44,5 @@ Ruling (⚠️ decision 4): the two session errors name the request through `sho
 Ruling: Minor 1 (a server moving the 308 offset back and forth loops for ever) joins the fix round: progress is measured against the furthest offset reached, so the stall cap ends it — the spec's bounded-loop rule; an unbounded loop is a defect, not a nicety — a few lines. Minors 3 (CR/LF in the part's content type is refused, `[usage]`) and 5 (`Stage::Upload` for the shrunk file) join it too — Task 20 will pass user text through — a few lines.
 Task 4: minor (deferred): the quadratic boundary search on a crafted file; the untested 410, full-file status, bearer on chunks and first-request headers paths (the fix round adds tests only for what it changes).
 Task 4: fix round 1 dispatched (resume implementer, opus).
+Task 4: fix round 1 re-review: all 5 fixed, no new Critical/Important.
+Task 4: complete (commits ce58e15..51b4fd1, review clean after 1 round)

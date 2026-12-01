@@ -764,6 +764,113 @@ fn revoke_is_an_account_error_and_keeps_the_entry_when_its_email_is_not_a_servic
     assert_eq!(stored(&home).len(), 1);
 }
 
+/// The developer's service account entry with no fields, as `secrets import` made it before it
+/// recorded them, holding `secret`.
+fn bare_entry(home: &Home, secret: &str) {
+    let entry = droidless_secrets::Entry {
+        name: EntryName::parse(NAME).unwrap(),
+        metadata: droidless_secrets::Metadata {
+            kind: droidless_secrets::Kind::ServiceAccount,
+            developer: Some("123".to_owned()),
+            created: 1_700_000_000,
+            expires: None,
+            fields: std::collections::BTreeMap::new(),
+        },
+    };
+    home.system
+        .put(&entry, &droidless_core::Secret::from(secret.to_owned()))
+        .unwrap();
+}
+
+/// The key file of `REVOKED`, whose ID Google accepts.
+fn revoked_key() -> String {
+    service_account_json(REVOKED).replace("\"kid1\"", "\"ab12\"")
+}
+
+#[test]
+fn revoke_reads_the_stored_key_and_deletes_it_at_google_when_the_entry_names_no_key() {
+    // Arrange
+    let home = logged_in();
+    bare_entry(&home, &revoked_key());
+    home.transport.then_json(200, serde_json::json!({}));
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["deletedAtGoogle"], true);
+    assert_eq!(ran.json()["keyId"], "ab12");
+    let sent = home.transport.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method.as_str(), "DELETE");
+    assert_eq!(sent[0].url.as_str(), KEY_URL);
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn revoke_only_removes_an_entry_naming_no_key_when_it_holds_a_workload_identity() {
+    // Arrange
+    let home = logged_in();
+    bare_entry(&home, WORKLOAD_IDENTITY);
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["deletedAtGoogle"], false);
+    assert_eq!(ran.json()["removed"], true);
+    assert!(home.transport.sent().is_empty());
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn revoke_is_an_account_error_and_keeps_an_entry_naming_no_key_when_it_holds_no_key() {
+    // Arrange
+    let home = logged_in();
+    bare_entry(&home, r#"{"type":"service_account","private_key":"LEAK"}"#);
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        format!(
+            "[account] the stored entry {NAME} holds no service account key droidless can read — \
+             delete the key in the Google Cloud console and run droidless secrets rm {NAME}\n"
+        )
+    );
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn revoke_reads_no_secret_when_an_entry_naming_no_key_is_revoked_in_a_dry_run() {
+    // Arrange
+    let home = logged_in();
+    bare_entry(&home, &revoked_key());
+    // Act
+    let ran = home.run(
+        &[
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "revoke",
+            "--dry-run",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        format!(
+            "Would read the key stored as {NAME}, delete it at Google and remove the entry from \
+             the store.\n"
+        )
+    );
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}
+
 #[test]
 fn status_reports_the_stored_account_without_asking_when_the_vault_is_locked() {
     // Arrange

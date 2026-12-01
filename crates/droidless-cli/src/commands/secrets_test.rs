@@ -5,7 +5,7 @@ use droidless_core::{Os, Secret, fs};
 use droidless_secrets::{
     Adapter, Entry, EntryName, Kind, SecretStore, remember, remembered, system_adapter,
 };
-use droidless_testkit::{MemoryStore, SequenceRandom};
+use droidless_testkit::{MemoryStore, SequenceRandom, service_account_json};
 use serde_json::Value;
 
 use super::*;
@@ -362,7 +362,12 @@ fn nothing_is_written_to_the_streams_apart_from_the_result_when_status_is_asked(
     assert_eq!(ran.messages, "");
 }
 
-const KEY: &str = r#"{"type":"service_account","client_email":"a@b","private_key":"k3y"}"#;
+/// A service account key file, as Google makes one.
+fn key_json() -> String {
+    service_account_json(KEY_EMAIL)
+}
+
+const KEY_EMAIL: &str = "bot@p1.iam.gserviceaccount.com";
 
 fn display(path: &std::path::Path) -> String {
     path.display().to_string()
@@ -376,7 +381,7 @@ fn import_stores_the_file_and_keeps_it_when_there_is_no_terminal() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -404,7 +409,7 @@ fn import_stores_the_file_and_keeps_it_when_there_is_no_terminal() {
     let (entry, secret) = home.system.get(&name).unwrap().unwrap();
     assert_eq!(entry.metadata.kind, Kind::ServiceAccount);
     assert_eq!(entry.metadata.developer.as_deref(), Some("123"));
-    assert_eq!(secret.expose(), KEY.as_bytes());
+    assert_eq!(secret.expose(), key_json().as_bytes());
 }
 
 #[test]
@@ -415,7 +420,7 @@ fn import_deletes_the_file_when_asked_to() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -443,7 +448,7 @@ fn import_is_exit_23_when_it_would_replace_an_entry_under_no_input() {
     let home = Home::new(&[PASS]);
     home.config("secrets:\n  backend: vault\n");
     home.vault(&["DROIDLESS_SERVICE_ACCOUNT"]);
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -475,7 +480,7 @@ fn import_changes_nothing_when_it_is_a_dry_run() {
     let home = Home::new(&[]);
     home.config("secrets:\n  backend: vault\n");
     home.vault(&[]);
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -530,6 +535,104 @@ fn import_is_a_config_error_when_a_service_account_file_is_not_one() {
     );
     assert!(!ran.messages.contains("hello"));
     assert!(home.vault_with(&[]).list().unwrap().is_empty());
+}
+
+/// A system-store home in which `file` is imported as the developer's service account, with
+/// `extra` arguments.
+fn import_service_account(home: &Home, file: &std::path::Path, extra: &[&str]) -> Ran {
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let path = display(file);
+    let mut args = vec![
+        "--json",
+        "secrets",
+        "import",
+        "DROIDLESS_SERVICE_ACCOUNT@123",
+        "--file",
+        &path,
+        "--kind",
+        "service-account",
+    ];
+    args.extend_from_slice(extra);
+    home.run(&args, false)
+}
+
+fn fields_of(home: &Home, name: &str) -> std::collections::BTreeMap<String, String> {
+    let name = EntryName::parse(name).unwrap();
+    let (entry, _) = home.system.get(&name).unwrap().unwrap();
+    entry.metadata.fields
+}
+
+#[test]
+fn import_records_the_accounts_fields_when_the_file_is_a_service_account_key() {
+    // Arrange
+    let home = Home::new(&[]);
+    let key = home.file("key.json", &key_json());
+    // Act
+    let ran = import_service_account(&home, &key, &["--field", "keyId=mine", "--field", "x=y"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let fields = fields_of(&home, "DROIDLESS_SERVICE_ACCOUNT@123");
+    let expected: std::collections::BTreeMap<String, String> = [
+        ("clientEmail", KEY_EMAIL),
+        ("keyId", "kid1"),
+        ("projectId", "p1"),
+        ("type", "service_account"),
+        ("x", "y"),
+    ]
+    .iter()
+    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+    .collect();
+    assert_eq!(fields, expected);
+}
+
+#[test]
+fn import_records_only_the_type_when_the_file_is_a_workload_identity() {
+    // Arrange
+    let home = Home::new(&[]);
+    let token = home.dir.path().join("token");
+    let file = home.file(
+        "wif.json",
+        &serde_json::json!({
+            "type": "external_account",
+            "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/github",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+            "token_url": "https://sts.googleapis.com/v1/token",
+            "credential_source": {"file": display(&token)},
+        })
+        .to_string(),
+    );
+    // Act
+    let ran = import_service_account(&home, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let fields = fields_of(&home, "DROIDLESS_SERVICE_ACCOUNT@123");
+    assert_eq!(fields.len(), 1, "{fields:?}");
+    assert_eq!(fields["type"], "external_account");
+}
+
+#[test]
+fn import_is_a_config_error_naming_the_file_when_a_service_account_key_is_broken() {
+    // Arrange
+    let home = Home::new(&[]);
+    let file = home.file(
+        "bad.json",
+        r#"{"type":"service_account","client_email":"a@b","private_key":"LEAK"}"#,
+    );
+    // Act
+    let ran = import_service_account(&home, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with(&format!("[config] {}: ", file.display())),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains("LEAK"), "{}", ran.messages);
+    assert!(home.system.list().unwrap().is_empty());
 }
 
 #[test]
@@ -909,7 +1012,7 @@ fn import_keeps_the_file_when_yes_is_given_on_a_terminal() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run_typing(
         &[
@@ -939,7 +1042,7 @@ fn import_deletes_the_file_when_a_person_types_y_at_a_terminal() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run_typing(
         &[
@@ -971,7 +1074,7 @@ fn import_says_the_entry_is_stored_when_the_file_cannot_be_deleted() {
     let folder = home.dir.path().join("locked");
     std::fs::create_dir(&folder).unwrap();
     let key = folder.join("key.json");
-    std::fs::write(&key, KEY).unwrap();
+    std::fs::write(&key, key_json()).unwrap();
     std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
     // Act
     let ran = home.run(

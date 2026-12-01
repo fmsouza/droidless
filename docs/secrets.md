@@ -127,8 +127,10 @@ adds the account to a name in the `secrets` commands.
 
 The entry `DROIDLESS_SERVICE_ACCOUNT@<developerId>` is the one [`auth service-account import`](credentials.md#importing-a-key-you-made-by-hand),
 `create` and `cloud bootstrap` make for you, with the account's address, key ID and project kept
-beside it as fields (`secrets list` shows them). Use those commands rather than `secrets import`
-for it: they check the key with Google, and `revoke` needs the fields.
+beside it as fields (`secrets list` shows them). `secrets import` of a `service-account` file
+reads the same fields from the file and records them (`type` alone for a workload identity file),
+over any `--field` of the same name; `revoke` needs them. Prefer `auth service-account import`
+all the same: it also checks the key with Google.
 
 ## How a secret is found
 
@@ -268,6 +270,6 @@ otherwise in `<data>/rescued/`, and the error names the file and the command tha
 The last sentence is there when the file is in the runtime directory (not on Windows), which the
 system empties when you log out or restart. Under `<data>/rescued/` it stays. The file holds the
 key in clear. Store it with `droidless auth service-account import --file <the file> --developer
-<id>` (which also checks it with Google and keeps the account's details, which `revoke` needs), or
-with the `secrets import` command the error gives, then delete the file. If even saving fails, the error says
+<id>` (which also checks it with Google), or with the `secrets import` command the error gives;
+both keep the account's details, which `revoke` needs. Then delete the file. If even saving fails, the error says
 the secret is lost, and you make a new one. The `secrets` commands do not use the rescue file.

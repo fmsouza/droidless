@@ -11,7 +11,7 @@ use droidless_google_auth::{
     ExternalAccount, ExternalAccountSource, SERVICE_ACCOUNT, ServiceAccountKey,
     ServiceAccountSource, TokenSource,
 };
-use droidless_secrets::{Adapter, Entry, EntryName, Kind, Metadata, VALUE_MAX};
+use droidless_secrets::{Adapter, Entry, EntryName, Kind, Metadata, SecretStore, VALUE_MAX};
 use droidless_vault::KeyCache;
 use serde_json::json;
 
@@ -44,6 +44,45 @@ impl Account {
             kind: "service_account",
         }
     }
+
+    /// A workload identity file: its type alone.
+    fn workload_identity() -> Self {
+        Self {
+            kind: "external_account",
+            ..Self::default()
+        }
+    }
+
+    /// The entry's fields: what is known of the account, and its type. Nothing secret.
+    pub(super) fn fields(&self) -> BTreeMap<String, String> {
+        let mut fields = BTreeMap::new();
+        for (key, value) in [
+            ("clientEmail", &self.client_email),
+            ("keyId", &self.key_id),
+            ("projectId", &self.project_id),
+        ] {
+            if let Some(value) = value {
+                fields.insert(key.to_owned(), value.clone());
+            }
+        }
+        fields.insert("type".to_owned(), self.kind.to_owned());
+        fields
+    }
+}
+
+/// What the key file at `path` says about its account, read as `import` reads it: `None` when it
+/// is neither a service account key nor a workload identity file. A refusal names the path and
+/// quotes nothing secret of the file.
+pub(super) fn account_in(path: &Path, secret: &Secret) -> Result<Option<Account>> {
+    match kind_of(secret).as_deref() {
+        Some("service_account") => ServiceAccountKey::parse(secret)
+            .map(|key| Some(Account::of_key(&key)))
+            .map_err(|error| in_file(&error, path)),
+        Some("external_account") => ExternalAccount::parse(secret)
+            .map(|_| Some(Account::workload_identity()))
+            .map_err(|error| in_file(&error, path)),
+        _ => Ok(None),
+    }
 }
 
 /// The developer's service account entry `name`, with what is known of `account` as its fields.
@@ -53,17 +92,6 @@ pub(super) fn account_entry(
     developer: &str,
     account: &Account,
 ) -> Entry {
-    let mut fields = BTreeMap::new();
-    for (key, value) in [
-        ("clientEmail", &account.client_email),
-        ("keyId", &account.key_id),
-        ("projectId", &account.project_id),
-    ] {
-        if let Some(value) = value {
-            fields.insert(key.to_owned(), value.clone());
-        }
-    }
-    fields.insert("type".to_owned(), account.kind.to_owned());
     Entry {
         name: name.clone(),
         metadata: Metadata {
@@ -71,7 +99,7 @@ pub(super) fn account_entry(
             developer: Some(developer.to_owned()),
             created: secrets::now(context),
             expires: None,
-            fields,
+            fields: account.fields(),
         },
     }
 }
@@ -159,12 +187,8 @@ fn open(
         }
         Some("external_account") => {
             let external = ExternalAccount::parse(secret).map_err(|error| in_file(&error, path))?;
-            let account = Account {
-                kind: "external_account",
-                ..Account::default()
-            };
             Ok((
-                account,
+                Account::workload_identity(),
                 Box::new(ExternalAccountSource::new(external, transport, clock)),
             ))
         }
@@ -272,7 +296,8 @@ pub(crate) fn create(context: &mut Context<'_>, args: &BootstrapArgs) -> Result<
 }
 
 /// `droidless auth service-account revoke`: deletes the developer's key at Google, then its entry.
-/// A workload identity entry has no key at Google and is only removed.
+/// A workload identity entry has no key at Google and is only removed; an entry that does not say
+/// which key it holds is read for it.
 ///
 /// # Errors
 ///
@@ -287,44 +312,58 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<(
         .list()?
         .into_iter()
         .find(|entry| entry.name == name)
-        .ok_or_else(|| {
-            Error::new(
-                Stage::Account,
-                format!("no service account is stored as {}", name.as_str()),
-            )
-            .with_fix("run droidless auth service-account list to see what is stored")
-        })?;
+        .ok_or_else(|| not_stored(&name))?;
     let field = |key: &str| entry.metadata.fields.get(key).cloned();
-    let key = match (
-        field("type").as_deref(),
-        field("clientEmail"),
-        field("keyId"),
-    ) {
-        (Some("service_account"), Some(email), Some(key_id)) => Some((email, key_id)),
+    let workload = field("type").as_deref() == Some("external_account");
+    let recorded = match (field("clientEmail"), field("keyId")) {
+        (Some(email), Some(key_id)) if !workload => Some(StoredKey {
+            email,
+            key_id,
+            project: field("projectId"),
+        }),
         _ => None,
     };
-    let report = |deleted: bool, removed: bool| {
+    // An entry that does not say which key it holds (`secrets import` made such entries) is
+    // read for it: its key would otherwise stay valid at Google.
+    let unnamed = recorded.is_none() && !workload;
+    let report = |key: Option<&StoredKey>, deleted: bool, removed: bool| {
         json!({
             "deletedAtGoogle": deleted,
             "dryRun": args.dry.dry_run,
-            "keyId": key.as_ref().map(|(_, key_id)| key_id),
+            "keyId": key.map(|key| &key.key_id),
             "name": name.as_str(),
             "removed": removed,
         })
     };
     if args.dry.dry_run {
-        let human = match &key {
-            Some((email, key_id)) => format!(
+        let human = match &recorded {
+            Some(StoredKey { email, key_id, .. }) => format!(
                 "Would delete the key {key_id} of {email} at Google and remove {} from the store.",
+                name.as_str()
+            ),
+            None if unnamed => format!(
+                "Would read the key stored as {}, delete it at Google and remove the entry from \
+                 the store.",
                 name.as_str()
             ),
             None => format!("Would remove {} from the store.", name.as_str()),
         };
-        return context.ui.result(&human, &report(false, false));
+        return context
+            .ui
+            .result(&human, &report(recorded.as_ref(), false, false));
     }
+    let key = if unnamed {
+        read_key(&*store, &name)?
+    } else {
+        recorded
+    };
     let gone_at_google = match &key {
-        Some((email, key_id)) => {
-            let project = field("projectId").or_else(|| project_of(email));
+        Some(StoredKey {
+            email,
+            key_id,
+            project,
+        }) => {
+            let project = project.clone().or_else(|| project_of(email));
             let Some(client) = context.cloud_login()? else {
                 let page = project.as_ref().map_or_else(
                     || String::from(KEYS_PAGE),
@@ -342,7 +381,7 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<(
             ))? {
                 return context
                     .ui
-                    .result("Nothing was deleted.", &report(false, false));
+                    .result("Nothing was deleted.", &report(key.as_ref(), false, false));
             }
             let cloud = Cloud::new(client, Arc::clone(&context.seams.sleeper));
             let project = project.unwrap_or_else(|| String::from("-"));
@@ -369,27 +408,73 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<(
             ))? {
                 return context
                     .ui
-                    .result("Nothing was removed.", &report(false, false));
+                    .result("Nothing was removed.", &report(None, false, false));
             }
             None
         }
     };
     let removed = store.remove(&name)?;
     let human = match (&key, gone_at_google) {
-        (Some((email, key_id)), Some(true)) => format!(
+        (Some(StoredKey { email, key_id, .. }), Some(true)) => format!(
             "Deleted the key {key_id} of {email} at Google and removed {} from the store.",
             name.as_str()
         ),
-        (Some((_, key_id)), _) => format!(
+        (Some(StoredKey { key_id, .. }), _) => format!(
             "Google no longer had the key {key_id}; removed {} from the store.",
             name.as_str()
         ),
         (None, _) => format!("Removed {} from the store.", name.as_str()),
     };
     // A key Google no longer has counts as deleted.
-    context
-        .ui
-        .result(&human, &report(gone_at_google.is_some(), removed))
+    context.ui.result(
+        &human,
+        &report(key.as_ref(), gone_at_google.is_some(), removed),
+    )
+}
+
+/// The key a service account entry holds, as `revoke` names it at Google.
+struct StoredKey {
+    email: String,
+    key_id: String,
+    project: Option<String>,
+}
+
+/// The key stored as `name`, read from its secret: `None` for a workload identity file, which has
+/// no key at Google. The refusal of anything else quotes nothing of the secret.
+fn read_key(store: &dyn SecretStore, name: &EntryName) -> Result<Option<StoredKey>> {
+    let Some((_, secret)) = store.get(name)? else {
+        return Err(not_stored(name));
+    };
+    if kind_of(&secret).as_deref() == Some("external_account") {
+        return Ok(None);
+    }
+    let key = ServiceAccountKey::parse(&secret).map_err(|_| {
+        Error::new(
+            Stage::Account,
+            format!(
+                "the stored entry {} holds no service account key droidless can read",
+                name.as_str()
+            ),
+        )
+        .with_fix(format!(
+            "delete the key in the Google Cloud console and run droidless secrets rm {}",
+            name.as_str()
+        ))
+    })?;
+    Ok(Some(StoredKey {
+        email: key.client_email,
+        key_id: key.private_key_id,
+        project: key.project_id,
+    }))
+}
+
+/// The refusal of a developer with no service account entry.
+fn not_stored(name: &EntryName) -> Error {
+    Error::new(
+        Stage::Account,
+        format!("no service account is stored as {}", name.as_str()),
+    )
+    .with_fix("run droidless auth service-account list to see what is stored")
 }
 
 /// The project of a service account's address, `<account>@<project>.iam.gserviceaccount.com`.

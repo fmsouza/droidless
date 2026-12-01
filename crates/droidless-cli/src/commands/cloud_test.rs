@@ -330,6 +330,64 @@ fn bootstrap_rescues_the_key_to_a_private_file_when_the_store_fails_after_google
 }
 
 #[test]
+fn revoke_deletes_the_key_at_google_when_it_was_stored_by_the_rescue_command() {
+    // Arrange
+    let home = home();
+    home.system.fail_puts(true);
+    project_there(&home);
+    // Google's file names the key it holds, as the key's own name does.
+    let file = service_account_json(EMAIL).replace("\"kid1\"", "\"ab12\"");
+    home.transport.then_json(
+        200,
+        serde_json::json!({
+            "name": format!("projects/p1/serviceAccounts/{EMAIL}/keys/ab12"),
+            "privateKeyData": STANDARD.encode(&file),
+        }),
+    );
+    let rescued = bootstrap(&home, &["--yes"], false);
+    let error = rescued
+        .messages
+        .lines()
+        .find(|line| line.starts_with("[account] "))
+        .unwrap_or_else(|| panic!("{}", rescued.messages));
+    let (_, command) = error.split_once(" — run droidless ").unwrap();
+    let (command, _) = command
+        .split_once(" before you log out")
+        .unwrap_or((command, ""));
+    let (head, kind) = command.split_once(" --kind ").unwrap();
+    let (head, file) = head.split_once(" --file ").unwrap();
+    let mut import: Vec<&str> = head.split(' ').collect();
+    import.extend(["--file", file, "--kind", kind]);
+    home.system.fail_puts(false);
+    let imported = home.run(&import, false);
+    home.transport.then_json(200, serde_json::json!({}));
+    let before = home.transport.sent().len();
+    // Act
+    let ran = home.run(
+        &[
+            "--developer",
+            "123",
+            "--yes",
+            "auth",
+            "service-account",
+            "revoke",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(imported.code, 0, "{}", imported.messages);
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let sent = &home.transport.sent()[before..];
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method.as_str(), "DELETE");
+    assert_eq!(
+        sent[0].url.as_str(),
+        format!("https://iam.googleapis.com/v1/projects/p1/serviceAccounts/{EMAIL}/keys/ab12")
+    );
+    assert!(stored(&home).is_none());
+}
+
+#[test]
 fn bootstrap_makes_no_key_when_the_store_already_has_one_for_the_developer() {
     // Arrange
     let home = home();

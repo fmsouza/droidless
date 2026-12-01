@@ -13,6 +13,7 @@ use droidless_secrets::{
 use droidless_vault::{Held, KeyCache, Place};
 use serde_json::json;
 
+use super::auth;
 use crate::cli::{DryRun, ExportArgs, ImportArgs, ListArgs, MigrateArgs, RmArgs};
 use crate::context::Context;
 
@@ -246,10 +247,11 @@ pub(crate) fn import(context: &mut Context<'_>, args: &ImportArgs) -> Result<()>
         .with_fix("run droidless auth login"));
     }
     let expires = args.expires.as_deref().map(parse_expiry).transpose()?;
-    let fields = parse_fields(&args.fields)?;
+    let mut fields = parse_fields(&args.fields)?;
     let secret = fs::read_secret(&args.file, VALUE_MAX)?;
     if kind == Kind::ServiceAccount {
-        check_service_account(&args.file, &secret)?;
+        // The file's own account wins over a `--field` of the same name: `revoke` relies on it.
+        fields.extend(service_account_fields(&args.file, &secret)?);
     }
     let (store, _) = context.store()?;
     let entry = Entry {
@@ -631,33 +633,18 @@ fn parse_fields(fields: &[String]) -> Result<BTreeMap<String, String>> {
         .collect()
 }
 
-/// What a service account key file must say about itself; every other key is skipped unread.
-#[derive(serde::Deserialize)]
-struct KeyType {
-    #[serde(rename = "type")]
-    kind: String,
-}
-
-/// Refuses a file that is not a Google service account key. The error names the path, never
-/// the contents.
-fn check_service_account(path: &Path, secret: &Secret) -> Result<()> {
-    // Only an object is parsed: a serde error about any other value would quote it.
-    let object = secret
-        .expose()
-        .iter()
-        .find(|byte| !byte.is_ascii_whitespace())
-        == Some(&b'{');
-    let is_key = object
-        && serde_json::from_slice::<KeyType>(secret.expose())
-            .is_ok_and(|key| matches!(key.kind.as_str(), "service_account" | "external_account"));
-    if is_key {
-        return Ok(());
-    }
-    Err(Error::new(
-        Stage::Config,
-        format!("{} is not a service account key", path.display()),
-    )
-    .with_fix("pass the JSON key file made in the Google Cloud console"))
+/// What a service account file says about its account, as `auth service-account import` records
+/// it. Refuses a file that is neither a Google service account key nor a workload identity file;
+/// the error names the path, never the contents.
+fn service_account_fields(path: &Path, secret: &Secret) -> Result<BTreeMap<String, String>> {
+    let account = auth::account_in(path, secret)?.ok_or_else(|| {
+        Error::new(
+            Stage::Config,
+            format!("{} is not a service account key", path.display()),
+        )
+        .with_fix("pass the JSON key file made in the Google Cloud console")
+    })?;
+    Ok(account.fields())
 }
 
 /// Deals with the file an entry was made from: deletes it when asked to, or when a person says

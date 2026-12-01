@@ -146,13 +146,13 @@ Deleted the key 3f2a9c0b1d of droidless@my-project.iam.gserviceaccount.com at Go
 It deletes the key at Google first, with your Cloud login, and removes the entry only after
 Google has answered. If Google no longer has the key, it says so and removes the entry. If Google
 refuses, the entry stays. A workload identity entry has no key at Google, so it is only removed.
+An entry that does not say which key it holds is opened to read the key's ID from the key
+itself, so a vault asks its passphrase; then it is revoked the same way. If what it holds is not
+a key droidless can read, it stops and changes nothing:
+`[account] the stored entry <name> holds no service account key droidless can read — delete the key in the Google Cloud console and run droidless secrets rm <name>` (exit 20).
 
 Without a Cloud login it stops, and says where to delete the key by hand:
 `[account] no Google Cloud login was found — delete the key 3f2a9c0b1d by hand at https://console.cloud.google.com/iam-admin/serviceaccounts?project=my-project, or log in and run it again` (exit 20).
-
-An entry made by `secrets import`, not by `auth service-account import`, `create` or `bootstrap`,
-does not say which key it is. `revoke` then only removes the entry and leaves the key at Google.
-Use `auth service-account import` for a key file, so that the entry is complete.
 
 ```json
 {
@@ -166,7 +166,8 @@ Use `auth service-account import` for a key file, so that the entry is complete.
 
 `deletedAtGoogle` is also true when Google no longer had the key. If you decline the question,
 nothing is deleted, every flag is false, and the exit code is 0. `--dry-run` says what it would
-do and sends nothing. `keyId` is `null` for a workload identity entry.
+do and sends nothing; it opens no secret. `keyId` is `null` for a workload identity entry, and in a
+dry run of an entry that does not say which key it holds.
 
 ### Which credential is in use
 

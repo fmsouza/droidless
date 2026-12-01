@@ -44,6 +44,8 @@ pub(crate) enum Commands {
     Tracks(TracksArgs),
     /// The Google Groups that test a track
     Testers(TestersArgs),
+    /// The people who have access to the developer account
+    Users(UsersArgs),
     /// The builds Play has: bundles, APKs and what Play generated from them
     Builds(BuildsArgs),
     /// The agent that holds the unlocked vault
@@ -321,6 +323,90 @@ pub(crate) struct TestersChange {
     pub(crate) groups: Vec<String>,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersArgs {
+    #[command(subcommand)]
+    pub(crate) command: UsersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+#[command(after_help = permissions_help())]
+pub(crate) enum UsersCommand {
+    /// The users with access to the developer account
+    List,
+    /// One user's access
+    Show(UserEmail),
+    /// Give someone access to the developer account
+    Invite(UsersInviteArgs),
+    /// Change a user's permissions or when their access ends
+    Update(UsersUpdateArgs),
+    /// Take away a user's access to the developer account
+    Remove(UsersRemoveArgs),
+}
+
+/// The permissions `--permission` takes, one per line, for the help of `users`.
+fn permissions_help() -> String {
+    let mut help = String::from("Permissions for --permission:");
+    for value in droidless_play::types::UserDeveloperAccountPermissions::VALUES {
+        if !value.ends_with("_UNSPECIFIED") {
+            help.push_str("\n  ");
+            help.push_str(value);
+        }
+    }
+    help
+}
+
+/// The user a command is about.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UserEmail {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+}
+
+/// `droidless users invite`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersInviteArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    /// A permission for the whole account; repeat it for several
+    #[arg(long = "permission", value_name = "PERMISSION")]
+    pub(crate) permissions: Vec<String>,
+    /// The day the access ends
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) expires: Option<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users update`: the permissions, the expiry, or both.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersUpdateArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    /// The permissions the user has after the change; repeat it for several
+    #[arg(long = "permission", value_name = "PERMISSION")]
+    pub(crate) permissions: Vec<String>,
+    /// The day the access ends
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) expires: Option<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users remove`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersRemoveArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

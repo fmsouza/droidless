@@ -67,6 +67,9 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "builds symbols upload" => vec!["1", "--file", "f"],
                 "testers list" => vec!["--track", "t"],
                 "testers add" | "testers remove" => vec!["--track", "t", "g@x.example"],
+                "users show" | "users invite" | "users update" | "users remove" => {
+                    vec!["a@x.example"]
+                }
                 "api" => vec!["GET", "/androidpublisher/v3/x"],
                 "__agent" => vec!["--endpoint", "e", "--maximum", "1"],
                 _ => Vec::new(),

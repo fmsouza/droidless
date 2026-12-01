@@ -504,6 +504,7 @@ rest of droidless knows only the trait.
 - Windows limits one credential to 2560 bytes, less than a keystore or a session. The adapter
   splits a larger entry over numbered credentials and writes them so that a half-written entry is
   never read as whole. **(builder's call.)**
+- The Credential Manager keeps 64 KiB of one value at most, so a larger secret goes in the vault.
 - The static Linux binary must stay static: the Secret Service adapter does not link the C
   D-Bus library.
 - On macOS the Keychain ties access to the signature of the program. Until releases are signed

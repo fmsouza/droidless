@@ -64,13 +64,14 @@ impl Item {
         now > self.until || self.idle_until.is_some_and(|idle_until| now > idle_until)
     }
 
-    fn held(&self, store_id: &str, lease: bool) -> Held {
+    fn held(&self, store_id: &str, lease: bool, granted: bool) -> Held {
         Held {
             store_id: store_id.to_string(),
             place: Place::Agent,
             until: epoch_seconds(self.until),
             idle_until: self.idle_until.map(epoch_seconds),
             lease,
+            granted,
         }
     }
 }
@@ -139,7 +140,6 @@ impl AgentState {
             // Grants left by an earlier key must not open this one.
             self.grants.retain(|(_, id)| id != store_id);
         }
-        self.grant(caller, store_id)?;
         let idle = if self.settings.lease { None } else { hold.idle };
         // Any sum the clock cannot hold is a hold too long; a hold already over is too.
         let until = typed_at
@@ -159,7 +159,8 @@ impl AgentState {
             idle,
             idle_until,
         };
-        let held = item.held(store_id, self.settings.lease);
+        self.grant(caller, store_id)?;
+        let held = item.held(store_id, self.settings.lease, true);
         self.items.insert(store_id.to_string(), item);
         self.used = true;
         Ok(held)
@@ -184,22 +185,6 @@ impl AgentState {
         Ok(item.key.clone())
     }
 
-    /// Grants `caller` the store when `key` is the key held for it at `now`.
-    pub fn join(
-        &mut self,
-        caller: GrantKey,
-        store_id: &str,
-        key: &Secret,
-        now: SystemTime,
-    ) -> core::result::Result<(), Refusal> {
-        self.drop_over(now);
-        let item = self.items.get(store_id).ok_or(Refusal::NotHeld)?;
-        if !same_bytes(item.key.expose(), key.expose()) {
-            return Err(Refusal::NotGranted);
-        }
-        self.grant(caller, store_id)
-    }
-
     /// Drops every item and every grant; how many items there were.
     pub fn lock(&mut self) -> usize {
         let count = self.items.len();
@@ -208,11 +193,20 @@ impl AgentState {
         count
     }
 
-    pub fn held(&self) -> Vec<Held> {
+    /// What is held, each marked with whether `caller` may read it.
+    pub fn held(&self, caller: GrantKey) -> Vec<Held> {
         self.items
             .iter()
-            .map(|(id, item)| item.held(id, self.settings.lease))
+            .map(|(id, item)| {
+                let granted = self.grants.contains(&(caller, id.clone()));
+                item.held(id, self.settings.lease, granted)
+            })
             .collect()
+    }
+
+    /// Drops the grants of terminals that `alive` says are gone.
+    pub fn prune(&mut self, alive: &dyn Fn(GrantKey) -> bool) {
+        self.grants.retain(|(terminal, _)| alive(*terminal));
     }
 
     /// Lets go of what is over, and of everything when the machine slept or the screen locked.

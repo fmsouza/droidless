@@ -115,6 +115,76 @@ fn agent_runs_without_a_home_when_it_is_started_with_an_empty_environment() {
     assert!(!stderr.contains("HOME"), "{stderr}");
 }
 
+#[cfg(feature = "test-endpoint")]
+mod api {
+    use assert_cmd::Command;
+    use droidless_testkit::LoopbackServer;
+
+    #[test]
+    fn api_get_answers_with_the_document_when_run_as_ci_runs_it() {
+        // Arrange
+        let server = LoopbackServer::start().unwrap();
+        server.then(
+            200,
+            &[("content-type", "application/json")],
+            br#"{"access_token":"t0k","expires_in":3600}"#,
+        );
+        server.then(
+            200,
+            &[("content-type", "application/json")],
+            br#"{"id":"1","expiryTimeSeconds":"9"}"#,
+        );
+        let home = tempfile::tempdir().unwrap();
+        let key = home.path().join("key.json");
+        std::fs::write(
+            &key,
+            droidless_testkit::service_account_json("sa@p1.iam.gserviceaccount.com"),
+        )
+        .unwrap();
+        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        droidless
+            .env_clear()
+            .env("HOME", home.path())
+            .env("APPDATA", home.path())
+            .env("LOCALAPPDATA", home.path())
+            .env("DROIDLESS_SERVICE_ACCOUNT_FILE", &key)
+            .env("DROIDLESS_NO_SECRET_STORE", "1")
+            .env("DROIDLESS_TEST_ENDPOINT", server.endpoint())
+            .args([
+                "--verbose",
+                "api",
+                "GET",
+                "/androidpublisher/v3/applications/com.example/edits/1",
+            ]);
+        if let Some(root) = droidless_core::Env::from_process().get("SystemRoot") {
+            droidless.env("SystemRoot", root);
+        }
+        // Act
+        let output = droidless.output().unwrap();
+        // Assert
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "{\n  \"expiryTimeSeconds\": \"9\",\n  \"id\": \"1\"\n}\n"
+        );
+        let received = server.received();
+        assert_eq!(received[0].target, "/oauth2.googleapis.com/token");
+        assert_eq!(
+            received[1].target,
+            "/androidpublisher.googleapis.com/androidpublisher/v3/applications/com.example/edits/1"
+        );
+        assert!(
+            received[1]
+                .headers
+                .contains(&("authorization".to_string(), "Bearer t0k".to_string()))
+        );
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains("> GET ") && !stderr.contains("t0k") && !stderr.contains("PRIVATE KEY")
+        );
+    }
+}
+
 #[cfg(unix)]
 mod session {
     use std::sync::Arc;

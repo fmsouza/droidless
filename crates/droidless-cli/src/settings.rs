@@ -11,13 +11,6 @@ use crate::registry::Prompts;
 pub(crate) struct Settings {
     pub(crate) mode: OutputMode,
     pub(crate) interaction: Interaction,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "--verbose is accepted, but no command has more to say yet"
-        )
-    )]
     pub(crate) verbose: bool,
 }
 

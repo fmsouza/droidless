@@ -5,14 +5,14 @@ system's own secret store, or, where there is none, in an encrypted file. It nev
 the repository or in a plain file of its own.
 
 A job that sets `DROIDLESS_NO_SECRET_STORE=1` never opens the store: a command that would open it
-fails instead. From the credentials milestone (plan 2b), CI will not need the store: a secret will
-be found in an environment variable first ([how a secret is found](#how-a-secret-is-found)). No
-command does this yet.
+fails instead. CI does not need the store: the commands that use Google's service account, `api`
+and `auth status` among them, find it in an environment variable first ([how a secret is found](#how-a-secret-is-found),
+[credentials.md](credentials.md)). The `secrets` commands below act on the store alone.
 
 ```sh
 droidless secrets status                          # which store holds the secrets, and why
-droidless secrets import DROIDLESS_SERVICE_ACCOUNT --file key.json
-droidless secrets list                            # names, kinds and dates; never a value
+droidless secrets import DROIDLESS_UPLOAD_KEYSTORE --file upload.jks
+droidless secrets list [--store ADAPTER]          # names, kinds and dates; never a value
 droidless unlock                                  # asks the vault's passphrase once, per terminal
 ```
 
@@ -50,7 +50,7 @@ something, `--dry-run` shows what would change and changes nothing.
 | Command | What it does | Example |
 |---|---|---|
 | `secrets status` | Which store holds the secrets and why; where it is; how many entries; whether the vault is locked; what the screen lock does; each unlock held. Asks nothing. | `droidless secrets status` |
-| `secrets list` | Every entry's name, kind, creation date and fields. Never a value, and no passphrase. | `droidless secrets list --json` |
+| `secrets list [--store ADAPTER]` | Every entry's name, kind, creation date and fields, in the store in use or in the adapter `--store` names. Never a value, and no passphrase. | `droidless secrets list --json` |
 | `secrets init` | Creates the vault and asks its passphrase twice (8 characters at least; it cannot be recovered). For a system store or a helper it only checks that the store answers. | `droidless secrets init` |
 | `secrets passwd` | Changes the vault's passphrase. See [what it does and does not do](security.md#the-vault-file). | `droidless secrets passwd` |
 | `secrets import NAME --file PATH` | Stores the file's content. `--kind`, `--expires YYYY-MM-DD` and `--field KEY=VALUE` (repeatable) record what it is. Asks before replacing an entry. Offers to delete the file; `--delete-file` does it. | `droidless secrets import DROIDLESS_UPLOAD_KEYSTORE --file upload.jks --delete-file` |
@@ -61,8 +61,8 @@ something, `--dry-run` shows what would change and changes nothing.
 | `lock` | Ends every unlock held. | `droidless lock` |
 | `session -- COMMAND` | Runs a command with the vault unlocked for it alone. | `droidless session -- ./release.sh` |
 
-`import`, `export`, `rm` and `migrate` act on the store in use; `rm --store` acts on the adapter it
-names. `--developer ID` adds `@ID` to a name that has none (see [names](#kinds-and-names)).
+`import`, `export`, `rm` and `migrate` act on the store in use; `list --store` and `rm --store` act
+on the adapter they name. `--developer ID` adds `@ID` to a name that has none (see [names](#kinds-and-names)).
 
 `secrets migrate` can leave entries in a store that is not the one in use: the originals you chose
 to keep, the ones whose removal failed, or the copies made before a copy failed. It names each of
@@ -72,12 +72,12 @@ store in use instead.
 
 ### What `--json` prints
 
-One document on stdout, keys sorted. A time inside `held` is seconds since the Unix epoch; every
+One document on stdout, keys sorted. A time inside `held` is seconds since the Unix epoch, and `granted` says whether this terminal may read that unlock; every
 other time is RFC 3339.
 
 | Command | Document |
 |---|---|
-| `secrets status` | `{"adapter", "available", "detail", "entries", "held": [{"storeId", "place", "until", "idleUntil", "lease"}], "location", "locked", "reason", "remembered", "screenLock"}` |
+| `secrets status` | `{"adapter", "available", "detail", "entries", "held": [{"storeId", "place", "until", "idleUntil", "lease", "granted"}], "location", "locked", "reason", "remembered", "screenLock"}` |
 | `secrets list` | `{"entries": [{"created", "developer", "expires", "fields", "kind", "name"}]}` |
 | `secrets init` | `{"adapter", "created", "dryRun", "location"}` |
 | `secrets passwd` | `{"changed", "dryRun"}` |
@@ -85,7 +85,7 @@ other time is RFC 3339.
 | `secrets export` | `{"dryRun", "name", "out"}` |
 | `secrets rm` | `{"dryRun", "name", "removed"}` |
 | `secrets migrate` | `{"copied", "dryRun", "from", "kept", "removed", "to"}` |
-| `unlock` | `{"held": {"storeId", "place", "until", "idleUntil", "lease"}}`, or `{"held": null}` for a store the system unlocks |
+| `unlock` | `{"held": {"storeId", "place", "until", "idleUntil", "lease", "granted"}}`, or `{"held": null}` for a store the system unlocks |
 | `lock` | `{"forgotten": <how many unlocks ended>}` |
 | `session` | None: the command's own output is the output. |
 
@@ -102,8 +102,8 @@ other time is RFC 3339.
 | 2 | `run`: `session` could not start its command, or the program could not be found. |
 
 `session` exits with its command's own exit code (2 when the command ended without one, as when a
-signal ended it). The account commands that come with the credentials milestone answer a store
-failure with 20 (`account`), as every other failure of theirs.
+signal ended it). The [account commands](credentials.md#exit-codes) (`auth`, `cloud` and `api`)
+answer a store failure with 20 (`account`), as every other failure of theirs.
 
 ## Kinds and names
 
@@ -116,18 +116,25 @@ Windows Credential Manager ([security.md](security.md#credential-manager)).
 
 | Kind | What it holds | By name |
 |---|---|---|
-| `service-account` | A Google service account key (JSON). `import` checks that the file is one. | `DROIDLESS_SERVICE_ACCOUNT` |
+| `service-account` | A Google service account key (JSON), or a workload identity file. `import` checks that the file is one. | `DROIDLESS_SERVICE_ACCOUNT`, and `DROIDLESS_SERVICE_ACCOUNT@<developerId>` for one developer account |
 | `upload-key` | An upload keystore. | `DROIDLESS_UPLOAD_KEYSTORE` |
-| `google-session` | The Google web session. Made by `droidless auth login` (planned: the credentials milestone); `import` refuses it. | |
+| `google-session` | The Google web session. Made by `droidless auth login` (planned: the web-session milestone); `import` refuses it. | |
 | `password` | A password. | any name with `PASSWORD` in it |
 | `generic` | Anything else. | the rest |
 
 `--kind` overrides the name. The `--developer` option, not the `developer` key of `config.yml`,
 adds the account to a name in the `secrets` commands.
 
+The entry `DROIDLESS_SERVICE_ACCOUNT@<developerId>` is the one [`auth service-account import`](credentials.md#importing-a-key-you-made-by-hand),
+`create` and `cloud bootstrap` make for you, with the account's address, key ID and project kept
+beside it as fields (`secrets list` shows them). `secrets import` of a `service-account` file
+reads the same fields from the file and records them (`type` alone for a workload identity file),
+over any `--field` of the same name; `revoke` needs them. Prefer `auth service-account import`
+all the same: it also checks the key with Google.
+
 ## How a secret is found
 
-From the credentials milestone (plan 2b); no command does this yet. A command that needs the secret `NAME` will take the first of these that exists:
+A command that needs the secret `NAME` takes the first of these that exists:
 
 1. The environment variable `NAME`, when it is not empty.
 2. The file the variable `NAME_FILE` names.
@@ -136,9 +143,12 @@ From the credentials milestone (plan 2b); no command does this yet. A command th
 
 In the store, `NAME@<developer>` is tried first when a developer is given, then the bare `NAME`.
 With no developer, the bare `NAME` wins, and the only other entry of that base name is used if
-there is exactly one; if there are several, droidless asks you to pass `--developer`.
+there is exactly one; if there are several, droidless asks you to pass `--developer` (a `usage`
+error, exit 64).
 
-CI sets `NAME` or `NAME_FILE` and never opens the store.
+CI sets `NAME` or `NAME_FILE` and never opens the store. The Google service account is the secret
+looked up this way, as `DROIDLESS_SERVICE_ACCOUNT` (see [the order a credential is found in](credentials.md#the-order-a-credential-is-found-in));
+the `secrets` commands do not look in the environment.
 
 ## Staying unlocked
 
@@ -249,15 +259,18 @@ the same error.
 
 ## The rescue file
 
-From the credentials milestone (plan 2b); no command does this yet. When a command has a secret it cannot keep (the store refuses it), it will not lose it: it writes
-the secret to a new private file, `droidless-rescued-<NAME>-<8 hex digits>`, in the runtime directory when the
-system has one, otherwise in `<data>/rescued/`, and the error names the file and the command
-that stores it:
+When a command makes a secret that Google shows once, and the store then refuses it, the secret
+is not lost. `cloud bootstrap` and `auth service-account create` write the new key to a new private
+file, `droidless-rescued-<NAME>-<8 hex digits>`, in the runtime directory when the system has one,
+otherwise in `<data>/rescued/`, and the error names the file and the command that stores it:
 
 ```text
-[config] the Keychain refused …; the secret was saved to /run/user/1000/droidless-rescued-… — run droidless secrets import NAME --file /run/user/1000/droidless-rescued-… --kind password
+[account] the Keychain refused …; the secret was saved to /run/user/1000/droidless-rescued-DROIDLESS_SERVICE_ACCOUNT@5166846112789481355-1a2b3c4d — run droidless secrets import DROIDLESS_SERVICE_ACCOUNT@5166846112789481355 --file /run/user/1000/droidless-rescued-DROIDLESS_SERVICE_ACCOUNT@5166846112789481355-1a2b3c4d --kind service-account before you log out or restart: that directory is emptied then
 ```
 
-The file holds the secret in clear. Import it, then delete it. If even that fails, the error says
-the secret is lost, and you make a new one. The commands that create secrets (the credentials
-milestone) will use it; the `secrets` commands above do not.
+The last sentence is there when the file is in the runtime directory (not on Windows), which the
+system empties when you log out or restart. Under `<data>/rescued/` it stays. The file holds the
+key in clear. Store it with `droidless auth service-account import --file <the file> --developer
+<id>` (which also checks it with Google), or with the `secrets import` command the error gives;
+both keep the account's details, which `revoke` needs. Then delete the file. If even saving fails, the error says
+the secret is lost, and you make a new one. The `secrets` commands do not use the rescue file.

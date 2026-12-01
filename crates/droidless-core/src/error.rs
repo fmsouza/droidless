@@ -90,6 +90,15 @@ impl Error {
         self
     }
 
+    /// This error in stage `to`, when it is in stage `from`; any other error is returned as it is.
+    #[must_use]
+    pub fn restaged(mut self, from: Stage, to: Stage) -> Self {
+        if self.stage == from {
+            self.stage = to;
+        }
+        self
+    }
+
     #[must_use]
     pub fn stage(&self) -> Stage {
         self.stage
@@ -99,6 +108,12 @@ impl Error {
     #[must_use]
     pub fn cause(&self) -> &str {
         &self.cause
+    }
+
+    /// The fix alone, when there is one.
+    #[must_use]
+    pub fn fix(&self) -> Option<&str> {
+        self.fix.as_deref()
     }
 
     #[must_use]

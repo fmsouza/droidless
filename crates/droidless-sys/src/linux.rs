@@ -70,24 +70,7 @@ pub(crate) fn pin(stream: &UnixStream) -> io::Result<(u32, libc::pid_t, Process)
     }
     // SAFETY: the kernel just opened `pidfd` for us and nothing else owns it.
     let pidfd = unsafe { OwnedFd::from_raw_fd(pidfd) };
-    Ok((
-        credentials.uid,
-        peer_pid(credentials.pid)?,
-        Process { pidfd },
-    ))
-}
-
-/// The peer's PID as `SO_PEERCRED` gives it. The kernel gives 0 for a peer outside this
-/// process's PID namespace and the ones below it, and `getsid(0)` would then read the agent's own
-/// session, so every such peer would pass for one terminal: it is refused.
-pub(crate) fn peer_pid(pid: libc::pid_t) -> io::Result<libc::pid_t> {
-    if pid <= 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "the caller is in another PID namespace",
-        ));
-    }
-    Ok(pid)
+    Ok((credentials.uid, credentials.pid, Process { pidfd }))
 }
 
 /// What a failed `SO_PEERPIDFD` read means: `ENOPROTOOPT` is a kernel older than 6.5, which

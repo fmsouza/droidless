@@ -1,4 +1,5 @@
 use super::*;
+use crate::OsRandom;
 use std::time::Duration;
 
 const HOUR: u64 = 3_600;
@@ -155,5 +156,105 @@ fn parse_is_one_line_without_the_file_values_when_the_yaml_is_refused() {
         assert!(message.starts_with("[config] /c/config.yml: "), "{message}");
         assert!(!message.contains("hunter2"), "{message}");
         assert!(!message.contains("<input>"), "{message}");
+    }
+}
+
+fn written(dir: &tempfile::TempDir, text: &str) -> Dirs {
+    std::fs::write(dir.path().join("config.yml"), text).unwrap();
+    dirs(dir.path().to_str().unwrap())
+}
+
+fn config_text(dir: &tempfile::TempDir) -> String {
+    std::fs::read_to_string(dir.path().join("config.yml")).unwrap()
+}
+
+#[test]
+fn set_developer_keeps_every_other_line_and_comment_when_the_file_has_them() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let before = "# mine\nsecrets:\n  backend: vault  # here\n";
+    let dirs = written(&dir, before);
+    // Act
+    UserConfig::set_developer(&dirs, "123", &OsRandom).unwrap();
+    // Assert
+    assert_eq!(config_text(&dir), format!("{before}developer: \"123\"\n"));
+}
+
+#[test]
+fn set_developer_adds_a_newline_first_when_the_file_does_not_end_with_one() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "unlock: {}");
+    // Act
+    UserConfig::set_developer(&dirs, "123", &OsRandom).unwrap();
+    // Assert
+    assert_eq!(config_text(&dir), "unlock: {}\ndeveloper: \"123\"\n");
+}
+
+#[test]
+fn set_developer_replaces_the_one_line_when_it_exists() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "developer: \"1\" # old\nunlock: {}\n");
+    // Act
+    UserConfig::set_developer(&dirs, "123", &OsRandom).unwrap();
+    // Assert
+    assert_eq!(config_text(&dir), "developer: \"123\" # old\nunlock: {}\n");
+}
+
+#[test]
+fn set_developer_replaces_an_unquoted_value_when_the_line_has_no_comment() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "unlock: {}\r\ndeveloper: 1\r\n");
+    // Act
+    UserConfig::set_developer(&dirs, "123", &OsRandom).unwrap();
+    // Assert
+    assert_eq!(config_text(&dir), "unlock: {}\r\ndeveloper: \"123\"\r\n");
+}
+
+#[test]
+fn set_developer_creates_the_file_when_there_is_none() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = dirs(dir.path().join("new").to_str().unwrap());
+    // Act
+    UserConfig::set_developer(&dirs, "123", &OsRandom).unwrap();
+    // Assert
+    let text = std::fs::read_to_string(dir.path().join("new/config.yml")).unwrap();
+    assert_eq!(text, "developer: \"123\"\n");
+}
+
+#[test]
+fn set_developer_writes_nothing_and_names_the_line_when_the_file_cannot_take_it() {
+    // Arrange
+    let cannot = [
+        "{developer: \"1\"}",
+        "developer: \"1\"\ndeveloper: \"2\"\n",
+        "unlock: {}\n  developer: \"1\"\n",
+    ];
+    let dirs_and_texts: Vec<_> = cannot
+        .iter()
+        .map(|before| {
+            let dir = tempfile::tempdir().unwrap();
+            let dirs = written(&dir, before);
+            (dir, dirs)
+        })
+        .collect();
+    // Act
+    let errors: Vec<_> = dirs_and_texts
+        .iter()
+        .map(|(_, dirs)| UserConfig::set_developer(dirs, "123", &OsRandom).unwrap_err())
+        .collect();
+    // Assert
+    for ((before, (dir, _)), error) in cannot.iter().zip(&dirs_and_texts).zip(&errors) {
+        assert_eq!(error.stage(), Stage::Config, "{before}");
+        assert_eq!(&config_text(dir), before);
+        assert!(error.to_string().contains("developer: \"123\""), "{error}");
+        let shown = dir.path().join("config.yml").display().to_string();
+        assert!(
+            error.to_string().starts_with(&format!("[config] {shown}")),
+            "{error}"
+        );
     }
 }

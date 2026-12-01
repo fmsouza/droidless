@@ -31,6 +31,8 @@ pub struct Held {
     pub until: u64,
     pub idle_until: Option<u64>,
     pub lease: bool,
+    /// Whether the terminal that asked may read it.
+    pub granted: bool,
 }
 
 /// A place that holds data keys, by the id of the vault they open.

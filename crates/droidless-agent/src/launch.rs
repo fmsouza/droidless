@@ -9,7 +9,6 @@ use std::time::Duration;
 use droidless_core::fs;
 use droidless_core::{
     Clock, Command, EnvPolicy, Error, ProcessRunner, Random, Result, Sleeper, Stage, Streams,
-    SystemClock,
 };
 #[cfg(windows)]
 use droidless_sys::windows::pipe::PipeStream;
@@ -62,6 +61,7 @@ pub fn start(
     program: &Path,
     runner: &dyn ProcessRunner,
     sleeper: &dyn Sleeper,
+    clock: &dyn Clock,
     user_id: u32,
 ) -> Result<AgentClient> {
     let launch = Launch {
@@ -69,7 +69,7 @@ pub fn start(
         program,
         runner,
         sleeper,
-        clock: &SystemClock,
+        clock,
         user_id,
         pinned: kernel_pins_callers(),
     };
@@ -101,12 +101,17 @@ pub(crate) fn start_with(endpoint: &Endpoint, launch: &Launch<'_>) -> Result<Age
 /// as soon as it answers. The agent ends when the guard is dropped. When `endpoint`'s path is
 /// taken, the lease takes another name in the same directory: the client says which.
 /// `settings.lease` is not read: this agent is always a lease.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the seams are passed by the caller, one each, as `start` takes them"
+)]
 pub fn start_lease(
     endpoint: &Endpoint,
     settings: AgentSettings,
     program: &Path,
     runner: &dyn ProcessRunner,
     sleeper: &dyn Sleeper,
+    clock: &dyn Clock,
     random: &dyn Random,
     user_id: u32,
 ) -> Result<(AgentClient, LeaseGuard)> {
@@ -115,7 +120,7 @@ pub fn start_lease(
         program,
         runner,
         sleeper,
-        clock: &SystemClock,
+        clock,
         user_id,
         pinned: kernel_pins_callers(),
     };

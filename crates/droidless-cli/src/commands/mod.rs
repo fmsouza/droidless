@@ -2,10 +2,16 @@
 
 use droidless_core::Result;
 
-use crate::cli::{Commands, SecretsCommand};
+use crate::cli::{
+    AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand, ServiceAccountCommand,
+};
 use crate::context::Context;
 
 mod agent;
+mod api;
+mod auth;
+mod cloud;
+mod developer;
 mod secrets;
 mod session;
 mod unlock;
@@ -21,7 +27,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
     match command {
         Commands::Store(store) => match &store.command {
             SecretsCommand::Status => secrets::status(context),
-            SecretsCommand::List => secrets::list(context),
+            SecretsCommand::List(args) => secrets::list(context, args),
             SecretsCommand::Init(args) => secrets::init(context, args),
             SecretsCommand::Passwd(args) => secrets::passwd(context, args),
             SecretsCommand::Import(args) => secrets::import(context, args),
@@ -32,6 +38,22 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Unlock(args) => unlock::unlock(context, args),
         Commands::Lock => unlock::lock(context),
         Commands::Session(args) => session::session(context, args),
+        Commands::Auth(auth) => match &auth.command {
+            AuthCommand::ServiceAccount(command) => match command {
+                ServiceAccountCommand::Import(args) => auth::import(context, args),
+                ServiceAccountCommand::List => auth::list(context),
+                ServiceAccountCommand::Create(args) => auth::create(context, args),
+                ServiceAccountCommand::Revoke(args) => auth::revoke(context, args),
+            },
+            AuthCommand::Status => auth::status(context),
+        },
+        Commands::Developer(developer) => match &developer.command {
+            DeveloperCommand::Use(args) => developer::use_developer(context, args),
+        },
+        Commands::Cloud(cloud) => match &cloud.command {
+            CloudCommand::Bootstrap(args) => cloud::bootstrap(context, args),
+        },
+        Commands::Api(args) => api::api(context, args),
         Commands::Agent(args) => agent(args),
     }
 }

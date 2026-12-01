@@ -40,6 +40,19 @@ fn hold(typed_at: SystemTime) -> Hold {
     }
 }
 
+/// A caller in this test's own terminal, one the agent finds alive when it prunes.
+fn caller_here() -> Caller {
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    let (leader, started) = droidless_sys::unix::peer(&ours)
+        .unwrap()
+        .terminal()
+        .unwrap();
+    Caller {
+        same_user: true,
+        grant: GrantKey { leader, started },
+    }
+}
+
 fn caller(leader: u64, same_user: bool) -> Caller {
     Caller {
         same_user,
@@ -94,6 +107,15 @@ fn serve_on_a_thread(
     clock: Arc<dyn Clock>,
     tick: Duration,
 ) -> JoinHandle<Result<()>> {
+    serve_timed(endpoint, clock, tick, TIMEOUTS)
+}
+
+fn serve_timed(
+    endpoint: &Endpoint,
+    clock: Arc<dyn Clock>,
+    tick: Duration,
+    timeouts: Timeouts,
+) -> JoinHandle<Result<()>> {
     let endpoint = endpoint.clone();
     std::thread::spawn(move || {
         serve_with(
@@ -102,20 +124,24 @@ fn serve_on_a_thread(
             &*clock,
             &ThreadSleeper,
             tick,
-            TIMEOUTS,
+            timeouts,
             droidless_sys::user_id(),
         )
     })
 }
 
 fn start_with(lease: bool, clock: Arc<dyn Clock>, tick: Duration) -> Running {
+    start_timed(lease, clock, tick, TIMEOUTS)
+}
+
+fn start_timed(lease: bool, clock: Arc<dyn Clock>, tick: Duration, timeouts: Timeouts) -> Running {
     let (runtime, dirs) = runtime();
     let endpoint = if lease {
         Endpoint::lease(&dirs, droidless_sys::user_id(), &SequenceRandom::new()).unwrap()
     } else {
         Endpoint::terminal(&dirs, droidless_sys::user_id()).unwrap()
     };
-    let handle = serve_on_a_thread(&endpoint, clock, tick);
+    let handle = serve_timed(&endpoint, clock, tick, timeouts);
     Running {
         handle,
         endpoint,
@@ -131,9 +157,12 @@ fn start(lease: bool) -> Running {
 fn connect(endpoint: &Endpoint) -> UnixStream {
     for _ in 0..200 {
         if let Ok(stream) = UnixStream::connect(&endpoint.path) {
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            // macOS refuses the option, as `InvalidInput`, on a socket whose peer has already
+            // closed it: as the agent does at once to a connection over its limit. Such a read
+            // ends at once, so it needs no timeout.
+            if let Err(e) = stream.set_read_timeout(Some(Duration::from_secs(5))) {
+                assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
+            }
             return stream;
         }
         ThreadSleeper.sleep(Duration::from_millis(10));
@@ -168,6 +197,25 @@ fn ends_within(handle: &JoinHandle<Result<()>>, limit: Duration) -> bool {
         ThreadSleeper.sleep(Duration::from_millis(5));
     }
     handle.is_finished()
+}
+
+/// A connection the agent greets once it has a free slot: tried again until it does, or until
+/// `limit` of `Clock::monotonic` has passed, waiting on the agent and not on a fixed sleep.
+fn greeted_when_free(endpoint: &Endpoint, limit: Duration) -> UnixStream {
+    let clock = SystemClock;
+    let start = clock.monotonic();
+    loop {
+        let mut stream = connect(endpoint);
+        let welcome = ask(&mut stream, &frame(Code::Hello, Secret::new(Vec::new())));
+        if welcome.is_ok_and(|welcome| welcome.code == Code::Welcome) {
+            return stream;
+        }
+        assert!(
+            clock.monotonic() - start < limit,
+            "the agent never freed a slot"
+        );
+        ThreadSleeper.sleep(Duration::from_millis(5));
+    }
 }
 
 /// Ends an agent that holds nothing: a `Lock` leaves nothing held.
@@ -217,7 +265,14 @@ fn authorize_answers_status_and_lock_when_only_the_user_matches() {
     assert_eq!(held.first().unwrap().store_id, "store-1");
     assert_eq!(lock.code, Code::Ok);
     assert_eq!(decode_count(&lock.body).unwrap(), 1);
-    assert!(state.held().is_empty());
+    assert!(
+        state
+            .held(GrantKey {
+                leader: 10,
+                started: 1
+            })
+            .is_empty()
+    );
 }
 
 #[test]
@@ -240,7 +295,14 @@ fn authorize_refuses_without_an_answer_body_when_the_request_is_malformed_or_not
         assert_eq!(answer.code, Code::Refused);
         assert_eq!(decode_refusal(&answer.body), None);
     }
-    assert!(state.held().is_empty());
+    assert!(
+        state
+            .held(GrantKey {
+                leader: 10,
+                started: 1
+            })
+            .is_empty()
+    );
 }
 
 #[test]
@@ -535,7 +597,7 @@ fn serve_writes_no_key_when_the_caller_is_gone() {
     let now = SystemClock.now();
     let requests = [hello(), put("store-1", now), get("store-1")];
     // Act
-    let written = converse_with(caller(10, true), false, &requests);
+    let written = converse_with(caller_here(), false, &requests);
     // Assert
     assert_eq!(frames_in(&written), [Code::Welcome, Code::Ok]);
     assert!(
@@ -554,14 +616,14 @@ fn answer_refuses_a_get_and_a_put_when_the_agent_has_stopped() {
     agent.answer(terminal, &put("store-1", now)).unwrap();
     // Act
     agent.stop();
-    let held_after_stop = agent.state.lock().unwrap().held().len();
+    let held_after_stop = agent.state.lock().unwrap().held(terminal.grant).len();
     let got = agent.answer(terminal, &get("store-1")).unwrap();
     let put_again = agent.answer(terminal, &put("store-1", now)).unwrap();
     // Assert
     assert_eq!(held_after_stop, 0, "the stop wipes every key at once");
     assert_eq!(got.code, Code::Refused);
     assert_eq!(put_again.code, Code::Refused);
-    assert!(agent.state.lock().unwrap().held().is_empty());
+    assert!(agent.state.lock().unwrap().held(terminal.grant).is_empty());
 }
 
 #[test]
@@ -609,17 +671,25 @@ fn a_connection_is_dropped_when_it_takes_no_answer_within_the_write_timeout() {
 
 #[test]
 fn a_connection_is_closed_at_once_when_32_are_already_open() {
-    // Arrange
-    let running = start(false);
+    // Arrange: an idle limit no slow machine reaches, so no open connection is closed for being idle.
+    let patient = Timeouts {
+        idle: Duration::from_secs(600),
+        ..TIMEOUTS
+    };
+    let running = start_timed(false, Arc::new(SystemClock), TICK, patient);
     let open: Vec<_> = (0..32).map(|_| greeted(&running.endpoint, b"")).collect();
     let mut extra = connect(&running.endpoint);
-    // Act
-    let answer = ask(&mut extra, &hello());
-    // Assert
-    assert!(answer.is_err(), "the 33rd connection was answered");
+    // Act: a closed connection may refuse the write; what it must not do is stay open.
+    let _ = write_frame(&mut extra, &hello());
+    let (closed, received) = read_to_close(&mut extra);
+    // Assert: the end or a reset, not the read timeout `connect` set.
+    assert!(closed, "the 33rd connection was left open, not closed");
+    assert_eq!(received, 0, "the 33rd connection was answered");
     drop(open);
-    ThreadSleeper.sleep(TICK * 5);
-    stop(running);
+    let mut last = greeted_when_free(&running.endpoint, Duration::from_secs(10));
+    let _ = ask(&mut last, &empty(Code::Lock));
+    assert!(ends_within(&running.handle, Duration::from_secs(5)));
+    running.handle.join().unwrap().unwrap();
 }
 
 #[test]

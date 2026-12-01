@@ -128,7 +128,9 @@ covers the whole logon session.
 Where the socket is, it is in a directory only you can enter (0700): `$XDG_RUNTIME_DIR/droidless-agent`
 on Linux, else `/run/user/<uid>/droidless-agent` when that directory exists, else `/tmp/droidless-agent-<uid>`. On macOS the
 agent's runtime directory sits under `$TMPDIR`, which is per user, in a private 0700
-subdirectory (without `$TMPDIR`, it is `/tmp/droidless-agent-<uid>`). A lease (a `session`) has a socket of its own beside it. The variable that names it,
+subdirectory (without `$TMPDIR`, it is `/tmp/droidless-agent-<uid>`). A runtime directory that is
+not yours, or that others can enter (`/tmp` itself, say), is shared, not private: the agent's directory
+is then `<runtime>/droidless-agent-<uid>`, so two users of one machine do not meet at one name. A lease (a `session`) has a socket of its own beside it. The variable that names it,
 `DROIDLESS_SESSION`, is no credential: the agent checks who connects.
 
 What this does not stop: **another program of yours, in the same terminal, can ask the agent.**
@@ -200,6 +202,87 @@ Where the agent cannot run on Linux (the kernel is older than 6.5, or its direct
 droidless goes through `linux-keyutils` to reach it, and probes it before trusting it.
 On macOS and Windows there is no such fallback: without an agent, `unlock` fails and each command asks the passphrase.
 
+## Network
+
+droidless talks to Google over HTTPS, and to nothing else.
+
+- **TLS is rustls alone.** No system library is linked. The certificate authorities are Mozilla's
+  list, compiled into the program (`webpki-roots`), so a certificate authority that something
+  added to your system is not trusted here.
+- **Only these hosts.** Every request is checked against a fixed list before it is sent, and a
+  host that is not on it is refused:
+  - the API hosts of [`droidless api`](api.md#the-hosts): `androidpublisher.googleapis.com`,
+    `www.googleapis.com`, `playdeveloperreporting.googleapis.com`, `storage.googleapis.com`;
+  - sign-in and bootstrap: `oauth2.googleapis.com`, `sts.googleapis.com`,
+    `iamcredentials.googleapis.com`, `iam.googleapis.com`, `cloudresourcemanager.googleapis.com`,
+    `serviceusage.googleapis.com`;
+  - GitHub's identity token host, `*.actions.githubusercontent.com`, in a GitHub Actions job. A
+    Google token is never sent there.
+- **No redirect is followed.** A 3xx answer is an error that names the host it pointed to. A
+  redirect cannot carry your token to another host.
+- **No proxy.** `HTTPS_PROXY` and its kind are ignored.
+- **A request carries its token as a bearer header only.** It is never in a URL.
+
+### What `--verbose` shows
+
+`--verbose` prints each request and answer on stderr: the method and URL, the status, the size and
+the time, the headers, and the JSON bodies. It hides:
+
+- the **value of every header** except a short list: `content-type`, `content-length`,
+  `content-encoding`, `retry-after`, `date`, `x-goog-upload-status`, `user-agent` and `accept`. The bearer
+  token is never printed at all;
+- the **JSON fields** whose names end in a word like secret, password, passphrase, token, cookie,
+  API key, private key, signing key, keystore, credential, assertion or key data, and a field
+  named `value`. Google's paging tokens (`pageToken`, `nextPageToken`) are not secret and show;
+- the **query parameters** of such names, and `key`;
+- the **purchase token** in a path, the segment after `tokens`, as in `…/tokens/{token}` and
+  `…/tokens/{token}:verb`, in the URL, in an error, and wherever Google's message echoes it;
+- a form body's values (the names show), a body that is not JSON (its size shows), and a JSON body
+  over 16 KiB (its length shows).
+
+A test fails the build when the list of secret words differs from the one the `secret-fields`
+rule uses.
+
+Errors follow a narrower rule of their own. They name a host, or a method and a path with the
+purchase token hidden; never a header or a body, and a query only when they refuse a URL you gave
+(its user part is dropped, the rest is quoted as you wrote it). Of Google's answer they quote only the
+`error` and `error_description` of a token endpoint (up to 200 characters) and the `message` of an
+API error or a failed operation (up to 300), with any purchase token in an API error's message
+hidden.
+
+### The `test-endpoint` feature
+
+The crate `droidless-http` has a feature, `test-endpoint`, that exists for tests and is not part of
+a release. In a build that has it, `DROIDLESS_TEST_ENDPOINT=http://127.0.0.1:<port>` sends every
+request to a loopback server, in plain HTTP, so that a test of the built program never reaches
+Google. It accepts a loopback address only. A release is built without it. How a release proves
+that is for the distribution milestone to settle.
+
+## Tokens
+
+- **In memory only.** An access token is made when a command needs one, held in memory while that
+  command runs, and forgotten when it ends. droidless writes it nowhere: not to a file, not to the
+  store, not to a log. Google's tokens last an hour. droidless asks for a new one a minute before,
+  and once more when Google answers 401.
+- **Wiping is best-effort.** The token droidless keeps, and the request that carries it, are wiped
+  from memory when they are dropped. The copies on the way in are not: the buffer the answer is
+  read into, the TLS library's own buffers, and the JSON parse that reads the token from the
+  answer. So an access token can stay in freed memory, for its hour at most, readable by whatever
+  can already read droidless's memory, which the [process hardening](#process-hardening) makes
+  harder. The long-lived secrets (a key, a refresh token, a client secret) are deserialized
+  straight into wiped memory, never into a parsed JSON value.
+- **Your Cloud login is read, not kept.** `cloud bootstrap` reads the file `gcloud` wrote, or the
+  token you gave it, and uses it for that command. droidless stores no copy and has no sign-in of
+  its own.
+- **A service account key** can do whatever the account may do in Google, as long as the key
+  lives: call the Play API as the account, for every app you gave it. It is a long-lived secret.
+  Keep it in the store, rotate it, and delete it at Google when you stop using it
+  (`droidless auth service-account revoke`). It is as exposed as the store that holds it.
+- **Workload identity leaves no key to steal.** A GitHub job trades GitHub's token, valid for
+  minutes and good for one repository, for an access token of the account. Nothing long-lived is
+  stored, so a leaked log or a copied repository gives nothing to reuse. What it trusts is
+  [the repository's name](cloud.md#what-the-github-trust-follows).
+
 ## Process hardening
 
 Every droidless process starts by making itself hard to read from outside, as far as the system
@@ -223,5 +306,6 @@ lets it, and the agent does more:
   credential and none that you name as secret, nor its `_FILE` twin.
 - **In output.** `list` and `status` show names, never values; `--json` documents never hold a value.
   An error names a path or an entry, and never quotes a value or what a helper printed.
+  `--verbose` hides secrets too, a purchase token among them ([what it shows](#what---verbose-shows)).
 - **In a file droidless did not mean to write.** `export` and a rescue file are the exceptions: both
   are private (0600), and both are in clear.

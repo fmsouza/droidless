@@ -111,3 +111,42 @@ fn parse_date_is_none_or_a_time_and_never_panics_when_the_year_is_at_an_extreme(
         }
     }
 }
+
+#[test]
+fn parse_rfc3339_reads_googles_timestamps_when_they_are_valid() {
+    // Arrange
+    let noon = UNIX_EPOCH + Duration::from_secs(1_796_040_000);
+    // Act
+    let plain = parse_rfc3339("2026-11-30T12:00:00Z");
+    let fraction = parse_rfc3339("2026-11-30T12:00:00.123456789Z");
+    let offset = parse_rfc3339("2026-11-30T13:00:00+01:00");
+    let behind = parse_rfc3339("2026-11-30T07:00:00-05:00");
+    let invalid = parse_rfc3339("2026-13-01T00:00:00Z");
+    // Assert
+    assert_eq!(plain, Some(noon));
+    assert_eq!(fraction, Some(noon + Duration::from_nanos(123_456_789)));
+    assert_eq!(offset, Some(noon));
+    assert_eq!(behind, Some(noon));
+    assert_eq!(invalid, None);
+}
+
+#[test]
+fn parse_rfc3339_is_none_when_the_text_is_not_a_timestamp() {
+    // Arrange
+    let cases = [
+        "",
+        "2026-11-30",
+        "2026-11-30T12:00:00",
+        "2026-11-30T24:00:00Z",
+        "2026-11-30T12:60:00Z",
+        "2026-11-30T12:00:00.Z",
+        "2026-11-30T12:00:00+01",
+        "2026-11-30T12:00:00+24:00",
+        "2026-11-30 12:00:00Z",
+        "2026-11-30T12:00:00Zjunk",
+    ];
+    // Act
+    let got: Vec<_> = cases.iter().map(|text| parse_rfc3339(text)).collect();
+    // Assert
+    assert!(got.iter().all(Option::is_none), "{got:?}");
+}

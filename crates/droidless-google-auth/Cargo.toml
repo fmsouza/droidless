@@ -1,0 +1,31 @@
+[package]
+name = "droidless-google-auth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "How droidless gets a Google access token: the service-account key, its signed assertion and a token cache."
+
+[lints]
+workspace = true
+
+[dependencies]
+droidless-core.workspace = true
+droidless-http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The three parts of the assertion are base64url, without padding.
+base64.workspace = true
+# The assertion is signed locally with RS256; rsa also re-exports the RNG and signature traits.
+rsa.workspace = true
+# The digest of RS256; `oid` gives the PKCS#1 v1.5 prefix, so this crate does not rely on rsa to turn it on.
+sha2 = { workspace = true, features = ["oid"] }
+
+[dev-dependencies]
+droidless-http = { workspace = true, features = ["testing"] }
+droidless-testkit.workspace = true
+tempfile.workspace = true

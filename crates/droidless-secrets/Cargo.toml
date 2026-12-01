@@ -30,10 +30,6 @@ zeroize.workspace = true
 droidless-sys.workspace = true
 sha2.workspace = true
 
-# The D-Bus client for the Secret Service: the user ID it authenticates with.
-[target.'cfg(target_os = "linux")'.dependencies]
-droidless-sys.workspace = true
-
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
 security-framework.workspace = true
@@ -42,5 +38,6 @@ security-framework.workspace = true
 # The chunking scheme is tested on every system, with a fake Credential Manager.
 sha2.workspace = true
 tempfile.workspace = true
-# The D-Bus client is tested on every unix system.
+# The D-Bus client is tested on every unix system, and the Secret Service contract test needs the
+# real user ID.
 droidless-sys.workspace = true

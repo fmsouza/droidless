@@ -79,18 +79,6 @@ pub fn places_with(
     holder: Option<Arc<dyn KeyCache>>,
     pinned: bool,
 ) -> Places {
-    places_pinned(dirs, env, deps, keyring, holder, pinned)
-}
-
-/// `places_with`, with the kernel's answer to whether it can pin callers given: tests choose it.
-pub(crate) fn places_pinned(
-    dirs: &Dirs,
-    env: &Env,
-    deps: CacheDeps,
-    keyring: Option<Arc<dyn KeyCache>>,
-    holder: Option<Arc<dyn KeyCache>>,
-    pinned: bool,
-) -> Places {
     build(dirs, env, deps, Keyring::Given(keyring), holder, pinned)
 }
 

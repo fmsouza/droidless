@@ -1,7 +1,9 @@
 //! Whether each command may ask the user something. A command that never asks
 //! runs as if `--no-input` were given.
 
-use crate::cli::{Commands, SecretsCommand};
+use crate::cli::{
+    AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand, ServiceAccountCommand,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Prompts {
@@ -25,6 +27,14 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("unlock", Prompts::MayAsk),
     ("lock", Prompts::Never),
     ("session", Prompts::MayAsk),
+    ("auth service-account import", Prompts::MayAsk),
+    ("auth service-account list", Prompts::Never),
+    ("auth service-account create", Prompts::MayAsk),
+    ("auth service-account revoke", Prompts::MayAsk),
+    ("auth status", Prompts::Never),
+    ("developer use", Prompts::Never),
+    ("cloud bootstrap", Prompts::MayAsk),
+    ("api", Prompts::MayAsk),
     ("__agent", Prompts::Never),
 ];
 
@@ -33,7 +43,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
     match command {
         Commands::Store(store) => match store.command {
             SecretsCommand::Status => "secrets status",
-            SecretsCommand::List => "secrets list",
+            SecretsCommand::List(_) => "secrets list",
             SecretsCommand::Init(_) => "secrets init",
             SecretsCommand::Passwd(_) => "secrets passwd",
             SecretsCommand::Import(_) => "secrets import",
@@ -44,6 +54,22 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         Commands::Unlock(_) => "unlock",
         Commands::Lock => "lock",
         Commands::Session(_) => "session",
+        Commands::Auth(auth) => match &auth.command {
+            AuthCommand::ServiceAccount(command) => match command {
+                ServiceAccountCommand::Import(_) => "auth service-account import",
+                ServiceAccountCommand::List => "auth service-account list",
+                ServiceAccountCommand::Create(_) => "auth service-account create",
+                ServiceAccountCommand::Revoke(_) => "auth service-account revoke",
+            },
+            AuthCommand::Status => "auth status",
+        },
+        Commands::Developer(developer) => match developer.command {
+            DeveloperCommand::Use(_) => "developer use",
+        },
+        Commands::Cloud(cloud) => match cloud.command {
+            CloudCommand::Bootstrap(_) => "cloud bootstrap",
+        },
+        Commands::Api(_) => "api",
         Commands::Agent(_) => "__agent",
     }
 }

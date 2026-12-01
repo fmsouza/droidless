@@ -30,7 +30,7 @@ unlock:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `developer` | none | Your developer account ID, 1 to 32 digits, from the Play Console. The `--developer` option wins over it. The `secrets` commands use the option only. |
+| `developer` | none | Your developer account ID, 1 to 32 digits, from the Play Console. The `--developer` option wins over it. `auth`, `cloud` and `api` use it when the option is absent; the `secrets` commands use the option only. Set it with [`developer use`](credentials.md#one-service-account-per-developer-account). |
 | `secrets.backend` | `auto` | Where the secrets are kept: `auto`, `keychain`, `credential-manager`, `secret-service`, `vault` or `helper`. A system store that is not this system's is refused. See [how `auto` chooses](secrets.md#where-the-secrets-are-kept). |
 | `secrets.helper` | none | The name of the credential helper: the program `droidless-credential-<name>`. Lower-case letters, digits, `.`, `_` and `-`. Required when `secrets.backend` is `helper`. |
 | `unlock.duration` | `8h` | How long an unlock lasts from when you typed the passphrase. Not more than `unlock.maximum`. |
@@ -53,6 +53,13 @@ state directory (`$XDG_STATE_HOME/droidless`, else `~/.local/state/droidless`, a
 |---|---|
 | `DROIDLESS_NO_INPUT` | `1` or `true`: never ask; the same as `--no-input`. `0`, `false` or empty: ask. Anything else is an error. |
 | `DROIDLESS_NO_SECRET_STORE` | `1`: never open a secret store; a secret comes from the environment or a `_FILE` variable. droidless sets it for the tools it starts. |
+| `DROIDLESS_SERVICE_ACCOUNT` | The JSON of a service account key, or of a workload identity file. The first credential the API calls use. It is a secret: prefer the `_FILE` form. See [credentials.md](credentials.md#the-order-a-credential-is-found-in). |
+| `DROIDLESS_SERVICE_ACCOUNT_FILE` | The path of a file that holds it. Second in the order. |
+| `DROIDLESS_WIF_PROVIDER` | GitHub Actions workload identity: the provider's full name, `projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<id>`. Used when neither variable above is set. Not a secret. |
+| `DROIDLESS_WIF_SERVICE_ACCOUNT` | The email of the service account the GitHub job acts as. Required with `DROIDLESS_WIF_PROVIDER`. Not a secret. |
+| `DROIDLESS_GCLOUD_ACCESS_TOKEN` | An access token of your own Google Cloud login, for `cloud bootstrap` and the Cloud side of `auth service-account create` and `revoke`. It wins over any login file. See [your Cloud login](cloud.md#your-cloud-login). |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The Google credential file to use for your Cloud login. droidless reads it for your Cloud login only (`cloud bootstrap`, `auth service-account create` and `revoke`), never for `api`. |
+| `CLOUDSDK_CONFIG` | Where `gcloud` keeps its files; `cloud bootstrap`, `auth service-account create` and `revoke` look there for `application_default_credentials.json` when `GOOGLE_APPLICATION_CREDENTIALS` is not set (or names no file). |
 | `DROIDLESS_SESSION` | The lease of a [`droidless session`](secrets.md#one-unlock-for-a-script). Set by `session`; do not set it yourself. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` | Move the directories, when absolute. On macOS the runtime directory is `$TMPDIR` without `XDG_RUNTIME_DIR`. |
 | `HOME` (Linux, macOS), `APPDATA` and `LOCALAPPDATA` (Windows) | Where the defaults start. They must be set, and absolute. |

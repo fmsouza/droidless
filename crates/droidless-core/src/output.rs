@@ -169,6 +169,16 @@ impl<'a> Ui<'a> {
         self.write_out(text)
     }
 
+    /// Write `bytes` to stdout exactly as they are, in either mode: an answer that is not text.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage when stdout cannot be written, except for a
+    /// closed pipe, which is ignored.
+    pub fn bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        self.write_out_bytes(bytes)
+    }
+
     /// Ask a yes/no question on the error stream; see [`Interaction::confirm`].
     ///
     /// # Errors
@@ -195,11 +205,11 @@ impl<'a> Ui<'a> {
     }
 
     fn write_out(&mut self, text: &str) -> Result<()> {
-        match self
-            .out
-            .write_all(text.as_bytes())
-            .and_then(|()| self.out.flush())
-        {
+        self.write_out_bytes(text.as_bytes())
+    }
+
+    fn write_out_bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        match self.out.write_all(bytes).and_then(|()| self.out.flush()) {
             Err(source) if source.kind() != io::ErrorKind::BrokenPipe => Err(Error::new(
                 Stage::Run,
                 format!("cannot write the result to stdout: {source}"),

@@ -110,10 +110,11 @@ fn find<'e>(entries: &'e [Entry], developer: Option<&str>) -> Option<&'e Entry> 
         .find(|entry| entry.name.developer() == developer)
 }
 
+/// Several developers' entries fit and none was named: the command line must say which.
 fn several(base: &str, entries: &[Entry]) -> Error {
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     Error::new(
-        Stage::Config,
+        Stage::Usage,
         format!("several entries are named {base} ({})", names.join(", ")),
     )
     .with_fix("pass --developer")

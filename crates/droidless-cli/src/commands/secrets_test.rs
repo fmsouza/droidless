@@ -1,266 +1,18 @@
-use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::io::Cursor;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use droidless_core::{Dirs, Env, Interaction, Messages, Os, OsRandom, Secret, fs};
+use droidless_core::{Os, Secret, fs};
 use droidless_secrets::{
-    Adapter, Entry, EntryName, Kind, Metadata, SecretStore, remember, remembered, system_adapter,
+    Adapter, Entry, EntryName, Kind, SecretStore, remember, remembered, system_adapter,
 };
-use droidless_testkit::{
-    FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
-    SequenceRandom,
-};
-use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
+use droidless_testkit::{MemoryStore, SequenceRandom, service_account_json};
 use serde_json::Value;
-use tempfile::TempDir;
 
 use super::*;
-use crate::app::{Io, run_with};
-use crate::context::Seams;
+use crate::home::{Home, PASS, Ran};
 
-const PASS: &str = "correct horse";
 const NEW_PASS: &str = "battery staple";
 const HINT: &str = "Run droidless unlock to be asked once per terminal.";
-const KDF: KdfParams = KdfParams {
-    log_n: 10,
-    r: 8,
-    p: 1,
-};
-
-/// A scratch home: its directories, the passphrases the user will type and a system store.
-struct Home {
-    dir: TempDir,
-    env: Env,
-    dirs: Dirs,
-    user: u32,
-    asker: Arc<ScriptedPassphrase>,
-    system: Arc<MemoryStore>,
-}
-
-/// What a run wrote.
-struct Ran {
-    code: u8,
-    out: String,
-    messages: String,
-}
-
-impl Ran {
-    fn json(&self) -> Value {
-        serde_json::from_str(&self.out).unwrap()
-    }
-}
-
-impl Home {
-    fn new(answers: &[&str]) -> Self {
-        let dir = TempDir::new().unwrap();
-        let at = |name: &str| dir.path().join(name).display().to_string();
-        let env = Env::from_pairs([
-            ("HOME", at("home")),
-            ("XDG_CONFIG_HOME", at("config")),
-            ("XDG_DATA_HOME", at("data")),
-            ("XDG_STATE_HOME", at("state")),
-            ("APPDATA", at("appdata")),
-            ("LOCALAPPDATA", at("local")),
-        ]);
-        let dirs = Dirs::from_env(&env).unwrap();
-        let user = fs::owner_and_mode(dir.path())
-            .unwrap()
-            .map_or(0, |(uid, _)| uid);
-        Self {
-            dir,
-            env,
-            dirs,
-            user,
-            asker: Arc::new(ScriptedPassphrase::new(answers.iter().copied())),
-            system: Arc::new(MemoryStore::new(system_adapter(Os::current()))),
-        }
-    }
-
-    /// The same home, with `name` set to `value` in the environment.
-    fn with_env(mut self, name: &str, value: &str) -> Self {
-        let mut pairs: Vec<(String, String)> = self
-            .env
-            .pairs()
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
-            .collect();
-        pairs.push((name.to_owned(), value.to_owned()));
-        self.env = Env::from_pairs(pairs);
-        self
-    }
-
-    /// A file under the scratch home, written with `content`.
-    fn file(&self, name: &str, content: &str) -> PathBuf {
-        let path = self.dir.path().join(name);
-        std::fs::write(&path, content).unwrap();
-        path
-    }
-
-    /// The system store holding `s3cret` under each of `names`.
-    fn system_with(&self, names: &[&str]) {
-        for name in names {
-            let entry = Entry {
-                name: EntryName::parse(name).unwrap(),
-                metadata: Metadata {
-                    kind: Kind::Generic,
-                    developer: None,
-                    created: 1_700_000_000,
-                    expires: None,
-                    fields: BTreeMap::new(),
-                },
-            };
-            self.system
-                .put(&entry, &Secret::from("s3cret".to_owned()))
-                .unwrap();
-        }
-    }
-
-    fn config(&self, yaml: &str) {
-        fs::create_private_dir(&self.dirs.config).unwrap();
-        std::fs::write(self.dirs.config.join("config.yml"), yaml).unwrap();
-    }
-
-    fn location(&self) -> VaultLocation {
-        VaultLocation::from_dirs(&self.dirs)
-    }
-
-    /// A vault store that answers with `answers`, apart from the one a run uses.
-    fn vault_with(&self, answers: &[&str]) -> VaultStore {
-        VaultStore::new(
-            self.location(),
-            VaultDeps {
-                asker: Arc::new(ScriptedPassphrase::new(answers.iter().copied())),
-                interaction: Interaction {
-                    yes: false,
-                    no_input: false,
-                    terminal: true,
-                },
-                cache: None,
-                clock: Arc::new(FakeClock::at(
-                    UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-                )),
-                random: Arc::new(OsRandom),
-                kdf: KDF,
-                user_id: self.user,
-            },
-        )
-    }
-
-    /// A vault holding `s3cret` under each of `names`, made with a passphrase typed elsewhere.
-    fn vault(&self, names: &[&str]) {
-        let vault = self.vault_with(&[PASS, PASS]);
-        vault.init().unwrap();
-        for name in names {
-            let fields = BTreeMap::from([("clientEmail".to_owned(), "a@b".to_owned())]);
-            let entry = Entry {
-                name: EntryName::parse(name).unwrap(),
-                metadata: Metadata {
-                    kind: Kind::ServiceAccount,
-                    developer: name.split_once('@').map(|(_, id)| id.to_owned()),
-                    created: 1_700_000_000,
-                    expires: None,
-                    fields,
-                },
-            };
-            vault
-                .put(&entry, &Secret::from("s3cret".to_owned()))
-                .unwrap();
-        }
-    }
-
-    fn seams(&self) -> Seams {
-        Seams {
-            clock: Arc::new(FakeClock::at(
-                UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-            )),
-            sleeper: Arc::new(RecordingSleeper::new()),
-            runner: Arc::new(ScriptedProcessRunner::new()),
-            random: Arc::new(OsRandom),
-            asker: self.asker.clone(),
-            program: Ok(PathBuf::from("droidless")),
-            user_id: self.user,
-            system_store: Some(self.system.clone()),
-            holder: Some(Arc::new(Held)),
-            pins_callers: || true,
-            system_keyring: false,
-        }
-    }
-
-    fn run(&self, args: &[&str], terminal: bool) -> Ran {
-        self.run_typing(args, terminal, "")
-    }
-
-    /// A run whose standard input holds `typed`.
-    fn run_typing(&self, args: &[&str], terminal: bool, typed: &str) -> Ran {
-        self.run_seams(args, terminal, typed, self.seams())
-    }
-
-    /// A run whose system store is `system` in place of the home's own.
-    fn run_against(&self, system: Arc<dyn SecretStore>, args: &[&str]) -> Ran {
-        let mut seams = self.seams();
-        seams.system_store = Some(system);
-        self.run_seams(args, true, "", seams)
-    }
-
-    fn run_seams(&self, args: &[&str], terminal: bool, typed: &str, seams: Seams) -> Ran {
-        let mut argv = vec![OsString::from("droidless")];
-        argv.extend(args.iter().map(OsString::from));
-        let (messages, captured) = Messages::capture();
-        let mut out = Vec::new();
-        let mut input = Cursor::new(typed.as_bytes().to_vec());
-        let code = run_with(
-            argv,
-            &self.env,
-            seams,
-            Io {
-                input: &mut input,
-                out: &mut out,
-                messages,
-                terminal,
-            },
-        );
-        Ran {
-            code,
-            out: String::from_utf8(out).unwrap(),
-            messages: captured.text(),
-        }
-    }
-}
-
-/// An unlock agent that holds nothing.
-#[derive(Debug)]
-struct Held;
-
-impl droidless_vault::KeyCache for Held {
-    fn get(&self, _: &str) -> droidless_core::Result<Option<Secret>> {
-        Ok(None)
-    }
-
-    fn put(
-        &self,
-        store_id: &str,
-        _: &Secret,
-        _: droidless_vault::Hold,
-    ) -> droidless_core::Result<droidless_vault::Held> {
-        Ok(droidless_vault::Held {
-            store_id: store_id.to_owned(),
-            place: droidless_vault::Place::Agent,
-            until: 0,
-            idle_until: None,
-            lease: false,
-        })
-    }
-
-    fn forget(&self) -> droidless_core::Result<usize> {
-        Ok(0)
-    }
-
-    fn held(&self) -> droidless_core::Result<Vec<droidless_vault::Held>> {
-        Ok(Vec::new())
-    }
-}
 
 #[test]
 fn status_names_the_adapter_and_why_when_asked_as_json() {
@@ -387,6 +139,48 @@ fn list_is_a_sorted_array_of_entries_when_asked_as_json() {
 }
 
 #[test]
+fn list_shows_the_named_adapters_entries_when_store_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&["B"]);
+    home.vault(&["A"]);
+    // Act
+    let ran = home.run(&["--json", "secrets", "list", "--store", "vault"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let document = ran.json();
+    let names: Vec<&str> = document["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["A"]);
+    assert!(home.asker.asked().is_empty());
+}
+
+#[test]
+fn list_is_a_usage_error_when_the_adapter_is_unknown() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    // Act
+    let ran = home.run(&["secrets", "list", "--store", "nowhere"], true);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[usage] \"nowhere\" is not an adapter"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
 fn init_creates_the_vault_and_remembers_it_when_no_system_store_answers() {
     // Arrange
     let home = Home::new(&[PASS, PASS]);
@@ -486,6 +280,23 @@ fn passwd_changes_nothing_when_it_is_a_dry_run() {
 }
 
 #[test]
+fn passwd_dry_run_is_exit_10_when_the_passphrase_is_wrong() {
+    // Arrange
+    let home = Home::new(&["wrong passphrase"]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["P"]);
+    let before = fs::read(&home.location().file()).unwrap();
+    // Act
+    let ran = home.run(&["--json", "secrets", "passwd", "--dry-run"], true);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(ran.out.is_empty(), "{}", ran.out);
+    assert_eq!(fs::read(&home.location().file()).unwrap(), before);
+    let name = EntryName::parse("P").unwrap();
+    assert!(home.vault_with(&[PASS]).get(&name).unwrap().is_some());
+}
+
+#[test]
 fn passwd_changes_the_passphrase_when_the_new_one_is_given_twice() {
     // Arrange
     let home = Home::new(&[PASS, NEW_PASS, NEW_PASS]);
@@ -551,7 +362,12 @@ fn nothing_is_written_to_the_streams_apart_from_the_result_when_status_is_asked(
     assert_eq!(ran.messages, "");
 }
 
-const KEY: &str = r#"{"type":"service_account","client_email":"a@b","private_key":"k3y"}"#;
+/// A service account key file, as Google makes one.
+fn key_json() -> String {
+    service_account_json(KEY_EMAIL)
+}
+
+const KEY_EMAIL: &str = "bot@p1.iam.gserviceaccount.com";
 
 fn display(path: &std::path::Path) -> String {
     path.display().to_string()
@@ -565,7 +381,7 @@ fn import_stores_the_file_and_keeps_it_when_there_is_no_terminal() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -593,7 +409,7 @@ fn import_stores_the_file_and_keeps_it_when_there_is_no_terminal() {
     let (entry, secret) = home.system.get(&name).unwrap().unwrap();
     assert_eq!(entry.metadata.kind, Kind::ServiceAccount);
     assert_eq!(entry.metadata.developer.as_deref(), Some("123"));
-    assert_eq!(secret.expose(), KEY.as_bytes());
+    assert_eq!(secret.expose(), key_json().as_bytes());
 }
 
 #[test]
@@ -604,7 +420,7 @@ fn import_deletes_the_file_when_asked_to() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -632,7 +448,7 @@ fn import_is_exit_23_when_it_would_replace_an_entry_under_no_input() {
     let home = Home::new(&[PASS]);
     home.config("secrets:\n  backend: vault\n");
     home.vault(&["DROIDLESS_SERVICE_ACCOUNT"]);
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -664,7 +480,7 @@ fn import_changes_nothing_when_it_is_a_dry_run() {
     let home = Home::new(&[]);
     home.config("secrets:\n  backend: vault\n");
     home.vault(&[]);
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run(
         &[
@@ -719,6 +535,104 @@ fn import_is_a_config_error_when_a_service_account_file_is_not_one() {
     );
     assert!(!ran.messages.contains("hello"));
     assert!(home.vault_with(&[]).list().unwrap().is_empty());
+}
+
+/// A system-store home in which `file` is imported as the developer's service account, with
+/// `extra` arguments.
+fn import_service_account(home: &Home, file: &std::path::Path, extra: &[&str]) -> Ran {
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let path = display(file);
+    let mut args = vec![
+        "--json",
+        "secrets",
+        "import",
+        "DROIDLESS_SERVICE_ACCOUNT@123",
+        "--file",
+        &path,
+        "--kind",
+        "service-account",
+    ];
+    args.extend_from_slice(extra);
+    home.run(&args, false)
+}
+
+fn fields_of(home: &Home, name: &str) -> std::collections::BTreeMap<String, String> {
+    let name = EntryName::parse(name).unwrap();
+    let (entry, _) = home.system.get(&name).unwrap().unwrap();
+    entry.metadata.fields
+}
+
+#[test]
+fn import_records_the_accounts_fields_when_the_file_is_a_service_account_key() {
+    // Arrange
+    let home = Home::new(&[]);
+    let key = home.file("key.json", &key_json());
+    // Act
+    let ran = import_service_account(&home, &key, &["--field", "keyId=mine", "--field", "x=y"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let fields = fields_of(&home, "DROIDLESS_SERVICE_ACCOUNT@123");
+    let expected: std::collections::BTreeMap<String, String> = [
+        ("clientEmail", KEY_EMAIL),
+        ("keyId", "kid1"),
+        ("projectId", "p1"),
+        ("type", "service_account"),
+        ("x", "y"),
+    ]
+    .iter()
+    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+    .collect();
+    assert_eq!(fields, expected);
+}
+
+#[test]
+fn import_records_only_the_type_when_the_file_is_a_workload_identity() {
+    // Arrange
+    let home = Home::new(&[]);
+    let token = home.dir.path().join("token");
+    let file = home.file(
+        "wif.json",
+        &serde_json::json!({
+            "type": "external_account",
+            "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/github",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+            "token_url": "https://sts.googleapis.com/v1/token",
+            "credential_source": {"file": display(&token)},
+        })
+        .to_string(),
+    );
+    // Act
+    let ran = import_service_account(&home, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let fields = fields_of(&home, "DROIDLESS_SERVICE_ACCOUNT@123");
+    assert_eq!(fields.len(), 1, "{fields:?}");
+    assert_eq!(fields["type"], "external_account");
+}
+
+#[test]
+fn import_is_a_config_error_naming_the_file_when_a_service_account_key_is_broken() {
+    // Arrange
+    let home = Home::new(&[]);
+    let file = home.file(
+        "bad.json",
+        r#"{"type":"service_account","client_email":"a@b","private_key":"LEAK"}"#,
+    );
+    // Act
+    let ran = import_service_account(&home, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with(&format!("[config] {}: ", file.display())),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains("LEAK"), "{}", ran.messages);
+    assert!(home.system.list().unwrap().is_empty());
 }
 
 #[test]
@@ -1098,7 +1012,7 @@ fn import_keeps_the_file_when_yes_is_given_on_a_terminal() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run_typing(
         &[
@@ -1128,7 +1042,7 @@ fn import_deletes_the_file_when_a_person_types_y_at_a_terminal() {
         "secrets:\n  backend: {}\n",
         system_adapter(Os::current()).label()
     ));
-    let key = home.file("key.json", KEY);
+    let key = home.file("key.json", &key_json());
     // Act
     let ran = home.run_typing(
         &[
@@ -1160,7 +1074,7 @@ fn import_says_the_entry_is_stored_when_the_file_cannot_be_deleted() {
     let folder = home.dir.path().join("locked");
     std::fs::create_dir(&folder).unwrap();
     let key = folder.join("key.json");
-    std::fs::write(&key, KEY).unwrap();
+    std::fs::write(&key, key_json()).unwrap();
     std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
     // Act
     let ran = home.run(
@@ -1386,6 +1300,65 @@ fn rm_is_a_usage_error_when_the_store_is_not_an_adapter() {
         "{}",
         ran.messages
     );
+}
+
+#[test]
+fn rm_is_a_config_error_when_the_named_adapter_is_another_systems() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["NAME"]);
+    let other = [Adapter::Keychain, Adapter::CredentialManager]
+        .into_iter()
+        .find(|adapter| *adapter != system_adapter(Os::current()))
+        .unwrap();
+    // Act
+    let ran = home.run(
+        &["--yes", "secrets", "rm", "NAME", "--store", other.label()],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("is not this system's"),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.vault_with(&[PASS]).list().unwrap().len(), 1);
+}
+
+#[test]
+fn rm_removes_the_developers_entry_from_the_named_adapter_when_both_options_are_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&["A", "A@123"]);
+    // Act
+    let ran = home.run(
+        &[
+            "--yes",
+            "--json",
+            "--developer",
+            "123",
+            "secrets",
+            "rm",
+            "--store",
+            "vault",
+            "A",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["name"], "A@123");
+    let names: Vec<String> = home
+        .vault_with(&[])
+        .list()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.name.as_str().to_owned())
+        .collect();
+    assert_eq!(names, ["A"]);
 }
 
 /// The system store, except that the value read back for one name is not the one put.

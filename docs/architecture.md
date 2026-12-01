@@ -21,6 +21,15 @@ droidless-cli → droidless-agent → droidless-vault → droidless-secrets → 
 `droidless-core` and `droidless-sys` depend on no other droidless crate. The vault is the only
 adapter outside `droidless-secrets`, so that the trait and the choice of store need no cryptography.
 
+The Google credentials add this one:
+
+```text
+droidless-cli → droidless-cloud → droidless-google-auth → droidless-http → droidless-core
+```
+
+`droidless-cli` also uses `droidless-google-auth` and `droidless-http` directly. Only
+`droidless-http` links a TLS or HTTP crate; every request in droidless goes through its `Transport`.
+
 Two system stores go through a reviewed crate, not through `unsafe` of ours: the Linux kernel
 keyring through `linux-keyutils` (in `droidless-agent`), and the macOS Keychain through
 `security-framework` (in `droidless-secrets`). The Windows Credential Manager and the named pipes
@@ -35,10 +44,10 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 |---|---|---|
 | `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config |
 | `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, the process at the other end of a socket, children in their own session, the time the machine has been awake, the screen lock, the Windows Credential Manager and named pipes |
-| `droidless-http` | not yet | `Transport` trait, the `ureq` transport (never follows a redirect on its own), tracing with redaction, retry and rate limit, paging, resumable and multipart upload |
-| `droidless-google-auth` | not yet | Service-account JWT to access token, workload identity federation, Application Default Credentials |
+| `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), the allowed hosts, tracing with redaction, retry, paging, Google's error bodies; planned: rate limit, resumable and multipart upload |
+| `droidless-google-auth` | yes | Service-account JWT to access token, workload identity federation, Application Default Credentials |
 | `droidless-play` | not yet | Play Developer API: generated types, the edit lifecycle, Reporting API, report buckets |
-| `droidless-cloud` | not yet | Resource Manager, Service Usage, IAM, Pub/Sub: only what bootstrap needs |
+| `droidless-cloud` | yes | Resource Manager, Service Usage, IAM: the bootstrap's plan and apply, and the Play invitation step |
 | `droidless-browser` | not yet | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
 | `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |
 | `droidless-secrets` | yes | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |

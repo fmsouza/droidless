@@ -45,6 +45,33 @@ pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
 /// file that is larger is refused.
 pub fn read_secret(path: &Path, max: usize) -> Result<Secret> {
     let file = File::open(path).map_err(|e| failure(path, &e))?;
+    read_open_secret(path, file, max)
+}
+
+/// As [`read_secret`], from a regular file only: a directory, a pipe or a device is refused before
+/// it is opened, so a pipe with no writer or a terminal never blocks the read; the opened file is
+/// checked again.
+pub fn read_secret_file(path: &Path, max: usize) -> Result<Secret> {
+    let not_regular = || {
+        Error::new(
+            Stage::Config,
+            format!("{} is not a regular file", path.display()),
+        )
+        .with_fix("name a file, not a directory, a pipe or a device")
+    };
+    let meta = sys::metadata(path).map_err(|e| failure(path, &e))?;
+    if !meta.is_file() {
+        return Err(not_regular());
+    }
+    let file = File::open(path).map_err(|e| failure(path, &e))?;
+    let opened = file.metadata().map_err(|e| failure(path, &e))?;
+    if !opened.is_file() {
+        return Err(not_regular());
+    }
+    read_open_secret(path, file, max)
+}
+
+fn read_open_secret(path: &Path, file: File, max: usize) -> Result<Secret> {
     let room = max.saturating_add(1);
     let mut buffer = Zeroizing::new(Vec::with_capacity(room));
     file.take(u64::try_from(room).unwrap_or(u64::MAX))
@@ -162,10 +189,35 @@ fn write_new_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -
     Ok(())
 }
 
+/// Makes a directory's entries durable: a created or renamed file survives a crash only once the
+/// directory that names it is synced. Windows cannot open a directory this way, and NTFS journals
+/// the rename, so there it does nothing.
+fn sync_dir(dir: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let _ = dir;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        File::open(dir)
+            .and_then(|handle| handle.sync_all())
+            .map_err(|e| failure(dir, &e))
+    }
+}
+
+/// The directory that holds `path`; the current one for a bare file name.
+fn parent_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
 /// Creates a file that must not exist yet, 0600 from the first instant, never through a symlink.
+/// The file and its directory entry are on disk when this returns.
 pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
     match write_new(path, bytes) {
-        Ok(()) => Ok(()),
+        Ok(()) => sync_dir(parent_of(path)),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(Error::new(
             Stage::Config,
             format!("{} exists", path.display()),
@@ -175,7 +227,8 @@ pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
     }
 }
 
-/// Replaces a file in one step: a 0600 temporary beside it is written, synced and renamed over it.
+/// Replaces a file in one step: a 0600 temporary beside it is written, synced and renamed over it,
+/// then the directory is synced.
 pub fn write_atomic(path: &Path, bytes: &[u8], random: &dyn Random) -> Result<()> {
     let mut suffix = [0_u8; 4];
     random.fill(&mut suffix)?;
@@ -187,7 +240,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8], random: &dyn Random) -> Result<()
     sys::rename(&temporary, path).map_err(|e| {
         let _ = sys::remove_file(&temporary);
         failure(path, &e)
-    })
+    })?;
+    sync_dir(parent_of(path))
 }
 
 /// Removes a file; says whether there was one.

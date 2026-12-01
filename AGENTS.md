@@ -4,6 +4,10 @@ A Rust command-line tool for the whole life of an Android app on Google Play: se
 as files, build and sign, testing tracks, release. It is not released yet.
 Spec: `docs/superpowers/specs/2026-11-30-droidless-design.md`. Architecture: `docs/architecture.md`.
 
+**Starting or resuming work on the build itself?** Read `docs/superpowers/program.md` first: the
+goal, the owner's standing instructions, how milestones run, which one is in progress, and how to
+pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/`.
+
 ## Where does my code go?
 
 | I am adding… | Path |
@@ -27,6 +31,11 @@ Spec: `docs/superpowers/specs/2026-11-30-droidless-design.md`. Architecture: `do
 | A command | `crates/droidless-cli/src/commands/<name>.rs`, its arguments in `cli.rs`, and a line in `registry.rs` |
 | A key of the user config | `crates/droidless-core/src/config.rs`, and its row in `docs/config.md` |
 | A file access | `crates/droidless-core/src/fs.rs` (`droidless_core::fs`) |
+| An HTTP call: the transport, retry, tracing, paging, the allowed hosts | `crates/droidless-http/src/` (`Transport`) |
+| A token source or the choice of API credential | `crates/droidless-google-auth/src/` |
+| A call to Google Cloud: project, services, IAM | `crates/droidless-cloud/src/` |
+| A scripted response, or the loopback server | `crates/droidless-testkit/src/{transport,loopback}.rs` |
+| A command's test home (its config, store, transport and answers) | `Home` in `crates/droidless-cli/src/home_test.rs` |
 
 Other crates are planned in `docs/architecture.md`; add one only when a plan says so.
 
@@ -57,8 +66,11 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
 10. **Conventional commits.** The pull request title is the history. (`committed`.)
 11. **Every command is registered as prompting or not** in `registry.rs`. (`registry_test.rs`.)
 12. **Files go through `droidless_core::fs`**, which refuses symlinks and writes atomically.
-    (lanekeep `no-restricted-calls` and `droidless/restricted-imports` on `std::fs`; `Path::exists`,
-    `metadata` and `read_dir` are not caught, so review.)
+    (lanekeep `no-restricted-calls` and `droidless/restricted-imports` on `std::fs`;
+    `droidless/restricted-methods` on `Path`'s own `exists`, `metadata`, `read_dir` and the like.)
+13. **HTTP only through `droidless-http`; no test reaches the network.** A request goes through its
+    `Transport`; a test scripts it (`ScriptedTransport`) or aims it at the loopback server.
+    (lanekeep `http-confined`, `no-restricted-calls`.)
 
 ## Commands
 

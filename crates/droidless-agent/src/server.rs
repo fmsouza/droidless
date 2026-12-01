@@ -18,8 +18,8 @@ use crate::stream::{Caller, Listener, Stream};
 #[cfg(unix)]
 use crate::stream::{UnixSocketListener, check_pinning};
 use crate::wire::{
-    Code, Frame, LEASE_HELLO, decode_get, decode_join, decode_put, encode_count, encode_held,
-    encode_key, encode_refusal, read_frame, write_frame,
+    Code, Frame, LEASE_HELLO, decode_get, decode_put, encode_count, encode_held, encode_key,
+    encode_refusal, read_frame, write_frame,
 };
 
 /// How large a `Hello` may be.
@@ -102,7 +102,7 @@ pub(crate) fn serve_with(
 
 /// The one place a request meets the state. Another user is refused and touches nothing (the
 /// server closes such a connection before any request). `Status` and `Lock` need the user only;
-/// `Get`, `Put` and `Join` are granted or refused by the state for the caller's terminal. A
+/// `Get` and `Put` are granted or refused by the state for the caller's terminal. A
 /// request that does not parse, or is not a request, is refused with no reason.
 pub(crate) fn authorize(
     state: &mut AgentState,
@@ -135,7 +135,7 @@ fn outcome(
 ) -> core::result::Result<Secret, Option<Refusal>> {
     let malformed = |_: Error| None;
     match frame.code {
-        Code::Status => encode_held(&state.held()).map_err(malformed),
+        Code::Status => encode_held(&state.held(caller.grant)).map_err(malformed),
         Code::Lock => Ok(encode_count(state.lock())),
         Code::Get => {
             let store_id = decode_get(&frame.body).map_err(malformed)?;
@@ -150,13 +150,6 @@ fn outcome(
                 .put(caller.grant, &store_id, key, hold, now)
                 .map_err(Some)?;
             encode_held(&[held]).map_err(malformed)
-        }
-        Code::Join => {
-            let (store_id, key) = decode_join(&frame.body).map_err(malformed)?;
-            state
-                .join(caller.grant, &store_id, &key, now)
-                .map_err(Some)?;
-            Ok(Secret::new(Vec::new()))
         }
         Code::Hello | Code::Welcome | Code::Ok | Code::Refused => Err(None),
     }
@@ -262,6 +255,17 @@ impl<'a> Agent<'a> {
         }
     }
 
+    /// A tick of the state, then the grants of terminals that are gone dropped. A logon session
+    /// on Windows has no leader to ask, so there every terminal counts as alive.
+    fn tick(&self, state: &mut AgentState, now: SystemTime) -> Tick {
+        let ticked = state.tick(now, awake_time(), screen_locked());
+        #[cfg(unix)]
+        state.prune(&|grant| droidless_sys::unix::session_alive(grant.leader, grant.started));
+        #[cfg(windows)]
+        state.prune(&|_| true);
+        ticked
+    }
+
     /// Ticks every `tick`, sleeping in short steps so a stop is seen soon.
     fn tick_until_stopped(&self, sleeper: &dyn Sleeper, tick: Duration) {
         let mut slept = Duration::ZERO;
@@ -278,7 +282,7 @@ impl<'a> Agent<'a> {
             let Some(mut state) = self.state() else {
                 return;
             };
-            if state.tick(self.clock.now(), awake_time(), screen_locked()) == Tick::Exit {
+            if self.tick(&mut state, self.clock.now()) == Tick::Exit {
                 let first = self.stop_holding(&mut state);
                 drop(state);
                 self.wake_if(first);
@@ -376,9 +380,10 @@ impl<'a> Agent<'a> {
             });
         }
         let now = self.clock.now();
-        let ticked = state.tick(now, awake_time(), screen_locked());
+        let ticked = self.tick(&mut state, now);
         let answer = authorize(&mut state, caller, request, now);
-        let stop = state.held().is_empty() && (ticked == Tick::Exit || request.code == Code::Lock);
+        let stop = state.held(caller.grant).is_empty()
+            && (ticked == Tick::Exit || request.code == Code::Lock);
         let first = stop && self.stop_holding(&mut state);
         drop(state);
         self.wake_if(first);

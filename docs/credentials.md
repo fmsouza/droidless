@@ -1,0 +1,364 @@
+# Google credentials
+
+droidless talks to Google with three kinds of credential. Each has one job, and only the first is
+kept.
+
+| Credential | Used for | Kept as |
+|---|---|---|
+| A service account: a JSON key, or workload identity | Every call to the Play API, the `api` command included | The entry `DROIDLESS_SERVICE_ACCOUNT@<developer ID>` in [the secret store](secrets.md); in CI, an environment variable or workload identity, never a file in the repository |
+| The Google web session | The steps that only the Play Console web pages offer | An entry of kind `google-session`, made by `droidless auth login` (planned: the web-session milestone) |
+| Your own Google Cloud login | `cloud bootstrap`, and the Google side of `auth service-account create` and `revoke` | Not kept. droidless reads it and forgets it ([Tokens](security.md#tokens)) |
+
+This page is about the first. The last is [the Cloud bootstrap](cloud.md).
+
+Workload identity has not yet been run against Google by the maintainers.
+
+## One service account per developer account
+
+A service account is the identity droidless acts as in your Play Console. You invite it to your
+developer account, with the permissions your commands need ([the Play invitation](cloud.md#the-play-invitation)).
+
+droidless keeps one service account for each developer account, under the name
+`DROIDLESS_SERVICE_ACCOUNT@<developer ID>`. The developer ID is the number in your Play Console
+URL, after `/developers/`. Every command below takes it from `--developer`, else from the
+`developer` key of [`config.yml`](config.md). Make one your default once:
+
+```bash
+droidless developer use 5166846112789481355
+```
+
+```text
+The developer is now 5166846112789481355.
+```
+
+`developer use` writes only that line of `config.yml` and keeps the rest, comments included. Its
+`--json` document is `{"developer": "5166846112789481355", "dryRun": false}`. With `--dry-run` it
+writes nothing. An ID that is not 1 to 32 digits is `[usage] a developer ID is the number in your Play Console URL — copy it from the URL of the Play Console, after /developers/` (exit 64). A config file it cannot add the line to
+(a `{developer: …}` written in flow style, say) is exit 10 and is left as it was.
+
+## Commands
+
+Every command accepts `--json`, `--yes` and `--no-input`. The ones that change something accept
+`--dry-run`.
+
+| Command | What it does |
+|---|---|
+| `auth service-account import --file PATH` | Checks a key file with Google, then stores it as this developer's service account. |
+| `auth service-account list` | The stored service accounts, from what is kept beside them. It opens no secret and needs no passphrase. |
+| `auth service-account create --project-id ID` | [The bootstrap](cloud.md) with a new key, whatever the store holds. |
+| `auth service-account revoke` | Deletes this developer's key at Google, then its entry. |
+| `auth status` | Which credential the API calls would use, and which unlock is held. It sends nothing. |
+| `developer use ID` | Makes a developer account the default. |
+
+### Importing a key you made by hand
+
+Make the key in the Google Cloud console ([by hand](cloud.md#by-hand-in-the-cloud-console)), then:
+
+```bash
+droidless auth service-account import --file key.json --developer 5166846112789481355
+```
+
+```text
+Stored droidless@my-project.iam.gserviceaccount.com as DROIDLESS_SERVICE_ACCOUNT@5166846112789481355 (Google accepted it).
+```
+
+droidless reads the file, asks Google for one access token with it, and only when Google accepts
+the key stores it. That proves Google accepts the key. It does not prove the Play Console knows
+the account: [check that separately](cloud.md#checking-the-invitation).
+
+- It asks before it replaces an entry of that name (`--yes` replaces it).
+- `--delete-file` deletes the file once the key is stored. Without it, droidless offers to, when
+  there is a terminal, and otherwise says the file still holds the key in clear.
+- `--no-verify` stores the key without asking Google. `--dry-run` also asks Google nothing, and
+  stores nothing.
+- A file that is not a service account key or a workload identity file is
+  `[config] key.json is not a service account key or a workload identity file — pass the JSON key file made in the Google Cloud console for the service account` (exit 10). So is a key that
+  names a token endpoint other than Google's. Nothing of the file is quoted.
+
+```json
+{
+  "clientEmail": "droidless@my-project.iam.gserviceaccount.com",
+  "deletedFile": false,
+  "dryRun": false,
+  "keyId": "3f2a9c0b1d",
+  "name": "DROIDLESS_SERVICE_ACCOUNT@5166846112789481355",
+  "projectId": "my-project",
+  "replaced": false,
+  "verified": true
+}
+```
+
+`verified` is false under `--no-verify` and `--dry-run`, and when you declined the replacement. In
+that last case nothing was stored, so `clientEmail`, `keyId` and `projectId` are `null` too.
+
+A workload identity file (`"type": "external_account"`) is stored the same way. It holds no
+account name, key ID or project, so `clientEmail`, `keyId` and `projectId` are `null` in the
+document above, in `list` and in `auth status`.
+
+### Listing what is stored
+
+```bash
+droidless auth service-account list
+```
+
+```text
+DROIDLESS_SERVICE_ACCOUNT@5166846112789481355  droidless@my-project.iam.gserviceaccount.com  2026-12-01
+```
+
+```json
+{
+  "serviceAccounts": [
+    {
+      "clientEmail": "droidless@my-project.iam.gserviceaccount.com",
+      "created": "2026-12-01T09:30:00Z",
+      "developer": "5166846112789481355",
+      "keyId": "3f2a9c0b1d",
+      "name": "DROIDLESS_SERVICE_ACCOUNT@5166846112789481355",
+      "projectId": "my-project",
+      "type": "service_account"
+    }
+  ]
+}
+```
+
+`type` is `service_account` or `external_account`. It lists every developer's entry, not only the
+one you work on. With none stored it says `No service accounts are stored.` and the array is empty.
+
+### Making a new key
+
+`auth service-account create` and `cloud bootstrap` set up the same things, and `create` always
+makes a new key. The new key replaces the entry. The old key stays valid at Google until you
+delete it in the console (a service account holds 10 keys at most), and the plan and the result
+name it: `A new key will be made and stored as DROIDLESS_SERVICE_ACCOUNT@5166846112789481355, replacing the stored key 3f2a9c0b1d, which stays valid at Google until you delete it.`
+Its options and its output are those of [`cloud bootstrap`](cloud.md). `create --github` is refused:
+`[usage] a workload identity has no key to store — use droidless cloud bootstrap --github` (exit 64).
+
+### Revoking the key
+
+```bash
+droidless auth service-account revoke --developer 5166846112789481355
+```
+
+```text
+Delete the key 3f2a9c0b1d of droidless@my-project.iam.gserviceaccount.com at Google and remove it from the store? It cannot be undone. [y/N]
+Deleted the key 3f2a9c0b1d of droidless@my-project.iam.gserviceaccount.com at Google and removed DROIDLESS_SERVICE_ACCOUNT@5166846112789481355 from the store.
+```
+
+It deletes the key at Google first, with your Cloud login, and removes the entry only after
+Google has answered. If Google no longer has the key, it says so and removes the entry. If Google
+refuses, the entry stays. A workload identity entry has no key at Google, so it is only removed.
+An entry that does not say which key it holds is opened to read the key's ID from the key
+itself, so a vault asks its passphrase; then it is revoked the same way. If what it holds is not
+a key droidless can read, it stops and changes nothing:
+`[account] the stored entry <name> holds no service account key droidless can read — delete the key in the Google Cloud console and run droidless secrets rm <name>` (exit 20).
+
+Without a Cloud login it stops, and says where to delete the key by hand:
+`[account] no Google Cloud login was found — delete the key 3f2a9c0b1d by hand at https://console.cloud.google.com/iam-admin/serviceaccounts?project=my-project, or log in and run it again` (exit 20).
+
+```json
+{
+  "deletedAtGoogle": true,
+  "dryRun": false,
+  "keyId": "3f2a9c0b1d",
+  "name": "DROIDLESS_SERVICE_ACCOUNT@5166846112789481355",
+  "removed": true
+}
+```
+
+`deletedAtGoogle` is also true when Google no longer had the key. If you decline the question,
+nothing is deleted, every flag is false, and the exit code is 0. `--dry-run` says what it would
+do and sends nothing; it opens no secret. `keyId` is `null` for a workload identity entry, and in a
+dry run of an entry that does not say which key it holds.
+
+### Which credential is in use
+
+```bash
+droidless auth status
+```
+
+```text
+credential: droidless@my-project.iam.gserviceaccount.com (service-account, from the store)
+developer: 5166846112789481355
+store: keychain
+```
+
+It reads names and dates only. It opens no secret, so a locked vault stays locked and it asks no
+passphrase. It sends nothing to Google, so it does not say whether the key still works.
+
+```json
+{
+  "credential": {
+    "clientEmail": "droidless@my-project.iam.gserviceaccount.com",
+    "keyId": "3f2a9c0b1d",
+    "kind": "service-account",
+    "origin": "store"
+  },
+  "developer": "5166846112789481355",
+  "held": [],
+  "session": null,
+  "several": [],
+  "store": {
+    "adapter": "keychain",
+    "locked": false
+  }
+}
+```
+
+- `kind` is `service-account` or `workload-identity`. For a workload identity file, `clientEmail`
+  and `keyId` are `null`. For GitHub's workload identity, `clientEmail` is the account named in
+  `DROIDLESS_WIF_SERVICE_ACCOUNT`.
+- `origin` is `environment`, `file`, `github` or `store`: [where it was found](#the-order-a-credential-is-found-in).
+- `credential` is `null` when there is none (the text says how to get one), and when several
+  entries fit and no developer was given. `several` then lists their names, as the text does; it
+  is empty otherwise.
+- `store` is `null` under `DROIDLESS_NO_SECRET_STORE=1`. `locked` is true for a vault that no
+  unlock holds; a system store is never locked by droidless.
+- `held` lists the unlocks as [`secrets status`](secrets.md#what---json-prints) does. `session` is
+  `null`: it is kept for a later command.
+
+## The order a credential is found in
+
+The API calls (`api`, and every command that comes after it) take the first of these that exists:
+
+1. **`DROIDLESS_SERVICE_ACCOUNT`**, when it is set and not empty: the JSON of a key.
+2. **`DROIDLESS_SERVICE_ACCOUNT_FILE`**: the path of a file that holds it.
+3. **GitHub's workload identity**, when `DROIDLESS_WIF_PROVIDER` is set (and neither of the two
+   above is).
+4. **The store**: `DROIDLESS_SERVICE_ACCOUNT@<developer>` first, then the entry with no developer.
+   With no developer given, the entry with no developer, then the only entry there is; several
+   entries and no developer is an error that asks for `--developer`:
+   `[usage] several entries are named DROIDLESS_SERVICE_ACCOUNT (DROIDLESS_SERVICE_ACCOUNT@1, DROIDLESS_SERVICE_ACCOUNT@2) — pass --developer`
+   (exit 64). The store is not opened under `DROIDLESS_NO_SECRET_STORE=1`.
+
+The first three never open the store. The JSON's `type` says what the credential is: a
+`service_account` key, or an `external_account` (workload identity) file.
+
+```text
+[account] there is no API credential for developer 5166846112789481355 — run droidless auth service-account import, or set DROIDLESS_SERVICE_ACCOUNT_FILE
+[config] DROIDLESS_SERVICE_ACCOUNT: it is not a service-account key or a workload identity file — download a JSON key for the service account from Google Cloud and import it with droidless auth service-account import
+```
+
+The first is exit 20, the second 10. An error about a credential names where it came from (the
+variable, the path, or `the secret store's service account`) and never quotes the file.
+
+## In CI
+
+A job never needs the store. Give it the credential in one of these ways, best first.
+
+### Workload identity on GitHub Actions: no key
+
+GitHub signs a short-lived token that says which repository and workflow run the job. Google
+trades it for an access token of your service account. There is no key to steal, to rotate or to
+leak into a log.
+
+Set it up once, from your machine ([the steps](cloud.md#workload-identity-for-github-actions)):
+
+```bash
+droidless cloud bootstrap --project-id my-project --github my-org/my-repo --developer 5166846112789481355
+```
+
+It prints the two values the job needs. They are not secrets: put them in the workflow, not in
+the repository's secrets.
+
+```yaml
+name: play-access
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  id-token: write # lets the job ask GitHub for an identity token
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      DROIDLESS_WIF_PROVIDER: projects/123456789012/locations/global/workloadIdentityPools/droidless/providers/github
+      DROIDLESS_WIF_SERVICE_ACCOUNT: droidless@my-project.iam.gserviceaccount.com
+    steps:
+      - name: Install droidless
+        run: ./ci/install-droidless.sh # droidless has no release yet; install it however you ship it
+      - name: Open an edit and delete it
+        run: |
+          set -euo pipefail
+          app=com.example.app
+          edit=$(droidless api POST "/androidpublisher/v3/applications/$app/edits" | jq -r .id)
+          droidless api DELETE "/androidpublisher/v3/applications/$app/edits/$edit" --yes
+```
+
+- `permissions: id-token: write` is what lets the job ask GitHub for the token. Without it:
+  `[config] this job cannot ask GitHub for an identity token — add "permissions: id-token: write" to it` (exit 10).
+- Setting `DROIDLESS_WIF_PROVIDER` without `DROIDLESS_WIF_SERVICE_ACCOUNT` is exit 10 and says so.
+- The job's own `DELETE` needs `--yes`: there is no terminal to ask.
+- GitHub Enterprise Server is not supported. droidless asks for the token only at
+  `*.actions.githubusercontent.com` and sends no Google token anywhere else.
+- Read the [known limit of the GitHub trust](cloud.md#what-the-github-trust-follows) before you
+  rely on it.
+
+### Another CI system: a token file
+
+A runner that writes its own identity token to a file can use workload identity too, with a file
+you make once in Google's format, and give to the job as `DROIDLESS_SERVICE_ACCOUNT_FILE`:
+
+```json
+{
+  "type": "external_account",
+  "audience": "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/my-pool/providers/my-provider",
+  "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+  "token_url": "https://sts.googleapis.com/v1/token",
+  "service_account_impersonation_url": "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/droidless@my-project.iam.gserviceaccount.com:generateAccessToken",
+  "credential_source": {
+    "file": "/var/run/secrets/oidc/token"
+  }
+}
+```
+
+You create the pool and the provider yourself; `cloud bootstrap --github` makes only GitHub's.
+droidless reads the token from the file each time it needs one. The file holds the token as text,
+or as JSON with `"format": {"type": "json", "subject_token_field_name": "id_token"}`. Its path must
+be absolute (`[config] … names its token file by a relative path — give credential_source.file as an absolute path`),
+and it must be a regular file when droidless reads it, not a directory, a pipe or a device
+(`[config] <path> is not a regular file — name a file, not a directory, a pipe or a device`). It accepts
+only Google's token endpoint, Google's impersonation endpoint, and a token file or GitHub's token
+host. Anything else is refused by name:
+`[config] /path/to/wif.json (named by DROIDLESS_SERVICE_ACCOUNT_FILE): this workload identity file reads its token in a way droidless does not support — droidless takes a token file or GitHub Actions` (exit 10). The message starts with where the file came from: its path and the variable that named it, `DROIDLESS_SERVICE_ACCOUNT` when the JSON is in that variable, `the secret store's service account` for a stored one, or the `--file` path for `import`.
+
+### A key, when you must
+
+```yaml
+name: play-access
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install droidless
+        run: ./ci/install-droidless.sh # droidless has no release yet; install it however you ship it
+      - name: Write the key and use it
+        env:
+          KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export DROIDLESS_SERVICE_ACCOUNT_FILE="$RUNNER_TEMP/play-key.json"
+          printf '%s' "$KEY" > "$DROIDLESS_SERVICE_ACCOUNT_FILE"
+          droidless auth status
+          droidless api POST /androidpublisher/v3/applications/com.example.app/edits
+          rm -f "$DROIDLESS_SERVICE_ACCOUNT_FILE"
+```
+
+Prefer the `_FILE` form. A value in `DROIDLESS_SERVICE_ACCOUNT` is in the environment of every
+program of the job. The tools droidless starts never get either variable, but your other steps do.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Done, or you declined a question. |
+| 10 | `config`: a file is not a key droidless uses, a credential in the environment is not one, the config file cannot take `developer use`, or the key was stored but the source file could not be deleted (`--delete-file`). |
+| 20 | `account`: Google refuses, no credential or no Cloud login is found, or the store fails (a store failure is 20 for these commands, not 10). |
+| 23 | `input`: a question would be needed under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
+| 64 | `usage`: no developer is known (`which developer account is this for? — pass --developer <id>, or run droidless developer use <id>`), a bad ID, or `create --github`. |

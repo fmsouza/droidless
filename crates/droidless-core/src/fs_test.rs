@@ -38,6 +38,48 @@ fn write_new_private_makes_a_0600_file_when_the_umask_is_open() {
     assert_eq!(read(&path).unwrap(), b"secret");
 }
 
+#[cfg(unix)]
+#[test]
+fn sync_dir_is_a_config_error_naming_the_directory_when_it_is_gone() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let gone = dir.path().join("gone");
+    // Act
+    let error = sync_dir(&gone).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(error.to_string().contains(&gone.display().to_string()));
+}
+
+#[cfg(unix)]
+#[test]
+fn write_atomic_replaces_the_file_when_its_directory_can_be_synced() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.json");
+    write_new_private(&path, b"old").unwrap();
+    // Act
+    let result = write_atomic(&path, b"new", &Counter::default());
+    // Assert
+    assert!(result.is_ok());
+    assert_eq!(read(&path).unwrap(), b"new");
+    assert_eq!(mode_of(&path), 0o600);
+}
+
+#[cfg(unix)]
+#[test]
+fn write_new_private_creates_the_file_when_its_directory_can_be_synced() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("key");
+    // Act
+    let result = write_new_private(&path, b"secret");
+    // Assert
+    assert!(result.is_ok());
+    assert_eq!(read(&path).unwrap(), b"secret");
+    assert_eq!(mode_of(&path), 0o600);
+}
+
 #[test]
 fn write_new_private_is_a_config_error_and_keeps_the_file_when_the_path_exists() {
     // Arrange
@@ -200,6 +242,43 @@ fn read_secret_is_refused_when_the_file_is_one_byte_over_the_most_allowed() {
         "{text}"
     );
     assert!(!text.contains("12345"));
+}
+
+#[test]
+fn read_secret_file_holds_the_bytes_when_the_path_is_a_regular_file() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("token");
+    write_new_private(&path, b"jwt").unwrap();
+    // Act
+    let secret = read_secret_file(&path, 1024).unwrap();
+    // Assert
+    assert_eq!(secret.expose(), b"jwt");
+}
+
+#[test]
+fn read_secret_file_is_a_config_error_when_the_path_is_not_a_regular_file() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = vec![dir.path().to_path_buf()];
+    if cfg!(unix) {
+        paths.push(PathBuf::from("/dev/null"));
+    }
+    // Act
+    let errors: Vec<_> = paths
+        .iter()
+        .map(|path| read_secret_file(path, 1024).unwrap_err())
+        .collect();
+    // Assert
+    for (path, error) in paths.iter().zip(&errors) {
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "[config] {} is not a regular file — name a file, not a directory, a pipe or a device",
+                path.display()
+            )
+        );
+    }
 }
 
 #[test]

@@ -164,3 +164,18 @@ fn confirm_writes_the_question_to_the_messages_when_asked_on_a_terminal() {
     assert_eq!(captured.text(), "Delete it? [y/N] ");
     assert!(out.is_empty());
 }
+
+#[test]
+fn bytes_writes_the_bytes_unchanged_to_stdout_when_they_are_not_utf8() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, _) = Messages::capture();
+    let raw = [0xff, 0x00, 0x89, b'P'];
+    // Act
+    {
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+        ui.bytes(&raw).unwrap();
+    }
+    // Assert
+    assert_eq!(out, raw);
+}

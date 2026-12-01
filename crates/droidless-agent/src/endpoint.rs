@@ -144,7 +144,11 @@ impl Endpoint {
     #[cfg(unix)]
     fn placed(dirs: &Dirs, user_id: u32, name: String, lease: bool) -> Result<Self> {
         let run_user = Path::new("/run/user").join(user_id.to_string());
-        let dir = agent_dir(dirs.runtime.as_deref(), user_id, fs::is_dir(&run_user));
+        let runtime = match dirs.runtime.as_deref() {
+            Some(runtime) => Some((runtime, is_private(runtime, user_id)?)),
+            None => None,
+        };
+        let dir = agent_dir(runtime, user_id, fs::is_dir(&run_user));
         let endpoint = Self {
             path: dir.join(name),
             lease,
@@ -180,12 +184,23 @@ fn lease_hex(random: &dyn Random) -> Result<String> {
     Ok(suffix.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// `<runtime>/droidless-agent`; else `/run/user/<uid>/droidless-agent` when that directory exists;
-/// else `/tmp/droidless-agent-<uid>`.
+/// Whether `runtime` is this user's alone: owned by `user_id`, and closed to the group and
+/// others. One that is absent counts as private: it is made so.
 #[cfg(unix)]
-pub(crate) fn agent_dir(runtime: Option<&Path>, user_id: u32, run_user: bool) -> PathBuf {
+fn is_private(runtime: &Path, user_id: u32) -> Result<bool> {
+    Ok(fs::owner_and_mode(runtime)?
+        .is_none_or(|(owner, mode)| owner == user_id && mode & 0o077 == 0))
+}
+
+/// `<runtime>/droidless-agent` when the runtime directory is private to the user, else
+/// `<runtime>/droidless-agent-<uid>` (a shared one, such as `/tmp`, holds every user's); with no
+/// runtime directory, `/run/user/<uid>/droidless-agent` when that directory exists; else
+/// `/tmp/droidless-agent-<uid>`.
+#[cfg(unix)]
+pub(crate) fn agent_dir(runtime: Option<(&Path, bool)>, user_id: u32, run_user: bool) -> PathBuf {
     match runtime {
-        Some(runtime) => runtime.join(DIR_NAME),
+        Some((runtime, true)) => runtime.join(DIR_NAME),
+        Some((runtime, false)) => runtime.join(format!("{DIR_NAME}-{user_id}")),
         None if run_user => Path::new("/run/user")
             .join(user_id.to_string())
             .join(DIR_NAME),

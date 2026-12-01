@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::{Dirs, Error, Result, Stage, fs, parse_duration};
+use crate::{Dirs, Error, Random, Result, Stage, fs, parse_duration};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UserConfig {
@@ -216,6 +216,76 @@ impl UserConfig {
             },
         })
     }
+
+    /// Sets `developer` in `<config>/config.yml` by editing the file's text, so every other line
+    /// and comment stays as it is: the one `developer:` line is replaced, or one is appended.
+    /// Nothing is written when the result would not read back as `developer: id`.
+    pub fn set_developer(dirs: &Dirs, id: &str, random: &dyn Random) -> Result<()> {
+        let path = dirs.config.join("config.yml");
+        let shown = path.display().to_string();
+        let line = format!("developer: \"{id}\"");
+        let Some(bytes) = fs::read_optional(&path)? else {
+            fs::create_private_dir(&dirs.config)?;
+            return fs::write_atomic(&path, format!("{line}\n").as_bytes(), random);
+        };
+        let before = String::from_utf8(bytes)
+            .map_err(|_| refused(&shown, "the file is not valid UTF-8", "save it as UTF-8"))?;
+        let cannot = || {
+            Error::new(
+                Stage::Config,
+                format!("{shown}: droidless cannot place the developer line in this file"),
+            )
+            .with_fix(format!("add {line} yourself"))
+        };
+        let is_line = |line: &&str| line.starts_with("developer:");
+        let after = match before.split_inclusive('\n').filter(is_line).count() {
+            0 => {
+                let gap = if before.is_empty() || before.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                };
+                format!("{before}{gap}{line}\n")
+            }
+            1 => before
+                .split_inclusive('\n')
+                .map(|text| {
+                    if is_line(&text) {
+                        replaced_line(text, &line)
+                    } else {
+                        text.to_owned()
+                    }
+                })
+                .collect(),
+            _ => return Err(cannot()),
+        };
+        let reads_back =
+            Self::parse(&after, &shown).is_ok_and(|config| config.developer.as_deref() == Some(id));
+        if !reads_back {
+            return Err(cannot());
+        }
+        fs::write_atomic(&path, after.as_bytes(), random)
+    }
+}
+
+/// `old`, a `developer:` line, with its value replaced by `line`'s and its comment and line
+/// ending kept.
+fn replaced_line(old: &str, line: &str) -> String {
+    let ending = &old[old.trim_end_matches(['\r', '\n']).len()..];
+    let body = old.trim_end_matches(['\r', '\n']);
+    let value = body["developer:".len()..].trim_start();
+    let end = match value.strip_prefix('"') {
+        Some(quoted) => quoted.find('"').map_or(value.len(), |close| close + 2),
+        None => value.find(" #").unwrap_or(value.len()),
+    };
+    let rest = &value[end..];
+    let comment = rest.trim_start();
+    let kept = if comment.starts_with('#') {
+        format!(" {comment}")
+    } else {
+        String::new()
+    };
+    format!("{line}{kept}{ending}")
 }
 
 fn span(text: &Option<String>, key: &str, default: Duration, shown: &str) -> Result<Duration> {

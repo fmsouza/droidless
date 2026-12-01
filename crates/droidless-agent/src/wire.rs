@@ -21,7 +21,6 @@ pub enum Code {
     Get = 11,
     Put = 12,
     Lock = 14,
-    Join = 15,
     Welcome = 100,
     Ok = 110,
     Refused = 111,
@@ -54,7 +53,6 @@ impl Code {
             11 => Self::Get,
             12 => Self::Put,
             14 => Self::Lock,
-            15 => Self::Join,
             100 => Self::Welcome,
             110 => Self::Ok,
             111 => Self::Refused,
@@ -178,22 +176,6 @@ pub fn decode_get(body: &Secret) -> Result<String> {
     Ok(store_id)
 }
 
-/// A `Join`: the store, then the key the caller knows for it.
-pub fn encode_join(store_id: &str, key: &Secret) -> Result<Secret> {
-    let mut body = Body::with_capacity(field_len(store_id.as_bytes()) + field_len(key.expose()));
-    body.bytes(store_id.as_bytes())?;
-    body.bytes(key.expose())?;
-    Ok(body.finish())
-}
-
-pub fn decode_join(body: &Secret) -> Result<(String, Secret)> {
-    let mut fields = Fields::new(body);
-    let store_id = fields.text()?;
-    let key = fields.secret()?;
-    fields.end()?;
-    Ok((store_id, key))
-}
-
 /// The `Ok` to a `Get`: the key.
 pub fn encode_key(key: &Secret) -> Result<Secret> {
     let mut body = Body::with_capacity(field_len(key.expose()));
@@ -209,8 +191,8 @@ pub fn decode_key(body: &Secret) -> Result<Secret> {
 }
 
 /// The `Ok` to a `Status` (every held unlock) and to a `Put` (the one it holds): a u32 count,
-/// then for each the store, the end, the idle deadline and whether it is a lease. The place is
-/// always the agent.
+/// then for each the store, the end, the idle deadline, whether it is a lease and whether the
+/// asking terminal may read it. The place is always the agent.
 pub fn encode_held(held: &[Held]) -> Result<Secret> {
     let mut body = Body::with_capacity(0);
     body.u32(u32::try_from(held.len()).map_err(|_| too_large())?);
@@ -219,6 +201,7 @@ pub fn encode_held(held: &[Held]) -> Result<Secret> {
         body.u64(one.until);
         body.option(one.idle_until);
         body.u8(u8::from(one.lease));
+        body.u8(u8::from(one.granted));
     }
     Ok(body.finish())
 }
@@ -233,12 +216,14 @@ pub fn decode_held(body: &Secret) -> Result<Vec<Held>> {
         let until = fields.u64()?;
         let idle_until = fields.option()?;
         let lease = fields.flag()?;
+        let granted = fields.flag()?;
         held.push(Held {
             store_id,
             place: Place::Agent,
             until,
             idle_until,
             lease,
+            granted,
         });
     }
     fields.end()?;

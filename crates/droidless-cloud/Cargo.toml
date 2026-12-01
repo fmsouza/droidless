@@ -1,0 +1,27 @@
+[package]
+name = "droidless-cloud"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The Google Cloud bootstrap: the project, its APIs, a service account and a key, and the Play invitation."
+
+[lints]
+workspace = true
+
+[dependencies]
+droidless-core.workspace = true
+droidless-http.workspace = true
+droidless-google-auth.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The key file arrives as base64 in `privateKeyData`.
+base64.workspace = true
+
+[dev-dependencies]
+droidless-http = { workspace = true, features = ["testing"] }
+droidless-testkit.workspace = true

@@ -144,7 +144,7 @@ fn resolve_takes_the_only_entry_of_that_name_when_no_developer_is_given() {
 }
 
 #[test]
-fn resolve_is_a_config_error_naming_the_entries_when_several_developers_have_one() {
+fn resolve_is_a_usage_error_naming_the_entries_when_several_developers_have_one() {
     // Arrange
     let store = store_with(&[("K@1", "one"), ("K@2", "two")]);
     let env = env(&[]);
@@ -154,7 +154,7 @@ fn resolve_is_a_config_error_naming_the_entries_when_several_developers_have_one
     // Assert
     assert_eq!(
         error.to_string(),
-        "[config] several entries are named K (K@1, K@2) — pass --developer"
+        "[usage] several entries are named K (K@1, K@2) — pass --developer"
     );
 }
 

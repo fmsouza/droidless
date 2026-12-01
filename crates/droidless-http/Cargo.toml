@@ -1,0 +1,33 @@
+[package]
+name = "droidless-http"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "How droidless talks to Google: requests, responses, the hosts it may reach and the transport trait."
+
+[lints]
+workspace = true
+
+[features]
+# The scripted transport, for the testkit and for tests of crates that make requests.
+testing = []
+# Lets `DROIDLESS_TEST_ENDPOINT` send every request to a loopback server. Never in a release build.
+test-endpoint = []
+
+[dependencies]
+droidless-core.workspace = true
+serde_json.workspace = true
+url.workspace = true
+# The blocking HTTPS client; it never leaves this crate.
+ureq.workspace = true
+# Wipes the request body built from a secret form.
+zeroize.workspace = true
+
+[dev-dependencies]
+# The loopback server the transport tests talk to.
+droidless-testkit.workspace = true

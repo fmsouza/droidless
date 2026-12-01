@@ -17,17 +17,25 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+# Lets `DROIDLESS_TEST_ENDPOINT` send every request to a loopback server. Never in a release build.
+test-endpoint = ["droidless-http/test-endpoint"]
+
 [dependencies]
 droidless-core = { workspace = true }
 droidless-secrets = { workspace = true }
 droidless-vault = { workspace = true }
 droidless-agent = { workspace = true }
 droidless-sys = { workspace = true }
+droidless-http = { workspace = true }
+droidless-google-auth = { workspace = true }
+droidless-cloud = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
+base64 = { workspace = true }
 droidless-testkit = { workspace = true }
 tempfile = { workspace = true }

@@ -16,6 +16,8 @@
         "restrictions": [
           { "call": "*SystemTime::now", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "take time from a `Clock`" },
           { "call": "*Instant::now", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "take time from a `Clock`" },
+          { "call": "*Instant::elapsed", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
+          { "call": "*SystemTime::elapsed", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
           { "call": "*thread::sleep", "from": ["!crates/droidless-core/src/time.rs"], "reason": "sleep through a `Sleeper`" },
           { "call": "*thread::park_timeout*", "from": ["!crates/droidless-core/src/time.rs"], "reason": "wait through a `Sleeper`" },
           { "call": "*env::var*", "from": ["!crates/droidless-core/src/env.rs", "!crates/droidless-sys/src/*_test.rs"], "reason": "the environment is read in one place" },
@@ -30,7 +32,10 @@
           { "call": "*io::stdout", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
-          { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
+          { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
+          { "call": "ureq::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpStream::connect*", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpListener::bind*", "from": ["!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
           { "call": "*process::exit", "reason": "return an `ExitCode` from `main`" }
         ]
       }
@@ -41,6 +46,8 @@
         "restrictions": [
           { "call": "*SystemTime::now", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "take time from a `Clock`" },
           { "call": "*Instant::now", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "take time from a `Clock`" },
+          { "call": "*Instant::elapsed", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
+          { "call": "*SystemTime::elapsed", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
           { "call": "*thread::sleep", "from": ["!crates/droidless-core/src/time.rs"], "reason": "sleep through a `Sleeper`" },
           { "call": "*thread::park_timeout*", "from": ["!crates/droidless-core/src/time.rs"], "reason": "wait through a `Sleeper`" },
           { "call": "*env::var*", "from": ["!crates/droidless-core/src/env.rs", "!crates/droidless-sys/src/*_test.rs"], "reason": "the environment is read in one place" },
@@ -55,7 +62,10 @@
           { "call": "*io::stdout", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "call": "*io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
-          { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
+          { "call": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
+          { "call": "ureq::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpStream::connect*", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "call": "*TcpListener::bind*", "from": ["!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
           { "call": "*process::exit", "reason": "return an `ExitCode` from `main`" }
         ]
       }
@@ -80,8 +90,15 @@
           { "path": "std::io::stdout", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "path": "std::io::stderr", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "write through `Ui`; the standard streams are opened in `main`" },
           { "path": "std::io::stdin", "from": ["!crates/droidless-cli/src/main.rs", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "read from a reader passed in; the standard streams are opened in `main`" },
-          { "path": "std::fs", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
-          { "path": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs (Path::exists, metadata and read_dir are not caught: review)" },
+          { "path": "std::fs", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
+          { "path": "std::fs::*", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "files go through droidless_core::fs" },
+          { "path": "ureq", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "ureq::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "rustls", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "rustls::*", "from": ["!crates/droidless-http/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::TcpStream", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::TcpListener", "from": ["!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
+          { "path": "std::net::UdpSocket", "from": ["!crates/droidless-http/**", "!crates/droidless-testkit/**"], "reason": "HTTP goes through droidless-http's Transport" },
           { "path": "std::time", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::thread", "renamed": true, "reason": "a renamed module hides its restricted calls" },
           { "path": "std::env", "renamed": true, "reason": "a renamed module hides its restricted calls" },
@@ -95,6 +112,16 @@
       "options": {
         "restrictions": [
           { "method": "elapsed", "from": ["!crates/droidless-core/src/time.rs", "!crates/droidless-testkit/**"], "reason": "Instant::elapsed and SystemTime::elapsed read the real clock; subtract two readings of a Clock" },
+          { "method": "exists", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "try_exists", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "metadata", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**", "!crates/droidless-agent/src/keyring.rs"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "symlink_metadata", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "read_dir", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "read_link", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "is_file", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "is_dir", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "is_symlink", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
+          { "method": "canonicalize", "from": ["!crates/droidless-core/src/fs.rs", "!crates/droidless-sys/**", "!crates/droidless-testkit/**", "!**/*_test.rs", "!crates/*/tests/**"], "reason": "Path's own file calls pass the file seam; use droidless_core::fs" },
           { "method": "recv_timeout", "from": ["!crates/droidless-core/src/process.rs"], "reason": "wait through a Sleeper" },
           { "method": "wait_timeout", "from": ["!crates/droidless-core/src/process.rs"], "reason": "wait through a Sleeper" },
           { "method": "park_timeout", "from": ["!crates/droidless-core/src/process.rs"], "reason": "wait through a Sleeper" }
@@ -106,6 +133,7 @@
     "./lanekeep/rules/approved-dependencies.rule.ts",
     { "rule": "./lanekeep/rules/unsafe-confined.rule.ts", "options": { "allow": ["crates/droidless-sys/**"] } },
     "./lanekeep/rules/secret-fields.rule.ts",
-    "./lanekeep/rules/actions-pinned.rule.ts"
+    "./lanekeep/rules/actions-pinned.rule.ts",
+    "./lanekeep/rules/http-confined.rule.ts"
   ]
 }

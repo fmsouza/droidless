@@ -88,6 +88,7 @@ impl KeyCache for Recorder {
             until,
             idle_until: hold.idle.map(|idle| NOW + idle.as_secs()),
             lease: false,
+            granted: true,
         })
     }
 
@@ -208,6 +209,7 @@ impl Home {
                 .map(|holder| holder as Arc<dyn KeyCache>),
             pins_callers: self.pins_callers,
             system_keyring: false,
+            transport: None,
         }
     }
 

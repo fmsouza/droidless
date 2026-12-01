@@ -40,6 +40,12 @@ const APPROVED = new Set([
   'linux-keyutils',
   // The Windows Credential Manager, named pipes and tokens.
   'windows-sys',
+  // Parses and inspects the URLs that Google credentials point at (host, port, userinfo).
+  'url',
+  // The blocking HTTPS client for Google's token and API endpoints; rustls only, no async runtime.
+  'ureq',
+  // RS256 signing of the service-account JWT, locally; no decryption.
+  'rsa',
   // Fake clock, sleeper and process runner for tests.
   'droidless-testkit',
 ]);

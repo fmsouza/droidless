@@ -40,6 +40,8 @@ pub(crate) enum Commands {
     Api(ApiArgs),
     /// The apps of the developer account, and their contact details
     Apps(AppsArgs),
+    /// The release tracks of an app
+    Tracks(TracksArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
@@ -237,6 +239,43 @@ pub(crate) struct AppsUpdateArgs {
     /// The listing's default language, such as en-US
     #[arg(long, value_name = "LOCALE")]
     pub(crate) default_language: Option<String>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless tracks …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TracksArgs {
+    #[command(subcommand)]
+    pub(crate) command: TracksCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TracksCommand {
+    /// Every track of the app and its releases
+    List,
+    /// One track and its releases
+    Show(TrackName),
+    /// Create a closed testing track
+    Create(TracksCreateArgs),
+}
+
+/// The track a command names.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TrackName {
+    /// The track, such as internal, or wear:beta for a form factor track
+    #[arg(value_name = "TRACK")]
+    pub(crate) track: String,
+}
+
+/// `droidless tracks create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TracksCreateArgs {
+    /// The new track's name; a wear: or automotive: prefix picks the form factor
+    #[arg(value_name = "TRACK")]
+    pub(crate) track: String,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]

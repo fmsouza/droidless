@@ -60,6 +60,8 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "developer use" => vec!["123"],
                 "auth service-account import" => vec!["--file", "f"],
                 "auth service-account create" | "cloud bootstrap" => vec!["--project-id", "p"],
+                "tracks show" => vec!["internal"],
+                "tracks create" => vec!["beta"],
                 "api" => vec!["GET", "/androidpublisher/v3/x"],
                 "__agent" => vec!["--endpoint", "e", "--maximum", "1"],
                 _ => Vec::new(),

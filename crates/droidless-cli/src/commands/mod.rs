@@ -4,7 +4,7 @@ use droidless_core::Result;
 
 use crate::cli::{
     AppsCommand, AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand,
-    ServiceAccountCommand,
+    ServiceAccountCommand, TracksCommand,
 };
 use crate::context::Context;
 
@@ -16,6 +16,7 @@ mod cloud;
 mod developer;
 mod secrets;
 mod session;
+mod tracks;
 mod unlock;
 
 pub(crate) use agent::agent;
@@ -60,6 +61,11 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             AppsCommand::List => apps::list(context),
             AppsCommand::Show => apps::show(context),
             AppsCommand::Update(args) => apps::update(context, args),
+        },
+        Commands::Tracks(tracks) => match &tracks.command {
+            TracksCommand::List => tracks::list(context),
+            TracksCommand::Show(args) => tracks::show(context, args),
+            TracksCommand::Create(args) => tracks::create(context, args),
         },
         Commands::Agent(args) => agent(args),
     }

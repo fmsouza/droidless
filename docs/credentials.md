@@ -128,8 +128,9 @@ one you work on. With none stored it says `No service accounts are stored.` and 
 
 `auth service-account create` and `cloud bootstrap` set up the same things, and `create` always
 makes a new key. The new key replaces the entry. The old key stays valid at Google until you
-delete it in the console (a service account holds 10 keys at most). Its options and its output are
-those of [`cloud bootstrap`](cloud.md). `create --github` is refused:
+delete it in the console (a service account holds 10 keys at most), and the plan and the result
+name it: `A new key will be made and stored as DROIDLESS_SERVICE_ACCOUNT@5166846112789481355, replacing the stored key 3f2a9c0b1d, which stays valid at Google until you delete it.`
+Its options and its output are those of [`cloud bootstrap`](cloud.md). `create --github` is refused:
 `[usage] a workload identity has no key to store — use droidless cloud bootstrap --github` (exit 64).
 
 ### Revoking the key

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use droidless_cloud::{Bootstrap, Cloud, Federation, NewKey, Plan, Step, Wanted, by_hand};
 use droidless_core::{Error, Result, Stage};
 use droidless_google_auth::{SERVICE_ACCOUNT, ServiceAccountKey};
-use droidless_secrets::{Adapter, EntryName, SecretStore, store_or_rescue};
+use droidless_secrets::{Adapter, Entry, EntryName, SecretStore, store_or_rescue};
 use serde_json::json;
 
 use super::auth::{self, Account};
@@ -48,12 +48,21 @@ pub(crate) fn run_bootstrap(
 ) -> Result<()> {
     let developer = context.require_developer()?.to_owned();
     let name = EntryName::of(SERVICE_ACCOUNT, Some(&developer))?;
+    // The entry a new key replaces, which `create` names: its key stays valid at Google.
+    let mut replaced = None;
     let wanted = match &args.github {
         Some(repository) => Wanted::Github {
             repository: repository.clone(),
         },
-        None if always_new_key || !has_entry(context, &name)? => Wanted::Key,
-        None => Wanted::Nothing,
+        None if context.env.no_secret_store() => return Err(closed_store()),
+        None => match stored_entry(context, &name)? {
+            None => Wanted::Key,
+            Some(entry) if always_new_key => {
+                replaced = Some(replacing(&entry));
+                Wanted::Key
+            }
+            Some(_) => Wanted::Nothing,
+        },
     };
     let request = Bootstrap {
         developer,
@@ -68,7 +77,7 @@ pub(crate) fn run_bootstrap(
     };
     let cloud = Cloud::new(client, Arc::clone(&context.seams.sleeper));
     let plan = cloud.plan(&request)?;
-    let described = describe(&plan, &request.wanted, &name);
+    let described = describe(&plan, &request.wanted, &name, replaced.as_deref());
     if dry_run {
         return context.ui.result(
             &described,
@@ -123,7 +132,7 @@ pub(crate) fn run_bootstrap(
         &applied.done,
         &applied.left,
         applied.federation.as_ref(),
-        stored,
+        stored.map(|name| (name, replaced.as_deref())),
     );
     context.ui.result(
         &human,
@@ -138,10 +147,37 @@ pub(crate) fn run_bootstrap(
     )
 }
 
-/// Whether the store holds the developer's service account, from the entries' metadata alone.
-fn has_entry(context: &Context<'_>, name: &EntryName) -> Result<bool> {
+/// The developer's service account entry, from the entries' metadata alone.
+fn stored_entry(context: &Context<'_>, name: &EntryName) -> Result<Option<Entry>> {
     let (store, _) = context.account_store()?;
-    Ok(store.list()?.iter().any(|entry| &entry.name == name))
+    Ok(store.list()?.into_iter().find(|entry| &entry.name == name))
+}
+
+/// The refusal of a bootstrap that would store a key where droidless may not open the store.
+fn closed_store() -> Error {
+    Error::new(
+        Stage::Account,
+        "the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1)",
+    )
+    .with_fix(
+        "run it where droidless may open the store, or use droidless cloud bootstrap --github",
+    )
+}
+
+/// What a new key does to the entry it replaces, as the plan and the result say it.
+fn replacing(old: &Entry) -> String {
+    let fields = &old.metadata.fields;
+    if fields.get("type").map(String::as_str) == Some("external_account") {
+        return String::from("replacing the stored workload identity file");
+    }
+    match fields.get("keyId") {
+        Some(key_id) => format!(
+            "replacing the stored key {key_id}, which stays valid at Google until you delete it"
+        ),
+        None => String::from(
+            "replacing the stored key, which stays valid at Google until you delete it",
+        ),
+    }
 }
 
 /// The store, proven able to take a key: the vault is opened (its passphrase is asked here, once),
@@ -224,7 +260,7 @@ fn to_do(plan: &Plan) -> Vec<Step> {
 }
 
 /// The plan as a person reads it.
-fn describe(plan: &Plan, wanted: &Wanted, name: &EntryName) -> String {
+fn describe(plan: &Plan, wanted: &Wanted, name: &EntryName, replaced: Option<&str>) -> String {
     let mut text = format!(
         "The plan for the Google Cloud project {}:\n{}",
         plan.project,
@@ -232,11 +268,17 @@ fn describe(plan: &Plan, wanted: &Wanted, name: &EntryName) -> String {
     );
     if *wanted == Wanted::Key {
         text.push_str(&format!(
-            "\nA new key will be made and stored as {}.",
-            name.as_str()
+            "\nA new key will be made and stored as {}{}.",
+            name.as_str(),
+            after_comma(replaced)
         ));
     }
     text
+}
+
+/// `, <what>`, or nothing.
+fn after_comma(what: Option<&str>) -> String {
+    what.map_or_else(String::new, |what| format!(", {what}"))
 }
 
 /// What `apply` did and what is left, when it stopped.
@@ -252,14 +294,14 @@ fn progress(done: &[Step], left: &[Step]) -> String {
     format!("Done:\n{}\nLeft:\n{}", listed(done), listed(left))
 }
 
-/// What a finished bootstrap reports: what it did, the key it stored, the CI variables, and the
-/// steps left by hand.
+/// What a finished bootstrap reports: what it did, the key it stored and what that replaced, the
+/// CI variables, and the steps left by hand.
 fn finished(
     plan: &Plan,
     done: &[Step],
     left: &[Step],
     federation: Option<&Federation>,
-    stored: Option<&str>,
+    stored: Option<(&str, Option<&str>)>,
 ) -> String {
     let mut parts = vec![if done.is_empty() {
         format!(
@@ -269,8 +311,11 @@ fn finished(
     } else {
         format!("Done:\n{}", steps(done))
     }];
-    if let Some(name) = stored {
-        parts.push(format!("Stored the new key as {name}."));
+    if let Some((name, replaced)) = stored {
+        parts.push(format!(
+            "Stored the new key as {name}{}.",
+            after_comma(replaced)
+        ));
     }
     if let Some(federation) = federation {
         parts.push(format!(

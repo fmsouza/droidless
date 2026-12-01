@@ -526,6 +526,67 @@ fn create_makes_a_new_key_even_when_the_store_has_one_for_the_developer() {
 }
 
 #[test]
+fn create_names_the_replaced_key_in_the_plan_and_the_result_when_the_store_has_one() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    home.transport
+        .then_json(200, serde_json::json!({"name": "projects/42"}));
+    let services: Vec<_> = [
+        "androidpublisher.googleapis.com",
+        "playdeveloperreporting.googleapis.com",
+        "iam.googleapis.com",
+        "iamcredentials.googleapis.com",
+        "sts.googleapis.com",
+    ]
+    .iter()
+    .map(|api| serde_json::json!({"name": format!("projects/42/services/{api}"), "state": "ENABLED"}))
+    .collect();
+    home.transport
+        .then_json(200, serde_json::json!({ "services": services }));
+    home.transport.then_json(200, serde_json::json!({}));
+    let file = service_account_json(REVOKED);
+    home.transport.then_json(
+        200,
+        serde_json::json!({
+            "name": format!("projects/p1/serviceAccounts/{REVOKED}/keys/cd34"),
+            "privateKeyData": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &file),
+        }),
+    );
+    let replacing =
+        "replacing the stored key ab12, which stays valid at Google until you delete it.";
+    // Act
+    let ran = home.run(
+        &[
+            "--yes",
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "create",
+            "--project-id",
+            "p1",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "A new key will be made and stored as {NAME}, {replacing}"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.out
+            .contains(&format!("Stored the new key as {NAME}, {replacing}")),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
 fn revoke_deletes_at_google_then_removes_the_entry_when_confirmed() {
     // Arrange
     let home = logged_in();

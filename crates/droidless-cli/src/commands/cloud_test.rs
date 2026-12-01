@@ -485,3 +485,34 @@ fn bootstrap_prints_the_two_ci_variables_when_github_is_wanted() {
     );
     assert!(stored(&home).is_none());
 }
+
+#[test]
+fn bootstrap_says_to_run_where_the_store_opens_when_the_store_is_closed() {
+    // Arrange
+    let home = home().with_env("DROIDLESS_NO_SECRET_STORE", "1");
+    // Act
+    let ran = bootstrap(&home, &["--dry-run"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        "[account] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — run it where \
+         droidless may open the store, or use droidless cloud bootstrap --github\n"
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn bootstrap_plans_the_federation_when_the_store_is_closed_and_github_is_given() {
+    // Arrange
+    let home = home().with_env("DROIDLESS_NO_SECRET_STORE", "1");
+    project_there(&home);
+    home.transport
+        .then_json(404, serde_json::json!({"error": {"status": "NOT_FOUND"}}));
+    home.transport
+        .then_json(200, serde_json::json!({"etag": "BwX"}));
+    // Act
+    let ran = bootstrap(&home, &["--dry-run", "--github", "acme/app"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+}

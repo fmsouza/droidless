@@ -15,10 +15,10 @@ use crate::home::{Home, Ran};
 
 const YML: &[u8] = b"package: com.example.app\n";
 const PASSWORD: &str = "hunter2-store-password";
-/// What the keystore is: the start of a PKCS #12 file, which no argument's text can hold.
-const KEYSTORE: &[u8] = &[
-    0x30, 0x82, 0x0a, 0x1f, 0x02, 0x01, 0x03, 0x30, 0x82, 0x09, 0xd8, 0x06, 0x09, 0x2a, 0x86, 0x48,
-];
+/// What the keystore is: PKCS #12's start, then long printable runs, so a leak of the raw bytes
+/// or of their base64 is text an argument could hold.
+const KEYSTORE: &[u8] =
+    b"\x30\x82\x0a\x1fPKCS12-FIXTURE-KEYSTORE-bytes-0123456789-abcdefghijklmnopqrstuvwxyz-END";
 const NOT_AFTER: &str = "2052-04-17T12:00:00Z";
 
 fn der() -> Vec<u8> {
@@ -193,16 +193,30 @@ fn sign_puts_no_password_or_keystore_byte_in_any_argument_when_jarsigner_signs()
     assert_eq!(ran.code, 0, "{}", ran.messages);
     let commands = home.runner.ran();
     assert_eq!(commands.len(), 3);
+    let std_text = STANDARD.encode(KEYSTORE);
+    let url_text = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(KEYSTORE);
+    let holds = |text: &str| {
+        let raw = KEYSTORE
+            .windows(8)
+            .any(|window| text.as_bytes().windows(8).any(|run| run == window));
+        let encoded = [&std_text, &url_text].into_iter().any(|encoded| {
+            encoded
+                .as_bytes()
+                .windows(16)
+                .any(|window| text.as_bytes().windows(16).any(|run| run == window))
+        });
+        raw || encoded
+    };
     for command in &commands {
         for arg in &command.args {
             assert!(!arg.contains(PASSWORD), "{arg}");
-            let bytes = arg.as_bytes();
-            assert!(
-                !KEYSTORE
-                    .windows(8)
-                    .any(|window| bytes.windows(8).any(|run| run == window)),
-                "{arg}"
-            );
+            assert!(!holds(arg), "an argument holds the keystore: {arg}");
+        }
+        for (name, value) in &command.env {
+            assert!(!holds(value), "{name} holds the keystore");
+        }
+        for (name, value) in &command.secret_env {
+            assert!(!holds(value), "{name} holds the keystore");
         }
     }
 }

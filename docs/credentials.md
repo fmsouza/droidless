@@ -234,7 +234,7 @@ The first three never open the store. The JSON's `type` says what the credential
 `service_account` key, or an `external_account` (workload identity) file.
 
 ```text
-[account] there is no API credential for developer 5166846112789481355 — run droidless auth service-account import, or set DROIDLESS_SERVICE_ACCOUNT_FILE
+[account] there is no API credential for developer 5166846112789481355 — run droidless auth service-account import --developer 5166846112789481355, or set DROIDLESS_SERVICE_ACCOUNT_FILE
 [config] DROIDLESS_SERVICE_ACCOUNT: it is not a service-account key or a workload identity file — download a JSON key for the service account from Google Cloud and import it with droidless auth service-account import
 ```
 

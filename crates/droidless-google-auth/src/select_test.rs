@@ -123,7 +123,33 @@ fn api_credential_is_an_account_error_naming_both_ways_when_there_is_none() {
     assert_eq!(
         error.to_string(),
         "[account] there is no API credential for developer 123 — run droidless auth \
-         service-account import, or set DROIDLESS_SERVICE_ACCOUNT_FILE"
+         service-account import --developer 123, or set DROIDLESS_SERVICE_ACCOUNT_FILE"
+    );
+}
+
+#[test]
+fn api_credential_names_no_developer_in_the_fix_when_none_is_given() {
+    // Arrange
+    let env = Env::from_pairs([("HOME", "/home/me")]);
+    // Act
+    let error = api_credential(
+        &env,
+        None,
+        &|| Ok(None),
+        Arc::new(ScriptedTransport::new()),
+        Arc::new(FakeClock::at(
+            UNIX_EPOCH + Duration::from_secs(1_796_040_000),
+        )),
+        Arc::new(OsRandom),
+    )
+    .map(|_| ())
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.to_string(),
+        "[account] there is no API credential — run droidless auth service-account import, or \
+         set DROIDLESS_SERVICE_ACCOUNT_FILE"
     );
 }
 

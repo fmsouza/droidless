@@ -1067,6 +1067,24 @@ fn copy_refuses_a_symlink_target_when_one_dangles_there() {
 
 #[cfg(unix)]
 #[test]
+fn copy_is_a_config_error_not_naming_play_when_the_source_is_a_symlink() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real.aab");
+    std::fs::write(&real, b"bundle").unwrap();
+    let from = dir.path().join("link.aab");
+    symlink(&real, &from).unwrap();
+    // Act
+    let error = copy(&from, &dir.path().join("to")).unwrap_err();
+    // Assert
+    let shown = error.to_string();
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(shown.contains("link.aab is a symlink — "), "{shown}");
+    assert!(!shown.contains("play/"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
 fn create_with_mode_makes_the_file_with_that_mode_when_the_umask_allows_it() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

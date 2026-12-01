@@ -268,7 +268,10 @@ pub fn create_with_mode(path: &Path, mode: u32) -> Result<File> {
 pub fn copy(from: &Path, to: &Path) -> Result<u64> {
     let meta = sys::symlink_metadata(from).map_err(|e| failure(from, &e))?;
     if meta.file_type().is_symlink() {
-        return Err(linked(from));
+        return Err(
+            Error::new(Stage::Config, format!("{} is a symlink", from.display()))
+                .with_fix("name the file itself; droidless does not copy through a link"),
+        );
     }
     let mut source = File::open(from).map_err(|e| failure(from, &e))?;
     if !source.metadata().map_err(|e| failure(from, &e))?.is_file() {

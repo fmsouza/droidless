@@ -14,8 +14,7 @@ pub fn download(
     version_code: i32,
     download_id: &str,
 ) -> Result<Call<Download>> {
-    Ok(Call::new(
-        Method::Get,
+    Ok(Call::download_service(
         &format!(
             "androidpublisher/v3/applications/{}/generatedApks/{}/downloads/{}:download",
             segment("packageName", package_name)?,

@@ -640,6 +640,12 @@ fn methods_returns_a_download_call_when_the_method_supports_media_download() {
     );
     assert!(text.contains(".media_download()"), "{text}");
     assert!(
+        text.contains(
+            "Call::download_service(&format!(\"androidpublisher/v3/applications/{}/generatedApks/"
+        ),
+        "{text}"
+    );
+    assert!(
         text.contains("segment(\"versionCode\", &version_code.to_string())?"),
         "{text}"
     );
@@ -747,6 +753,24 @@ fn methods_is_an_error_naming_the_parameter_when_its_format_is_unknown() {
     assert_eq!(error.stage(), Stage::Run);
     let text = error.to_string();
     assert!(text.contains("androidpublisher.things.m.size"), "{text}");
+}
+
+#[test]
+fn methods_is_an_error_when_the_download_service_is_used_with_a_method_other_than_get() {
+    // Arrange
+    let mut resources = resources();
+    resources["generatedapks"]["methods"]["download"]["httpMethod"] = json!("POST");
+    let document = document_with(&resources);
+    // Act
+    let error = resource_rs(&document, "generatedapks").unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+    let text = error.to_string();
+    assert!(
+        text.contains("androidpublisher.generatedapks.download"),
+        "{text}"
+    );
+    assert!(text.contains("download service"), "{text}");
 }
 
 #[test]

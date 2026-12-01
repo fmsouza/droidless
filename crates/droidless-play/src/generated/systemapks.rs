@@ -30,8 +30,7 @@ pub mod variants {
         version_code: &str,
         variant_id: u32,
     ) -> Result<Call<Download>> {
-        Ok(Call::new(
-            Method::Get,
+        Ok(Call::download_service(
             &format!(
                 "androidpublisher/v3/applications/{}/systemApks/{}/variants/{}:download",
                 segment("packageName", package_name)?,

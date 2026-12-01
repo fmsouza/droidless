@@ -65,6 +65,8 @@ pub(crate) struct Method {
     pub(crate) response: Option<String>,
     pub(crate) media_upload: Option<MediaUpload>,
     pub(crate) supports_media_download: bool,
+    /// Whether the media is downloaded from the `/download/` prefix of the path.
+    pub(crate) use_media_download_service: bool,
 }
 
 #[derive(Debug)]
@@ -178,6 +180,7 @@ fn method(node: &Node<'_>) -> Result<Method> {
         response: reference("response")?,
         media_upload,
         supports_media_download: node.flag("supportsMediaDownload")?,
+        use_media_download_service: node.flag("useMediaDownloadService")?,
     })
 }
 

@@ -498,6 +498,18 @@ fn head(method: &Method, arguments: &[Argument<'_>], imports: &mut Imports) -> R
             method.request.is_some()
         ));
     }
+    if method.use_media_download_service {
+        if method.http_method != "GET" || !method.supports_media_download {
+            return Err(refused(format!(
+                "{} uses the download service with the method {}, where a download is a GET that supports media download",
+                method.id, method.http_method
+            )));
+        }
+        return Ok(format!(
+            "Call::download_service({}, {answer})",
+            path(method, &method.path, arguments, imports)?
+        ));
+    }
     let verb = match method.http_method.as_str() {
         "GET" => "Get",
         "POST" => "Post",

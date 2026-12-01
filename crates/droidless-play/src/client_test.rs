@@ -356,6 +356,12 @@ fn download_writes_the_file_when_google_answers() {
     assert_eq!(names(&dir), ["app.apk"]);
     assert_eq!(fs::read(&out).unwrap(), b"APK BYTES");
     assert_eq!(transport.sent()[1].url.query(), Some("alt=media"));
+    assert!(
+        transport.sent()[1]
+            .url
+            .path()
+            .starts_with("/download/androidpublisher/v3/")
+    );
 }
 
 #[test]
@@ -375,7 +381,7 @@ fn download_leaves_nothing_when_google_refuses() {
     assert_eq!(error.exit_code(), 20);
     assert!(
         error.to_string().starts_with(
-            "[account] GET /androidpublisher/v3/applications/com.example.app/generatedApks/12/\
+            "[account] GET /download/androidpublisher/v3/applications/com.example.app/generatedApks/12/\
              downloads/d1:download answered 403"
         ),
         "{error}"

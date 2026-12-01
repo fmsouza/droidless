@@ -52,6 +52,16 @@ impl<R> Call<R> {
         Ok(call)
     }
 
+    /// A call to a method that downloads media from Google's download service: a GET to `path`
+    /// under `/download/`, as Google's own generated clients send it.
+    pub fn download_service(path: &str, answer: Option<&'static str>) -> Result<Self> {
+        Self::new(
+            Method::Get,
+            &format!("download/{}", path.trim_start_matches('/')),
+            answer,
+        )
+    }
+
     #[must_use]
     pub fn query(mut self, name: &str, value: &str) -> Self {
         self.request.url = self.request.url.append_query(name, value);

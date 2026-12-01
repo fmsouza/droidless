@@ -166,6 +166,7 @@ fn parse_reads_resources_methods_and_parameters_when_given_a_document() {
     assert_eq!(get.request, None);
     assert_eq!(get.response.as_deref(), Some("AppEdit"));
     assert!(get.supports_media_download);
+    assert!(!get.use_media_download_service);
     assert!(get.media_upload.is_none());
     let package = &get.parameters["packageName"];
     assert_eq!(package.location, "path");

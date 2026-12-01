@@ -136,6 +136,22 @@ fn media_download_adds_alt_media_when_asked() {
 }
 
 #[test]
+fn download_service_builds_the_call_on_the_download_prefix_when_given_a_path() {
+    // Arrange
+    let path = "androidpublisher/v3/applications/p/generatedApks/1/downloads/d:download";
+    // Act
+    let call: Call<Download> = Call::download_service(path, None).unwrap();
+    let call = call.media_download();
+    // Assert
+    assert_eq!(call.request.method, Method::Get);
+    assert_eq!(
+        call.request.url.path(),
+        "/download/androidpublisher/v3/applications/p/generatedApks/1/downloads/d:download"
+    );
+    assert_eq!(call.request.url.query(), Some("alt=media"));
+}
+
+#[test]
 fn empty_accepts_any_body_when_deserialized() {
     // Arrange
     let bodies = ["{}", "[1,2]", "\"text\"", "null", "{\"a\":{\"b\":[1]}}"];

@@ -28,5 +28,6 @@ droidless is not released yet, so these pages are for people who work on it.
   [M1, the foundation](superpowers/plans/2026-11-30-m1-foundation.md),
   [M2a, secrets](superpowers/plans/2026-11-30-m2a-secrets.md),
   [M2b, credentials](superpowers/plans/2026-11-30-m2b-credentials.md),
-  [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md) and
-  [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md).
+  [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md),
+  [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md) and
+  [M5, release](superpowers/plans/2026-12-01-m5-release.md).

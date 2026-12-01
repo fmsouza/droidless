@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use droidless_http::{Body, Response};
 use serde_json::json;
 
 use crate::home::{Home, Ran};
@@ -249,5 +250,355 @@ fn builds_wait_is_a_usage_error_when_every_is_longer_than_the_timeout() {
     // Assert
     assert_eq!(longer.code, 64, "{}", longer.messages);
     assert_eq!(unreadable.code, 64, "{}", unreadable.messages);
+    assert!(home.calls().is_empty());
+}
+
+const DOWNLOAD: &str =
+    "/download/androidpublisher/v3/applications/com.example.app/generatedApks/12/downloads";
+const APKS: &str = "/androidpublisher/v3/applications/com.example.app/edits/e1/apks/12";
+const COMMIT: &str = "e1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW";
+
+/// A listing of the APKs generated for version code 12, one signing key per download id.
+fn keys(ids: &[&str]) -> serde_json::Value {
+    json!({"generatedApks": ids.iter().map(|id| json!({"generatedUniversalApk": {"downloadId": id}})).collect::<Vec<_>>()})
+}
+
+/// Scripts the bytes of a download.
+fn bytes(home: &Home, status: u16, body: &[u8]) {
+    home.transport.then(Response {
+        status,
+        headers: Vec::new(),
+        body: body.to_vec(),
+    });
+}
+
+fn out_of(home: &Home) -> std::path::PathBuf {
+    home.dir.path().join("app.apk")
+}
+
+#[test]
+fn builds_download_streams_the_universal_apk_to_the_file_when_asked() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, keys(&["u1"]));
+    bytes(&home, 200, b"APK BYTES");
+    let out = out_of(&home);
+    let shown = out.to_str().unwrap();
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds", "download", "12", "--out", shown, "--app", APP, "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [
+            "GET /androidpublisher/v3/applications/com.example.app/generatedApks/12".to_owned(),
+            format!("GET {DOWNLOAD}/u1:download?alt=media"),
+        ]
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), b"APK BYTES");
+    assert_eq!(
+        ran.json(),
+        json!({"packageName": APP, "versionCode": 12, "downloadId": "u1", "out": shown, "bytes": 9})
+    );
+}
+
+#[test]
+fn builds_download_uses_the_given_download_id_when_one_is_passed() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    bytes(&home, 200, b"APK");
+    let out = out_of(&home);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds",
+            "download",
+            "12",
+            "--out",
+            out.to_str().unwrap(),
+            "--download-id",
+            "u2",
+            "--app",
+            APP,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [format!("GET {DOWNLOAD}/u2:download?alt=media")]
+    );
+}
+
+#[test]
+fn builds_download_leaves_no_file_when_the_download_is_refused() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, keys(&["u1"]));
+    home.answer(403, json!({"error": {"status": "PERMISSION_DENIED"}}));
+    let out = out_of(&home);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds",
+            "download",
+            "12",
+            "--out",
+            out.to_str().unwrap(),
+            "--app",
+            APP,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(!out.exists());
+    let leftovers: Vec<_> = std::fs::read_dir(home.dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name.to_string_lossy().contains("apk"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn builds_download_sends_nothing_when_the_out_file_exists() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let out = home.file("app.apk", "mine");
+    let shown = out.to_str().unwrap();
+    // Act
+    let ran = run(
+        &home,
+        &["builds", "download", "12", "--out", shown, "--app", APP],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[usage] {shown} exists \u{2014} choose another path"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+    assert_eq!(std::fs::read(&out).unwrap(), b"mine");
+}
+
+#[test]
+fn builds_download_asks_for_a_download_id_when_two_signing_keys_have_apks() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, keys(&["u1", "u2"]));
+    let out = out_of(&home);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds",
+            "download",
+            "12",
+            "--out",
+            out.to_str().unwrap(),
+            "--app",
+            APP,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[usage] version code 12 has APKs for 2 signing keys \u{2014} pass --download-id \
+             (see droidless builds show 12)"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.calls().len(), 1);
+    assert!(!out.exists());
+}
+
+#[test]
+fn builds_download_is_exit_20_when_no_signing_key_has_a_universal_apk_yet() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(
+        200,
+        json!({"generatedApks": [{"certificateSha256Hash": "ab"}]}),
+    );
+    let out = out_of(&home);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds",
+            "download",
+            "12",
+            "--out",
+            out.to_str().unwrap(),
+            "--app",
+            APP,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[account] version code 12 has no universal APK yet \u{2014} run droidless builds wait 12"
+        ),
+        "{}",
+        ran.messages
+    );
+}
+
+/// A home that uploads `content` as `mapping.txt` into the edit `e1`.
+fn uploading(content: &str) -> (Home, String) {
+    let home = Home::new(&[]).with_play();
+    let file = home.file("mapping.txt", content);
+    home.edit("e1");
+    home.answer(
+        200,
+        json!({"deobfuscationFile": {"symbolType": "proguard"}}),
+    );
+    home.answer(200, json!({"id": "e1"}));
+    (home, file.to_str().unwrap().to_owned())
+}
+
+#[test]
+fn builds_symbols_upload_sends_the_mapping_file_and_commits_when_given_one() {
+    // Arrange
+    let (home, file) = uploading("a -> b");
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds", "symbols", "upload", "12", "--file", &file, "--app", APP, "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [
+            format!("POST {EDITS}"),
+            format!("POST /upload{APKS}/deobfuscationFiles/proguard?uploadType=media"),
+            format!("POST {EDITS}/{COMMIT}"),
+        ]
+    );
+    let sent = home.transport.sent();
+    let upload = sent
+        .iter()
+        .find(|request| request.url.path().starts_with("/upload"))
+        .unwrap();
+    match &upload.body {
+        Body::Bytes {
+            content_type,
+            bytes,
+        } => {
+            assert_eq!(content_type, "application/octet-stream");
+            assert_eq!(bytes, b"a -> b");
+        }
+        other => panic!("not the file: {other:?}"),
+    }
+    assert_eq!(
+        ran.json(),
+        json!({
+            "packageName": APP, "versionCode": 12, "type": "proguard", "file": file,
+            "bytes": 6, "dryRun": false, "committed": true,
+        })
+    );
+}
+
+#[test]
+fn builds_symbols_upload_names_native_code_on_the_wire_when_the_type_is_native_code() {
+    // Arrange
+    let (home, file) = uploading("symbols");
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds",
+            "symbols",
+            "upload",
+            "12",
+            "--file",
+            &file,
+            "--type",
+            "native-code",
+            "--app",
+            APP,
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls()[1],
+        format!("POST /upload{APKS}/deobfuscationFiles/nativeCode?uploadType=media")
+    );
+    assert_eq!(ran.json()["type"], "native-code");
+}
+
+#[test]
+fn builds_symbols_upload_opens_no_edit_when_dry_run() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.file("mapping.txt", "a -> b");
+    let shown = file.to_str().unwrap();
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds",
+            "symbols",
+            "upload",
+            "12",
+            "--file",
+            shown,
+            "--app",
+            APP,
+            "--dry-run",
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.calls().is_empty());
+    assert_eq!(
+        ran.json(),
+        json!({
+            "packageName": APP, "versionCode": 12, "type": "proguard", "file": shown,
+            "bytes": 6, "dryRun": true, "committed": false,
+        })
+    );
+}
+
+#[test]
+fn builds_symbols_upload_is_exit_10_when_the_file_is_missing() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.dir.path().join("missing.txt");
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "builds",
+            "symbols",
+            "upload",
+            "12",
+            "--file",
+            file.to_str().unwrap(),
+            "--app",
+            APP,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
     assert!(home.calls().is_empty());
 }

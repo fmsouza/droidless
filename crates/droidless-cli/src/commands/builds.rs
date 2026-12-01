@@ -1,12 +1,13 @@
 //! `droidless builds …`: the bundles and APKs on Play.
 
-use droidless_core::{Error, Result, Stage, parse_duration, quoted};
+use droidless_core::{Error, Result, Stage, fs, parse_duration, quoted};
+use droidless_play::generated::edits::deobfuscationfiles::{self, DeobfuscationFileType};
 use droidless_play::generated::{edits::apks, edits::bundles, generatedapks};
 use droidless_play::types::{Apk, Bundle, GeneratedApksPerSigningKey};
-use droidless_play::{Play, refused_status};
+use droidless_play::{Change, Play, refused_status};
 use serde_json::{Value, json};
 
-use crate::cli::{BuildArgs, BuildsWaitArgs};
+use crate::cli::{BuildArgs, BuildsDownloadArgs, BuildsWaitArgs, SymbolsUploadArgs};
 use crate::context::Context;
 
 /// How much of a typed duration an error shows.
@@ -124,6 +125,123 @@ pub(crate) fn wait(context: &mut Context<'_>, args: &BuildsWaitArgs) -> Result<(
         ),
     )
     .with_fix("run droidless builds wait again later"))
+}
+
+/// How much of a typed path an error shows.
+const MAX_PATH_SHOWN: usize = 200;
+
+/// `droidless builds download`: the universal APK Play generated from a bundle, written to a file
+/// that does not exist yet. It changes nothing on Play.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app`, when `--out` exists, or when the APKs are
+/// for several signing keys and no `--download-id` is given; in the `account` stage when Google
+/// refuses a request or Play has no universal APK yet; in the `config` stage when `--out` cannot
+/// be written.
+pub(crate) fn download(context: &mut Context<'_>, args: &BuildsDownloadArgs) -> Result<()> {
+    let app = context.require_app()?.to_owned();
+    let code = args.version_code;
+    let out = args.out.display().to_string();
+    if fs::exists(&args.out) {
+        return Err(Error::new(
+            Stage::Usage,
+            format!("{} exists", quoted(&out, MAX_PATH_SHOWN)),
+        )
+        .with_fix("choose another path"));
+    }
+    let play = context.play()?;
+    let download_id = match &args.download_id {
+        Some(id) => id.clone(),
+        None => universal_apk(&generated(&play, &app, code)?, code)?,
+    };
+    let call = generatedapks::download(&app, code, &download_id)?;
+    context.ui.message(&format!("Downloading to {out}\u{2026}"));
+    let bytes = play.download(call, &args.out, &*context.seams.random)?;
+    context.ui.result(
+        &format!("Downloaded {bytes} bytes to {out}."),
+        &json!({
+            "packageName": app,
+            "versionCode": code,
+            "downloadId": download_id,
+            "out": out,
+            "bytes": bytes,
+        }),
+    )
+}
+
+/// The download ID of the universal APK of the only signing key that has one.
+fn universal_apk(generated: &[GeneratedApksPerSigningKey], code: i32) -> Result<String> {
+    let mut ids: Vec<&str> = generated
+        .iter()
+        .filter_map(|key| key.generated_universal_apk.as_ref())
+        .filter_map(|apk| apk.download_id.as_deref())
+        .collect();
+    match (ids.pop(), ids.len()) {
+        (None, _) => Err(Error::new(
+            Stage::Account,
+            format!("version code {code} has no universal APK yet"),
+        )
+        .with_fix(format!("run droidless builds wait {code}"))),
+        (Some(id), 0) => Ok(id.to_owned()),
+        (Some(_), others) => Err(Error::new(
+            Stage::Usage,
+            format!(
+                "version code {code} has APKs for {} signing keys",
+                others + 1
+            ),
+        )
+        .with_fix(format!(
+            "pass --download-id (see droidless builds show {code})"
+        ))),
+    }
+}
+
+/// `droidless builds symbols upload`: a ProGuard or R8 mapping, or native code symbols, for a
+/// build, uploaded and committed in one edit. Under `--dry-run` no edit is opened.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app`, in the `config` stage when the file cannot
+/// be read, and in the `account` stage when Google refuses the edit, the upload or the commit.
+pub(crate) fn upload_symbols(context: &mut Context<'_>, args: &SymbolsUploadArgs) -> Result<()> {
+    let app = context.require_app()?.to_owned();
+    let code = args.version_code;
+    let file = args.file.display().to_string();
+    let bytes = fs::open(&args.file)?.len();
+    let wire = if args.kind == "native-code" {
+        DeobfuscationFileType::NativeCode
+    } else {
+        DeobfuscationFileType::Proguard
+    };
+    let dry_run = args.dry.dry_run;
+    let mut committed = false;
+    if !dry_run {
+        let play = context.play()?;
+        let changed = play.change(&app, args.commit.options(), |edit| {
+            let call = deobfuscationfiles::upload(edit.package(), edit.id(), code, &wire)?;
+            edit.upload(call, &args.file, "application/octet-stream")?;
+            Ok(Change::Commit(()))
+        })?;
+        committed = changed.committed.is_some();
+    }
+    let human = if committed {
+        format!("Uploaded {file} as the {} of {code}.", args.kind)
+    } else {
+        format!("Would upload {file} as the {} of {code}.", args.kind)
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "packageName": app,
+            "versionCode": code,
+            "type": args.kind,
+            "file": file,
+            "bytes": bytes,
+            "dryRun": dry_run,
+            "committed": committed,
+        }),
+    )
 }
 
 /// `text` as a duration `flag` takes.

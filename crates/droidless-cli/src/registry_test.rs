@@ -63,6 +63,8 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "tracks show" => vec!["internal"],
                 "tracks create" => vec!["beta"],
                 "builds show" | "builds wait" => vec!["1"],
+                "builds download" => vec!["1", "--out", "f"],
+                "builds symbols upload" => vec!["1", "--file", "f"],
                 "testers list" => vec!["--track", "t"],
                 "testers add" | "testers remove" => vec!["--track", "t", "g@x.example"],
                 "api" => vec!["GET", "/androidpublisher/v3/x"],

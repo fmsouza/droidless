@@ -509,6 +509,60 @@ pub(crate) enum BuildsCommand {
     Show(BuildArgs),
     /// Wait until Play has processed a build
     Wait(BuildsWaitArgs),
+    /// Download the universal APK Play generated from a bundle
+    Download(BuildsDownloadArgs),
+    /// The symbols of a build
+    Symbols(BuildsSymbolsArgs),
+}
+
+/// `droidless builds download`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsDownloadArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+    /// Where to write the APK; the file must not exist
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: PathBuf,
+    /// The APK to download, when Play generated them for several signing keys
+    #[arg(long, value_name = "ID")]
+    pub(crate) download_id: Option<String>,
+}
+
+/// `droidless builds symbols …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsSymbolsArgs {
+    #[command(subcommand)]
+    pub(crate) command: BuildsSymbolsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum BuildsSymbolsCommand {
+    /// Upload a deobfuscation file for a build
+    Upload(SymbolsUploadArgs),
+}
+
+/// `droidless builds symbols upload`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SymbolsUploadArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+    /// The mapping or symbols file
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: PathBuf,
+    /// What the file is: a ProGuard or R8 mapping, or native code symbols
+    #[arg(
+        long = "type",
+        value_name = "TYPE",
+        default_value = "proguard",
+        value_parser = ["proguard", "native-code"]
+    )]
+    pub(crate) kind: String,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The build a command names.

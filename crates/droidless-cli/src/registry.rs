@@ -2,8 +2,8 @@
 //! runs as if `--no-input` were given.
 
 use crate::cli::{
-    AppsCommand, AuthCommand, BuildsCommand, CloudCommand, Commands, DeveloperCommand,
-    SecretsCommand, ServiceAccountCommand, TestersCommand, TracksCommand,
+    AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
+    DeveloperCommand, SecretsCommand, ServiceAccountCommand, TestersCommand, TracksCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +48,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("builds list", Prompts::Never),
     ("builds show", Prompts::Never),
     ("builds wait", Prompts::Never),
+    ("builds download", Prompts::Never),
+    ("builds symbols upload", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
 
@@ -98,10 +100,14 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             TestersCommand::Add(_) => "testers add",
             TestersCommand::Remove(_) => "testers remove",
         },
-        Commands::Builds(builds) => match builds.command {
+        Commands::Builds(builds) => match &builds.command {
             BuildsCommand::List => "builds list",
             BuildsCommand::Show(_) => "builds show",
             BuildsCommand::Wait(_) => "builds wait",
+            BuildsCommand::Download(_) => "builds download",
+            BuildsCommand::Symbols(symbols) => match &symbols.command {
+                BuildsSymbolsCommand::Upload(_) => "builds symbols upload",
+            },
         },
         Commands::Agent(_) => "__agent",
     }

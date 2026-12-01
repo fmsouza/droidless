@@ -78,6 +78,8 @@ droidless-cloud = { version = "0.0.0", path = "crates/droidless-cloud" }
 droidless-play = { version = "0.0.0", path = "crates/droidless-play" }
 # The files a project holds: droidless.yml, play/app.yml and the parts a store command works on.
 droidless-manifest = { version = "0.0.0", path = "crates/droidless-manifest" }
+# The plan of a listing change and its rendering as a diff.
+droidless-store = { version = "0.0.0", path = "crates/droidless-store" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

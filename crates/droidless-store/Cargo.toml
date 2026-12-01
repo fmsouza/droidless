@@ -1,0 +1,25 @@
+[package]
+name = "droidless-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The listing as files: the plan of a change to Play and its rendering as a diff."
+
+[lints]
+workspace = true
+
+[dependencies]
+droidless-manifest.workspace = true
+# `Step` holds the generated `Listing` and `AppDetails` it will send.
+droidless-play.workspace = true
+# The plan serialises into the `--json` document.
+serde.workspace = true
+
+[dev-dependencies]
+# Reads the plan's JSON back in a test.
+serde_json.workspace = true

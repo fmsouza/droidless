@@ -1,0 +1,137 @@
+//! What a push would change, as data.
+
+use droidless_manifest::{ImageFile, ImageKind, Part};
+use droidless_play::types::{AppDetails, Listing};
+use serde::Serialize;
+
+/// What a change does to its subject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Create,
+    Update,
+    Delete,
+}
+
+/// One field that differs, `None` for "not there".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FieldChange {
+    pub name: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// A change to one subject of one part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoreChange {
+    pub action: Action,
+    pub part: Part,
+    pub subject: String,
+    pub fields: Vec<FieldChange>,
+}
+
+/// Something Play holds that the local files lack, and a push without `--prune` keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RemoteOnly {
+    pub part: Part,
+    pub subject: String,
+}
+
+/// A part the plan could not compare.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NotChecked {
+    pub part: String,
+    pub reason: String,
+    pub console: String,
+}
+
+/// A change to Play, as the plan and its steps.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorePlan {
+    pub package_name: String,
+    pub changes: Vec<StoreChange>,
+    pub remote_only: Vec<RemoteOnly>,
+    pub not_checked: Vec<NotChecked>,
+    #[serde(skip)]
+    #[cfg_attr(not(test), expect(dead_code, reason = "sent by Task 9"))]
+    pub(crate) steps: Vec<Step>,
+}
+
+impl StorePlan {
+    /// A plan with nothing in it.
+    #[must_use]
+    pub fn new(package_name: &str) -> Self {
+        Self {
+            package_name: package_name.to_string(),
+            changes: Vec::new(),
+            remote_only: Vec::new(),
+            not_checked: Vec::new(),
+            steps: Vec::new(),
+        }
+    }
+
+    /// Whether the plan holds no change.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
+    /// What a push drops from Play: deleted subjects, and each media position Play has and the
+    /// local group lacks (D9).
+    #[must_use]
+    pub fn deletions(&self) -> usize {
+        self.changes
+            .iter()
+            .map(|change| match change.action {
+                Action::Delete => 1,
+                Action::Create | Action::Update if change.part == Part::Media => change
+                    .fields
+                    .iter()
+                    .filter(|field| field.to.is_none())
+                    .count(),
+                Action::Create | Action::Update => 0,
+            })
+            .sum()
+    }
+
+    /// The changes made inside an edit: text, media and details.
+    #[must_use]
+    pub fn in_edit(&self) -> usize {
+        self.changes
+            .iter()
+            .filter(|change| change.part != Part::DataSafety)
+            .count()
+    }
+}
+
+/// One request a push sends, in the order of D20.
+#[derive(Debug, Clone)]
+#[expect(dead_code, reason = "sent by Task 9")]
+pub(crate) enum Step {
+    PutListing {
+        locale: String,
+        body: Listing,
+    },
+    PatchDetails {
+        body: AppDetails,
+    },
+    ReplaceImages {
+        locale: String,
+        kind: ImageKind,
+        files: Vec<ImageFile>,
+        clear: bool,
+    },
+    DeleteListing {
+        locale: String,
+    },
+    DeleteImages {
+        locale: String,
+        kind: ImageKind,
+    },
+    SendDataSafety,
+}
+
+#[cfg(test)]
+#[path = "plan_test.rs"]
+mod tests;

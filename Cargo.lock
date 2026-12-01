@@ -555,6 +555,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-store"
+version = "0.0.0"
+dependencies = [
+ "droidless-manifest",
+ "droidless-play",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "droidless-sys"
 version = "0.0.0"
 dependencies = [

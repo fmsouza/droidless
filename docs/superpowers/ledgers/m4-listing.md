@@ -24,3 +24,4 @@ Task 1: fix round 1/5 (2 addressed, 0 open — one create-new path for create_fi
 Task 1: minor (deferred): two tests in fs_test.rs still named `write_new_with_*` after the helper was removed.
 Task 1: complete (commits 3fd80ff..e948fdf, review clean)
 Task 2: implementer dispatched (sonnet).
+Task 2: implementer DONE_WITH_CONCERNS (06b5a0a; just check green; red shown). Token refused in ApiClient::exchange for image hosts; Play.client pub(crate). Reviewer dispatched (opus — token safety).

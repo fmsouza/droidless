@@ -62,6 +62,8 @@ pub(crate) enum Commands {
     /// The version code to build the next bundle with, from what Play holds
     #[command(name = "next-build")]
     NextBuild,
+    /// What the Google account lacks for a project, and the steps that supply it
+    Provision(ProvisionArgs),
     /// The Play listing, kept as files under play/
     // Named `Listing`: `Store` is `secrets`, and a variant named after secrets trips `secret-fields`.
     #[command(name = "store")]
@@ -72,6 +74,19 @@ pub(crate) enum Commands {
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
+}
+
+/// `droidless provision …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProvisionArgs {
+    #[command(subcommand)]
+    pub(crate) command: ProvisionCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ProvisionCommand {
+    /// Read the account and say what the project lacks, changing nothing
+    Plan,
 }
 
 /// `droidless store …`

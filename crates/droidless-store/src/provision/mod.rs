@@ -1,5 +1,6 @@
 //! What a project needs from Google, area by area: the model of `provision` (D26, D27).
 
+mod observe;
 mod plan;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,6 +9,7 @@ use serde::Serialize;
 
 use crate::{StorePlan, WebStep};
 
+pub use observe::observe_play;
 pub use plan::plan;
 
 /// The areas of a project's setup, in the order they are done.

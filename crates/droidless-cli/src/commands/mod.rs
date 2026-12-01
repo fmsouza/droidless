@@ -5,9 +5,9 @@ use droidless_store::Rollout;
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReleaseCommand,
-    ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand, TestersCommand,
-    TestingCommand, TracksCommand, UsersCommand,
+    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
+    ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
+    TestersCommand, TestingCommand, TracksCommand, UsersCommand,
 };
 use crate::context::Context;
 
@@ -20,6 +20,7 @@ mod cloud;
 mod developer;
 mod live_check;
 mod next_build;
+mod provision;
 mod release;
 mod reviews;
 mod secrets;
@@ -124,6 +125,9 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReviewsCommand::List(args) => reviews::list(context, args),
             ReviewsCommand::Show(args) => reviews::show(context, args),
             ReviewsCommand::Reply(args) => reviews::reply(context, args),
+        },
+        Commands::Provision(provision) => match &provision.command {
+            ProvisionCommand::Plan => provision::plan(context),
         },
         Commands::Listing(listing) => match &listing.command {
             ListingCommand::Validate(args) => store::validate(context, args),

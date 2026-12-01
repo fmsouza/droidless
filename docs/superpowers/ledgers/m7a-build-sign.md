@@ -137,3 +137,10 @@ Task 14: implementer DONE_WITH_CONCERNS (05f9dfb): check.json holds the whole Bu
 Task 14: review ✅ approved, 7 Minor; the reviewer accepted every beyond-brief choice (name dropped when not literal; whole BundleInfo in check.json; kept-copy hash check; check refuses --config). ⚠️ carried to Task 16: `run` refuses `--config` up front, as `check` now does.
 Task 14: minor (deferred): M14-1 `build --dry-run` does not check for the wrapper; M14-2 `check --bundle` inside `.droidless/build/check/` is deleted by `begin` before the copy; M14-3 `keep_bundle`'s mismatch branch untested; M14-4 "no request" asserted with `home.calls()`, which hides the token POST; M14-5 check.rs leans on build.rs helpers; M14-6 check's stage.json `input.file` is a path, not a name; M14-7 coverage gaps.
 Task 14: complete (commits 818f2a6..05f9dfb, review clean)
+Task 15: dispatched (sonnet), BASE 5e67b8b.
+Task 15: implementer DONE_WITH_CONCERNS (8afa662): renamed the dry-run upload test (name collision); sign --dry-run's alias from droidless.yml else 'upload'. Review dispatched (opus).
+Task 15: review ✅ spec, 1 Important (the keystore-byte leak check cannot fail: every 8-byte window holds non-UTF-8 bytes; the base64 leak is untested), 11 Minor. The report's "name collision" reason was false (the rename stands).
+Task 15: minor (deferred): M15-1 dry run can name the wrong alias; M15-2 a dry run with no password exits 0 (should report the key not ready); M15-3 `origin()` duplicates the origin mapping; M15-4 a failed `finish` leaves the partial (as Task 13); M15-5 upload.json records a full machine path; M15-7 failure test checks `sign/` but not `sign.partial`; M15-8 keystore removal not shown to have existed; M15-9 success tests never check output for the password; M15-10 doc line too long; M15-11 test style.
+Task 15: fix round 1 dispatched (resumed implementer), FIX_BASE 8afa662.
+Task 15: fix round 1/5 (1 addressed, 0 open — the leak check can fail, proven red with a deliberate base64 leak; commits 8afa662..d2e8f18)
+Task 15: complete (commits 5e67b8b..d2e8f18, review clean)

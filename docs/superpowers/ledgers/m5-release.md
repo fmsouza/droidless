@@ -21,3 +21,6 @@ Task 0: review (opus) — spec ❌ (0.1's edit_test.rs untouched), needs fixes, 
 Task 0: Ruling: fix round 1 also takes the redirect refusal losing its status (0.1 — the task's own rule is that no case is lost) and the no-clobber fallback running on any link error (0.6 — the guarantee the part exists for) — both are this task's regressions, not deferrable minors — cost: one more test each.
 Task 0: fix round 1 dispatched (resume).
 Task 0: minor (deferred): upload.rs's hand-built 404/410/308 errors carry no status; the bearer test does not send the whole-file status query; `--out` named in a generic fs error (brief's wording); `expecting` writes 2100000000 literally; the quote search in without_quoted_value is not anchored and `unknown variant` still echoes the value; Play-only images read under --prune but never compared; auth status names droidless.yml twice; a leaky test in the run output.
+Task 0: fix round 1/5 (4 addressed, 0 open — stray cfg(unix) removed; edit_test pins no-status None; redirect refusal carries its status; no-clobber fallback only on Unsupported/PermissionDenied; commits d150a96..20d110f).
+Task 0: complete (commits fb3575d..20d110f, review clean)
+Task 1: implementer dispatched (sonnet).

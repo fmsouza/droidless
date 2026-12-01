@@ -101,6 +101,7 @@ fn quoted_folds_whitespace_and_dashes_when_googles_text_has_them() {
         ("a\n\tb  c — d", 100, "a b c; d"),
         ("  x \r\n", 100, "x"),
         ("abc —def", 5, "abc"),
+        ("a — — b", 100, "a;; b"),
     ];
     let accents = "é".repeat(10);
     // Act

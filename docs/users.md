@@ -6,7 +6,7 @@ has permissions for the whole account. A grant gives a user permissions for one 
 ```bash
 droidless users list --developer 5166846112789481355
 droidless users show someone@example.com
-droidless users grants set someone@example.com --app com.example.app --permission CAN_VIEW_FINANCIAL_DATA_GLOBAL
+droidless users grants set someone@example.com --app com.example.app --permission CAN_VIEW_FINANCIAL_DATA
 ```
 
 Every `users` command works on a developer account, not an app: give `--developer <id>` (the number in your Play
@@ -129,7 +129,7 @@ every app. [y/N]`. Say no (or use `--dry-run`) and nothing is sent, and the exit
 ## `users grants set` and `users grants remove`
 
 ```bash
-droidless users grants set someone@example.com --app com.example.app --permission CAN_VIEW_FINANCIAL_DATA_GLOBAL
+droidless users grants set someone@example.com --app com.example.app --permission CAN_VIEW_FINANCIAL_DATA
 droidless users grants remove someone@example.com --app com.example.app
 ```
 

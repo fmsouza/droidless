@@ -94,8 +94,9 @@ Every change is one edit and one commit, and the commit sends the changes to rev
 }
 ```
 
-`from` is `null` for a detail the app did not have. `changes` is empty, and `committed` is
-`false`, when nothing differs and under `--dry-run` (where `dryRun` is `true`).
+`from` is `null` for a detail the app did not have. `changes` is empty only when
+nothing differs. Under `--dry-run` it lists the planned changes and `dryRun` is `true`. In both
+cases `committed` is `false`.
 
 ## Exit codes
 

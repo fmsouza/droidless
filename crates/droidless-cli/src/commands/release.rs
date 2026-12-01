@@ -2,7 +2,7 @@
 
 use droidless_artifact::read_bundle;
 use droidless_core::{Error, Result, Stage, quoted};
-use droidless_manifest::{ReleaseStatus, load};
+use droidless_manifest::{ProjectFile, ReleaseStatus, load};
 use droidless_play::call::segment;
 use droidless_play::generated::applications::tracks::releases;
 use droidless_play::generated::edits::tracks;
@@ -287,6 +287,7 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
     };
     let project = context.project_file()?.cloned();
     let wanted = args.release.wanted(project.as_ref())?;
+    refuse_unreviewed(&wanted, args, project.as_ref())?;
     let local = load(&context.play_dir())?;
     let developer = context.developer()?.map(str::to_owned);
     let options = SubmitOptions {
@@ -318,12 +319,6 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
         &options,
         &mut approve,
     )?;
-    if submitted.outcome == Submit::AlreadyInReview {
-        return Err(
-            Error::new(Stage::InReview, format!("a release of {app} is in review"))
-                .with_fix("wait for it to end, or run it again with --if-in-review cancel"),
-        );
-    }
     let failing = submitted
         .checks
         .iter()
@@ -336,7 +331,7 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
             format!("Dry run: would send version {code} of {app} to review on {track}.")
         }
         Submit::PreflightFailed => format!("Sent nothing: {}.", counted(failing, "check failed")),
-        Submit::AlreadyInReview => String::new(),
+        Submit::AlreadyInReview => format!("Sent nothing: a release of {app} is in review."),
     };
     let human = if asked {
         outcome
@@ -359,6 +354,12 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
             "declined": submitted.declined,
         }),
     )?;
+    if submitted.outcome == Submit::AlreadyInReview {
+        return Err(
+            Error::new(Stage::InReview, format!("a release of {app} is in review"))
+                .with_fix("wait for it to end, or run it again with --if-in-review cancel"),
+        );
+    }
     if submitted.outcome == Submit::PreflightFailed {
         return Err(
             Error::new(Stage::Preflight, counted(failing, "check failed"))
@@ -366,6 +367,33 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
         );
     }
     Ok(())
+}
+
+/// Refuses a status Google does not send to review: a draft, and a halted release (D14, D22).
+fn refuse_unreviewed(
+    wanted: &Wanted,
+    args: &ReleaseSubmitArgs,
+    project: Option<&ProjectFile>,
+) -> Result<()> {
+    let word = match wanted.status {
+        ReleaseStatus::Draft => "draft",
+        ReleaseStatus::Halted => "halted",
+        ReleaseStatus::InProgress | ReleaseStatus::Completed => return Ok(()),
+    };
+    let from_file = args.release.status.is_none()
+        && project
+            .and_then(|file| file.release.as_ref())
+            .is_some_and(|section| section.status.is_some());
+    let cause = if from_file {
+        format!(
+            "release.status in droidless.yml is {word}, and release submit sends a release to \
+             review, which a {word} release is not"
+        )
+    } else {
+        format!("release submit sends a release to review, and a {word} release is not reviewed")
+    };
+    Err(Error::new(Stage::Usage, cause)
+        .with_fix("pass --status completed, or --status inProgress with --fraction"))
 }
 
 /// `3 checks failed`, `1 check failed`.

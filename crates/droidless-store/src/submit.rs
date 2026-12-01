@@ -24,6 +24,7 @@ use crate::web::{ConsolePage, WebStep, console_url};
 /// How much of a track name an error shows.
 const MAX_SHOWN: usize = 40;
 const IN_REVIEW: &str = "RELEASE_LIFECYCLE_STATE_IN_REVIEW";
+const DRAFT: &str = "RELEASE_LIFECYCLE_STATE_DRAFT";
 const NOT_SENT: &str = "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW";
 
 /// How a submit ended.
@@ -184,11 +185,14 @@ fn in_edit(
     let on_play = codes_on_play(edit)?;
     let on_track = edit.call(tracks::get(package, edit.id(), options.track)?)?;
     let held = on_track.releases.unwrap_or_default();
-    // The release this submit is for does not count against its own version code.
+    // A release of this code that still waits (a Console draft, or not yet sent for review)
+    // does not count against its own code, so a half-done run resumes; one that is published, in
+    // review or approved does, and fails the version-code check.
+    let waiting = waits_for_review(summaries, code);
     let production_codes: BTreeSet<u32> = held
         .iter()
         .flat_map(codes_of)
-        .filter(|held| *held != code)
+        .filter(|held| !(*held == code && waiting))
         .collect();
     let bundle_state = options
         .bundle
@@ -233,11 +237,13 @@ fn in_edit(
             false,
         )));
     }
-    let release_is_there = held
+    let on_the_track = held
         .iter()
         .any(|release| codes_of(release) == BTreeSet::from([code]));
+    // A Console draft is written again with the wanted status.
+    let release_is_there = on_the_track && !has_state(summaries, code, DRAFT);
     let uploads = bundle_state == Some(OnPlay::Missing);
-    if !uploads && release_is_there && waits_unsent(summaries, code) {
+    if !uploads && on_the_track && has_state(summaries, code, NOT_SENT) {
         return Err(waits(options, package));
     }
     if !approve(&found)? {
@@ -275,10 +281,10 @@ fn in_edit(
     }))
 }
 
-/// Whether the release holding `code` is on the track but was never sent for review.
-fn waits_unsent(summaries: &[ReleaseSummary], code: u32) -> bool {
+/// Whether a release holding `code` is in `state`.
+fn has_state(summaries: &[ReleaseSummary], code: u32, state: &str) -> bool {
     summaries.iter().any(|summary| {
-        state_is(summary, NOT_SENT)
+        state_is(summary, state)
             && summary
                 .active_artifacts
                 .as_deref()
@@ -291,6 +297,11 @@ fn waits_unsent(summaries: &[ReleaseSummary], code: u32) -> bool {
                         == Some(code)
                 })
     })
+}
+
+/// Whether the release holding `code` is a draft or was never sent for review.
+fn waits_for_review(summaries: &[ReleaseSummary], code: u32) -> bool {
+    has_state(summaries, code, DRAFT) || has_state(summaries, code, NOT_SENT)
 }
 
 /// The error of a release that waits for the Console's "send for review", with its checklist

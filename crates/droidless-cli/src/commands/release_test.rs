@@ -1370,6 +1370,12 @@ fn submit_is_exit_22_and_reads_nothing_else_when_a_release_is_in_review() {
     // Assert
     assert_eq!(ran.code, 22, "{}", ran.messages);
     assert_eq!(home.calls(), [format!("GET {REVIEWS}")]);
+    let json = ran.json();
+    assert_eq!(json["outcome"], "alreadyInReview");
+    assert_eq!(json["checks"], json!([]));
+    assert_eq!(json["sent"], json!([]));
+    assert_eq!(json["committed"], false);
+    assert_eq!(json["declined"], false);
     assert!(
         ran.messages.contains(
             "[release] a release of com.example.app is in review — wait for it to end, or run \
@@ -1747,4 +1753,118 @@ fn submit_says_what_it_checked_when_it_sends_for_review() {
         ran.out,
         "Sent version 42 of com.example.app to review on production.\n"
     );
+}
+
+#[test]
+fn submit_fails_the_preflight_and_commits_nothing_when_the_code_is_already_published() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home);
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], "PUBLISHED")],
+        bundles: vec![json!({"versionCode": 42, "sha256": sha})],
+        releases: vec![staged("completed", &["42"], None)],
+        ..Held::new()
+    }
+    .script(&home);
+    home.empty(200);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 21, "{}", ran.messages);
+    let found = checks(&ran);
+    assert_eq!(check(&found, "bundle-version-code")["ok"], false);
+    assert_eq!(ran.json()["outcome"], "preflightFailed");
+    let calls = home.calls();
+    assert!(
+        !calls.iter().any(|call| call.contains("commit")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.starts_with("PUT")),
+        "{calls:?}"
+    );
+    assert_eq!(calls.last(), Some(&format!("DELETE {EDITS}/e1")));
+}
+
+#[test]
+fn submit_writes_the_release_again_when_a_console_draft_holds_the_code() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home);
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], "DRAFT")],
+        bundles: vec![json!({"versionCode": 42, "sha256": sha})],
+        releases: vec![staged("draft", &["42"], None)],
+        ..Held::new()
+    }
+    .script(&home);
+    home.answer(
+        200,
+        json!({"bundles": [{"versionCode": 42, "sha256": sha}]}),
+    );
+    home.answer(200, json!({"track": "production"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["sent"], json!(["release"]));
+    assert_eq!(put(&home)["releases"][0]["status"], "completed");
+}
+
+#[test]
+fn submit_is_exit_64_before_any_token_when_the_status_is_draft_or_halted() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    // Act
+    let draft = submit_bundle(&home, &project, &file, &["--status", "draft"]);
+    let halted = submit_bundle(
+        &home,
+        &project,
+        &file,
+        &["--status", "halted", "--fraction", "0.1"],
+    );
+    // Assert
+    assert_eq!(draft.code, 64, "{}", draft.messages);
+    assert!(
+        draft.messages.contains(
+            "[usage] release submit sends a release to review, and a draft release is not \
+             reviewed — pass --status completed, or --status inProgress with --fraction"
+        ),
+        "{}",
+        draft.messages
+    );
+    assert_eq!(halted.code, 64, "{}", halted.messages);
+    assert!(halted.messages.contains("a halted release is not reviewed"));
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn submit_is_exit_64_before_any_token_when_droidless_yml_says_draft() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let lock = format!("{}\n", sha256_hex(CSV));
+    let project = home.project(&[
+        ("droidless.yml", b"release:\n  status: draft\n"),
+        ("play/data-safety.csv", CSV),
+        ("play/data-safety.lock", lock.as_bytes()),
+        ("play/release-notes/en-US.txt", b"Fixes\n"),
+    ]);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("release.status in droidless.yml is draft"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
 }

@@ -144,3 +144,4 @@ Fix wave: Ruling: both residuals are fixed by resuming the fix-wave implementer 
 Fix wave: minor (deferred → M5): M2 tells a 400 by matching "answered 400" in the cause text — give Error a structured status; a panic in a chmod test leaves a 0o500 tempdir.
 Fix wave: residuals fixed (5de46aa docs, b6f03fe root guard; just check green; the guarded tests pass as root in Docker rust:1.100-slim). Re-review kept as [the final re-review](m4-listing-final-rereview.md).
 Finish: PR #5 marked ready; squash-merge once `ci` and `title` pass.
+Finish: CI's Windows clippy failed — `Home::is_root` (context_test.rs:90) is unused off unix. Ruling: the controller added `#[cfg(unix)]` itself — a one-attribute CI fix, its only caller is cfg(unix) — cost: none.

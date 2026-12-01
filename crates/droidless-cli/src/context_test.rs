@@ -87,6 +87,7 @@ pub(super) struct Home {
 impl Home {
     /// Whether the tests run as root, which a read-only directory does not stop; a test that
     /// relies on a refused write returns early then, as `rescue_test.rs` does.
+    #[cfg(unix)]
     pub(super) fn is_root(&self) -> bool {
         self.user == 0
     }

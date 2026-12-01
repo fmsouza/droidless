@@ -13,3 +13,7 @@ Ruling: the rulings are applied to the plan text by one sonnet subagent before T
 Pre-flight rulings applied to the plan (29c7eeb, sonnet). Ruling: the applier's two adjustments stand — `tempfile` lands in Task 7 (its first use; machete), and `address` takes the caller's refusal as `impl FnOnce() -> Error` (the ruling's one-argument signature could not carry the caller's wording) — both follow the ruling's own rule — none.
 Task 0: dispatched (BASE bcb2c57, opus).
 Task 0: implementer DONE_WITH_CONCERNS (ba41ff3..9107598; just check 886/886): the LEAK never reproduced in 1,600 runs, so `.config/nextest.toml` sets `leak-timeout = "1s"`; an extra test-only commit for `quoted` where two dashes meet; a fourth `replaces` test. Reviewer dispatched (sonnet).
+Task 0: review round 0: spec ✅, quality approved, 0 Critical/Important, 5 Minor, 3 ⚠️.
+Task 0: ⚠️ resolved by PR #4's CI (run 46560697416 on 27e3210, which holds 9107598): the full gate after the test-only commit, `ClosedPort` and `leak-timeout` on the Windows and Linux runners. Ruling: Task 1 starts while that run finishes; a red leg is fixed on the branch before Task 2 — CI is the only Windows check and waiting on it idles the run — a fix commit inside Task 1's range.
+Task 0: minor (deferred): the duplicated revoke dry-run test; `quoted`'s cases in one test without per-case messages; `a — — b` → `a;; b`; the docs of the 5xx refresh and empty-field errors (Task 22); the nextest.toml comment names a test that never leaked here.
+Task 0: complete (commits ba41ff3..9107598, review clean)

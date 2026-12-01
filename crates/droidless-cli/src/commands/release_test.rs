@@ -711,7 +711,7 @@ fn rollout_set_writes_in_progress_and_the_fraction_when_given_one() {
         ran.json(),
         json!({
             "packageName": APP, "track": "beta", "release": sent,
-            "changed": true, "committed": true, "dryRun": false,
+            "changed": true, "committed": true, "declined": false, "dryRun": false,
         })
     );
 }
@@ -929,4 +929,172 @@ fn release_status_is_exit_64_when_a_config_overlay_is_given() {
         ran.messages
     );
     assert!(home.transport.sent().is_empty());
+}
+
+/// A halt or complete the user answers "n" to; the edit is deleted after the read-back.
+fn declined(subcommand: &str, track: &str, release: Value) -> (Home, Ran) {
+    let home = rollout_home(track, &[release]);
+    script_failure(&home);
+    let ran = home.run_typing(
+        &[
+            "--json", "--app", APP, "release", "rollout", subcommand, "--track", track,
+        ],
+        true,
+        "n\n",
+    );
+    (home, ran)
+}
+
+#[test]
+fn rollout_halt_reports_the_release_as_read_when_the_user_answers_no() {
+    // Arrange
+    let read = staged("inProgress", &["42"], Some(0.1));
+    // Act
+    let (home, ran) = declined("halt", "beta", read.clone());
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let document = ran.json();
+    assert_eq!(document["release"], read);
+    assert_eq!(document["declined"], true);
+    assert_eq!(document["changed"], false);
+    assert_eq!(document["committed"], false);
+    assert!(!home.calls().iter().any(|call| call.starts_with("PUT")));
+    assert!(home.calls().contains(&format!("DELETE {EDITS}/e1")));
+}
+
+#[test]
+fn rollout_complete_reports_the_release_as_read_when_the_user_answers_no() {
+    // Arrange
+    let read = staged("inProgress", &["42"], Some(0.1));
+    // Act
+    let (home, ran) = declined("complete", "production", read.clone());
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let document = ran.json();
+    assert_eq!(document["release"], read);
+    assert_eq!(document["declined"], true);
+    assert_eq!(document["changed"], false);
+    assert!(!home.calls().iter().any(|call| call.starts_with("PUT")));
+}
+
+#[test]
+fn rollout_halt_picks_the_in_progress_release_when_a_completed_one_is_beside_it() {
+    // Arrange
+    let home = rollout_home(
+        "production",
+        &[
+            staged("completed", &["41"], None),
+            staged("inProgress", &["42"], Some(0.1)),
+        ],
+    );
+    home.answer(200, json!({"track": "production"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = rollout(&home, &["halt", "--track", "production"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let sent = staged("halted", &["42"], Some(0.1));
+    assert_eq!(
+        put(&home),
+        json!({"track": "production", "releases": [sent]})
+    );
+}
+
+#[test]
+fn rollout_halt_picks_the_completed_release_when_none_is_in_progress() {
+    // Arrange
+    let home = rollout_home(
+        "production",
+        &[
+            staged("completed", &["41"], None),
+            staged("halted", &["40"], Some(0.1)),
+        ],
+    );
+    home.answer(200, json!({"track": "production"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = rollout(&home, &["halt", "--track", "production"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let sent = staged("halted", &["41"], None);
+    assert_eq!(
+        put(&home),
+        json!({"track": "production", "releases": [sent]})
+    );
+}
+
+#[test]
+fn rollout_halt_is_exit_64_when_two_releases_are_in_progress() {
+    // Arrange
+    let home = rollout_home(
+        "beta",
+        &[
+            staged("inProgress", &["41"], Some(0.1)),
+            staged("inProgress", &["42"], Some(0.2)),
+        ],
+    );
+    script_failure(&home);
+    // Act
+    let ran = rollout(&home, &["halt", "--track", "beta"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("beta holds 2 releases that can be halted — pass --version-code"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn rollout_halt_sends_nothing_when_the_only_release_is_already_halted() {
+    // Arrange
+    let home = rollout_home("beta", &[staged("halted", &["42"], Some(0.1))]);
+    home.empty(200);
+    // Act
+    let ran = rollout(&home, &["halt", "--track", "beta"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["changed"], false);
+    assert_eq!(ran.json()["committed"], false);
+    assert_eq!(ran.json()["declined"], false);
+    assert_eq!(
+        home.calls(),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDITS}/e1/tracks/beta"),
+            format!("DELETE {EDITS}/e1"),
+        ]
+    );
+}
+
+#[test]
+fn rollout_complete_sends_nothing_when_the_only_release_is_already_completed() {
+    // Arrange
+    let home = rollout_home("production", &[staged("completed", &["42"], None)]);
+    home.empty(200);
+    // Act
+    let ran = rollout(&home, &["complete", "--track", "production"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["changed"], false);
+    assert_eq!(home.calls().len(), 3, "{:?}", home.calls());
+}
+
+#[test]
+fn rollout_complete_is_exit_64_when_the_only_release_is_a_draft() {
+    // Arrange
+    let home = rollout_home("production", &[staged("draft", &["42"], None)]);
+    script_failure(&home);
+    // Act
+    let ran = rollout(&home, &["complete", "--track", "production"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("production has no release that can be completed"),
+        "{}",
+        ran.messages
+    );
+    assert!(!home.calls().iter().any(|call| call.starts_with("PUT")));
 }

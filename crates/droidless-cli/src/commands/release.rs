@@ -433,15 +433,7 @@ pub(crate) fn rollout(
     let play = context.play()?;
     let changed = play.change(&app, target.commit.options(), |edit| {
         let found = edit.call(tracks::get(edit.package(), edit.id(), track)?)?;
-        let release = choose_release(
-            &found,
-            target.version_code,
-            &|release| fits(release, change),
-            match change {
-                Rollout::Halt => "is inProgress or completed",
-                _ => "is inProgress or halted",
-            },
-        )?;
+        let release = pick(&found, target.version_code, change)?;
         let Some(next) = rolled_out(&release, change, track)? else {
             return Ok(Change::Discard((release, Outcome::Unchanged)));
         };
@@ -459,7 +451,7 @@ pub(crate) fn rollout(
         if let Some(question) = question
             && !context.confirm(&question)?
         {
-            return Ok(Change::Discard((next, Outcome::Declined)));
+            return Ok(Change::Discard((release, Outcome::Declined)));
         }
         write_release(edit, track, next.clone())?;
         Ok(Change::Commit((next, Outcome::Sent)))
@@ -492,8 +484,55 @@ pub(crate) fn rollout(
             "release": release,
             "changed": matches!(outcome, Outcome::Planned | Outcome::Sent),
             "committed": changed.committed.is_some(),
+            "declined": outcome == Outcome::Declined,
             "dryRun": dry_run,
         }),
+    )
+}
+
+/// The release a rollout change acts on (D12). Without a version code `halt` takes the only
+/// `inProgress` release, else the only `completed` one; and when no release can take the change
+/// but exactly one is already in its target state, that one is returned, for `rolled_out` to
+/// find nothing to send. A status the change does not list is refused by `rolled_out`.
+fn pick(track: &Track, version_code: Option<u32>, change: Rollout) -> Result<TrackRelease> {
+    use TrackReleaseStatus::{Completed, Halted, InProgress};
+    let purpose = match change {
+        Rollout::Set(_) => "can be set",
+        Rollout::Halt => "can be halted",
+        Rollout::Resume => "can be resumed",
+        Rollout::Complete => "can be completed",
+    };
+    let releases = track.releases.as_deref().unwrap_or_default();
+    let with = |wanted: TrackReleaseStatus| {
+        releases
+            .iter()
+            .filter(|release| release.status.as_ref() == Some(&wanted))
+            .count()
+    };
+    if version_code.is_none() {
+        let choose = |wanted: TrackReleaseStatus| {
+            choose_release(
+                track,
+                None,
+                &|release| release.status.as_ref() == Some(&wanted),
+                purpose,
+            )
+        };
+        match change {
+            Rollout::Halt if with(InProgress) > 0 => return choose(InProgress),
+            Rollout::Halt if with(Completed) > 0 => return choose(Completed),
+            Rollout::Halt if with(Halted) == 1 => return choose(Halted),
+            Rollout::Complete if with(InProgress) + with(Halted) == 0 && with(Completed) == 1 => {
+                return choose(Completed);
+            }
+            _ => {}
+        }
+    }
+    choose_release(
+        track,
+        version_code,
+        &|release| fits(release, change),
+        purpose,
     )
 }
 

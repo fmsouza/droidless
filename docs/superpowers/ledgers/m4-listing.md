@@ -53,3 +53,6 @@ Task 5: minor (deferred): "holds two" is wrong for three files; `image_findings`
 Task 5: minor (deferred): no tests for a BOM CSV, YouTube lookalike hosts, locale shapes, the feature graphic, TV banner, JPEG icon and size warnings.
 Task 5: complete (commits c2b8bbc..b959343, review clean)
 Task 6: implementer dispatched (sonnet).
+Task 6: implementer DONE_WITH_CONCERNS (2882b2e; store 18, just check green; red on an empty render). Reviewer dispatched (sonnet).
+Task 6: Ruling: `Step` takes a plain `#[expect(dead_code)]` instead of the brief's `cfg_attr(not(test), …)` — its fields are unread in the test build too, so the brief's form fails clippy `--all-targets` — cost: Task 9 removes the attribute when it reads `Step`, as it would have anyway.
+Task 6: Ruling: droidless-store does not yet depend on droidless-core, and the "unused workspace dependency droidless-store" warning stands until Task 9 — `cargo machete` refuses unused dependencies — cost: none.

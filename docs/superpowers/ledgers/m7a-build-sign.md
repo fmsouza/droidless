@@ -101,3 +101,15 @@ Task 10: fix round 1 committed (6c0c8cd: keystore_dir via fs::check_private, 070
 Task 10: fix round 1/5 (2 addressed, 0 open — private keystore dir via fs::check_private; signing failures exit 14; commits 2e97dc2..6c0c8cd)
 Task 10: complete (commits 20e50a0..6c0c8cd, review clean)
 Task 11: dispatched (sonnet), BASE 6c0c8cd.
+Task 11: BASE corrected to 4c34a1f (the ledger commit landed before dispatch).
+Task 11: implementer DONE_WITH_CONCERNS (d747c3b): create/import also refuse an existing stored <entry>_PASSWORD; --dry-run finds no JDK; added Context::ask_secret; setup::places/jdk_minimum pub(super). Review dispatched (opus).
+Task 11: review ❌ spec, 2 Important, 8 Minor. I1: an environment `<entry>_PASSWORD` (D22's import input) shadows the new password stored per D20 → every later sign/export fails. I2: `refuse_existing` uses `locate`'s developer fallback → `create --developer 123` refused over the bare key, and its fix tells the user to delete the shared key (brief-induced).
+Ruling: D20/D22 conflict — `import` reads the source file's passwords from `DROIDLESS_IMPORT_STORE_PASSWORD(_FILE)` and `DROIDLESS_IMPORT_KEY_PASSWORD(_FILE)` (else the terminal), never the names the resolver reads for the stored result; `create` and `import` refuse while `<entry>`, `<entry>_FILE`, `<entry>_PASSWORD` or `<entry>_PASSWORD_FILE` is set — a CI user following D22 would otherwise store a key nothing can open — cost: two new variable names; Task 19's docs must use them (carried).
+Ruling: the "is this name taken" check reads the exact `EntryName` in the store's list; `locate` stays for reading — the fallback is right for resolution and wrong for collision — cost: none.
+Task 11: minor (folded into round 1): M11-1 "Register it in Play Console" text reworded to Play's real flow (first bundle sets the key; existing app: upload-key reset with the exported certificate).
+Task 11: minor (deferred): M11-2 `import --dry-run` reports `alias: "upload"` when unknown; M11-3 default dname swallows errors; M11-4 untested paths; M11-5 export-exists test asserts only code != 0; M11-6 `show` omits alias when neither config nor field has it; M11-7 dry runs still run `keystore_dir`/`sweep_stale` (may create the dir); M11-8 `signing.rs` reaches into `setup::{jdk_minimum, places}`.
+Task 11: fix round 1 dispatched (resumed implementer), FIX_BASE d747c3b.
+Task 11: fix round 1 committed (a504511). Re-review dispatched.
+Task 11: fix round 1/5 (3 addressed, 0 open — import's own password names and the shadowing refusal; exact-name collision check; Play Console text; commits d747c3b..a504511)
+Task 11: minor (deferred, fix in the final wave): M11-9 `DROIDLESS_UPLOAD_KEY_PASSWORD(_FILE)` is not in create/import's refusal list — a stale value pairs with the new single-password key at sign time; add it.
+Task 11: complete (commits 4c34a1f..a504511, review clean)

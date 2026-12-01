@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::{Error, Result, Stage, quoted};
 use droidless_google_auth::{
     ApiClient, Chosen, Found, Origin, SERVICE_ACCOUNT, api_credential, person,
 };
@@ -14,6 +14,8 @@ use droidless_secrets::Source;
 use super::Context;
 
 const USER_AGENT: &str = concat!("droidless/", env!("CARGO_PKG_VERSION"));
+/// The longest part of a typed `--app` that its refusal quotes.
+const MAX_SHOWN: usize = 200;
 
 impl Context<'_> {
     /// The command's transport, made on the first call: the seams' or the real one; under
@@ -122,10 +124,11 @@ impl Context<'_> {
             Error::new(Stage::Usage, "which app is this for?").with_fix("pass --app <package>")
         })?;
         if !is_package(app) {
-            return Err(
-                Error::new(Stage::Usage, format!("{app} is not a package name"))
-                    .with_fix("pass the package name, such as com.example.app"),
-            );
+            return Err(Error::new(
+                Stage::Usage,
+                format!("{} is not a package name", quoted(app, MAX_SHOWN)),
+            )
+            .with_fix("pass the package name, such as com.example.app"));
         }
         Ok(app)
     }

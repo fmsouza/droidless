@@ -213,6 +213,35 @@ fn require_app_refuses_a_name_that_is_not_a_package_when_given_one() {
 }
 
 #[test]
+fn require_app_refusal_has_one_dash_and_one_line_when_the_name_holds_a_dash_or_a_newline() {
+    // Arrange
+    let home = Home::new(&[]);
+    let names = ["com.x — fix", "com.x\nfix"];
+    // Act
+    let refused: Vec<String> = names
+        .iter()
+        .map(|name| {
+            let mut global = global();
+            global.app = Some((*name).to_owned());
+            let (app, _) = with_context(&home, &global, "secrets list", |context| {
+                context.require_app().map(str::to_owned)
+            });
+            app.unwrap_err().to_string()
+        })
+        .collect();
+    // Assert
+    assert_eq!(
+        refused,
+        [
+            "[usage] com.x; fix is not a package name — pass the package name, such as \
+             com.example.app",
+            "[usage] com.x fix is not a package name — pass the package name, such as \
+             com.example.app",
+        ]
+    );
+}
+
+#[test]
 fn play_sends_with_the_commands_credential_and_sleeps_through_its_sleeper_when_asked() {
     // Arrange
     let home = Home::with_vars(

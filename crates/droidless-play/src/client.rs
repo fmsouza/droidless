@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use droidless_core::{Error, Random, Result, Sleeper, Stage, fs};
+use droidless_core::{Error, Random, Result, Sleeper, Stage, fs, quoted};
 use droidless_google_auth::ApiClient;
 use droidless_http::{
     CHUNK, Media, Paging, Protocol, Request, api_error, pages_by, shown_path, upload,
@@ -17,6 +17,8 @@ use crate::call::{Call, Download, SCOPE};
 
 /// The most pages a list follows before it gives up.
 pub const PAGE_LIMIT: usize = 1000;
+/// The longest part of a refused content type that the refusal quotes.
+const MAX_CONTENT_TYPE: usize = 100;
 
 /// Sends calls with the account's token and the scope of the Play Developer API.
 #[derive(Debug)]
@@ -109,7 +111,10 @@ impl Play {
         {
             return Err(Error::new(
                 Stage::Usage,
-                format!("{method} {path} does not take {content_type}"),
+                format!(
+                    "{method} {path} does not take {}",
+                    quoted(content_type, MAX_CONTENT_TYPE)
+                ),
             )
             .with_fix(format!("send it as {}", spec.accept.join(" or "))));
         }

@@ -263,6 +263,32 @@ fn upload_is_a_usage_error_when_the_media_type_is_not_one_the_method_accepts() {
 }
 
 #[test]
+fn upload_refusal_has_one_dash_and_one_line_when_the_media_type_holds_a_dash_and_a_newline() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("app.aab");
+    std::fs::write(&file, b"AAB").unwrap();
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    let call = edits::bundles::upload(
+        "com.example.app",
+        "e1",
+        &edits::bundles::UploadParams::default(),
+    )
+    .unwrap();
+    // Act
+    let error = play
+        .upload(call, &file, "text/plain — x\r\ny", Protocol::Auto)
+        .unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[usage] POST /upload/androidpublisher/v3/applications/com.example.app/edits/e1/bundles \
+         does not take text/plain; x y — send it as application/octet-stream"
+    );
+}
+
+#[test]
 fn upload_takes_any_image_when_the_method_accepts_image_star() {
     // Arrange
     let dir = TempDir::new().unwrap();

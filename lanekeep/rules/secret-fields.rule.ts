@@ -7,7 +7,7 @@ import { defineRule } from 'lanekeep';
 const SECRET_NAME_RE =
   /(?:^|_)(?:secret|secret_key|password|passphrase|token|cookie|data_key|api_key|private_key|keystore|credential|private_key_pem|signing_key|apikey|assertion|key_data)s?$/;
 /** Field names that look secret but are not (Google API paging tokens are public). */
-const PUBLIC_NAMES = new Set(['page_token', 'next_page_token']);
+const PUBLIC_NAMES = new Set(['page_token', 'next_page_token', 'previous_page_token']);
 /** The one file that defines `Secret` and so names a tuple struct after it. */
 const SECRET_FILE = 'crates/droidless-core/src/secret.rs';
 

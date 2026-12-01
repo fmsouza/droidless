@@ -248,6 +248,28 @@ fn the_secret_words_match_when_the_secret_fields_rule_is_read() {
 }
 
 #[test]
+fn the_public_names_match_when_the_secret_fields_rule_is_read() {
+    // Arrange
+    let rule = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../lanekeep/rules/secret-fields.rule.ts"
+    ))
+    .unwrap();
+    let start = rule.find("PUBLIC_NAMES = new Set([").unwrap() + "PUBLIC_NAMES = new Set([".len();
+    let end = start + rule[start..].find("])").unwrap();
+    let mut from_rule: Vec<String> = rule[start..end]
+        .split(',')
+        .map(|name| name.trim().trim_matches('\'').replace('_', ""))
+        .collect();
+    from_rule.sort();
+    // Act
+    let mut ours: Vec<String> = PUBLIC_NAMES.iter().map(ToString::to_string).collect();
+    ours.sort();
+    // Assert
+    assert_eq!(ours, from_rule);
+}
+
+#[test]
 fn a_header_value_is_redacted_unless_it_is_allowed_when_headers_are_traced() {
     // Arrange
     let (traced, captured, scripted, _clock) = traced();
@@ -362,15 +384,11 @@ fn upload_id_is_hidden_when_an_upload_url_is_traced() {
 #[test]
 fn is_secret_field_matches_the_lanekeep_vocabulary_when_asked() {
     // Arrange
-    let secret = [
-        "purchaseToken",
-        "previousPageToken",
-        "client_secret",
-        "api-key",
-    ];
+    let secret = ["purchaseToken", "client_secret", "api-key"];
     let public = [
         "pageToken",
         "nextPageToken",
+        "previousPageToken",
         "value",
         "tokenPagination",
         "packageName",

@@ -6753,12 +6753,8 @@ pub struct TokenPagination {
     /// Tokens to pass to the standard list field 'page_token'. Whenever available, tokens are preferred over manipulating start_index.
     #[serde(rename = "nextPageToken", skip_serializing_if = "Option::is_none")]
     pub next_page_token: Option<String>,
-    #[serde(
-        rename = "previousPageToken",
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::wire::reveal"
-    )]
-    pub previous_page_token: Option<droidless_core::Secret>,
+    #[serde(rename = "previousPageToken", skip_serializing_if = "Option::is_none")]
+    pub previous_page_token: Option<String>,
     /// Fields Google sent that the pin does not list.
     #[serde(flatten)]
     pub unknown_fields: std::collections::BTreeMap<String, serde_json::Value>,

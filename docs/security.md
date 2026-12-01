@@ -233,7 +233,8 @@ the time, the headers, and the JSON bodies. It hides:
   token is never printed at all;
 - the **JSON fields** whose names end in a word like secret, password, passphrase, token, cookie,
   API key, private key, signing key, keystore, credential, assertion or key data, and a field
-  named `value`. Google's paging tokens (`pageToken`, `nextPageToken`) are not secret and show;
+  named `value`. Google's paging tokens (`pageToken`, `nextPageToken`, `previousPageToken`) are
+  not secret and show;
 - the **query parameters** of such names, and `key`;
 - the **purchase token** in a path, the segment after `tokens`, as in `…/tokens/{token}` and
   `…/tokens/{token}:verb`, in the URL, in an error, and wherever Google's message echoes it;

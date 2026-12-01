@@ -29,8 +29,10 @@ const SECRET_WORDS: [&str; 15] = [
     "assertion",
     "keydata",
 ];
-/// Names that end in a secret word but are public: Google's paging tokens.
-const PUBLIC_NAMES: [&str; 2] = ["pagetoken", "nextpagetoken"];
+/// Names that end in a secret word but are public: Google's paging tokens. They are the
+/// `PUBLIC_NAMES` of the `secret-fields` lanekeep rule without their underscores; a test reads that
+/// rule and fails when the two differ.
+const PUBLIC_NAMES: [&str; 3] = ["pagetoken", "nextpagetoken", "previouspagetoken"];
 /// The only headers whose values are traced; every other value is `<redacted>`.
 const SHOWN_HEADERS: [&str; 8] = [
     "content-type",

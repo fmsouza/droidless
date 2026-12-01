@@ -141,6 +141,121 @@ fn send_adds_the_quota_project_when_the_source_has_one() {
     assert_eq!(header(&sent[1], "x-goog-user-project"), Some("qp"));
 }
 
+/// A client whose person's login has the quota project `qp`; `transport` trades its refresh token.
+fn quota_client(transport: &Arc<ScriptedTransport>, home: &TempDir) -> ApiClient {
+    let login = home.path().join("login.json");
+    std::fs::write(
+        &login,
+        serde_json::json!({
+            "type": "authorized_user",
+            "client_id": "id",
+            "client_secret": "the-client-secret",
+            "refresh_token": "the-refresh-token",
+            "quota_project_id": "qp",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let env = Env::from_pairs([("GOOGLE_APPLICATION_CREDENTIALS", login.to_str().unwrap())]);
+    let source = person(&env, transport.clone(), clock(), Arc::new(OsRandom))
+        .unwrap()
+        .unwrap();
+    ApiClient::new(transport.clone(), source, clock())
+}
+
+fn bytes(status: u16, body: &[u8]) -> Response {
+    Response {
+        status,
+        headers: Vec::new(),
+        body: body.to_vec(),
+    }
+}
+
+fn refused() -> serde_json::Value {
+    serde_json::json!({"error": {"status": "UNAUTHENTICATED"}})
+}
+
+#[test]
+fn send_adds_the_quota_header_once_when_the_token_is_refused_and_retried() {
+    // Arrange
+    let home = TempDir::new().unwrap();
+    let transport = Arc::new(ScriptedTransport::new());
+    token(&transport, "first");
+    transport.then_json(401, refused());
+    token(&transport, "second");
+    transport.then_json(200, serde_json::json!({}));
+    let client = quota_client(&transport, &home);
+    // Act
+    client.send(get(EDITS), &[SCOPE]).unwrap();
+    // Assert
+    let sent = transport.sent();
+    let quota: Vec<_> = sent[3]
+        .headers
+        .iter()
+        .filter(|(name, _)| name == "x-goog-user-project")
+        .collect();
+    assert_eq!(quota.len(), 1, "{:?}", sent[3]);
+    assert_eq!(bearer(&sent[3]).as_deref(), Some("second"));
+}
+
+#[test]
+fn stream_writes_the_body_to_the_sink_when_google_answers_2xx() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    token(&transport, "only");
+    transport.then(bytes(200, b"the-bytes"));
+    let mut sink = Vec::new();
+    // Act
+    let response = client(&transport)
+        .stream(get(EDITS), &[SCOPE], &mut sink)
+        .unwrap();
+    // Assert
+    assert_eq!(response.status, 200);
+    assert_eq!(sink, b"the-bytes");
+    assert_eq!(bearer(&transport.sent()[1]).as_deref(), Some("only"));
+}
+
+#[test]
+fn stream_gets_one_new_token_and_tries_once_more_when_the_token_is_refused() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    token(&transport, "first");
+    transport.then_json(401, refused());
+    token(&transport, "second");
+    transport.then(bytes(200, b"the-bytes"));
+    let mut sink = Vec::new();
+    // Act
+    let response = client(&transport)
+        .stream(get(EDITS), &[SCOPE], &mut sink)
+        .unwrap();
+    // Assert
+    let sent = transport.sent();
+    assert_eq!(response.status, 200);
+    assert_eq!(sent.len(), 4);
+    assert_eq!(bearer(&sent[3]).as_deref(), Some("second"));
+    assert_eq!(sink, b"the-bytes", "the refused answer wrote nothing");
+}
+
+#[test]
+fn stream_sends_nothing_when_the_host_is_githubs() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    token(&transport, "never");
+    let mut sink = Vec::new();
+    // Act
+    let error = client(&transport)
+        .stream(
+            get("https://run-1.actions.githubusercontent.com/t"),
+            &[SCOPE],
+            &mut sink,
+        )
+        .unwrap_err();
+    // Assert
+    assert!(transport.sent().is_empty(), "no token was made");
+    assert!(sink.is_empty());
+    assert_eq!(error.exit_code(), 20);
+}
+
 #[test]
 fn send_sends_nothing_when_the_host_is_githubs() {
     // Arrange

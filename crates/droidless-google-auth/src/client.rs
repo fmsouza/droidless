@@ -1,10 +1,11 @@
 //! The client every API call goes through: it carries the token and gets a new one, once, when
 //! Google refuses it.
 
+use std::io::Write;
 use std::sync::Arc;
 
 use droidless_core::{Clock, Error, Result, Stage};
-use droidless_http::{Request, Response, Transport};
+use droidless_http::{Failure, Request, Response, Transport};
 
 use crate::token::{Cached, Identity, TokenSource};
 
@@ -43,6 +44,35 @@ impl ApiClient {
     /// Fails in the `account` stage, before any token is made, for a GitHub Actions host; and
     /// when no token can be made or no answer comes back.
     pub fn send(&self, request: Request, scopes: &[&str]) -> Result<Response> {
+        self.exchange(request, scopes, |request| self.transport.send(request))
+    }
+
+    /// Like [`send`](Self::send), but a 2xx body is written to `sink` as it arrives and the
+    /// returned body is empty. A 401 comes back whole with nothing written, so the one retry is
+    /// safe.
+    ///
+    /// # Errors
+    ///
+    /// The same as `send`, and when the sink cannot be written.
+    pub fn stream(
+        &self,
+        request: Request,
+        scopes: &[&str],
+        sink: &mut dyn Write,
+    ) -> Result<Response> {
+        self.exchange(request, scopes, |request| {
+            self.transport.stream(request, sink)
+        })
+    }
+
+    /// The request is moved in, never copied: the bearer is set in place and replaced after a 401,
+    /// and the quota header is pushed once.
+    fn exchange(
+        &self,
+        mut request: Request,
+        scopes: &[&str],
+        mut call: impl FnMut(&Request) -> core::result::Result<Response, Failure>,
+    ) -> Result<Response> {
         let host = request.url.host();
         if host.ends_with(GITHUB_HOST_SUFFIX) {
             return Err(Error::new(
@@ -51,21 +81,30 @@ impl ApiClient {
             )
             .with_fix("report this as a bug"));
         }
-        let response = self.attempt(request.clone(), scopes)?;
+        self.authorize(&mut request, scopes)?;
+        let response = call(&request)?;
         if response.status != UNAUTHORIZED {
             return Ok(response);
         }
         self.source.forget();
-        self.attempt(request, scopes)
+        self.authorize(&mut request, scopes)?;
+        Ok(call(&request)?)
     }
 
-    fn attempt(&self, request: Request, scopes: &[&str]) -> Result<Response> {
+    fn authorize(&self, request: &mut Request, scopes: &[&str]) -> Result<()> {
         let token = self.source.token(scopes)?;
-        let mut request = request.bearer(token.token);
-        if let Some(project) = self.source.quota_project() {
-            request = request.header(QUOTA_PROJECT_HEADER, &project);
+        request.bearer = Some(token.token);
+        if let Some(project) = self.source.quota_project()
+            && !request
+                .headers
+                .iter()
+                .any(|(name, _)| name == QUOTA_PROJECT_HEADER)
+        {
+            request
+                .headers
+                .push((QUOTA_PROJECT_HEADER.to_string(), project));
         }
-        Ok(self.transport.send(&request)?)
+        Ok(())
     }
 
     #[must_use]

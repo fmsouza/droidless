@@ -29,3 +29,8 @@ Task 2: fix round 1 dispatched (resumed implementer), FIX_BASE 2dfafee.
 Task 2: fix round 1/5 (1 addressed, 0 open — config path absoluteness per OS; commits 2dfafee..82917b8)
 Task 2: minor (deferred): M2-7 a `C:\…` `sdk.path` passes on Unix hosts (D7's "is not an Android SDK" check in Task 6 catches it with the source named); M2-8 docs/config.md could say either OS's absolute form is accepted.
 Task 2: complete (commits a5c6268..82917b8, review clean)
+Task 3: dispatched (opus — signal safety, unsafe), BASE eaff1de.
+Task 3: implementer DONE_WITH_CONCERNS (1fab870): signal during (un)registration skips that file (Task 10 registers before writing; D18 sweep); interactive sdkmanager has no own group. Review dispatched (opus).
+Task 3: review ✅ approved, 6 Minor; ⚠️ the windows-2025 build of droidless-cli is confirmed by CI on push (below).
+Task 3: minor (deferred, M3-2 and M3-3 must be fixed in the final wave): M3-1 two overlapping handler instances — the faster ends the process under the slower; M3-2 as PID 1 in a container the re-raise is dropped and droidless runs on half torn down — unblock with `pthread_sigmask` after `raise`, then `_exit(128 + sig)`; M3-3 `FileGuard` lacks `#[must_use]`; M3-4 the SIGINT test leaks `sleep 30`; M3-5 SIGHUP untested; M3-6 second Act inside some Asserts.
+Task 3: complete (commits eaff1de..1fab870, review clean)

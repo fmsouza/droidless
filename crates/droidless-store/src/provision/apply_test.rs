@@ -327,3 +327,44 @@ fn apply_fails_the_track_when_its_form_factor_cannot_be_created() {
     assert!(failed.error.starts_with("[usage]"), "{}", failed.error);
     assert!(sent(&transport).is_empty());
 }
+
+#[test]
+fn apply_fails_the_step_with_a_fix_when_its_area_is_unknown() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    let (_dir, local) = tree(&[]);
+    let plan = plan_of(vec![step("billing", "send", "invoice")]);
+    // Act
+    let applied = apply(
+        &play,
+        PACKAGE,
+        Some(&local),
+        None,
+        plan,
+        &options(),
+        &SequenceRandom::new(),
+    );
+    // Assert
+    let failed = applied.failed.unwrap();
+    assert_eq!(
+        failed.error,
+        "[run] provision apply has no way to do a billing step — report this as a bug"
+    );
+    assert!(sent(&transport).is_empty());
+}
+
+#[test]
+fn work_is_an_error_with_a_fix_when_a_testing_step_names_no_group_and_track() {
+    // Arrange
+    let broken = step("testing", "add", "just-a-name");
+    // Act
+    let Err(error) = work(&broken) else {
+        panic!("a step without a group and track gave work");
+    };
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[run] the testing step \"just-a-name\" names no group and track — report this as a bug"
+    );
+}

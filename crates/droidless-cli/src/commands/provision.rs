@@ -121,10 +121,10 @@ pub(crate) fn apply(context: &mut Context<'_>, args: &ProvisionApplyArgs) -> Res
     };
     let random = std::sync::Arc::clone(&context.seams.random);
     let Some(client) = found.client else {
-        return Err(Error::new(
-            Stage::Run,
-            "provision apply lost its Play client",
-        ));
+        return Err(
+            Error::new(Stage::Run, "provision apply lost its Play client")
+                .with_fix("report this as a bug"),
+        );
     };
     let mut applied = apply_steps(
         &client,

@@ -68,8 +68,9 @@ pub(crate) fn share(context: &mut Context<'_>, args: &TestingShareArgs) -> Resul
         )
         .with_fix("share it again"));
     }
-    let mut document = serde_json::to_value(&artifact)
-        .map_err(|error| Error::new(Stage::Run, error.to_string()))?;
+    let mut document = serde_json::to_value(&artifact).map_err(|error| {
+        Error::new(Stage::Run, error.to_string()).with_fix("report this as a bug")
+    })?;
     if let Value::Object(fields) = &mut document {
         fields.insert("packageName".to_owned(), json!(app));
         fields.insert("file".to_owned(), json!(file));

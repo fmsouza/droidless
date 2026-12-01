@@ -172,7 +172,8 @@ fn one(
         area => Err(Error::new(
             Stage::Run,
             format!("provision apply has no way to do a {area} step"),
-        )),
+        )
+        .with_fix("report this as a bug")),
     }
 }
 
@@ -241,6 +242,7 @@ fn work<'a>(step: &'a Step) -> Result<Work<'a>> {
                     step.subject
                 ),
             )
+            .with_fix("report this as a bug")
         })
 }
 

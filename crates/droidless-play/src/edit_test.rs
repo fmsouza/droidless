@@ -600,6 +600,40 @@ fn commit_names_cancel_when_google_refuses_because_changes_are_in_review() {
 }
 
 #[test]
+fn is_in_review_refusal_is_true_when_the_commit_says_changes_are_in_review() {
+    // Arrange
+    let commit = format!("POST {EDIT}:commit answered");
+    let refusal = |status: u16, rest: &str| {
+        Error::new(Stage::Account, format!("{commit} {status} {rest}")).with_status(status)
+    };
+    let review = "FAILED_PRECONDITION: Some changes are in review.";
+    let behavior = "FAILED_PRECONDITION: changesInReviewBehavior is ERROR_IF_IN_REVIEW.";
+    let signed = "FAILED_PRECONDITION: The bundle is not signed.";
+    let elsewhere = Error::new(
+        Stage::Account,
+        format!("PUT {EDIT}/tracks/production answered 400 Some changes are in review."),
+    )
+    .with_status(400);
+    // Act
+    let found = [
+        is_in_review_refusal(&refusal(400, review)),
+        is_in_review_refusal(&refusal(409, behavior)),
+    ];
+    let not_found = [
+        is_in_review_refusal(&refusal(403, review)),
+        is_in_review_refusal(&refusal(400, signed)),
+        is_in_review_refusal(&elsewhere),
+        is_in_review_refusal(&Error::new(
+            Stage::Account,
+            format!("{commit} 400 in review"),
+        )),
+    ];
+    // Assert
+    assert_eq!(found, [true, true]);
+    assert_eq!(not_found, [false, false, false, false]);
+}
+
+#[test]
 fn commit_names_hold_review_when_google_refuses_changes_not_sent_for_review() {
     // Arrange
     let message = "changesNotSentForReview must not be set for this app.";

@@ -290,21 +290,31 @@ fn commit_fix(error: Error, shown: &droidless_http::Request, options: CommitOpti
     if !matches!(status, 400 | 409) {
         return Commit::Refused(error);
     }
-    let text = text.to_lowercase();
-    if options.hold_review && text.contains("changesnotsentforreview") {
+    if options.hold_review && text.to_lowercase().contains("changesnotsentforreview") {
         return Commit::Explained(error.with_fix(
             "this app sends changes for review on its own; run it again without --hold-review",
         ));
     }
-    if options.if_in_review == IfInReview::Error
-        && (text.contains("in review") || text.contains("changesinreviewbehavior"))
-    {
+    if options.if_in_review == IfInReview::Error && is_in_review_refusal(&error) {
         return Commit::Explained(error.with_fix(
             "changes are in review; run it again with --if-in-review cancel to cancel that \
              review, or wait for it to end",
         ));
     }
     Commit::Refused(error)
+}
+
+/// Whether `error` is Google's refusal of a commit because changes of the app are in review: the
+/// commit's answer is 400 or 409, and Google's text names the review or `changesInReviewBehavior`.
+/// A refusal of any other call of the edit is not.
+#[must_use]
+pub fn is_in_review_refusal(error: &Error) -> bool {
+    if !matches!(error.status(), Some(400 | 409)) {
+        return false;
+    }
+    let cause = error.cause().to_lowercase();
+    cause.contains(":commit answered")
+        && (cause.contains("in review") || cause.contains("changesinreviewbehavior"))
 }
 
 /// The HTTP status Google answered when `error` is the refusal of the call that sent `shown`;

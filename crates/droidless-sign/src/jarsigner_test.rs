@@ -97,6 +97,40 @@ fn sign_bundle_runs_no_jarsigner_when_the_input_is_signed_already() {
 }
 
 #[test]
+fn sign_bundle_is_exit_14_and_runs_nothing_when_the_input_is_not_a_bundle() {
+    // Arrange
+    let key = upload_key(None);
+    let world = world(&key, &unsigned());
+    std::fs::write(&world.input, b"not a zip").unwrap();
+    let runner = ScriptedProcessRunner::new();
+    let cert = Certificate::parse(&der(
+        droidless_testkit::KeyAlgorithm::Rsa,
+        "2052-04-17T12:00:00Z",
+    ))
+    .unwrap();
+    // Act
+    let error = sign_bundle(
+        &runner,
+        java_home(),
+        &key,
+        &world.key_file,
+        &cert,
+        &world.input,
+        &world.output,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 14);
+    assert!(
+        error
+            .to_string()
+            .contains(&world.input.display().to_string()),
+        "{error}"
+    );
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
 fn sign_bundle_picks_sha256_with_ecdsa_when_the_key_is_ec() {
     // Arrange
     let key = upload_key(None);

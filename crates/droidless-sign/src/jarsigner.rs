@@ -46,8 +46,8 @@ pub fn sigalg(algorithm: &KeyAlgorithm) -> Result<&'static str> {
 ///
 /// # Errors
 ///
-/// `[sign]` when `input` is signed already, the key's algorithm is not RSA or EC, a tool fails,
-/// or the signer is not `certificate`; `[check]` when `input` is not a readable bundle.
+/// `[sign]` when `input` is not a readable bundle or is signed already, the key's algorithm is not
+/// RSA or EC, a tool fails, or the signer is not `certificate`.
 pub fn sign_bundle(
     runner: &dyn ProcessRunner,
     java_home: &Path,
@@ -57,7 +57,8 @@ pub fn sign_bundle(
     input: &Path,
     output: &Path,
 ) -> Result<Signed> {
-    if read_bundle(input)?.signer.is_some() {
+    let unsigned = read_bundle(input).map_err(|e| e.restaged(Stage::Check, Stage::Sign))?;
+    if unsigned.signer.is_some() {
         return Err(Error::new(
             Stage::Sign,
             format!("{} is signed already", input.display()),

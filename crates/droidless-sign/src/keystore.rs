@@ -13,21 +13,38 @@ const SUFFIX: &str = ".p12";
 const RANDOM_BYTES: usize = 8;
 
 /// Where the keystore files go: the runtime directory when it exists and is this user's alone,
-/// else `<state>/sign`, created 0700.
+/// else `<state>/sign`, created 0700 when absent and refused when it is not this user's alone.
+/// It is the only protection of the files `keytool` creates with its own mode.
 ///
 /// # Errors
 ///
-/// Fails when `<state>/sign` cannot be created.
+/// `[sign]` when `<state>/sign` cannot be created, or exists and is a symlink, another user's,
+/// or open to others. droidless changes nothing of an existing directory.
 pub fn keystore_dir(dirs: &Dirs) -> Result<PathBuf> {
+    let user = droidless_sys::user_id();
     if let Some(runtime) = &dirs.runtime {
         // A runtime directory open to others, or a symlink, is not used: the state one is.
-        if fs::check_private(runtime, droidless_sys::user_id()).unwrap_or(false) {
+        if fs::check_private(runtime, user).unwrap_or(false) {
             return Ok(runtime.clone());
         }
     }
     let dir = dirs.state.join("sign");
-    fs::create_private_dir(&dir)?;
-    Ok(dir)
+    let not_private = |cause: &str| {
+        Error::new(Stage::Sign, format!("the keystore directory {cause}")).with_fix(format!(
+            "remove {0} so droidless makes it again, or make it yours alone with chmod 700 {0}",
+            dir.display()
+        ))
+    };
+    // An existing directory, or a symlink to one, keeps its mode here: the check below decides.
+    fs::create_private_dir(&dir).map_err(|e| e.restaged(Stage::Config, Stage::Sign))?;
+    // On Unix: no symlink, this user's, no group or other bits. On Windows `check_private`
+    // refuses only a reparse point: there is no mode to check, and the directory sits under the
+    // user's own profile.
+    match fs::check_private(&dir, user) {
+        Ok(true) => Ok(dir),
+        Ok(false) => Err(not_private(&format!("{} vanished", dir.display()))),
+        Err(error) => Err(not_private(error.cause())),
+    }
 }
 
 /// Removes the keystore files in `dir` whose process is no longer alive, left by a droidless that
@@ -93,10 +110,11 @@ impl Drop for TempKeystore {
 ///
 /// # Errors
 ///
-/// Fails when the signal cleanup holds too many files, or the file cannot be created.
+/// `[sign]` when the signal cleanup holds too many files, or the file cannot be created.
 pub fn write_keystore(dir: &Path, bytes: &Secret, random: &dyn Random) -> Result<TempKeystore> {
     let (path, guard) = reserve(dir, random)?;
-    fs::write_new_private(&path, bytes.expose())?;
+    fs::write_new_private(&path, bytes.expose())
+        .map_err(|e| e.restaged(Stage::Config, Stage::Sign))?;
     Ok(TempKeystore {
         path,
         _guard: guard,

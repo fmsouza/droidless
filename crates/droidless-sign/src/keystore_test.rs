@@ -79,7 +79,9 @@ fn write_keystore_refuses_and_keeps_the_file_when_the_name_is_taken() {
     // Act
     let result = write_keystore(dir.path(), &bytes, &SequenceRandom::new());
     // Assert
-    assert!(result.is_err());
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 14);
+    assert!(error.to_string().contains("exists"), "{error}");
     assert_eq!(std::fs::read(&taken).unwrap(), b"someone else's");
 }
 
@@ -164,4 +166,57 @@ fn keystore_dir_falls_back_to_state_when_the_runtime_directory_is_open_to_others
     let dir = keystore_dir(&dirs).unwrap();
     // Assert
     assert_eq!(dir, root.path().join("state").join("sign"));
+}
+
+#[cfg(unix)]
+#[test]
+fn keystore_dir_is_exit_14_when_an_existing_state_sign_directory_is_open_to_others() {
+    // Arrange
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let sign = root.path().join("state").join("sign");
+    std::fs::create_dir_all(&sign).unwrap();
+    std::fs::set_permissions(&sign, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let dirs = dirs(root.path(), None);
+    // Act
+    let error = keystore_dir(&dirs).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 14);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[sign] the keystore directory {0} can be read or written by others — remove {0} so \
+             droidless makes it again, or make it yours alone with chmod 700 {0}",
+            sign.display()
+        )
+    );
+    assert_eq!(
+        fs::owner_and_mode(&sign).unwrap().map(|(_, mode)| mode),
+        Some(0o755),
+        "droidless changes nothing"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn keystore_dir_is_exit_14_when_the_state_sign_directory_is_a_symlink() {
+    // Arrange
+    let root = tempfile::tempdir().unwrap();
+    let elsewhere = root.path().join("elsewhere");
+    fs::create_private_dir(&elsewhere).unwrap();
+    fs::create_private_dir(&root.path().join("state")).unwrap();
+    let sign = root.path().join("state").join("sign");
+    std::os::unix::fs::symlink(&elsewhere, &sign).unwrap();
+    let dirs = dirs(root.path(), None);
+    // Act
+    let error = keystore_dir(&dirs).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 14);
+    assert!(
+        error.to_string().starts_with(&format!(
+            "[sign] the keystore directory {} is a symlink — ",
+            sign.display()
+        )),
+        "{error}"
+    );
 }

@@ -4,7 +4,7 @@
 //!
 //! The handler runs where almost nothing is allowed (a Unix signal handler; on Windows a thread the
 //! system starts while the others keep running), so it touches only what was built before: a fixed
-//! table of [`SLOTS`] paths, each in the form the system call takes, and [`SLOTS`] pids, every one
+//! table of `SLOTS` paths, each in the form the system call takes, and `SLOTS` pids, every one
 //! behind an atomic. It allocates nothing and takes no lock.
 //!
 //! A path slot moves `FREE → WRITING → READY` when a file is registered: the path is written while
@@ -83,7 +83,7 @@ pub struct FileGuard {
 
 /// Registers `path` (made absolute against the current directory now, so a later change of
 /// directory does not change which file is removed) to be removed if droidless is killed. Register
-/// before the file is written. Fails when the path holds a NUL or [`SLOTS`] files are already held.
+/// before the file is written. Fails when the path holds a NUL or `SLOTS` files are already held.
 pub fn remove_on_signal(path: &Path) -> io::Result<FileGuard> {
     let native = os::native(&std::path::absolute(path)?)?;
     for (index, slot) in FILES.iter().enumerate() {

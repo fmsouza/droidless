@@ -9,3 +9,4 @@ Ruling: the spec narrowings (F15 data-safety pull as a [web] step with a lock fi
 Plan amendment dispatched (sonnet).
 Plan amended with every pre-flight ruling (d74ab8a).
 Draft PR #5 opened. Task 0: implementer dispatched (sonnet; BASE 8c8bbec).
+Task 0: implementer DONE (78d6c1c..0729d67, 5 commits; just check 1211 passed; red shown for 0.1/0.3/0.4). Reviewer dispatched (sonnet).

@@ -20,7 +20,7 @@ overlays.
 
 ## The eleven areas
 
-The areas are in this order, except that `upload-key` is left out when the secret store cannot be listed. Each step has an `action`: `none` (nothing to do), `create`,
+The areas are in this order, except that `upload-key` is left out when the secret store cannot be listed, when there is no working credential, or when the plan stops at `cloud` or `access`. Each step has an `action`: `none` (nothing to do), `create`,
 `add` or `send` (droidless does it), or `manual` (you do it).
 
 | Area | What it checks | Does `apply` make it? |
@@ -112,8 +112,7 @@ The JSON:
       "checklist": {
         "title": "Fill in the declarations",
         "steps": ["Open the app, then Policy and programs, App content", "…"],
-        "console": "https://play.google.com/console/u/0/developers/5166846112789481355/app-list",
-        "verify": null
+        "console": "https://play.google.com/console/u/0/developers/5166846112789481355/app-list"
       }
     }
   ],
@@ -130,7 +129,8 @@ The JSON:
 }
 ```
 
-- `checked` says whether droidless read the step's state from Google. A `[web]` step it cannot see is
+- `checked` says whether droidless read the step's state, from Google or, for `upload-key`, from
+  the secret store. A `[web]` step it cannot see is
   `false`.
 - `checklist` is there only on a `[web]` step: its `title`, the `steps`, the Console address and,
   when droidless can see the step done afterwards, `verify`. Without a developer ID the address is
@@ -156,8 +156,9 @@ With `--yes` it does not ask. With `--no-input` and no `--yes` it exits 23. Noth
 Answer no and it prints `Nothing was applied.`
 
 Then it carries out the `listing`, `data-safety` and `testing` steps that `create`, `add` or `send`,
-in the plan's order. The testing steps go together in one edit. Each step reads Play again in its
-own edit before it changes anything, so what it sends is what Play holds now. The first failure
+in the plan's order. The testing steps go together in one edit. Each step but the data-safety one
+reads Play again in its own edit before it changes anything, so what it sends is what Play holds
+now; the data-safety form is only written. The first failure
 stops it, and the steps after it are left. The command takes `--hold-review` and
 `--if-in-review error|cancel` for the edits it commits.
 

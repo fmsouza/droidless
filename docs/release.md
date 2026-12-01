@@ -38,8 +38,9 @@ A release goes through a testing track first, then to production through one com
 [usage] a production release goes through the pre-flight — run droidless release submit --track production, not droidless upload
 ```
 
-That keeps the [pre-flight](#release-submit) from being skipped. The rollout commands may act on
-production, because they change a release that is already there.
+That keeps the [pre-flight](#release-submit) from being skipped. The rollout commands and `release
+notes` may act on production, because they change a release that is already there, and only one
+that has been through Google's review (see [`release rollout`](#release-rollout)).
 
 ## Version codes
 
@@ -195,7 +196,7 @@ droidless release promote --from internal --to alpha --status inProgress --fract
 | `--version-code` | The release of `--from` that holds this code. Else its only `completed` or `inProgress` release. |
 | `--status`, `--fraction`, `--name` | As for `upload`. `--name` replaces the source's name. |
 
-`--from` and `--to` may not be the same track: `[usage] --from and --to are both "alpha" — promote
+`--from` and `--to` may not be the same track: `[usage] --from and --to are both alpha — promote
 to another track, or run droidless release rollout to change this one` (exit 64). `promote` gives no
 target API warning, for the same reason as `create`. The JSON is `create`'s, with `from` added.
 
@@ -212,7 +213,10 @@ Without `--version-code` it takes the track's only release that is not `complete
 `completed` release. When the release already has exactly these notes (in any order) nothing is
 sent and `changed` is `false`. A directory with no notes is `[listing] play/release-notes/ has no
 notes — write play/release-notes/<language>.txt` (exit 20). `notes` also works on a production
-release.
+release that has been through review. On production it reads the track's release list first, and a
+release whose lifecycle state is `NOT_SENT_FOR_REVIEW` or `NOT_APPROVED` is refused with nothing
+written: `[usage] 13 on production has not been through Google's review — send it with droidless
+release submit --track production --version-code 13` (exit 64).
 
 The JSON is `create`'s, and `release` is the release with its new notes. A note is at most 500
 characters, counted as characters, not bytes: `store validate` and the release commands read the
@@ -278,8 +282,9 @@ droidless deletes.
 
 Every command that changes a track sends the release it changes, and only that one. Google does
 not say whether the other releases of the track are kept when a request leaves them out, so
-droidless reads the release from Play, replaces only the fields it changes, and keeps the ones it
-does not know. The [acceptance run](superpowers/program.md#waiting-on-the-owner) records the track
+the commands that change a release already there (`notes` and the rollout commands) read it from
+Play, replace only the fields they change, and keep the ones they do not know; `upload`, `create`,
+`promote` and `submit` write a new release. The [acceptance run](superpowers/program.md#waiting-on-the-owner) records the track
 after each write, on a closed track.
 
 ## The status of a release
@@ -308,7 +313,8 @@ file is not read. A fraction is above 0 and below 1. A fraction with `completed`
 
 ## `release rollout`
 
-Changes the rollout of a release that is already on a track. It works on production too.
+Changes the rollout of a release that is already on a track. It works on production too, for a
+release that has been through review.
 
 ```bash
 droidless release rollout set 0.5 --track alpha
@@ -349,6 +355,13 @@ one needs `--version-code`.
 A rollout refuses a release whose status the change does not list, **with or without
 `--version-code`**. A `draft` release on production, made in the Console, cannot be completed from
 here: it goes through `release submit`, which runs the pre-flight.
+
+On a production track a rollout also reads the track's release list before it writes anything. A
+release whose lifecycle state is `NOT_SENT_FOR_REVIEW` (made in the Console and never sent) or
+`NOT_APPROVED` (rejected) is refused, even when its status is `inProgress` or `completed`, because
+the write would send it to review without the pre-flight: `[usage] 13 on production has not been
+through Google's review — send it with droidless release submit --track production --version-code
+13` (exit 64). Nothing is written and the edit is deleted. `--dry-run` refuses it too.
 
 Google's own rules stay Google's: it does not let you halt the release that is the serving
 fallback, and halting a completed release needs an earlier one.
@@ -481,7 +494,8 @@ never fails the pre-flight. A check is `null` when:
 - it has no input: no `play/` directory (`manifest-valid`, `listing-pushed`, `data-safety`,
   `release-notes`), no bundle file, Play's default language unknown (`release-notes`), Play's
   listing not read (`listing-complete`), or a manifest field that is absent or a resource reference
-  droidless does not resolve (`bundle-16kb` when `targetSdkVersion` is; `bundle-version-code` and
+  droidless does not resolve (`bundle-16kb` when `targetSdkVersion` is one or is absent, and only
+when the native code would otherwise fail the rule; `bundle-version-code` and
   `bundle-target-api` when theirs is a reference).
 
 With `--version-code` there is no file, so the five checks that read the file are `null`:
@@ -509,8 +523,7 @@ A check that only the Console can answer carries a checklist:
 {
   "title": "Declarations",
   "steps": ["Open …", "Complete every declaration listed there, until each shows as done"],
-  "console": "https://play.google.com/console/u/0/developers/5166846112789481355/app-list",
-  "verify": null
+  "console": "https://play.google.com/console/u/0/developers/5166846112789481355/app-list"
 }
 ```
 
@@ -560,7 +573,7 @@ When no check fails and you agree to `Send version 13 of com.example.app to revi
 
 Other exits: 23 when it must ask and cannot (`--no-input` without `--yes`), 24 when the release is
 already on the track but waits for you to send it for review in the Console
-(`[web] version 13 of … waits on "production" to be sent for review — …` with the Console steps;
+(`[web] version 13 of … waits on production to be sent for review — …` with the Console steps;
 droidless cannot do that in this version), 20 when Google refuses a request, and 64 for a bad
 option.
 

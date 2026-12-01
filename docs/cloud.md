@@ -87,6 +87,7 @@ With `--json`, one document:
     "serviceAccount": "droidless@my-project.iam.gserviceaccount.com",
     "steps": ["…every step, with its action: none, create, enable, grant or manual…"]
   },
+  "replaces": null,
   "stored": null
 }
 ```
@@ -94,7 +95,9 @@ With `--json`, one document:
 `checked` says droidless read Google and found the step as it states. `left` is the steps still
 to do, yours included. After a real run, `done` is what it made, `left` is what is yours, `stored`
 is the entry's name when a key was stored, and `federation` is
-`{"provider": …, "serviceAccount": …}` for `--github`.
+`{"provider": …, "serviceAccount": …}` for `--github`. `replaces` is `null` here; under
+[`auth service-account create`](credentials.md#making-a-new-key) it names the entry the new key
+replaces.
 
 ## Making it
 

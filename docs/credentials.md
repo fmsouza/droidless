@@ -130,7 +130,11 @@ one you work on. With none stored it says `No service accounts are stored.` and 
 makes a new key. The new key replaces the entry. The old key stays valid at Google until you
 delete it in the console (a service account holds 10 keys at most), and the plan and the result
 name it: `A new key will be made and stored as DROIDLESS_SERVICE_ACCOUNT@5166846112789481355, replacing the stored key 3f2a9c0b1d, which stays valid at Google until you delete it.`
-Its options and its output are those of [`cloud bootstrap`](cloud.md). `create --github` is refused:
+Its options and its output are those of [`cloud bootstrap`](cloud.md); in `--json`, `replaces`
+names the entry it replaces, as its metadata says: `{"keyId": "3f2a9c0b1d", "type": "service_account"}`,
+`{"keyId": null, "type": "external_account"}` for a workload identity file,
+`{"keyId": null, "type": null}` for an entry that names neither, and `null` when the store holds no
+entry. `create --github` is refused:
 `[usage] a workload identity has no key to store — use droidless cloud bootstrap --github` (exit 64).
 
 ### Revoking the key
@@ -167,8 +171,10 @@ Without a Cloud login it stops, and says where to delete the key by hand:
 
 `deletedAtGoogle` is also true when Google no longer had the key. If you decline the question,
 nothing is deleted, every flag is false, and the exit code is 0. `--dry-run` says what it would
-do and sends nothing; it opens no secret. `keyId` is `null` for a workload identity entry, and in a
-dry run of an entry that does not say which key it holds.
+do and sends nothing; it opens no secret. For an entry that does not say which key it holds, it
+says `Would read the entry stored as <name>; if it holds a key, delete that key at Google; remove the entry from the store.`
+`keyId` is `null` for a workload identity entry, and in a dry run of an entry that does not say
+which key it holds.
 
 ### Which credential is in use
 

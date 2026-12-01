@@ -58,7 +58,7 @@ pub(crate) fn run_bootstrap(
         None => match stored_entry(context, &name)? {
             None => Wanted::Key,
             Some(entry) if always_new_key => {
-                replaced = Some(replacing(&entry));
+                replaced = Some(Replaced::of(&entry));
                 Wanted::Key
             }
             Some(_) => Wanted::Nothing,
@@ -71,17 +71,19 @@ pub(crate) fn run_bootstrap(
         account_id: args.account_id.clone(),
         wanted,
     };
+    let replaced_text = replaced.as_ref().map(replacing);
+    let replaces = replaced.as_ref();
     let dry_run = args.dry.dry_run;
     let Some(client) = context.cloud_login()? else {
-        return without_login(context, &request, dry_run);
+        return without_login(context, &request, replaces, dry_run);
     };
     let cloud = Cloud::new(client, Arc::clone(&context.seams.sleeper));
     let plan = cloud.plan(&request)?;
-    let described = describe(&plan, &request.wanted, &name, replaced.as_deref());
+    let described = describe(&plan, &request.wanted, &name, replaced_text.as_deref());
     if dry_run {
         return context.ui.result(
             &described,
-            &document(&plan, &[], &to_do(&plan), None, None, true),
+            &document(&plan, &[], &to_do(&plan), None, None, replaces, true),
         );
     }
     context.ui.message(&described);
@@ -103,7 +105,7 @@ pub(crate) fn run_bootstrap(
     {
         return context.ui.result(
             "Nothing was changed.",
-            &document(&plan, &[], &to_do(&plan), None, None, false),
+            &document(&plan, &[], &to_do(&plan), None, None, replaces, false),
         );
     }
     let applied = match cloud.apply(&request, &plan) {
@@ -132,7 +134,7 @@ pub(crate) fn run_bootstrap(
         &applied.done,
         &applied.left,
         applied.federation.as_ref(),
-        stored.map(|name| (name, replaced.as_deref())),
+        stored.map(|name| (name, replaced_text.as_deref())),
     );
     context.ui.result(
         &human,
@@ -142,6 +144,7 @@ pub(crate) fn run_bootstrap(
             &applied.left,
             applied.federation.as_ref(),
             stored,
+            replaces,
             false,
         ),
     )
@@ -164,13 +167,30 @@ fn closed_store() -> Error {
     )
 }
 
+/// The entry a new key replaces, as its metadata names it: `replaces` in `--json`.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Replaced {
+    key_id: Option<String>,
+    r#type: Option<String>,
+}
+
+impl Replaced {
+    fn of(old: &Entry) -> Self {
+        let field = |key: &str| old.metadata.fields.get(key).cloned();
+        Self {
+            key_id: field("keyId"),
+            r#type: field("type"),
+        }
+    }
+}
+
 /// What a new key does to the entry it replaces, as the plan and the result say it.
-fn replacing(old: &Entry) -> String {
-    let fields = &old.metadata.fields;
-    if fields.get("type").map(String::as_str) == Some("external_account") {
+fn replacing(old: &Replaced) -> String {
+    if old.r#type.as_deref() == Some("external_account") {
         return String::from("replacing the stored workload identity file");
     }
-    match fields.get("keyId") {
+    match &old.key_id {
         Some(key_id) => format!(
             "replacing the stored key {key_id}, which stays valid at Google until you delete it"
         ),
@@ -226,7 +246,12 @@ fn keep(
 }
 
 /// No Cloud login: every step by hand, and how to give a login.
-fn without_login(context: &mut Context<'_>, request: &Bootstrap, dry_run: bool) -> Result<()> {
+fn without_login(
+    context: &mut Context<'_>,
+    request: &Bootstrap,
+    replaces: Option<&Replaced>,
+    dry_run: bool,
+) -> Result<()> {
     let plan = by_hand(request)?;
     let mut text = format!(
         "The steps for the Google Cloud project {}, by hand:\n{}\n{LOGIN_HELP}",
@@ -242,7 +267,7 @@ fn without_login(context: &mut Context<'_>, request: &Bootstrap, dry_run: bool) 
     if dry_run {
         return context.ui.result(
             &text,
-            &document(&plan, &[], &to_do(&plan), None, None, true),
+            &document(&plan, &[], &to_do(&plan), None, None, replaces, true),
         );
     }
     context.ui.message(&text);
@@ -367,6 +392,7 @@ fn document(
     left: &[Step],
     federation: Option<&Federation>,
     stored: Option<&str>,
+    replaces: Option<&Replaced>,
     dry_run: bool,
 ) -> serde_json::Value {
     json!({
@@ -376,6 +402,7 @@ fn document(
         "federation": federation,
         "left": left,
         "plan": plan,
+        "replaces": replaces,
         "stored": stored,
     })
 }

@@ -17,6 +17,8 @@ workspace = true
 # `Error`, `Result` and `Stage`: the plan's refusals and what reading Play can fail with.
 droidless-core.workspace = true
 droidless-manifest.workspace = true
+# `Url`: where a pulled image is fetched from.
+droidless-http.workspace = true
 # `Step` holds the generated `Listing` and `AppDetails` it will send.
 droidless-play.workspace = true
 # The plan serialises into the `--json` document.

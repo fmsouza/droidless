@@ -10,8 +10,9 @@ use droidless_play::types::{AppDetails, Image, Listing};
 use crate::plan::{Action, FieldChange, NotChecked, RemoteOnly, Step, StoreChange, StorePlan};
 use crate::remote::Remote;
 
-const WEB_REASON: &str = "needs a Play Console session, which droidless does not have yet";
-const LISTING_CONSOLE: &str =
+pub(crate) const WEB_REASON: &str =
+    "needs a Play Console session, which droidless does not have yet";
+pub(crate) const LISTING_CONSOLE: &str =
     "Play Console \u{203a} Grow users \u{203a} Store presence \u{203a} Main store listing";
 
 /// What to compare, and whether to remove what only Play holds.
@@ -144,7 +145,7 @@ fn details_change(local: &PlayDir, remote: &AppDetails) -> Option<(StoreChange, 
 }
 
 /// The subject of a media group: `listings/<l>/screenshots/<type>` or `listings/<l>/<stem>` (D32).
-fn media_subject(locale: &str, kind: ImageKind) -> String {
+pub(crate) fn media_subject(locale: &str, kind: ImageKind) -> String {
     kind.single_stem().map_or_else(
         || format!("listings/{locale}/screenshots/{}", kind.wire()),
         |stem| format!("listings/{locale}/{stem}"),

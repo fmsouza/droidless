@@ -32,3 +32,6 @@ Task 2: minor (deferred): the 4 Minors of task-2-review.md.
 Task 2: complete (commits fda31e5..3d57348, review clean)
 Task 3: dispatched (BASE 0ba9664, sonnet).
 Task 3: implementer DONE (2aadb6c; just check, Linux Docker 42/42 fs, Windows clippy green): `OpenFile::is_empty` added for clippy; `open` follows a symlink per the brief and refuses pipes and devices. Reviewer dispatched (sonnet).
+Task 3: review round 0: spec ✅, quality approved, 0 Critical/Important, 6 Minor (task-3-review.md), 1 ⚠️ (Windows run of `write_atomic_with`: closed by PR #4's Windows test leg on this push; a red leg is fixed before Task 5).
+Task 3: minor (deferred): the 6 Minors of task-3-review.md.
+Task 3: complete (commits 2aadb6c, review clean)

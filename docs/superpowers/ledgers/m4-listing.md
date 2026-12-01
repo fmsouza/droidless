@@ -101,3 +101,5 @@ Task 11: minor (deferred → final review): removing the old tree after a succes
 Task 11: minor (deferred): the unchanged-image test stops at the early return (title unchanged too) and asserts only `sent.len() >= 3`; the warning names `listings/<l>/<type>` (not a real path, per the brief's wording) and `locale_of` splits a string; stale `Ok(None)` doc in swap.rs; no test for a `.partial` while play/ is absent.
 Task 11: complete (commits 50b1251..af7850a, review clean)
 Task 12: implementer dispatched (sonnet).
+Task 12: implementer DONE (2a846d3; cli 366, just check green; red 9/9 on a stub handler). `listing_app` carries expect(dead_code) until Task 13. Reviewer dispatched (sonnet).
+Task 12: Ruling: warnings alone still print "play/ is valid." after them — valid means no errors, as exit 20 is only for errors — cost: one line of wording in Task 16's docs.

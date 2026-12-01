@@ -121,3 +121,14 @@ Task 12: fix round 1 dispatched (resumed implementer), FIX_BASE a6e3aed.
 Task 12: fix round 1/5 (1 addressed, 0 open — the whole KMS key in both questions; commits a6e3aed..70d1c61)
 Task 12: minor (deferred): M12-7 `kms_key` checks only the `/` shape; inner whitespace is folded by `quoted`, so the question could show a key slightly unlike the one sent — refuse whitespace in `--kms-key`.
 Task 12: complete (commits 50f3c9f..70d1c61, review clean)
+Task 13: dispatched (sonnet), BASE 057e2fa.
+Task 13: implementer DONE_WITH_CONCERNS (89f7fe3): verify_built's fix text cannot name <module> (takes none); added gradle_failed(status). Review dispatched (opus — the init script runs inside the user's Gradle).
+Task 13: review ❌ spec, 1 Important (relative `--project` → wrong wrapper and a non-absolute `--init-script`, against D14), 7 Minor.
+Ruling: `verify_built` takes `module: &str` so D13's fix names the module — the plan's signature left it out; D13's text needs it — cost: one parameter.
+Task 13: minor (folded into round 1): M13-1 two errors with no fix (golden rule 8); M13-2 `input` joins `stage.json`'s `output.file` unvalidated.
+Task 13: minor (deferred): M13-4 `find_output` joins `variant` unvalidated; M13-5 a `version_code` above i32::MAX renders as a Groovy Long (Play's ceiling 2100000000 is below it — check the ceiling is enforced before the init script); M13-6 test gaps on `input`; M13-7 the unused-workspace-dependency warning until Task 14.
+Task 13: fix round 1 dispatched (resumed implementer), FIX_BASE 89f7fe3.
+Task 13: fix round 1 committed (e56e1ee). Re-review dispatched.
+Task 13: fix round 1/5 (4 addressed, 0 open — absolute project and init-script paths; module in D13's fix; rule-8 fixes; plain-name `output.file`; commits 89f7fe3..e56e1ee)
+Task 13: minor (deferred): M13-8 the relative-project test's temp dir sits in crates/droidless-build (a SIGKILL could leave it untracked; tempfile names `.tmp*` are not ignored); M13-9 `canonicalize` gives `\\?\` paths on Windows, which cmd.exe refuses as a working directory — moot while D11 refuses native Windows builds (M7b runs Gradle inside a Linux container).
+Task 13: complete (commits 057e2fa..e56e1ee, review clean)

@@ -330,11 +330,7 @@ pub fn send_data_safety(
 
 /// Whether `error` carries Google's refusal of the request itself (a 400).
 fn was_refused_as_wrong(error: &Error) -> bool {
-    error.stage() == Stage::Account
-        && error.cause().split(" answered ").skip(1).any(|rest| {
-            rest.strip_prefix("400")
-                .is_some_and(|after| !after.starts_with(|c: char| c.is_ascii_digit()))
-        })
+    error.stage() == Stage::Account && error.status() == Some(400)
 }
 
 /// The error of a data safety form that failed after the commit, worded by its cause.

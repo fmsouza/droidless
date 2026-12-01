@@ -323,10 +323,10 @@ fn answered(error: &Error, shown: &droidless_http::Request) -> Option<(u16, Stri
         shown_path(shown.url.path())
     );
     let rest = error.cause().strip_prefix(&prefix)?;
+    let status = error.status()?;
     let digits = rest
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(rest.len());
-    let status = rest.get(..digits)?.parse().ok()?;
     Some((status, rest.get(digits..)?.to_string()))
 }
 

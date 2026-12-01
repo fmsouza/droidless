@@ -506,6 +506,26 @@ fn push_names_the_commit_when_data_safety_fails_after_it() {
 }
 
 #[test]
+fn push_treats_a_400_as_refused_when_the_cause_text_says_nothing_of_it() {
+    // Arrange
+    let refused = Error::new(Stage::Account, "Google found the form wrong").with_status(400);
+    let unread = Error::new(Stage::Account, "Google found the form wrong");
+    // Act
+    let (with_status, without) = (
+        was_refused_as_wrong(&refused),
+        was_refused_as_wrong(&unread),
+    );
+    let fix = form_failed_after_commit(&refused);
+    // Assert
+    assert!(with_status);
+    assert!(!without);
+    assert_eq!(
+        fix.fix(),
+        Some("fix play/data-safety.csv, then run droidless store data-safety push")
+    );
+}
+
+#[test]
 fn push_tells_to_rerun_data_safety_when_it_fails_after_the_commit_for_another_cause() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());

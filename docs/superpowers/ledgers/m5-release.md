@@ -38,3 +38,7 @@ Task 2: Ruling: fix round 1 also takes SOURCES.txt naming Google LLC for config.
 Task 2: fix round 1 dispatched (resume).
 Task 2: minor (deferred): a reference `debuggable` reads false and a non-text permission name is dropped silently (plan-level: debuggable is a bool); the `@`-adding branch is never run by a test; the wrong-root test only checks "manifest" appears; the unknown-field test covers a wrong wire type; test protobuf bytes hand-encoded beside the testkit's private writer.
 Task 2: → Task 3 dispatch: check the 16 MiB entry cap is enforced before read_manifest; Task 3 owns decoding BundleConfig.pb.
+Task 2: fix round 1/5 (4 addressed, 0 open — field pins checked per message; decoder keeps only what it reads, permissions capped at 10,000, skipped subtrees still validated; SOURCES.txt names Google LLC and proto/NOTICE copied; root name quoted; commits 0c4ee4c..8384974). Re-review (sonnet) clean (task-2-rereview-1.md).
+Task 2: minor (deferred → final review): no red test pins the bounded memory — the 5,000-element test passes on the old decoder; a structural test on node(…, Level::Root) would catch a regression.
+Task 2: complete (commits 09bdcc2..8384974, review clean)
+Task 3: implementer dispatched (sonnet).

@@ -108,9 +108,9 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
 }
 
 #[test]
-fn prompts_of_is_never_when_given_a_build_stage_command() {
+fn prompts_of_is_never_when_given_a_stage_that_reads_no_stored_secret() {
     // Arrange
-    let stages = ["prepare", "build", "check", "run"];
+    let stages = ["prepare", "check"];
     // Act
     let prompts: Vec<Prompts> = stages
         .iter()
@@ -120,7 +120,23 @@ fn prompts_of_is_never_when_given_a_build_stage_command() {
         })
         .collect();
     // Assert
-    assert_eq!(prompts, [Prompts::Never; 4]);
+    assert_eq!(prompts, [Prompts::Never; 2]);
+}
+
+#[test]
+fn prompts_of_may_ask_when_given_a_stage_that_reads_a_stored_secret() {
+    // Arrange: a locked vault asks its passphrase for the key or the API credential.
+    let stages = ["build", "sign", "run"];
+    // Act
+    let prompts: Vec<Prompts> = stages
+        .iter()
+        .map(|stage| {
+            let cli = <Cli as clap::Parser>::try_parse_from(["droidless", stage]).unwrap();
+            prompts_of(&cli.command)
+        })
+        .collect();
+    // Assert
+    assert_eq!(prompts, [Prompts::MayAsk; 3]);
 }
 
 #[test]

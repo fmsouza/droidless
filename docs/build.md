@@ -234,6 +234,11 @@ droidless upload
 
 See [`upload`](release.md#upload) for what it does and [its record](release.md#the-record-of-upload-without-a-file).
 
+When the upload key, or the credential `build: next` reads Play with, is in droidless's own
+encrypted vault and no [`droidless unlock`](secrets.md#staying-unlocked) holds it open, `build`, `sign` and `run` ask
+for the vault's passphrase once. With `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal they exit
+23 (`[input]`) instead: run `droidless unlock` first, or give the key in the environment.
+
 ## `run`
 
 `run` runs the stages in order, each exactly as its own command would.

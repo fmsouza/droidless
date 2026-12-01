@@ -284,6 +284,31 @@ fn run_stops_after_check_when_to_is_check() {
 }
 
 #[test]
+fn run_asks_the_vault_passphrase_once_when_from_is_sign_and_the_vault_is_locked() {
+    // Arrange
+    let home = Home::new(&[crate::home::PASS])
+        .with_tools()
+        .with_runner(signing(ScriptedProcessRunner::new(), 42));
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD",
+    ]);
+    let project = project(&home, "package: com.example.app\n");
+    checked(&project);
+    let path = shown(&project);
+    // Act
+    let ran = home.run(
+        &["run", "--project", &path, "--from", "sign", "--to", "sign"],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.asker.asked().len(), 1);
+    assert_eq!(programs(&home), ["keytool", "jarsigner", "jarsigner"]);
+}
+
+#[test]
 fn run_starts_at_sign_when_from_is_sign() {
     // Arrange
     let home = home()

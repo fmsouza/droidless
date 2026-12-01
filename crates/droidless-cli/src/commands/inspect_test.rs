@@ -140,6 +140,32 @@ fn inspect_reports_sdk_jdk_and_stages_when_given_no_file() {
 }
 
 #[test]
+fn inspect_finds_the_key_without_asking_when_it_is_in_a_locked_vault() {
+    // Arrange
+    let home = Home::new(&[crate::home::PASS]);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD",
+    ]);
+    let project = home.project(&[("droidless.yml", YML)]);
+    // Act
+    let ran = home.run(
+        &[
+            "inspect",
+            "--json",
+            "--project",
+            &project.display().to_string(),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.asker.asked().is_empty());
+    assert_eq!(ran.json()["uploadKey"]["found"], true);
+}
+
+#[test]
 fn inspect_reports_what_is_missing_when_there_is_no_sdk_jdk_or_key() {
     // Arrange
     let home = Home::new(&[]);

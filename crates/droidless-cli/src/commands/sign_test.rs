@@ -239,6 +239,61 @@ fn sign_is_exit_14_naming_droidless_check_when_nothing_is_checked() {
     assert!(home.runner.ran().is_empty());
 }
 
+/// A home with a JDK 17 whose upload key and its password are in a locked vault, which
+/// `answers` unlock.
+fn vault_home(answers: &[&str]) -> Home {
+    let home = Home::new(answers);
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD",
+    ]);
+    let jdk = home.dir.path().join("jdk");
+    fake_jdk(&jdk, "17.0.9").unwrap();
+    home.with_env("JAVA_HOME", &jdk.display().to_string())
+}
+
+#[test]
+fn sign_asks_the_vault_passphrase_once_when_the_key_is_in_a_locked_vault() {
+    // Arrange
+    let home = vault_home(&[crate::home::PASS]).with_runner(signing());
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    let path = project.display().to_string();
+    // Act
+    let ran = home.run(&["sign", "--project", &path, "--json"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.asker.asked().len(), 1);
+    assert!(
+        !ran.messages.contains("report this as a bug"),
+        "{}",
+        ran.messages
+    );
+    assert!(signed_dir(&project).join("app.aab").exists());
+}
+
+#[test]
+fn sign_is_exit_23_and_runs_nothing_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = vault_home(&[crate::home::PASS]).with_runner(signing());
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    let path = project.display().to_string();
+    // Act
+    let ran = home.run(&["--no-input", "sign", "--project", &path], true);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[input] "), "{}", ran.messages);
+    assert!(
+        !ran.messages.contains("report this as a bug"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.asker.asked().is_empty());
+    assert!(home.runner.ran().is_empty());
+}
+
 #[test]
 fn sign_runs_nothing_when_dry_run() {
     // Arrange

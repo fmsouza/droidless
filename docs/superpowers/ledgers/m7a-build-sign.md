@@ -78,3 +78,16 @@ CI on 9a2f567: windows-2025 test fails — droidless-sdk jdk::tests::require_jdk
 Task 9: implementer DONE_WITH_CONCERNS (0684e02): added `Seams.platform` (Home: Linux x86-64); project = `droidless.yml` or `app/build.gradle(.kts)`; `--jdk` not recorded under `--download`; `CMDLINE_TOOLS_MB=182` a constant. Review dispatched (opus).
 Task 6: fix round 2 dispatched (resumed implementer) for the windows-2025 failure, FIX_BASE 0684e02 (runs beside Task 9's review, which writes nothing).
 Task 6: fix round 2 committed (1ca2c8e: PATH separator, slash and .exe suffix from places.platform.os; red test with Env reporting Windows). Pushed for CI; re-review dispatched.
+Task 6: fix round 2/5 (1 addressed, 0 open — PATH lookup by the given platform; commits 0684e02..1ca2c8e); CI on fd58c7c confirms Windows (pending).
+Task 9: review ❌ spec (Important: plain `setup` exits 10 on an unreadable droidless.yml / module build file / SDK listing — D40 allows only D8's 11), 8 Minor; D3 gates, `<data>/sdk` target, D39 `sdk.path`, `--dry-run` confirmed; `Seams.platform` justified.
+Ruling: the JSON gains `sdkProblem`, `jdkProblem`, `projectProblem` and `next` — D40 promises "why none" and "the next command" and a `--json` consumer must see them — cost: four fields.
+Ruling: `jdk.path` is recorded whenever `--jdk` is given and passes D10, with or without `--download` — D39 says it is "written by setup --jdk" — cost: one write.
+Ruling: the 182 MB moves to `versions.env` as `SDK_CMDLINE_TOOLS_MB` on `SdkPins` — the size must move with the pinned build — cost: one key.
+Task 9: minor (deferred): M9-4 setup repeats `Context::accept_licence`'s JSON refusal; M9-5 on macOS `require_jdk` may run `/usr/libexec/java_home` before D3's exit 23 (a read-only process, not a download or install); M9-6 outside a project the report says "Ready to build" misleadingly; M9-7 three test gaps; M9-8 `download()` is ~155 lines with repeated exits.
+Task 9: fix round 1 dispatched (resumed implementer) with the Important and the three rulings, FIX_BASE 1ca2c8e.
+Task 9: fix round 1 committed (3babf7b); 'SDK listing unreadable' under sdkProblem (accepted: it is about the SDK). Re-review dispatched over fd58c7c..3babf7b (FIX_BASE corrected: fd58c7c, Task 6's round 2 sat between).
+Task 9: fix round 1/5 (4 addressed, 0 open — D40 exit 0 with problems; JSON why-none/next; jdk.path recorded; SDK_CMDLINE_TOOLS_MB; commits fd58c7c..3babf7b)
+Task 9: minor (deferred): M9-9 an unreadable `local.properties` (not a mismatch) still propagates from `report` with a non-11 exit; M9-10 the dry-run test does not assert "Would set jdk.path".
+Task 9: complete (commits 1758256..3babf7b, review clean)
+CI on fd58c7c (Tasks 0–9 before Task 9's fix round, with Task 6 round 2): all green on four OSes.
+Task 10: dispatched (opus — secrets and signing), BASE 3babf7b.

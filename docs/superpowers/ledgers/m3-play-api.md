@@ -77,3 +77,8 @@ Task 8: minor (deferred): the foreign-rootUrl refusal's fix text should name ROO
 Task 8: complete (commits 7cfe678 + the controller's pin-api fix, review clean)
 Task 9: dispatched (BASE 9824ed8, sonnet).
 Task 9: implementer DONE_WITH_CONCERNS (de9635b; just check 1023 passed): no red run recorded (tests and code in one pass); the workflow runs `canonical` on the live document before `drift`. Reviewer dispatched (sonnet).
+Task 9: review round 0: spec ✅, quality needs fixes, 1 Important (the drift step fails open on any status other than 2), 5 Minor, 2 ⚠️.
+Ruling: fix round 1 takes the Important and three Minors (a `concurrency` group so two runs cannot open two issues; revisions in backticks in the issue body; tests for `compare_files` false, the non-JSON error and `drift`'s `Done`) — the workflow is unattended and posts to GitHub — a few lines.
+Ruling (TDD deviation): the round-0 code stands without a recorded red run; the fix round's tests are each shown red, by the fix or by a reverted mutation — rewriting working code to stage a red proves nothing — one task's history lacks a red step.
+Task 9: minor (deferred): a nightly comment on an unchanged open issue; no detail for drift outside methods and schemas. ⚠️ the unexecuted workflow → the acceptance item A1 (run it by hand on main after the merge).
+Task 9: fix round 1 dispatched (resume implementer, sonnet).

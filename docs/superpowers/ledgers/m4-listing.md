@@ -95,3 +95,9 @@ Task 10: fix round 1/5 (2 addressed, 0 open — package only without an old app.
 Task 10: complete (commits a4fd060..2b0be46, review clean)
 Task 11: implementer dispatched (sonnet), with the owner == None copy ruling and position naming.
 Task 11: implementer DONE_WITH_CONCERNS (af7850a; store 94, just check green; red = compile). Made droidless-manifest's `sha256_hex` public instead of adding sha2 to the store; the unchanged-image test asks text+media (eight image lists, no image host) instead of the brief's "two GETs". Reviewer dispatched (opus — it replaces the user's play/ tree).
+Task 11: review (opus) — spec ✅, approved, 0 C / 0 I / 6 M (task-11-review.md); both rulings pinned; data-loss paths checked against owner/classify/load, fs::walk, rename/remove_tree/create_file.
+Task 11: ⚠️ → Task 16 docs: docs/listing.md says empty directories and file modes are not carried by a pull (pre-flight S7).
+Task 11: minor (deferred → final review): removing the old tree after a successful swap fails the pull without saying play/ already holds the new tree and naming the `.old` left; two pulls at once in one project can delete each other's `.partial` (D18 assumes one pull; a lock file would close it).
+Task 11: minor (deferred): the unchanged-image test stops at the early return (title unchanged too) and asserts only `sent.len() >= 3`; the warning names `listings/<l>/<type>` (not a real path, per the brief's wording) and `locale_of` splits a string; stale `Ok(None)` doc in swap.rs; no test for a `.partial` while play/ is absent.
+Task 11: complete (commits 50b1251..af7850a, review clean)
+Task 12: implementer dispatched (sonnet).

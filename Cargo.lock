@@ -437,6 +437,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-build"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "droidless-artifact",
+ "droidless-core",
+ "droidless-sdk",
+ "droidless-testkit",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "droidless-cli"
 version = "0.0.0"
 dependencies = [

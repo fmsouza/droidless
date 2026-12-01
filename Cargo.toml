@@ -88,6 +88,8 @@ droidless-artifact = { version = "0.0.0", path = "crates/droidless-artifact" }
 droidless-sdk = { version = "0.0.0", path = "crates/droidless-sdk" }
 # Signs a bundle with the upload key through keytool and jarsigner, passwords by environment only.
 droidless-sign = { version = "0.0.0", path = "crates/droidless-sign" }
+# The staged build directory, the Gradle init script and command, and the checks on the bundle Gradle wrote.
+droidless-build = { version = "0.0.0", path = "crates/droidless-build" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

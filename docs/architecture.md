@@ -18,6 +18,15 @@ droidless-cli → droidless-agent → droidless-vault → droidless-secrets → 
 ```
 
 `droidless-cli` also uses `droidless-secrets`, `droidless-vault` and `droidless-sys` directly.
+
+The Google credentials add this one:
+
+```text
+droidless-cli → droidless-cloud → droidless-google-auth → droidless-http → droidless-core
+```
+
+`droidless-cli` also uses `droidless-google-auth` and `droidless-http` directly. Only
+`droidless-http` links a TLS or HTTP crate; every request in droidless goes through its `Transport`.
 `droidless-core` and `droidless-sys` depend on no other droidless crate. The vault is the only
 adapter outside `droidless-secrets`, so that the trait and the choice of store need no cryptography.
 

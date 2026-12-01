@@ -6,6 +6,10 @@ droidless is not released yet, so these pages are for people who work on it.
 - [Architecture](architecture.md): the crates and the direction of their dependencies.
 - [The secret store](secrets.md): where your secrets are kept, the `secrets`, `unlock`, `lock` and
   `session` commands, credential helpers and the vault file.
+- [Google credentials](credentials.md): the service account, its commands, `auth status`, and
+  CI with workload identity.
+- [The Cloud bootstrap](cloud.md): the project, the service account and the Play invitation.
+- [The `api` command](api.md): one request to a Google Play API host.
 - [Security](security.md): who droidless defends against, and what each store and the unlock agent
   protect.
 - [The user config](config.md): every key of `config.yml`, and the environment variables.

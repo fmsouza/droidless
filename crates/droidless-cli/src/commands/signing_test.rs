@@ -745,3 +745,26 @@ fn rotate_is_exit_64_when_the_reason_is_unknown() {
     assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(home.calls().is_empty());
 }
+
+#[test]
+fn enroll_asks_with_the_whole_kms_key_when_it_is_long() {
+    // Arrange
+    let home = home(&[]).with_play();
+    let key = format!(
+        "projects/{}/locations/europe-west1/keyRings/{}/cryptoKeys/{}/cryptoKeyVersions/12",
+        "p".repeat(40),
+        "r".repeat(40),
+        "k".repeat(40)
+    );
+    assert!(key.len() > 120);
+    // Act
+    let ran = sign(&home, &["enroll", "--kms-key", &key]);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains(&format!("with {key}? This cannot be undone.")),
+        "{}",
+        ran.messages
+    );
+}

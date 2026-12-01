@@ -298,7 +298,7 @@ pub(crate) fn enroll(context: &mut Context<'_>, args: &SigningEnrollArgs) -> Res
     }
     let question = format!(
         "Enroll {app} in Play App Signing with {}? This cannot be undone.",
-        quoted(&args.kms_key, MAX_SHOWN)
+        quoted(&args.kms_key, usize::MAX)
     );
     let sent = ask_then(context, args.dry.dry_run, &question, |play| {
         play.call(appsigning::enroll_app(&app, &request)?)
@@ -344,7 +344,7 @@ pub(crate) fn rotate(context: &mut Context<'_>, args: &SigningRotateArgs) -> Res
     };
     let question = format!(
         "Rotate {app}'s app signing key to {}? This cannot be undone.",
-        quoted(&args.kms_key, MAX_SHOWN)
+        quoted(&args.kms_key, usize::MAX)
     );
     let sent = ask_then(context, args.dry.dry_run, &question, |play| {
         play.call(appsigning::rotate_app_signing_key(&app, &request)?)

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::SystemTime;
 
-use droidless_artifact::{Attr, BundleInfo, Sdk};
+use droidless_artifact::{Attr, BundleInfo, PageSize, Sdk, ZipAlignment};
 use droidless_core::{PlayFloors, quoted};
 use droidless_manifest::{Finding, ImageKind, Part, PlayDir, Severity as FindingSeverity, WebPart};
 use serde::Serialize;
@@ -489,16 +489,33 @@ fn bundle_16kb(inputs: &Inputs<'_>, bundle: &BundleInfo) -> Check {
             ),
         ),
         Some(_) => {
-            let mut check = Check::fail(
-                ID,
-                size.problems().join("; "),
-                "build with Android Gradle Plugin 8.5.1 or later, with native libraries \
-                 aligned to 16 KB",
-            );
+            let mut check = Check::fail(ID, size.problems().join("; "), fix_16kb(size));
             check.severity = severity;
             check
         }
     }
+}
+
+/// The fix for the half of the 16 KB rule that failed: the segments need a newer NDK, the zip
+/// alignment a newer Gradle plugin (D5).
+fn fix_16kb(size: &PageSize) -> String {
+    let mut fixes = Vec::new();
+    if size.libraries.iter().any(|library| !library.ok) {
+        fixes.push(
+            "for the library segments, build native code with NDK r28 or later, or link it with \
+             -Wl,-z,max-page-size=16384, or update prebuilt libraries",
+        );
+    }
+    if matches!(
+        size.zip,
+        ZipAlignment::Aligned4K | ZipAlignment::Unspecified
+    ) {
+        fixes.push(
+            "for the zip alignment, build with Android Gradle Plugin 8.5.1 or later, or set \
+             useLegacyPackaging",
+        );
+    }
+    fixes.join("; ")
 }
 
 fn bundle_signed(_: &Inputs<'_>, bundle: &BundleInfo) -> Check {

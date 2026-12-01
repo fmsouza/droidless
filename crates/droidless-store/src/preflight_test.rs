@@ -745,7 +745,29 @@ fn check_bundle_16kb_fails_when_a_library_is_not_aligned_and_the_target_is_35_or
     // Assert
     assert_eq!(check.ok, Some(false));
     assert!(check.message.contains("libx.so"), "{}", check.message);
-    assert!(check.fix.unwrap().contains("8.5.1"));
+    let fix = check.fix.unwrap();
+    assert!(fix.contains("NDK r28 or later"), "{fix}");
+    assert!(fix.contains("-Wl,-z,max-page-size=16384"), "{fix}");
+    assert!(!fix.contains("8.5.1"), "{fix}");
+}
+
+#[test]
+fn check_bundle_16kb_names_the_gradle_fix_when_only_the_zip_alignment_fails() {
+    // Arrange
+    let mut world = World::new();
+    world.bundle.page_size.zip = ZipAlignment::Aligned4K;
+    world.now = parse_date("2027-02-01").unwrap();
+    // Act
+    let check = world.check("bundle-16kb");
+    // Assert
+    assert_eq!(check.ok, Some(false));
+    let fix = check.fix.unwrap();
+    assert!(
+        fix.contains("Android Gradle Plugin 8.5.1 or later"),
+        "{fix}"
+    );
+    assert!(fix.contains("useLegacyPackaging"), "{fix}");
+    assert!(!fix.contains("NDK"), "{fix}");
 }
 
 #[test]

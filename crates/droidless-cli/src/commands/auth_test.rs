@@ -222,6 +222,7 @@ fn import_leaves_the_entry_when_a_person_declines_to_replace_it() {
     let home = home();
     let first = import(&home, &["--no-verify"], false);
     assert_eq!(first.code, 0, "{}", first.messages);
+    accepted(&home);
     let key = home.file(
         "other.json",
         &service_account_json("new@p1.iam.gserviceaccount.com"),
@@ -235,7 +236,6 @@ fn import_leaves_the_entry_when_a_person_declines_to_replace_it() {
             "auth",
             "service-account",
             "import",
-            "--no-verify",
             "--file",
             &key.display().to_string(),
         ],
@@ -250,6 +250,12 @@ fn import_leaves_the_entry_when_a_person_declines_to_replace_it() {
         "{}",
         ran.messages
     );
+    let json = ran.json();
+    assert_eq!(json["replaced"], false);
+    assert_eq!(json["verified"], false);
+    assert_eq!(json["clientEmail"], serde_json::Value::Null);
+    assert_eq!(json["keyId"], serde_json::Value::Null);
+    assert_eq!(json["projectId"], serde_json::Value::Null);
 }
 
 #[test]
@@ -327,4 +333,68 @@ fn list_says_so_when_no_service_account_is_stored() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(ran.out, "No service accounts are stored.\n");
+}
+
+const WORKLOAD_IDENTITY: &str = r#"{
+    "type": "external_account",
+    "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/droidless/providers/github",
+    "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+    "token_url": "https://sts.googleapis.com/v1/token",
+    "credential_source": {"file": "/run/token"}
+}"#;
+
+fn import_text(home: &Home, text: &str) -> Ran {
+    let key = home.file("other.json", text);
+    home.run(
+        &[
+            "--json",
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "import",
+            "--no-verify",
+            "--file",
+            &key.display().to_string(),
+        ],
+        false,
+    )
+}
+
+#[test]
+fn import_stores_the_type_only_when_the_file_is_a_workload_identity() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = import_text(&home, WORKLOAD_IDENTITY);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["clientEmail"], serde_json::Value::Null);
+    assert_eq!(json["keyId"], serde_json::Value::Null);
+    assert_eq!(json["projectId"], serde_json::Value::Null);
+    let entries = stored(&home);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name.as_str(), NAME);
+    assert_eq!(entries[0].metadata.fields["type"], "external_account");
+    assert_eq!(entries[0].metadata.fields.len(), 1);
+}
+
+#[test]
+fn import_is_a_config_error_naming_the_file_when_the_type_is_unknown() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = import_text(
+        &home,
+        r#"{"type": "authorized_user", "refresh_token": "LEAK"}"#,
+    );
+    // Assert
+    let path = home.dir.path().join("other.json").display().to_string();
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[config] "), "{}", ran.messages);
+    assert!(ran.messages.contains(&path), "{}", ran.messages);
+    assert!(!ran.messages.contains("LEAK"), "{}", ran.messages);
+    assert!(stored(&home).is_empty());
+    assert!(home.transport.sent().is_empty());
 }

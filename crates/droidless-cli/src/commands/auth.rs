@@ -99,18 +99,21 @@ pub(crate) fn import(context: &mut Context<'_>, args: &SaImportArgs) -> Result<(
             if verify { " (Google accepted it)" } else { "" },
         ),
     };
+    // A declined replace stored nothing: the new file's details and its check are not reported.
+    let kept = placed.state != secrets::State::Declined;
     let mut document = placed.fields(&name);
     if let Some(object) = document.as_object_mut() {
-        object.insert("clientEmail".to_owned(), json!(account.client_email));
-        object.insert("keyId".to_owned(), json!(account.key_id));
-        object.insert("projectId".to_owned(), json!(account.project_id));
-        object.insert("verified".to_owned(), json!(verify));
+        let shown = |value: &Option<String>| json!(value.as_ref().filter(|_| kept));
+        object.insert("clientEmail".to_owned(), shown(&account.client_email));
+        object.insert("keyId".to_owned(), shown(&account.key_id));
+        object.insert("projectId".to_owned(), shown(&account.project_id));
+        object.insert("verified".to_owned(), json!(verify && kept));
     }
     context.ui.result(&human, &document)
 }
 
 /// What the file holds and the source that asks Google for a token with it. A refusal names the
-/// path and quotes nothing else of the file.
+/// path and quotes nothing secret of the file.
 fn open(
     context: &Context<'_>,
     path: &Path,

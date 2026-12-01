@@ -185,4 +185,4 @@ Task 21: minor (deferred; "several" carried to the final review): `credential: n
 Task 21: complete (commits e2300f1..30aa927, review clean)
 Ruling: Task 22's "the owner opens and merges the pull request once a remote exists" is superseded by the owner's instruction (each milestone a PR, squash-merged once ci and title pass): the controller makes #3 ready and merges it after the final review — program.md — none.
 Ruling: Task 22's step 8 "until the first push, the Windows build of the ring crates is not checked" is now checked by GitHub's Windows runner on #3; the docs say so — CI exists — none.
-Task 22: dispatched (BASE PLACEHOLDER, sonnet), with the carry-overs: the 64 KiB limit into the spec; external_account nulls; the federation trust-by-name limit; the 403-for-a-missing-project note for the acceptance run.
+Task 22: dispatched (BASE 18eec4e, sonnet), with the carry-overs: the 64 KiB limit into the spec; external_account nulls; the federation trust-by-name limit; the 403-for-a-missing-project note for the acceptance run.

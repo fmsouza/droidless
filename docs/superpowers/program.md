@@ -95,6 +95,11 @@ Collected here and sent as one message at the very end:
 - M0 Tasks 3–7: sign in to the Console, captures, replay, the test app, the go/no-go for M6.
 - A service account invited to the Play developer account; every acceptance run against the
   real account and a real Cloud project.
+- The milestone 2 acceptance run (M2b plan, Task 22's last step), recorded in its own pull request as
+  `docs/acceptance-m2.md`: import a real key; `api` POST/GET/DELETE of an edit on the test app;
+  `session` asking once; `cloud bootstrap --dry-run` against a scratch project, with and without
+  `x-goog-user-project`, and whether Resource Manager answers 403 for a project that does not exist;
+  one workload identity run from a scratch GitHub repository.
 - The real Keychain contract run; `xss-lock` on a Linux desktop; the Keychain re-asking after an
   upgrade.
 - Windows: installing an MSVC SDK locally would need Microsoft's licence, so Windows is checked by

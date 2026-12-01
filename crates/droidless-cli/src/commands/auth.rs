@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use droidless_cloud::Cloud;
 use droidless_core::{Error, Result, Secret, Stage, fs, rfc3339};
 use droidless_google_auth::{
     ExternalAccount, ExternalAccountSource, SERVICE_ACCOUNT, ServiceAccountKey,
@@ -13,20 +14,65 @@ use droidless_google_auth::{
 use droidless_secrets::{Entry, EntryName, Kind, Metadata, VALUE_MAX};
 use serde_json::json;
 
-use super::secrets;
+use super::{cloud, secrets};
 use crate::cli::{BootstrapArgs, SaImportArgs, SaRevokeArgs};
 use crate::context::Context;
+
+/// The Cloud console's page of a project's service accounts, where a key is deleted by hand.
+const KEYS_PAGE: &str = "https://console.cloud.google.com/iam-admin/serviceaccounts";
 
 /// The scope the import asks one token for, to know that Google accepts the key.
 const ANDROID_PUBLISHER: &str = "https://www.googleapis.com/auth/androidpublisher";
 
 /// What the key file says about the account; each is absent from a workload identity file.
 #[derive(Default)]
-struct Account {
-    client_email: Option<String>,
-    key_id: Option<String>,
-    project_id: Option<String>,
-    kind: &'static str,
+pub(super) struct Account {
+    pub(super) client_email: Option<String>,
+    pub(super) key_id: Option<String>,
+    pub(super) project_id: Option<String>,
+    pub(super) kind: &'static str,
+}
+
+impl Account {
+    /// What a service account key says about its account.
+    pub(super) fn of_key(key: &ServiceAccountKey) -> Self {
+        Self {
+            client_email: Some(key.client_email.clone()),
+            key_id: Some(key.private_key_id.clone()),
+            project_id: key.project_id.clone(),
+            kind: "service_account",
+        }
+    }
+}
+
+/// The developer's service account entry `name`, with what is known of `account` as its fields.
+pub(super) fn account_entry(
+    context: &Context<'_>,
+    name: &EntryName,
+    developer: &str,
+    account: &Account,
+) -> Entry {
+    let mut fields = BTreeMap::new();
+    for (key, value) in [
+        ("clientEmail", &account.client_email),
+        ("keyId", &account.key_id),
+        ("projectId", &account.project_id),
+    ] {
+        if let Some(value) = value {
+            fields.insert(key.to_owned(), value.clone());
+        }
+    }
+    fields.insert("type".to_owned(), account.kind.to_owned());
+    Entry {
+        name: name.clone(),
+        metadata: Metadata {
+            kind: Kind::ServiceAccount,
+            developer: Some(developer.to_owned()),
+            created: secrets::now(context),
+            expires: None,
+            fields,
+        },
+    }
 }
 
 /// `droidless auth service-account import`: stores a key file as the developer's service account,
@@ -46,27 +92,7 @@ pub(crate) fn import(context: &mut Context<'_>, args: &SaImportArgs) -> Result<(
     if verify {
         source.token(&[ANDROID_PUBLISHER])?;
     }
-    let mut fields = BTreeMap::new();
-    for (key, value) in [
-        ("clientEmail", &account.client_email),
-        ("keyId", &account.key_id),
-        ("projectId", &account.project_id),
-    ] {
-        if let Some(value) = value {
-            fields.insert(key.to_owned(), value.clone());
-        }
-    }
-    fields.insert("type".to_owned(), account.kind.to_owned());
-    let entry = Entry {
-        name: name.clone(),
-        metadata: Metadata {
-            kind: Kind::ServiceAccount,
-            developer: Some(developer),
-            created: secrets::now(context),
-            expires: None,
-            fields,
-        },
-    };
+    let entry = account_entry(context, &name, &developer, &account);
     let (store, _) = context.account_store()?;
     let placed = secrets::store_from_file(
         context,
@@ -139,12 +165,7 @@ fn open(
     match kind.as_deref() {
         Some("service_account") => {
             let key = ServiceAccountKey::parse(secret).map_err(|error| in_file(&error, path))?;
-            let account = Account {
-                client_email: Some(key.client_email.clone()),
-                key_id: Some(key.private_key_id.clone()),
-                project_id: key.project_id.clone(),
-                kind: "service_account",
-            };
+            let account = Account::of_key(&key);
             let random = Arc::clone(&context.seams.random);
             let source = ServiceAccountSource::new(key, transport, clock, random);
             Ok((account, Box::new(source)))
@@ -227,22 +248,128 @@ pub(crate) fn list(context: &mut Context<'_>) -> Result<()> {
         .result(&human, &json!({ "serviceAccounts": accounts }))
 }
 
-/// `droidless auth service-account create`.
+/// `droidless auth service-account create`: the bootstrap, with a new key whatever the store
+/// holds.
 ///
 /// # Errors
 ///
-/// Always: it is not built yet.
-pub(crate) fn create(_context: &mut Context<'_>, _args: &BootstrapArgs) -> Result<()> {
-    super::not_built("auth service-account create")
+/// Fails in the `usage` stage for `--github`, which makes no key; otherwise as
+/// [`cloud::run_bootstrap`] does.
+pub(crate) fn create(context: &mut Context<'_>, args: &BootstrapArgs) -> Result<()> {
+    if args.github.is_some() {
+        return Err(
+            Error::new(Stage::Usage, "a workload identity has no key to store")
+                .with_fix("use droidless cloud bootstrap --github"),
+        );
+    }
+    cloud::run_bootstrap(context, args, true)
 }
 
-/// `droidless auth service-account revoke`.
+/// `droidless auth service-account revoke`: deletes the developer's key at Google, then its entry.
+/// A workload identity entry has no key at Google and is only removed.
 ///
 /// # Errors
 ///
-/// Always: it is not built yet.
-pub(crate) fn revoke(_context: &mut Context<'_>, _args: &SaRevokeArgs) -> Result<()> {
-    super::not_built("auth service-account revoke")
+/// Fails in the `account` stage when the developer has no entry, there is no Cloud login, Google
+/// refuses or the store cannot remove it; in the `input` stage when it would ask and asking is not
+/// allowed.
+pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<()> {
+    let developer = context.require_developer()?.to_owned();
+    let name = EntryName::of(SERVICE_ACCOUNT, Some(&developer))?;
+    let (store, _) = context.account_store()?;
+    let entry = store
+        .list()?
+        .into_iter()
+        .find(|entry| entry.name == name)
+        .ok_or_else(|| {
+            Error::new(
+                Stage::Account,
+                format!("no service account is stored as {}", name.as_str()),
+            )
+            .with_fix("run droidless auth service-account list to see what is stored")
+        })?;
+    let field = |key: &str| entry.metadata.fields.get(key).cloned();
+    let key = match (
+        field("type").as_deref(),
+        field("clientEmail"),
+        field("keyId"),
+    ) {
+        (Some("service_account"), Some(email), Some(key_id)) => Some((email, key_id)),
+        _ => None,
+    };
+    let report = |deleted: bool, removed: bool| {
+        json!({
+            "deletedAtGoogle": deleted,
+            "dryRun": args.dry.dry_run,
+            "keyId": key.as_ref().map(|(_, key_id)| key_id),
+            "name": name.as_str(),
+            "removed": removed,
+        })
+    };
+    if args.dry.dry_run {
+        let human = match &key {
+            Some((email, key_id)) => format!(
+                "Would delete the key {key_id} of {email} at Google and remove {} from the store.",
+                name.as_str()
+            ),
+            None => format!("Would remove {} from the store.", name.as_str()),
+        };
+        return context.ui.result(&human, &report(false, false));
+    }
+    let gone_at_google = match &key {
+        Some((email, key_id)) => {
+            let project = field("projectId");
+            let Some(client) = context.cloud_login()? else {
+                let page = project.as_ref().map_or_else(
+                    || String::from(KEYS_PAGE),
+                    |project| format!("{KEYS_PAGE}?project={project}"),
+                );
+                return Err(
+                    Error::new(Stage::Account, cloud::NO_LOGIN).with_fix(format!(
+                        "delete the key {key_id} by hand at {page}, or log in and run it again"
+                    )),
+                );
+            };
+            if !context.confirm(&format!(
+                "Delete the key {key_id} of {email} at Google and remove it from the store? It \
+                 cannot be undone."
+            ))? {
+                return context
+                    .ui
+                    .result("Nothing was deleted.", &report(false, false));
+            }
+            let cloud = Cloud::new(client, Arc::clone(&context.seams.sleeper));
+            let project = project.unwrap_or_else(|| String::from("-"));
+            Some(cloud.delete_key(&project, email, key_id)?)
+        }
+        None => {
+            if !context.confirm(&format!(
+                "Remove {} from the store? It cannot be undone.",
+                name.as_str()
+            ))? {
+                return context
+                    .ui
+                    .result("Nothing was removed.", &report(false, false));
+            }
+            None
+        }
+    };
+    let removed = store.remove(&name)?;
+    let human = match (&key, gone_at_google) {
+        (Some((email, key_id)), Some(true)) => format!(
+            "Deleted the key {key_id} of {email} at Google and removed {} from the store.",
+            name.as_str()
+        ),
+        (Some((_, key_id)), _) => format!(
+            "Google no longer had the key {key_id}; removed {} from the store.",
+            name.as_str()
+        ),
+        (None, _) => format!("Removed {} from the store.", name.as_str()),
+    };
+    // A key Google no longer has counts as deleted.
+    context
+        .ui
+        .result(&human, &report(gone_at_google.is_some(), removed))
 }
 
 /// `droidless auth status`.

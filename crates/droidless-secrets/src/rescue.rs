@@ -64,8 +64,14 @@ fn save(
     random.fill(&mut suffix)?;
     let hex: String = suffix.iter().map(|byte| format!("{byte:02x}")).collect();
     let path = dir.join(format!("droidless-rescued-{}-{hex}", entry.name.as_str()));
-    fs::write_new_private(&path, secret.expose())?;
-    Ok((path, temporary))
+    let there_before = fs::exists(&path);
+    match fs::write_new_private(&path, secret.expose()) {
+        Ok(()) => Ok((path, temporary)),
+        // A file that fails to fill is removed, so one this call made that is there now holds the
+        // secret: only its directory could not be synced, and the file is still the way back.
+        Err(_) if !there_before && fs::exists(&path) => Ok((path, temporary)),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

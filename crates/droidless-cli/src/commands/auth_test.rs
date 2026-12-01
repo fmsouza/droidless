@@ -398,3 +398,303 @@ fn import_is_a_config_error_naming_the_file_when_the_type_is_unknown() {
     assert!(stored(&home).is_empty());
     assert!(home.transport.sent().is_empty());
 }
+
+/// The developer's entry as an import of a key for `REVOKED` leaves it, under `type`.
+fn entry_of(home: &Home, kind: &str) {
+    let mut fields = std::collections::BTreeMap::from([("type".to_owned(), kind.to_owned())]);
+    if kind == "service_account" {
+        fields.insert("clientEmail".to_owned(), REVOKED.to_owned());
+        fields.insert("keyId".to_owned(), "ab12".to_owned());
+        fields.insert("projectId".to_owned(), "p1".to_owned());
+    }
+    let entry = droidless_secrets::Entry {
+        name: EntryName::parse(NAME).unwrap(),
+        metadata: droidless_secrets::Metadata {
+            kind: droidless_secrets::Kind::ServiceAccount,
+            developer: Some("123".to_owned()),
+            created: 1_700_000_000,
+            expires: None,
+            fields,
+        },
+    };
+    home.system
+        .put(&entry, &droidless_core::Secret::from("{}".to_owned()))
+        .unwrap();
+}
+
+fn revoke(home: &Home, extra: &[&str], terminal: bool) -> Ran {
+    let mut args = vec![
+        "--json",
+        "--developer",
+        "123",
+        "auth",
+        "service-account",
+        "revoke",
+    ];
+    args.extend_from_slice(extra);
+    home.run(&args, terminal)
+}
+
+fn logged_in() -> Home {
+    home().with_env("DROIDLESS_GCLOUD_ACCESS_TOKEN", "tok")
+}
+
+/// The account of the entry `revoke` deletes a key of: Google accepts its ID.
+const REVOKED: &str = "droidless@p1.iam.gserviceaccount.com";
+const KEY_URL: &str = "https://iam.googleapis.com/v1/projects/p1/serviceAccounts/droidless@p1.iam.gserviceaccount.com/keys/ab12";
+
+#[test]
+fn create_is_a_usage_error_when_github_is_given() {
+    // Arrange
+    let home = logged_in();
+    // Act
+    let ran = home.run(
+        &[
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "create",
+            "--project-id",
+            "p1",
+            "--github",
+            "acme/app",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        "[usage] a workload identity has no key to store — use droidless cloud bootstrap --github\n"
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn create_makes_a_new_key_even_when_the_store_has_one_for_the_developer() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    home.transport
+        .then_json(200, serde_json::json!({"name": "projects/42"}));
+    let services: Vec<_> = [
+        "androidpublisher.googleapis.com",
+        "playdeveloperreporting.googleapis.com",
+        "iam.googleapis.com",
+        "iamcredentials.googleapis.com",
+        "sts.googleapis.com",
+    ]
+    .iter()
+    .map(|api| serde_json::json!({"name": format!("projects/42/services/{api}"), "state": "ENABLED"}))
+    .collect();
+    home.transport
+        .then_json(200, serde_json::json!({ "services": services }));
+    home.transport.then_json(200, serde_json::json!({}));
+    let file = service_account_json("droidless@p1.iam.gserviceaccount.com");
+    home.transport.then_json(
+        200,
+        serde_json::json!({
+            "name": "projects/p1/serviceAccounts/droidless@p1.iam.gserviceaccount.com/keys/cd34",
+            "privateKeyData": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &file),
+        }),
+    );
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "--yes",
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "create",
+            "--project-id",
+            "p1",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["stored"], NAME);
+    let (_, secret) = home
+        .system
+        .get(&EntryName::parse(NAME).unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(secret.expose(), file.as_bytes());
+}
+
+#[test]
+fn revoke_deletes_at_google_then_removes_the_entry_when_confirmed() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    home.transport.then_json(200, serde_json::json!({}));
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json(),
+        serde_json::json!({
+            "deletedAtGoogle": true,
+            "dryRun": false,
+            "keyId": "ab12",
+            "name": NAME,
+            "removed": true,
+        })
+    );
+    let sent = home.transport.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method.as_str(), "DELETE");
+    assert_eq!(sent[0].url.as_str(), KEY_URL);
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn revoke_removes_the_entry_when_google_no_longer_has_the_key() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    home.transport
+        .then_json(404, serde_json::json!({"error": {"status": "NOT_FOUND"}}));
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["deletedAtGoogle"], true);
+    assert_eq!(ran.json()["removed"], true);
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn revoke_keeps_the_entry_when_google_refuses() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    home.transport.then_json(
+        403,
+        serde_json::json!({"error": {"code": 403, "status": "PERMISSION_DENIED", "message": "no"}}),
+    );
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[account] "), "{}", ran.messages);
+    assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn revoke_is_exit_23_when_there_is_no_terminal_and_no_yes() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    // Act
+    let ran = revoke(&home, &[], false);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn revoke_sends_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    // Act
+    let ran = revoke(&home, &["--dry-run"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json(),
+        serde_json::json!({
+            "deletedAtGoogle": false,
+            "dryRun": true,
+            "keyId": "ab12",
+            "name": NAME,
+            "removed": false,
+        })
+    );
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn revoke_deletes_nothing_when_a_person_declines_the_question() {
+    // Arrange
+    let home = logged_in();
+    entry_of(&home, "service_account");
+    // Act
+    let ran = home.run_typing(
+        &["--developer", "123", "auth", "service-account", "revoke"],
+        true,
+        "n\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "Delete the key ab12 of {REVOKED} at Google and remove it from the store? It cannot be undone."
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn revoke_is_an_account_error_naming_the_console_page_when_there_is_no_cloud_login() {
+    // Arrange
+    let home = home();
+    entry_of(&home, "service_account");
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[account] no Google Cloud login was found — "),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages
+            .contains("https://console.cloud.google.com/iam-admin/serviceaccounts?project=p1"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn revoke_only_removes_a_workload_identity_entry_when_confirmed() {
+    // Arrange
+    let home = home();
+    entry_of(&home, "external_account");
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["deletedAtGoogle"], false);
+    assert_eq!(json["removed"], true);
+    assert_eq!(json["keyId"], serde_json::Value::Null);
+    assert!(home.transport.sent().is_empty());
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn revoke_is_an_account_error_when_the_developer_has_no_entry() {
+    // Arrange
+    let home = logged_in();
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.contains(NAME), "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+}

@@ -87,13 +87,7 @@ fn use_is_a_config_error_and_changes_nothing_when_the_file_cannot_take_the_line(
 fn stubs_are_a_usage_error_when_the_command_is_not_built_yet() {
     // Arrange
     let home = Home::new(&[]);
-    let stubs = [
-        (vec!["auth", "status"], "auth status"),
-        (
-            vec!["cloud", "bootstrap", "--project-id", "p"],
-            "cloud bootstrap",
-        ),
-    ];
+    let stubs = [(vec!["auth", "status"], "auth status")];
     // Act
     let ran: Vec<_> = stubs
         .iter()

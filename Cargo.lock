@@ -428,8 +428,10 @@ name = "droidless-cli"
 version = "0.0.0"
 dependencies = [
  "assert_cmd",
+ "base64",
  "clap",
  "droidless-agent",
+ "droidless-cloud",
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",

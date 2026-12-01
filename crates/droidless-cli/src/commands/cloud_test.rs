@@ -1,0 +1,429 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use droidless_core::{Os, Secret};
+use droidless_secrets::{Entry, EntryName, Kind, Metadata, SecretStore, system_adapter};
+use droidless_testkit::service_account_json;
+
+use crate::home::{Home, PASS, Ran};
+
+const EMAIL: &str = "droidless@p1.iam.gserviceaccount.com";
+const NAME: &str = "DROIDLESS_SERVICE_ACCOUNT@123";
+const APIS: &[&str] = &[
+    "androidpublisher.googleapis.com",
+    "playdeveloperreporting.googleapis.com",
+    "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "sts.googleapis.com",
+];
+
+/// A home with a Cloud login and the system's store chosen.
+fn home() -> Home {
+    let home = Home::new(&[]).with_env("DROIDLESS_GCLOUD_ACCESS_TOKEN", "tok");
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home
+}
+
+/// A home with a Cloud login and a real vault, which `answers` unlock.
+fn vault_home(answers: &[&str]) -> Home {
+    let home = Home::new(answers).with_env("DROIDLESS_GCLOUD_ACCESS_TOKEN", "tok");
+    home.config("secrets:\n  backend: vault\n");
+    home.vault(&[]);
+    home
+}
+
+fn bootstrap(home: &Home, extra: &[&str], terminal: bool) -> Ran {
+    let mut args = vec![
+        "--developer",
+        "123",
+        "cloud",
+        "bootstrap",
+        "--project-id",
+        "p1",
+    ];
+    args.extend_from_slice(extra);
+    home.run(&args, terminal)
+}
+
+fn enabled() -> serde_json::Value {
+    let services: Vec<_> = APIS
+        .iter()
+        .map(|api| serde_json::json!({"name": format!("projects/42/services/{api}"), "state": "ENABLED"}))
+        .collect();
+    serde_json::json!({ "services": services })
+}
+
+/// The reads of a project that has its APIs and its service account.
+fn project_there(home: &Home) {
+    home.transport
+        .then_json(200, serde_json::json!({"name": "projects/42"}));
+    home.transport.then_json(200, enabled());
+    home.transport
+        .then_json(200, serde_json::json!({"email": EMAIL}));
+}
+
+/// Google's answer to the key's creation; returns the key file it holds.
+fn key_made(home: &Home) -> String {
+    let file = service_account_json(EMAIL);
+    home.transport.then_json(
+        200,
+        serde_json::json!({
+            "name": format!("projects/p1/serviceAccounts/{EMAIL}/keys/ab12"),
+            "privateKeyData": STANDARD.encode(&file),
+        }),
+    );
+    file
+}
+
+fn lines(home: &Home) -> Vec<String> {
+    home.transport
+        .sent()
+        .iter()
+        .map(|request| format!("{} {}", request.method.as_str(), request.url.as_str()))
+        .collect()
+}
+
+fn stored(home: &Home) -> Option<(Entry, Secret)> {
+    home.system.get(&EntryName::parse(NAME).unwrap()).unwrap()
+}
+
+#[test]
+fn bootstrap_prints_the_plan_and_changes_nothing_when_it_is_a_dry_run() {
+    // Arrange
+    let home = home();
+    project_there(&home);
+    // Act
+    let ran = bootstrap(&home, &["--json", "--dry-run"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["developer"], "123");
+    assert_eq!(json["done"], serde_json::json!([]));
+    assert_eq!(json["stored"], serde_json::Value::Null);
+    assert_eq!(json["federation"], serde_json::Value::Null);
+    let steps = json["plan"]["steps"].as_array().unwrap();
+    let actions: Vec<&str> = steps
+        .iter()
+        .map(|step| step["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["none", "none", "none", "create", "manual"]);
+    let invitation = steps.last().unwrap();
+    assert_eq!(invitation["web"], true);
+    assert_eq!(invitation["checked"], false);
+    assert_eq!(json["left"].as_array().unwrap().len(), 2);
+    assert!(lines(&home).iter().all(|line| line.starts_with("GET ")));
+    assert_eq!(home.transport.sent().len(), 3);
+    assert!(stored(&home).is_none());
+}
+
+#[test]
+fn bootstrap_says_in_words_what_it_would_do_when_it_is_a_dry_run() {
+    // Arrange
+    let home = home();
+    home.transport
+        .then_json(404, serde_json::json!({"error": {"status": "NOT_FOUND"}}));
+    // Act
+    let ran = bootstrap(&home, &["--dry-run"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(ran.out.contains("+ create project p1\n"), "{}", ran.out);
+    assert!(
+        ran.out
+            .contains(&format!("+ create service account {EMAIL}\n")),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains(&format!("! invite {EMAIL} to Play [web, by hand]\n")),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains(&format!("A new key will be made and stored as {NAME}.")),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn bootstrap_prints_the_steps_by_hand_when_there_is_no_cloud_login() {
+    // Arrange
+    let dry = Home::new(&[]);
+    let real = Home::new(&[]);
+    // Act
+    let planned = bootstrap(&dry, &["--json", "--dry-run"], false);
+    let refused = bootstrap(&real, &[], false);
+    // Assert
+    assert_eq!(planned.code, 0, "{}", planned.messages);
+    let json = planned.json();
+    let steps = json["plan"]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 5);
+    assert!(steps.iter().all(|step| step["action"] == "manual"));
+    assert!(dry.transport.sent().is_empty());
+    assert_eq!(refused.code, 20, "{}", refused.messages);
+    assert!(refused.messages.contains("! project p1 [web, by hand]\n"));
+    assert!(refused.messages.contains("! key [web, by hand]\n"));
+    assert!(
+        refused
+            .messages
+            .contains("gcloud auth application-default login")
+    );
+    assert!(refused.messages.contains("DROIDLESS_GCLOUD_ACCESS_TOKEN"));
+    assert!(
+        refused
+            .messages
+            .contains("droidless auth service-account import")
+    );
+    assert!(refused.messages.ends_with(
+        "[account] no Google Cloud login was found — do the steps above by hand, or log in and \
+         run it again\n"
+    ));
+    assert!(real.transport.sent().is_empty());
+}
+
+#[test]
+fn bootstrap_is_exit_23_and_creates_nothing_when_it_would_ask_under_no_input() {
+    // Arrange
+    let home = home();
+    project_there(&home);
+    // Act
+    let ran = bootstrap(&home, &["--no-input"], true);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(lines(&home).iter().all(|line| line.starts_with("GET ")));
+    assert!(stored(&home).is_none());
+}
+
+#[test]
+fn bootstrap_stores_the_new_key_under_the_developer_when_confirmed() {
+    // Arrange
+    let home = home();
+    project_there(&home);
+    let file = key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--json", "--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["stored"], NAME);
+    assert_eq!(json["dryRun"], false);
+    assert_eq!(json["done"][0]["subject"], "key");
+    assert_eq!(
+        lines(&home).last().unwrap(),
+        &format!("POST https://iam.googleapis.com/v1/projects/p1/serviceAccounts/{EMAIL}/keys")
+    );
+    let (entry, secret) = stored(&home).unwrap();
+    assert_eq!(secret.expose(), file.as_bytes());
+    assert_eq!(entry.metadata.kind, Kind::ServiceAccount);
+    assert_eq!(entry.metadata.developer.as_deref(), Some("123"));
+    let fields = &entry.metadata.fields;
+    assert_eq!(fields["clientEmail"], EMAIL);
+    assert_eq!(fields["keyId"], "kid1");
+    assert_eq!(fields["projectId"], "p1");
+    assert_eq!(fields["type"], "service_account");
+    for stream in [&ran.out, &ran.messages] {
+        assert!(!stream.contains("PRIVATE KEY"), "{stream}");
+        assert!(!stream.contains(&STANDARD.encode(&file)), "{stream}");
+    }
+}
+
+#[test]
+fn bootstrap_says_what_it_did_and_what_is_left_when_it_is_done() {
+    // Arrange
+    let home = home();
+    project_there(&home);
+    let file = key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes", "--verbose"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(ran.out.contains("+ create key"), "{}", ran.out);
+    assert!(
+        ran.out.contains(&format!("Stored the new key as {NAME}.")),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains(&format!("! invite {EMAIL} to Play [web, by hand]\n")),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("users-and-permissions"), "{}", ran.out);
+    assert!(ran.messages.contains("\"privateKeyData\": \"<redacted>\""));
+    let encoded = STANDARD.encode(&file);
+    for stream in [&ran.out, &ran.messages] {
+        assert!(!stream.contains("PRIVATE KEY"), "{stream}");
+        assert!(!stream.contains(&encoded[..40]), "{stream}");
+    }
+}
+
+#[test]
+fn bootstrap_asks_the_passphrase_once_when_it_stores_a_new_key() {
+    // Arrange
+    let home = vault_home(&[PASS]);
+    project_there(&home);
+    key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.asker.asked().len(), 1);
+    let names: Vec<String> = home
+        .vault_with(&[PASS])
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.name.as_str().to_owned())
+        .collect();
+    assert_eq!(names, [NAME]);
+}
+
+#[test]
+fn bootstrap_creates_nothing_at_google_when_the_vault_cannot_be_unlocked() {
+    // Arrange
+    let home = vault_home(&["wrong horse"]);
+    project_there(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes"], true);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.contains("[account] "), "{}", ran.messages);
+    assert!(lines(&home).iter().all(|line| !line.starts_with("POST ")));
+}
+
+#[test]
+fn bootstrap_rescues_the_key_to_a_private_file_when_the_store_fails_after_google_made_it() {
+    // Arrange
+    let home = home();
+    home.system.fail_puts(true);
+    project_there(&home);
+    let file = key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    let error = ran
+        .messages
+        .lines()
+        .find(|line| line.starts_with("[account] "))
+        .unwrap_or_else(|| panic!("{}", ran.messages));
+    assert!(error.contains("droidless-rescued-"), "{error}");
+    assert!(error.contains("droidless secrets import"), "{error}");
+    let (_, after) = error.split_once("saved to ").unwrap();
+    let (path, _) = after.split_once(" — ").unwrap();
+    assert_eq!(
+        droidless_core::fs::read(&PathBuf::from(path)).unwrap(),
+        file.as_bytes()
+    );
+    for stream in [&ran.out, &ran.messages] {
+        assert!(!stream.contains("PRIVATE KEY"), "{stream}");
+    }
+}
+
+#[test]
+fn bootstrap_makes_no_key_when_the_store_already_has_one_for_the_developer() {
+    // Arrange
+    let home = home();
+    let entry = Entry {
+        name: EntryName::parse(NAME).unwrap(),
+        metadata: Metadata {
+            kind: Kind::ServiceAccount,
+            developer: Some("123".to_owned()),
+            created: 1_700_000_000,
+            expires: None,
+            fields: BTreeMap::new(),
+        },
+    };
+    home.system
+        .put(&entry, &Secret::from("old".to_owned()))
+        .unwrap();
+    project_there(&home);
+    // Act
+    let ran = bootstrap(&home, &["--json", "--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(lines(&home).iter().all(|line| !line.contains("/keys")));
+    assert_eq!(ran.json()["stored"], serde_json::Value::Null);
+    assert_eq!(stored(&home).unwrap().1.expose(), b"old");
+}
+
+#[test]
+fn bootstrap_prints_what_was_done_and_what_is_left_when_google_refuses_a_step() {
+    // Arrange
+    let home = home();
+    home.transport
+        .then_json(404, serde_json::json!({"error": {"status": "NOT_FOUND"}}));
+    home.transport
+        .then_json(200, serde_json::json!({"done": true}));
+    home.transport.then_json(
+        403,
+        serde_json::json!({"error": {"code": 403, "status": "PERMISSION_DENIED", "message": "no"}}),
+    );
+    // Act
+    let ran = bootstrap(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    let (_, report) = ran
+        .messages
+        .split_once("Done:\n")
+        .unwrap_or_else(|| panic!("{}", ran.messages));
+    let (done, left) = report
+        .split_once("Left:\n")
+        .unwrap_or_else(|| panic!("{}", ran.messages));
+    assert!(done.contains("+ create project p1"), "{done}");
+    assert!(!done.contains("service account"), "{done}");
+    assert!(
+        left.contains(&format!("+ create service account {EMAIL}")),
+        "{left}"
+    );
+    assert!(left.contains("+ enable apis"), "{left}");
+    assert!(ran.messages.contains("[account] "), "{}", ran.messages);
+    assert!(lines(&home).iter().all(|line| !line.contains("/keys")));
+}
+
+#[test]
+fn bootstrap_prints_the_two_ci_variables_when_github_is_wanted() {
+    // Arrange
+    let home = home();
+    project_there(&home);
+    home.transport
+        .then_json(404, serde_json::json!({"error": {"status": "NOT_FOUND"}}));
+    home.transport
+        .then_json(200, serde_json::json!({"etag": "BwX"}));
+    for body in [
+        serde_json::json!({"done": true}),
+        serde_json::json!({"done": true}),
+        serde_json::json!({"etag": "BwX"}),
+        serde_json::json!({}),
+    ] {
+        home.transport.then_json(200, body);
+    }
+    // Act
+    let ran = bootstrap(&home, &["--github", "acme/app", "--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(ran.out.contains("  + grant acme/app\n"), "{}", ran.out);
+    assert!(
+        ran.out.contains(
+            "DROIDLESS_WIF_PROVIDER=projects/42/locations/global/workloadIdentityPools/droidless/providers/github\n"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains(&format!("DROIDLESS_WIF_SERVICE_ACCOUNT={EMAIL}\n")),
+        "{}",
+        ran.out
+    );
+    assert!(stored(&home).is_none());
+}

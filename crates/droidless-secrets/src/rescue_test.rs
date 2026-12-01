@@ -180,6 +180,38 @@ fn store_or_rescue_says_the_secret_is_lost_when_no_directory_can_be_made() {
     assert!(!text.contains("s3cret-value"));
 }
 
+/// A directory that can be written and entered but not read: a file is made in it, then the
+/// directory cannot be opened to be synced. Root ignores the mode, so the test says nothing there.
+#[cfg(unix)]
+#[test]
+fn store_or_rescue_names_the_file_when_only_its_directory_could_not_be_synced() {
+    // Arrange
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = TempDir::new().unwrap();
+    if fs::owner_and_mode(root.path()).unwrap().unwrap().0 == 0 {
+        return;
+    }
+    let dirs = dirs(&root, true);
+    let runtime = dirs.runtime.clone().unwrap();
+    fs::create_private_dir(&runtime).unwrap();
+    std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o300)).unwrap();
+    let secret = Secret::new(b"s3cret-value".to_vec());
+    let path = runtime.join("droidless-rescued-DROIDLESS_SERVICE_ACCOUNT@1-abcd0123");
+    // Act
+    let error =
+        store_or_rescue(&failing_store(), &entry(), &secret, &dirs, &FixedRandom).unwrap_err();
+    std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // Assert
+    let text = error.to_string();
+    assert_eq!(fs::read(&path).unwrap(), b"s3cret-value");
+    assert!(
+        text.contains(&format!("the secret was saved to {}", path.display())),
+        "{text}"
+    );
+    assert!(!text.contains("is lost"), "{text}");
+    assert!(!text.contains("s3cret-value"));
+}
+
 #[test]
 fn store_or_rescue_writes_nothing_when_the_store_accepts_the_secret() {
     // Arrange

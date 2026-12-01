@@ -395,10 +395,6 @@ impl<'a> Context<'a> {
     /// # Errors
     ///
     /// Fails in the `config` stage when the login file is not one droidless reads.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the cloud bootstrap of a later task calls it")
-    )]
     pub(crate) fn cloud_login(&self) -> Result<Option<ApiClient>> {
         let transport = self.transport()?;
         let clock = Arc::clone(&self.seams.clock);

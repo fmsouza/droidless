@@ -14,6 +14,11 @@ droidless is not released yet, so these pages are for people who work on it.
   [apps](apps.md), [tracks and testers](tracks.md), [builds](builds.md), [reviews](reviews.md).
 - [Releases](release.md): `next-build`, `upload`, `release create`, `promote`, `notes`, `status`,
   `rollout`, `testing share` and `release submit` with its pre-flight.
+- [The SDK and the JDK](setup.md): which ones a build uses, `setup`, and `setup --download` with
+  Google's licences.
+- [Build, check and run](build.md): the stages, `prepare`, `build`, `check`, `run`, `inspect` and
+  `clean`.
+- [Signing](signing.md): the upload key, `sign`, and `signing enroll` and `rotate`.
 - [Provision](provision.md): what the Google account lacks for a project, and the steps that
   supply it.
 - [The listing as files](listing.md): the `play/` directory, and `store validate`, `pull` and

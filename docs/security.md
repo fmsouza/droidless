@@ -224,6 +224,47 @@ A file that is truncated, crafted or just wrong is a `[check]` error (exit 13) t
 and what was wrong. It is never a crash and never more memory than the bounds above. The text of a
 bundle reaches the terminal only through the output layer, which cleans control characters.
 
+## What droidless runs, and the upload key
+
+[`build`](build.md#build), [`sign`](signing.md#sign) and [`signing`](signing.md) start four kinds
+of program: the project's own `gradlew`, `jarsigner`, `keytool` and, for
+[`setup --download`](setup.md#--download), Google's `sdkmanager`. Each is started by path, through
+`ProcessRunner`, in the environment [described above](#build-tools). droidless trusts none of
+them with a secret it can avoid giving.
+
+- **The keystore is a file for a moment.** `jarsigner` and `keytool` read a keystore by path, so
+  `sign`, `export`, `create` and `import` write it to a file of mode 0600 in a private directory:
+  the runtime directory when it is private, else `<state>/sign/` (0700), which droidless refuses
+  when it is a symlink, another user's or open to others. The file is named
+  `droidless-sign-<pid>-<random>.p12`. It is removed when the command ends in any way, when droidless
+  gets `SIGINT`, `SIGTERM` or `SIGHUP` (or a Windows console control event), and, after `SIGKILL` or
+  a power loss, by the sweep that every `sign`, `signing` and `clean` starts with, which removes
+  such files whose process is no longer alive. A program that runs as you can read the file while
+  it exists, as it can read anything of yours (see [who droidless does not defend
+  against](#who-droidless-defends-against)); the window is the length of one `jarsigner` run.
+- **Passwords go by the environment, never by argument.** Each password is handed to the one child
+  that needs it as `-storepass:env NAME`, with `NAME` set in that child's environment alone, and
+  never in droidless's own. A process list shows the name of a variable, not its value; on
+  Windows too, because the value is in the environment block that `CreateProcessW` takes, which
+  other users cannot read.
+- **Gradle never gets the key.** The build runs with the project's signing switched off, and with
+  the upload key's names (and their `_FILE` twins) scrubbed from its environment, beside every
+  `DROIDLESS_*` variable. `apksigner` is not used.
+- **The upload key is yours, in the store.** The keystore and its password are two entries
+  ([where](signing.md#where-the-upload-key-lives)). `signing upload-key show` never opens them.
+  `export` writes the certificate only.
+- **Licences are accepted only by you.** droidless never records an acceptance itself (`sdkmanager`
+  does, after your answer) and never answers a licence for you. `--yes` does not, and `--accept-licenses`
+  is your word on the command line. See [the licence](setup.md#the-licence-is-yours-to-accept).
+  droidless's own CI accepts none: its build of the sample runs only when the owner of the
+  repository sets a variable to say they accept the licences of the runner's SDK.
+- **Downloads are checked.** The command-line tools come from `dl.google.com`, a host that never
+  gets a token, and are compared with a pinned SHA-256 before anything is unpacked; the unpacking
+  refuses an entry that would leave its directory or is a symlink.
+- **The build does what the project says.** `gradlew` is the project's code, and a malicious
+  project runs as you when you build it. droidless does not sandbox it. Build projects you trust, or
+  build in a place that holds no upload key.
+
 ## What droidless ships
 
 The definitions the manifest and `BundleConfig.pb` decoders follow are copied, not compiled, into
@@ -353,7 +394,8 @@ lets it, and the agent does more:
 - **On a command line.** No option is named like a secret, and a test fails the build if one is.
   A secret comes from a file, an environment variable or the store.
 - **In the environment of a child.** A tool gets no `DROIDLESS_*` variable, no Google or CI
-  credential and none that you name as secret, nor its `_FILE` twin.
+  credential and none that you name as secret, nor its `_FILE` twin. The one exception is the
+  password variable that `keytool` or `jarsigner` is told to read, in that child alone.
 - **In output.** `list` and `status` show names, never values; `--json` documents never hold a value.
   An error names a path or an entry, and never quotes a value or what a helper printed.
   `--verbose` hides secrets too, a purchase token among them ([what it shows](#what---verbose-shows)).

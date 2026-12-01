@@ -578,8 +578,8 @@ under `.droidless/build/` and writes `<dir>.partial`, renamed on success, so a r
 - The keystore is written to a 0600 file in the runtime directory for the length of the `sign`
   stage and removed, also when the run is killed. Passwords reach `jarsigner` through a file or
   the environment, never argv.
-- `signing upload-key create` makes an RSA key and a self-signed certificate in a PKCS#12
-  keystore, in Rust, and CI checks the result with `keytool`. **(builder's call.)**
+- `signing upload-key create` drives `keytool -genkeypair` (RSA 4096, PKCS#12), as the JDK is
+  needed to sign anyway, instead of making the key in Rust. **(builder's call.)**
 - `signing upload-key export` writes the certificate as PEM, for a reset. Exporting an existing
   app signing key to Play uses Google's own Java tool, which the user downloads from the Console;
   droidless runs it and never reimplements it.

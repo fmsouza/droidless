@@ -49,6 +49,10 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | The upload key, its short-lived keystore file, `keytool` and `jarsigner` | `crates/droidless-sign/src/` |
 | The build stages and their directory, the Gradle init script, the Gradle command, the checks on its bundle | `crates/droidless-build/src/` |
 | A version code, release notes, a rollout change, the pre-flight, provision | `crates/droidless-store/src/` |
+| Finding the SDK or JDK, installing SDK packages | `crates/droidless-sdk/src/` |
+| The upload key, `keytool`, `jarsigner` | `crates/droidless-sign/src/` |
+| A pipeline stage, the init script, the Gradle command | `crates/droidless-build/src/` |
+| Removing a file when killed | `crates/droidless-sys/src/cleanup.rs` |
 | A Play floor or a pinned version | `versions.env`, read by `crates/droidless-core/src/versions.rs` |
 | A vendored definition | `crates/droidless-artifact/proto/`, with its line in `SOURCES.txt` |
 | Anything under `generated/` | Never by hand: `just gen-api` writes it |

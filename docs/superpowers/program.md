@@ -63,7 +63,7 @@ GitHub's Windows runner after that.
 | M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
 | M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
-| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [ledger](ledgers/m7a-build-sign.md) | in progress: planned, not started |
+| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [ledger](ledgers/m7a-build-sign.md) | in progress: Tasks 0–19 done (the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)); the whole-branch review is next; its acceptance run waits on the owner |
 | M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
@@ -218,6 +218,44 @@ Collected here and sent as one message at the very end:
   - Not checked: a real production submission (the test app is not sent to review); the
     `NOT_SENT_FOR_REVIEW` resume (D22) unless it arises; the `[web]` checklists' Console paths
     beyond the ones visited; Windows against the real account (M10).
+- The milestone 7a question (M7a plan, D33): whether GitHub's CI may build the sample with the runner
+  image's preinstalled Android SDK, whose licences the image's maintainers accepted. Using it
+  accepts those licences in the owner's name, so only the owner decides. To say yes, set the
+  repository variable `DROIDLESS_CI_ANDROID_SDK` to `accepted`; until then the `sample` job stays
+  skipped and E5 below is the sample's build proof.
+- The milestone 7a acceptance run (M7a plan, Task 19), recorded by the owner in `docs/acceptance-m7a.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. The commands are in [setup](../setup.md), [build](../build.md) and [signing](../signing.md).
+  On the owner's Mac and the test app only:
+  - E1. CI green, including `real-jdk` on three systems; `sample` too if the owner has set the
+    variable.
+  - E2. `droidless setup` in `samples/hello-gradle`: record the SDK and JDK it finds and their
+    sources against Android Studio's settings.
+  - E3. `droidless setup --download --sdk <a scratch directory>`: the owner reads and accepts both
+    licence gates themself. Record the download link and size, whether the hash matched (D4), what
+    `sdkmanager`'s prompts looked like, and which packages it installed.
+  - E4. `signing upload-key import <the owner's upload keystore>`, typing the passwords; `signing
+    upload-key show`: the SHA-256 against the upload key certificate on the Console's app signing
+    page.
+  - E5. `droidless run samples/hello-gradle` on the owner's own SDK (the sample's build proof while
+    CI's `sample` job waits, D33): a new build on the test app's internal track with the code
+    `next-build` gave. Record whether the sample's release signing config was switched off
+    (D12), the Gradle and AGP versions (the sample uses Gradle 9.6.0 and AGP 9.5.3), whether AGP
+    tried to download anything (D6): run once with a platform missing from the scratch SDK.
+  - E6. Play accepted the bundle signed with SHA256withRSA (D21): record `builds list` afterwards.
+  - E7. The two steps: `run --to check`, then `run --from sign`: one more build (code + 1).
+  - E8. Ctrl-C during `sign` (a slow `jarsigner` is not needed: Ctrl-C right after the "Signing"
+    line): no `droidless-sign-*.p12` left in the runtime directory; then `kill -9` during `sign` and
+    run `sign` again: the sweep removes the stale file.
+  - E9. `inspect` on a bundle from `builds download`, on an APK from the same, and on the bundles of
+    E5: compare with `bundletool dump manifest` / `aapt2 dump badging` run by the owner; record any
+    signer droidless could not parse (D37).
+  - E10. `signing upload-key create --entry DROIDLESS_SCRATCH_KEYSTORE`, `export`, then
+    `keytool -printcert -file` on the export: RSA 4096, validity, alias (D19); then
+    `secrets rm DROIDLESS_SCRATCH_KEYSTORE` and its `_PASSWORD`.
+  - E11. JDK 17 builds AGP 9.5's sample (D10): record the JDK used.
+  - Not checked: `signing enroll` and `rotate` (irreversible, need a Cloud KMS key); Windows
+    `sign` against the real account (CI's `real-jdk` covers the tools); an NDK project (M8's samples).
 - Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
   numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
   the same name does not inherit it. It needs either a new option where the ID is pasted, or
@@ -238,3 +276,7 @@ What the release milestone leaves for the packaging and release of droidless its
 - `droidless-core` reads `versions.env` with `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))`, which reaches
   outside the crate, so `cargo package` fails. Copy the file into the crate at build time, or move
   it into `droidless-core`, before the first publish (M5 pre-flight N4).
+- `versions.env` now also holds the SDK and JDK pins (`SDK_*`, `JDK_MIN`): the same `include_str!`
+  outside the crate, so the same fix, once.
+- The sample's Gradle wrapper jar (`samples/hello-gradle/gradle/wrapper/gradle-wrapper.jar`) is a
+  third-party binary (Apache-2.0, Gradle Inc.); it goes on the notices list if the sample ships.

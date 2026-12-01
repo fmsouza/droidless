@@ -427,6 +427,7 @@ dependencies = [
 name = "droidless-artifact"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "droidless-core",
  "droidless-testkit",
  "flate2",

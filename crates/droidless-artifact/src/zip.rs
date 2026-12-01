@@ -39,6 +39,8 @@ pub(crate) struct Archive {
     file: fs::OpenFile,
     entries: Vec<Entry>,
     refusal: Refusal,
+    /// Where the central directory starts: an APK Signing Block ends right before it.
+    directory_offset: u64,
 }
 
 /// How a refused zip is reported: `[<stage>] <path> is not a <noun>: <what> — <fix>`.
@@ -55,6 +57,13 @@ impl Refusal {
         stage: Stage::Check,
         noun: "readable bundle",
         fix: "build it again, or pass the .aab file",
+    };
+
+    /// An APK read for `inspect` or a check.
+    pub(crate) const APK: Self = Self {
+        stage: Stage::Check,
+        noun: "readable APK",
+        fix: "build it again, or pass the .apk file",
     };
 
     /// The error for a refused zip at `path`.
@@ -152,7 +161,27 @@ impl Archive {
             file,
             entries,
             refusal,
+            directory_offset: directory.offset,
         })
+    }
+
+    /// How a refusal of this zip is reported.
+    pub(crate) fn refusal(&self) -> Refusal {
+        self.refusal
+    }
+
+    /// Where the central directory starts.
+    pub(crate) fn directory_offset(&self) -> u64 {
+        self.directory_offset
+    }
+
+    /// Up to `len` bytes of the file from `offset`: fewer at its end.
+    pub(crate) fn read_at(&mut self, offset: u64, len: usize) -> Result<Vec<u8>> {
+        let refusal = self.refusal;
+        let path = self.file.path().to_path_buf();
+        self.file
+            .read_at(offset, len)
+            .map_err(|e| refusal.error(&path, e.cause()))
     }
 
     /// The file the zip was opened from.
@@ -348,7 +377,7 @@ impl Archive {
     }
 
     /// Where an entry's data starts: after its local header, whose own lengths count.
-    fn data_offset(&mut self, entry: &Entry) -> Result<u64> {
+    pub(crate) fn data_offset(&mut self, entry: &Entry) -> Result<u64> {
         let refusal = self.refusal;
         let path = self.file.path().to_path_buf();
         let header = self

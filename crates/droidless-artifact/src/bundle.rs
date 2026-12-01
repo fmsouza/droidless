@@ -10,7 +10,7 @@ use crate::config::read_alignment;
 use crate::elf::{HEADERS_MAX, smallest_load_align};
 use crate::manifest::{Manifest, read_manifest};
 use crate::signer::{Signer, read_signer};
-use crate::zip::{Archive, MAX_ENTRY, bad};
+use crate::zip::{Archive, Entry, MAX_ENTRY, bad};
 
 /// What a release needs to know of an `.aab`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -56,9 +56,9 @@ pub enum ZipAlignment {
 }
 
 /// The smallest `p_align` that 16 KB pages allow.
-const PAGE_16K: u64 = 16384;
+pub(crate) const PAGE_16K: u64 = 16384;
 /// The 64-bit ABIs, the only ones the 16 KB rule is for.
-const ABIS_64: [&str; 2] = ["arm64-v8a", "x86_64"];
+pub(crate) const ABIS_64: [&str; 2] = ["arm64-v8a", "x86_64"];
 const BASE_MANIFEST: &str = "base/manifest/AndroidManifest.xml";
 const CONFIG: &str = "BundleConfig.pb";
 /// How much of the file is hashed at a time.
@@ -162,16 +162,7 @@ pub fn read_bundle(path: &Path) -> Result<BundleInfo> {
         }
     }
     libraries.sort_by(|a, b| a.name.cmp(&b.name));
-    let mut aligned = Vec::new();
-    for library in &libraries {
-        let headers = archive.read_prefix(library, HEADERS_MAX)?;
-        let smallest_align = smallest_load_align(path, &library.name, &headers)?;
-        aligned.push(LibraryAlignment {
-            path: library.name.clone(),
-            smallest_align,
-            ok: smallest_align >= PAGE_16K,
-        });
-    }
+    let aligned = library_alignments(&mut archive, &libraries)?;
     let zip = match archive.find(CONFIG).cloned() {
         Some(config) => {
             let bytes = archive.read(&config, MAX_ENTRY)?;
@@ -194,8 +185,28 @@ pub fn read_bundle(path: &Path) -> Result<BundleInfo> {
     })
 }
 
+/// The smallest segment alignment of each library, read from its ELF program headers.
+pub(crate) fn library_alignments(
+    archive: &mut Archive,
+    libraries: &[Entry],
+) -> Result<Vec<LibraryAlignment>> {
+    let path = archive.path().to_path_buf();
+    let mut aligned = Vec::new();
+    for library in libraries {
+        let headers = archive.read_prefix(library, HEADERS_MAX)?;
+        let smallest_align =
+            smallest_load_align(archive.refusal(), &path, &library.name, &headers)?;
+        aligned.push(LibraryAlignment {
+            path: library.name.clone(),
+            smallest_align,
+            ok: smallest_align >= PAGE_16K,
+        });
+    }
+    Ok(aligned)
+}
+
 /// The SHA-256 of the file, lower-case hex, read a megabyte at a time.
-fn file_sha256(path: &Path) -> Result<String> {
+pub(crate) fn file_sha256(path: &Path) -> Result<String> {
     let mut file = fs::open(path)?;
     let mut hasher = Sha256::new();
     let mut offset = 0;

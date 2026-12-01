@@ -17,6 +17,10 @@ struct Item {
     declared_crc: Option<u32>,
     made_by: u16,
     external: u32,
+    /// When above 1, the local header's extra field is padded so the data starts `skew` bytes
+    /// past a multiple of `align`.
+    align: u64,
+    skew: u64,
 }
 
 /// A zip under construction: entries added in order, written as a zip a reader can open.
@@ -24,6 +28,8 @@ struct Item {
 pub struct BundleFixture {
     items: Vec<Item>,
     zip64: bool,
+    /// Bytes written between the last entry and the central directory: an APK Signing Block.
+    before_directory: Vec<u8>,
 }
 
 impl BundleFixture {
@@ -79,6 +85,39 @@ impl BundleFixture {
             item.made_by = made_by;
             item.external = external;
         }
+        self
+    }
+
+    /// Adds the entries of `other` after this zip's own.
+    #[must_use]
+    pub fn append(mut self, other: &Self) -> Self {
+        self.items.extend(other.items.iter().cloned());
+        self
+    }
+
+    /// Pads the local header of the entry added last so its data starts on a multiple of `align`
+    /// bytes from the start of the zip, as `zipalign` does.
+    #[must_use]
+    pub fn aligned(self, align: u64) -> Self {
+        self.aligned_at(align, 0)
+    }
+
+    /// Pads the local header of the entry added last so its data starts `skew` bytes past a
+    /// multiple of `align` bytes from the start of the zip.
+    #[must_use]
+    pub fn aligned_at(mut self, align: u64, skew: u64) -> Self {
+        if let Some(item) = self.items.last_mut() {
+            item.align = align;
+            item.skew = skew;
+        }
+        self
+    }
+
+    /// Writes `bytes` between the last entry and the central directory, where an APK keeps its
+    /// signing block.
+    #[must_use]
+    pub fn before_directory(mut self, bytes: &[u8]) -> Self {
+        self.before_directory = bytes.to_vec();
         self
     }
 
@@ -140,6 +179,12 @@ impl BundleFixture {
             let compressed = data.len() as u64;
             let name = item.name.as_bytes();
             let name_len = u16::try_from(name.len()).unwrap_or(u16::MAX);
+            let padding = if item.align > 1 {
+                let start = offset + 30 + u64::from(name_len);
+                (item.align + item.skew % item.align - start % item.align) % item.align
+            } else {
+                0
+            };
 
             out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
             out.extend_from_slice(&20u16.to_le_bytes());
@@ -150,8 +195,9 @@ impl BundleFixture {
             out.extend_from_slice(&small(compressed).to_le_bytes());
             out.extend_from_slice(&small(size).to_le_bytes());
             out.extend_from_slice(&name_len.to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&u16::try_from(padding).unwrap_or(u16::MAX).to_le_bytes());
             out.extend_from_slice(name);
+            out.resize(out.len() + usize::try_from(padding).unwrap_or(0), 0);
             out.extend_from_slice(&data);
 
             central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
@@ -188,6 +234,7 @@ impl BundleFixture {
             central.extend_from_slice(extra);
         }
 
+        out.extend_from_slice(&self.before_directory);
         let central_offset = out.len() as u64;
         out.extend_from_slice(&central);
         let count = self.items.len() as u64;
@@ -239,6 +286,8 @@ impl BundleFixture {
             declared_crc: None,
             made_by: 20,
             external: 0,
+            align: 0,
+            skew: 0,
         });
         self
     }
@@ -607,13 +656,92 @@ pub fn pkcs7_with_certificate(certificate: &[u8]) -> Vec<u8> {
     der(0x30, &content)
 }
 
+/// The key algorithm of an [`x509_certificate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyAlgorithm {
+    /// `rsaEncryption`, 1.2.840.113549.1.1.1.
+    Rsa,
+    /// `id-ecPublicKey`, 1.2.840.10045.2.1, on P-256.
+    Ec,
+    /// Another algorithm: the content bytes of its object identifier.
+    Other(Vec<u8>),
+}
+
+/// The object identifier `sha256WithRSAEncryption`, 1.2.840.113549.1.1.11.
+const SHA256_WITH_RSA: [u8; 9] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b];
+/// `rsaEncryption`, `id-ecPublicKey` and the curve `prime256v1`.
+const RSA_ENCRYPTION: [u8; 9] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
+const EC_PUBLIC_KEY: [u8; 7] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+const PRIME256V1: [u8; 8] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+/// The object identifier `commonName`, 2.5.4.3.
+const COMMON_NAME: [u8; 3] = [0x55, 0x04, 0x03];
+
+/// An X.509 certificate shaped as keytool writes one: version 3, a serial, `CN=droidless test`
+/// as issuer and subject, a validity ending at `not_after` (RFC 3339, `YYYY-MM-DDTHH:MM:SSZ`;
+/// a `UTCTime` before 2050 and a `GeneralizedTime` from then, as RFC 5280 says), a public key of
+/// `key`'s algorithm and a signature. The key and the signature are filler: nothing verifies them.
+#[must_use]
+pub fn x509_certificate(key: KeyAlgorithm, not_after: &str) -> Vec<u8> {
+    let algorithm_identifier = |oid: &[u8], parameters: Vec<u8>| {
+        let mut content = der(0x06, oid);
+        content.extend_from_slice(&parameters);
+        der(0x30, &content)
+    };
+    let signature_algorithm = algorithm_identifier(&SHA256_WITH_RSA, der(0x05, &[]));
+    let name = der(
+        0x30,
+        &der(0x31, &{
+            let mut attribute = der(0x06, &COMMON_NAME);
+            attribute.extend_from_slice(&der(0x0c, b"droidless test"));
+            der(0x30, &attribute)
+        }),
+    );
+    let mut validity = der(0x17, b"250101000000Z");
+    validity.extend_from_slice(&asn1_time(not_after));
+    let key_algorithm = match &key {
+        KeyAlgorithm::Rsa => algorithm_identifier(&RSA_ENCRYPTION, der(0x05, &[])),
+        KeyAlgorithm::Ec => algorithm_identifier(&EC_PUBLIC_KEY, der(0x06, &PRIME256V1)),
+        KeyAlgorithm::Other(oid) => algorithm_identifier(oid, Vec::new()),
+    };
+    let mut public_key = key_algorithm;
+    public_key.extend_from_slice(&der(0x03, &[0, 0x04, 0x01, 0x02, 0x03]));
+
+    let mut tbs = der(0xa0, &der(0x02, &[2]));
+    tbs.extend_from_slice(&der(0x02, &[0x01, 0x23, 0x45, 0x67]));
+    tbs.extend_from_slice(&signature_algorithm);
+    tbs.extend_from_slice(&name);
+    tbs.extend_from_slice(&der(0x30, &validity));
+    tbs.extend_from_slice(&name);
+    tbs.extend_from_slice(&der(0x30, &public_key));
+
+    let mut certificate = der(0x30, &tbs);
+    certificate.extend_from_slice(&signature_algorithm);
+    certificate.extend_from_slice(&der(0x03, &[0, 0xde, 0xad, 0xbe, 0xef]));
+    der(0x30, &certificate)
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` as a DER `UTCTime` before 2050, a `GeneralizedTime` from then.
+fn asn1_time(rfc3339: &str) -> Vec<u8> {
+    let digits: String = rfc3339.chars().filter(char::is_ascii_digit).collect();
+    let year: u32 = digits.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0);
+    if year < 2050 {
+        der(
+            0x17,
+            format!("{}Z", digits.get(2..).unwrap_or_default()).as_bytes(),
+        )
+    } else {
+        der(0x18, format!("{digits}Z").as_bytes())
+    }
+}
+
 /// One DER element.
 fn der(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
     match content.len() {
         len if len < 0x80 => out.push(len as u8),
         len if len <= 0xff => out.extend_from_slice(&[0x81, len as u8]),
-        len => out.extend_from_slice(&[0x82, (len >> 8) as u8, len as u8]),
+        len if len <= 0xffff => out.extend_from_slice(&[0x82, (len >> 8) as u8, len as u8]),
+        len => out.extend_from_slice(&[0x83, (len >> 16) as u8, (len >> 8) as u8, len as u8]),
     }
     out.extend_from_slice(content);
     out

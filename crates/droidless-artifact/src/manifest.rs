@@ -1,4 +1,6 @@
-//! The manifest of a bundle module: aapt2's `XmlNode`, read for what a release needs.
+//! The manifest of a bundle module: aapt2's `XmlNode`, read for what a release needs. The
+//! elements it keeps, and what a release reads of them, are shared with the binary XML of an APK
+//! (`axml.rs`).
 
 use droidless_core::quoted;
 
@@ -34,7 +36,7 @@ pub struct Manifest {
 }
 
 /// The most elements the manifest may nest.
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 /// The namespace of the attributes the manifest is read for.
 const ANDROID: &str = "http://schemas.android.com/apk/res/android";
 
@@ -74,7 +76,7 @@ type Parsed<T> = core::result::Result<T, String>;
 
 /// What an attribute holds.
 #[derive(Debug, Clone)]
-enum Content {
+pub(crate) enum Content {
     Int(i64),
     Bool(bool),
     Text(String),
@@ -82,25 +84,33 @@ enum Content {
     Reference(String),
 }
 
+/// An attribute: its namespace URI, its name (empty when only its resource id says which it is),
+/// its value text and its compiled value.
 #[derive(Debug, Default)]
-struct Attribute {
-    namespace: String,
-    name: String,
-    text: String,
-    resource_id: u32,
-    item: Option<Content>,
+pub(crate) struct Attribute {
+    pub(crate) namespace: String,
+    pub(crate) name: String,
+    pub(crate) text: String,
+    pub(crate) resource_id: u32,
+    pub(crate) item: Option<Content>,
 }
 
+/// An element, holding only what is read of it.
 #[derive(Debug, Default)]
-struct Element {
-    name: String,
-    attributes: Vec<Attribute>,
-    children: Vec<Element>,
+pub(crate) struct Element {
+    pub(crate) name: String,
+    pub(crate) attributes: Vec<Attribute>,
+    pub(crate) children: Vec<Element>,
 }
 
 /// The manifest in `bytes`, or why it cannot be read.
 pub(crate) fn read_manifest(bytes: &[u8]) -> core::result::Result<Manifest, String> {
     let root = node(bytes, 1, Level::Root)?.ok_or("the manifest has no root element")?;
+    manifest_of(&root)
+}
+
+/// What a release needs of the manifest whose root element is `root`.
+pub(crate) fn manifest_of(root: &Element) -> core::result::Result<Manifest, String> {
     if root.name != "manifest" {
         return Err(format!(
             "the root element is `{}`, not `manifest`",
@@ -141,8 +151,8 @@ pub(crate) fn read_manifest(bytes: &[u8]) -> core::result::Result<Manifest, Stri
         .collect();
     Ok(Manifest {
         package,
-        version_code: typed(&root, VERSION_CODE, number)?,
-        version_name: typed(&root, VERSION_NAME, text)?,
+        version_code: typed(root, VERSION_CODE, number)?,
+        version_name: typed(root, VERSION_NAME, text)?,
         min_sdk: match uses_sdk {
             Some(element) => typed(element, MIN_SDK, sdk)?,
             None => Attr::Absent,
@@ -265,41 +275,68 @@ fn element(bytes: &[u8], depth: usize, level: Level) -> Parsed<Element> {
     } else {
         Level::Skipped
     };
-    let mut seen = [false; SELECTORS];
+    let mut selected = Selected::default();
     let mut permissions = 0usize;
     for field in fields(bytes) {
         match field? {
             (4, Value::Bytes(attribute)) => {
                 let attribute = self::attribute_of(attribute)?;
-                if let Some(which) = selector(&attribute).filter(|_| level != Level::Skipped)
-                    && let Some(was) = seen.get_mut(which)
-                    && !*was
-                {
-                    *was = true;
-                    element.attributes.push(attribute);
+                if level != Level::Skipped {
+                    selected.keep(&mut element, attribute);
                 }
             }
             (5, Value::Bytes(child)) => {
                 let Some(child) = node(child, depth + 1, child_level)? else {
                     continue;
                 };
-                if level != Level::Root || !keeps(&element, &child) {
-                    continue;
+                if level == Level::Root {
+                    adopt(&mut element, child, &mut permissions)?;
                 }
-                if child.name.starts_with("uses-permission") {
-                    permissions += 1;
-                    if permissions > MAX_PERMISSIONS {
-                        return Err(format!(
-                            "the manifest has more than {MAX_PERMISSIONS} permissions"
-                        ));
-                    }
-                }
-                element.children.push(child);
             }
             _ => {}
         }
     }
     Ok(element)
+}
+
+/// Whether an element called `name`, a child of the root, is one that is read.
+pub(crate) fn is_read_child(name: &str) -> bool {
+    READ_CHILDREN.contains(&name)
+}
+
+/// Adds `child` to `root` when the root keeps it, counting the permissions kept so far in
+/// `permissions`.
+pub(crate) fn adopt(root: &mut Element, child: Element, permissions: &mut usize) -> Parsed<()> {
+    if !keeps(root, &child) {
+        return Ok(());
+    }
+    if child.name.starts_with("uses-permission") {
+        *permissions += 1;
+        if *permissions > MAX_PERMISSIONS {
+            return Err(format!(
+                "the manifest has more than {MAX_PERMISSIONS} permissions"
+            ));
+        }
+    }
+    root.children.push(child);
+    Ok(())
+}
+
+/// The attributes an element has kept: the first of each that is read.
+#[derive(Debug, Default)]
+pub(crate) struct Selected([bool; SELECTORS]);
+
+impl Selected {
+    /// Adds `attribute` to `element` when it is one that is read and the first of its kind.
+    pub(crate) fn keep(&mut self, element: &mut Element, attribute: Attribute) {
+        if let Some(which) = selector(&attribute)
+            && let Some(was) = self.0.get_mut(which)
+            && !*was
+        {
+            *was = true;
+            element.attributes.push(attribute);
+        }
+    }
 }
 
 /// Whether the root, holding `root` so far, keeps `child`: a child that is read, and for

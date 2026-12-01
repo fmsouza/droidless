@@ -8,7 +8,7 @@ use super::*;
 const NAME: &str = "base/lib/arm64-v8a/libx.so";
 
 fn align(bytes: &[u8]) -> Result<u64> {
-    smallest_load_align(Path::new("app.aab"), NAME, bytes)
+    smallest_load_align(Refusal::BUNDLE, Path::new("app.aab"), NAME, bytes)
 }
 
 fn refused(error: &Error, reason: &str) {

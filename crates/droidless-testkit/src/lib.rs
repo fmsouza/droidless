@@ -1,5 +1,6 @@
 //! Test doubles and fixtures shared by droidless tests.
 
+mod apk;
 mod bundle;
 mod clock;
 mod image;
@@ -15,9 +16,12 @@ mod secrets;
 mod sleeper;
 mod transport;
 
+pub use apk::{
+    ApkFixture, AxmlFault, V2_BLOCK_ID, V3_BLOCK_ID, VERSION_CODE_RESOURCE, signing_block,
+};
 pub use bundle::{
-    BundleFixture, ManifestEncoding, ManifestFixture, elf_with_alignments, fake_certificate,
-    pkcs7_with_certificate, zip_bytes,
+    BundleFixture, KeyAlgorithm, ManifestEncoding, ManifestFixture, elf_with_alignments,
+    fake_certificate, pkcs7_with_certificate, x509_certificate, zip_bytes,
 };
 pub use clock::FakeClock;
 pub use image::{jpeg, png, sha256_hex};

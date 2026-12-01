@@ -120,3 +120,4 @@ Task 13: fix round 1 dispatched (resume implementer, sonnet).
 Task 13: fix round 1 re-review: all 3 fixed, no new Critical/Important.
 Task 13: complete (commits 37e0bca..defbc4a, review clean after 1 round)
 Task 14: dispatched (BASE fe49401, sonnet), with an explicit red-first instruction and the quoted rule for echoed values.
+Task 14: implementer DONE_WITH_CONCERNS (6a1f5f1; just check 1118 passed; red on stubs, 7 assertion failures): address with elided lifetimes (clippy); an extra decline test. Reviewer dispatched (sonnet).

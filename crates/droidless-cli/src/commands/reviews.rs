@@ -4,7 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use droidless_core::{Error, Result, Stage, fs, quoted, rfc3339};
 use droidless_play::generated::reviews::{self, GetParams, ListParams};
-use droidless_play::types::{Review, ReviewsReplyRequest, Timestamp};
+use droidless_play::types::{Review, ReviewReplyResult, ReviewsReplyRequest, Timestamp};
 use droidless_play::{PAGE_LIMIT, Play};
 use serde_json::json;
 
@@ -70,7 +70,16 @@ fn developer_reply(review: &Review) -> Option<String> {
 fn reply_text(args: &ReviewReplyArgs) -> Result<String> {
     let text = match (&args.text, &args.file) {
         (Some(text), _) => text.clone(),
-        (None, Some(path)) => String::from_utf8_lossy(&fs::read(path)?).into_owned(),
+        (None, Some(path)) => String::from_utf8(fs::read(path)?).map_err(|_| {
+            Error::new(
+                Stage::Usage,
+                format!(
+                    "{} is not UTF-8 text",
+                    quoted(&path.display().to_string(), MAX_SHOWN)
+                ),
+            )
+            .with_fix("save it as UTF-8")
+        })?,
         (None, None) => {
             return Err(Error::new(Stage::Usage, "there is no reply to send")
                 .with_fix("pass --text or --file"));
@@ -158,8 +167,8 @@ pub(crate) fn show(context: &mut Context<'_>, args: &ReviewShowArgs) -> Result<(
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage without a valid `--app` or review ID, without a reply or with one
-/// that is empty or over 350 characters; in the `config` stage when the file cannot be read; in
+/// Fails in the `usage` stage without a valid `--app` or review ID, without a reply, with one that
+/// is empty or over 350 characters, or with a file that is not UTF-8; in the `config` stage when the file cannot be read; in
 /// the `input` stage when the question cannot be asked; and in the `account` stage when Google
 /// refuses the read or the reply.
 pub(crate) fn reply(context: &mut Context<'_>, args: &ReviewReplyArgs) -> Result<()> {
@@ -175,27 +184,37 @@ pub(crate) fn reply(context: &mut Context<'_>, args: &ReviewReplyArgs) -> Result
     let play = context.play()?;
     let existing = developer_reply(&play.call(read)?);
     let replaces = existing.is_some();
-    if args.dry.dry_run {
+    let dry_run = args.dry.dry_run;
+    let report = |context: &mut Context<'_>, human: &str, result: Option<ReviewReplyResult>| {
+        context.ui.result(
+            human,
+            &json!({
+                "reviewId": id,
+                "replyText": text,
+                "replaces": replaces,
+                "changed": result.is_some(),
+                "dryRun": dry_run,
+                "result": result,
+            }),
+        )
+    };
+    if dry_run {
         let human = if replaces {
             format!("Would replace your reply to {id}.")
         } else {
             format!("Would reply to {id}.")
         };
-        return context.ui.result(
-            &human,
-            &json!({ "reviewId": id, "replyText": text, "replaces": replaces, "dryRun": true }),
-        );
+        return report(context, &human, None);
     }
     if let Some(when) = existing
         && !context.confirm(&format!("Replace your reply of {when}?"))?
     {
-        return context.ui.result(
-            &format!("Kept your reply to {id}."),
-            &json!({ "reviewId": id, "replyText": text, "replaces": true, "changed": false }),
-        );
+        return report(context, &format!("Kept your reply to {id}."), None);
     }
     let answer = play.call(send)?;
-    context.ui.result(&format!("Replied to {id}."), &answer)
+    // Google's answer holds only the result; one Google sends without it is still a reply sent.
+    let result = answer.result.unwrap_or_default();
+    report(context, &format!("Replied to {id}."), Some(result))
 }
 
 #[cfg(test)]

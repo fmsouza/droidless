@@ -67,13 +67,20 @@ droidless users invite new@example.com --permission CAN_VIEW_FINANCIAL_DATA_GLOB
 ```
 
 `--expires` is a day, `YYYY-MM-DD`, and the access ends then. `--dry-run` prints what would be
-sent and sends nothing:
+sent and sends nothing. `invite` asks nothing.
 
 ```json
-{ "dryRun": true, "user": { "email": "new@example.com", "developerAccountPermissions": ["CAN_VIEW_FINANCIAL_DATA_GLOBAL"], "expirationTime": "2027-01-31T00:00:00Z" } }
+{
+  "developer": "5166846112789481355",
+  "email": "new@example.com",
+  "changed": true,
+  "dryRun": false,
+  "user": { "…": "the user Google made" }
+}
 ```
 
-For real it prints the `User` Google made. `invite` asks nothing.
+Under `--dry-run`, `changed` is `false` and `user` is what would be sent, such as
+`{"email": "new@example.com", "developerAccountPermissions": ["CAN_VIEW_FINANCIAL_DATA_GLOBAL"], "expirationTime": "2027-01-31T00:00:00Z"}`.
 
 ## `users update`
 

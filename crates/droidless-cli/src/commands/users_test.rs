@@ -129,7 +129,16 @@ fn users_invite_sends_the_permissions_and_the_expiry_when_given_them() {
         })
     );
     assert_eq!(home.calls(), [format!("POST {USERS}")]);
-    assert_eq!(ran.json(), user(&["CAN_SEE_ALL_APPS"]));
+    assert_eq!(
+        ran.json(),
+        json!({
+            "developer": "123",
+            "email": "a@b.example",
+            "changed": true,
+            "dryRun": false,
+            "user": user(&["CAN_SEE_ALL_APPS"]),
+        })
+    );
 }
 
 #[test]
@@ -145,7 +154,13 @@ fn users_invite_prints_the_body_and_sends_nothing_when_dry_run() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(
         ran.json(),
-        json!({"dryRun": true, "user": {"email": "a@b.example"}})
+        json!({
+            "developer": "123",
+            "email": "a@b.example",
+            "changed": false,
+            "dryRun": true,
+            "user": {"email": "a@b.example"},
+        })
     );
     assert!(home.transport.sent().is_empty());
 }

@@ -242,15 +242,32 @@ pub(crate) fn invite(context: &mut Context<'_>, args: &UsersInviteArgs) -> Resul
         ..User::default()
     };
     let call = users::create(&format!("developers/{developer}"), &body)?;
-    if args.dry.dry_run {
-        return context.ui.result(
+    let dry_run = args.dry.dry_run;
+    let report = |context: &mut Context<'_>, human: &str, changed: bool, user: &User| {
+        context.ui.result(
+            human,
+            &json!({
+                "developer": developer,
+                "email": address,
+                "changed": changed,
+                "dryRun": dry_run,
+                "user": user,
+            }),
+        )
+    };
+    if dry_run {
+        return report(
+            context,
             &format!("Would invite {address} to developer {developer}."),
-            &json!({ "dryRun": true, "user": body }),
+            false,
+            &body,
         );
     }
     let invited = context.play()?.call(call)?;
-    context.ui.result(
+    report(
+        context,
         &format!("Invited {address} to developer {developer}."),
+        true,
         &invited,
     )
 }

@@ -160,7 +160,14 @@ fn reviews_reply_sends_the_text_when_the_review_has_no_reply() {
     );
     assert_eq!(
         ran.json(),
-        json!({"result": {"replyText": "Thanks", "lastEdited": {"seconds": "1700000500"}}})
+        json!({
+            "reviewId": "r1",
+            "replyText": "Thanks",
+            "replaces": false,
+            "changed": true,
+            "dryRun": false,
+            "result": {"replyText": "Thanks", "lastEdited": {"seconds": "1700000500"}},
+        })
     );
 }
 
@@ -268,6 +275,17 @@ fn reviews_reply_sends_nothing_when_the_user_declines_to_replace() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(home.calls(), [format!("GET {ONE}")]);
+    assert_eq!(
+        ran.json(),
+        json!({
+            "reviewId": "r1",
+            "replyText": "New",
+            "replaces": true,
+            "changed": false,
+            "dryRun": false,
+            "result": null,
+        })
+    );
 }
 
 #[test]
@@ -341,6 +359,34 @@ fn reviews_reply_sends_nothing_when_dry_run() {
     assert_eq!(home.calls(), [format!("GET {ONE}")]);
     assert_eq!(
         ran.json(),
-        json!({"reviewId": "r1", "replyText": "New", "replaces": true, "dryRun": true})
+        json!({
+            "reviewId": "r1",
+            "replyText": "New",
+            "replaces": true,
+            "changed": false,
+            "dryRun": true,
+            "result": null,
+        })
     );
+}
+
+#[test]
+fn reviews_reply_is_a_usage_error_and_sends_nothing_when_the_file_is_not_utf8() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.file("reply.txt", "");
+    std::fs::write(&file, b"Thanks \xff\xfe a lot").unwrap();
+    let shown = file.to_str().unwrap();
+    // Act
+    let ran = run(&home, &["reviews", "reply", "r1", "--file", shown]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.trim_end(),
+        format!(
+            "[usage] {} is not UTF-8 text — save it as UTF-8",
+            droidless_core::quoted(shown, 60)
+        )
+    );
+    assert!(home.transport.sent().is_empty());
 }

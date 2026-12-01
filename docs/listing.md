@@ -59,13 +59,17 @@ play/
   `png`, `jpg` or `jpeg`), and the screenshots in `screenshots/<type>/`. The types are
   `phoneScreenshots`, `sevenInchScreenshots`, `tenInchScreenshots`, `tvScreenshots` and
   `wearScreenshots`. A directory under `screenshots/` with another name is a validate error.
+  Every file inside a `screenshots/<type>/` directory is read as a screenshot, so `notes.txt`
+  there is a validate error, not a kept file; and a pull that changes that group removes it,
+  after the question.
 - **`release-notes/<language>.txt`** holds the notes of a release. `store` checks their length,
   and does not send them: the release commands do.
 - **`app.yml`** is the app's own settings ([below](#appyml)).
 - **`data-safety.csv`** is the data safety form, as Play Console exports it.
 - **`media.lock`** and **`data-safety.lock`** are bookkeeping ([below](#the-two-lock-files)).
 - Anything else is kept as it is. A file inside `listings/<language>/` that droidless does not
-  read is a validate warning, and pull never removes it. A name that starts with a dot is
+  read is a validate warning, and pull never removes it (a file inside `screenshots/<type>/` is
+  the exception above). A name that starts with a dot is
   ignored. A symlink anywhere in `play/` is refused.
 
 `products/` and `subscriptions/` are not managed yet: they arrive with the commands for in-app
@@ -213,6 +217,8 @@ Each line is a change to a local file or group of files: `+` made, `~` replaced,
   image ([security](security.md#network)). The file is named `NN-<8 hex of its hash>.png` (or `.jpg`)
   for a screenshot, `icon.png` and so on for a single image. A file you already have that is the
   same image keeps its name after the number. An image in another format than PNG or JPEG is not pulled, with a warning.
+  **A skipped image is not in `play/`**, so the next push sees a shorter group than Play's and
+  asks to delete Play's image; `--yes` deletes it. Keep the image by hand, or answer no.
   Play lists an image's address as a preview, so a copy may be re-encoded: see
   [`media.lock`](#the-two-lock-files).
 - **Images without a hash.** When Play lists an image of a group with no SHA-256, droidless leaves
@@ -222,7 +228,10 @@ Each line is a change to a local file or group of files: `+` made, `~` replaced,
 
 The new tree is written beside `play/` as `play.<8 hex>.partial`. Then `play/` is renamed to
 `play.<8 hex>.old`, the partial tree is renamed to `play/`, and the old tree is removed. A failure
-while writing removes the partial tree and leaves `play/` as it was.
+while writing removes the partial tree and leaves `play/` as it was. If the old tree cannot be
+removed, the error says `play/` already holds Play's listing and names the `.old` to delete; if
+the second rename and its undo both fail, the error says your listing is in the `.old` and to
+rename it back to `play`.
 
 If a pull is stopped, it leaves something behind:
 
@@ -289,7 +298,10 @@ Sends what differs between `play/` and Play. In this order, it:
 7. then sends `data-safety.csv` when it changed.
 
 droidless sends only what differs, so a pull followed by a push sends nothing:
-`Nothing to send.`
+`Nothing to send.` The exception is a pull that skipped an image (see [`store pull`](#store-pull)): the next
+push sees the group as shorter. When nothing differs but Play holds something `play/` lacks, or
+something could not be checked, the output lists it under `On Play only` or `Not checked`
+instead of `Nothing to send.`
 
 ### The diff
 
@@ -388,7 +400,8 @@ custom-listings`.
   differently from the file you sent (it re-encodes it). Then its hash is not your file's, and
   droidless would send the image on every push. The lock remembers which hash Play gave for
   which file, so the next push sends nothing. The file exists only when such a pair exists; a
-  push or a pull removes the lines of files you no longer have, and the file when it is empty.
+  push that commits with `media` asked removes the lines of files you no longer have, and a pull
+  that asks for `media` writes the lines it needs; each removes the file when it is empty.
 - **`data-safety.lock`** holds the SHA-256 of the CSV last sent or imported. Push compares
   `data-safety.csv` with it, **not with Play**: the API cannot read the form. **A change made to
   the form in Play Console is not seen.** Push sends the CSV when it differs from the lock.
@@ -398,7 +411,12 @@ custom-listings`.
 The data safety form is not part of an edit. It is sent after the commit. If Google refuses it,
 the listing is already committed, and the error says so: `[account] the listing was committed,
 but … — fix play/data-safety.csv, then run droidless store data-safety push`. That is a push
-half applied; run the fix.
+half applied; run the fix. The fix names the CSV only when Google answered 400 or the file is
+unusable; after any other failure (a network error, a 5xx) it says to run `droidless store
+data-safety push` again. When Google accepted the form and only `play/data-safety.lock` could
+not be written, the error says Google accepted it. When `play/media.lock` cannot be written after
+the commit, the error says the listing was committed and that the data safety form was not sent;
+make `play/` writable and run `droidless store push` again.
 
 ```json
 {

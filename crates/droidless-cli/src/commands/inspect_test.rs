@@ -203,3 +203,15 @@ fn inspect_is_exit_64_naming_the_fix_when_there_is_no_file_and_no_project() {
         ran.messages
     );
 }
+
+#[test]
+fn to_json_is_a_run_error_with_one_fix_when_the_value_cannot_be_shown() {
+    // Arrange: JSON object keys must be strings.
+    let value = std::collections::BTreeMap::from([((1u8, 2u8), 3u8)]);
+    // Act
+    let error = super::to_json(&value).unwrap_err();
+    // Assert
+    let shown = error.to_string();
+    assert!(shown.starts_with("[run] cannot show it: "), "{shown}");
+    assert_eq!(shown.matches(" — ").count(), 1, "{shown}");
+}

@@ -45,7 +45,9 @@ fn artifact(context: &mut Context<'_>, file: &Path) -> Result<()> {
 }
 
 fn to_json(info: &impl serde::Serialize) -> Result<Value> {
-    serde_json::to_value(info).map_err(|e| Error::new(Stage::Run, format!("cannot show it: {e}")))
+    serde_json::to_value(info).map_err(|e| {
+        Error::new(Stage::Run, format!("cannot show it: {e}")).with_fix("report this as a bug")
+    })
 }
 
 fn bundle_text(info: &BundleInfo) -> String {

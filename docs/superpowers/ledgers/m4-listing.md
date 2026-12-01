@@ -131,3 +131,7 @@ Task 16: review — spec ❌, needs fixes, 0 C / 2 I / 6 M (task-16-review.md): 
 Task 16: Ruling: program.md's M4 row stays "in progress" until the merge, when the controller sets it like M3's ("merged …; its acceptance run waits on the owner") — the row must say what is true on main — cost: none.
 Task 16: Ruling: the review's factual minors (users.md "sent", pull and data-safety.lock, the 1 MiB exit code, two missing exit rows, the dry-run texts) go into fix round 1 — a docs task's minors are wrong statements to the reader — cost: one more doc commit.
 Task 16: fix round 1 dispatched (resume).
+Task 16: fix round 1/5 (6 addressed, 0 open — the three leftover cases; users.md "deleted"; pull keeps data-safety.lock; 1 MiB is [usage] 64; exit rows for data-safety push; pull dry-run texts; commits db0172c..285e1c9).
+Task 16: minor (deferred): send_data_safety's non-UTF-8 [config] branch (push.rs:280) cannot be reached from the CLI — validate catches it first; listing.md:205-207 has one overlong line.
+Task 16: complete (commits a9a686b..285e1c9, review clean)
+Final review: dispatched (opus), whole branch 639d0e0..HEAD, writing ledgers/m4-listing-final-review.md.

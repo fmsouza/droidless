@@ -110,3 +110,4 @@ Task 12: ⚠️ resolved: the edit is deleted when the closure errors (Task 11's
 Ruling: `Ui` makes human text safe for a terminal — `result`'s human text, `message` and `line` replace C0 and C1 control characters other than newline and tab (ESC included) with U+FFFD; `--json` is unchanged (serde escapes them) — Google's text (names, reviews, error messages) reaches the terminal from Task 12 on, and reviews (Task 19) are written by strangers — a control character in a name shows as a replacement mark. Done in Task 13 as its own commit (`fix(core): keep control characters out of the terminal`), with tests in output_test.rs.
 Task 12: minor (deferred): no test of a two-field PATCH or of clap refusing a bad --if-in-review; per-site MAX_SHOWN/MAX_CONTENT_TYPE constants.
 Task 12: complete (commits e71ba72..b9e3a4d, review clean)
+Task 13: dispatched (BASE 747cbdf, sonnet), with the Ui control-character ruling as its first commit.

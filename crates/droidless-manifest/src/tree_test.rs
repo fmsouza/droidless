@@ -184,7 +184,10 @@ fn load_is_a_config_error_when_a_directory_stands_where_a_file_is_expected() {
         error.to_string(),
         format!(
             "[config] {} is a directory — make it a file",
-            root.join("listings/en-US/title.txt").display()
+            root.join("listings")
+                .join("en-US")
+                .join("title.txt")
+                .display()
         )
     );
 }

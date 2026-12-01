@@ -34,3 +34,8 @@ Task 2: minor (deferred): `Hosts::check` is still `pub` — `pub(crate)` would s
 Task 2: complete (commits c159297..1218287, review clean)
 Task 3: implementer dispatched (sonnet).
 Task 3: implementer DONE_WITH_CONCERNS (936250b; manifest 18, just check green; red = compile). Factored public droidless_core::parse_yaml from UserConfig::parse. Reviewer dispatched (sonnet).
+Task 3: review — spec ✅, approved, 0 C / 0 I / 6 M, ⚠️ empty or comment-only droidless.yml/app.yml untested → carried into Task 4's dispatch (a test each, fix if red).
+Task 3: minor (deferred): serde type errors echo the offending value (inherited from the user config); `build: [1]` gives the untagged-enum message; `Default` only on ProjectFile; no quoted `build: "42"` case.
+Task 3: minor (deferred → Task 16 docs): architecture.md says droidless-manifest is "not yet"; AGENTS.md has no row for it.
+Task 3: complete (commits bfd9b8e..936250b, review clean)
+Task 4: implementer dispatched (sonnet), with the empty-file tests.

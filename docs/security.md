@@ -233,15 +233,20 @@ of program: the project's own `gradlew`, `jarsigner`, `keytool` and, for
 them with a secret it can avoid giving.
 
 - **The keystore is a file for a moment.** `jarsigner` and `keytool` read a keystore by path, so
-  `sign`, `export`, `create` and `import` write it to a file of mode 0600 in a private directory:
+  `sign`, `export`, `create`, `import` and `enroll` write it to a file of mode 0600 in a private directory:
   the runtime directory when it is private, else `<state>/sign/` (0700), which droidless refuses
   when it is a symlink, another user's or open to others. The file is named
   `droidless-sign-<pid>-<random>.p12`. It is removed when the command ends in any way, when droidless
   gets `SIGINT`, `SIGTERM` or `SIGHUP` (or a Windows console control event), and, after `SIGKILL` or
-  a power loss, by the sweep that every `sign`, `signing` and `clean` starts with, which removes
-  such files whose process is no longer alive. A program that runs as you can read the file while
-  it exists, as it can read anything of yours (see [who droidless does not defend
-  against](#who-droidless-defends-against)); the window is the length of one `jarsigner` run.
+  a power loss, by a sweep that removes such files whose process is no longer alive. The commands
+  that write a keystore file sweep before they write it: `sign` (and `run` when it signs),
+  `signing upload-key create`, `import` and `export`, and `signing enroll` when it sends the
+  stored key's certificate; `sign`, `create` and `import` sweep under `--dry-run` too. `clean`
+  sweeps last, after it removes the build directory, and not under `--dry-run`. `signing
+  upload-key show` and `signing rotate` write no keystore and do not sweep. A program that runs as
+  you can read the file while it exists, as it can read anything of yours (see [who droidless does
+  not defend against](#who-droidless-defends-against)); the window is the length of one
+  `jarsigner` run.
 - **Passwords go by the environment, never by argument.** Each password is handed to the one child
   that needs it as `-storepass:env NAME`, with `NAME` set in that child's environment alone, and
   never in droidless's own. A process list shows the name of a variable, not its value; on

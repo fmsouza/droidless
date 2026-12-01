@@ -239,8 +239,11 @@ value is read), and signs nothing: `bundle` is `null`.
 
 The keystore file is removed by the guard that holds it, whatever way the command ends, and on
 `SIGINT`, `SIGTERM` and `SIGHUP` (Ctrl-C, a closed terminal; on Windows, the console's control events).
-After `SIGKILL` or a power loss nothing can run, so the next `sign`, `signing upload-key …`
-or `clean` removes every `droidless-sign-*.p12` in that directory whose process is no longer alive.
+After `SIGKILL` or a power loss nothing can run, so the next command that writes a keystore file
+(`sign`, `run` when it signs, `signing upload-key create`, `import` or `export`, `signing enroll`
+when it sends the key's certificate) removes, before it writes one, every `droidless-sign-*.p12`
+in that directory whose process is no longer alive; so does `clean`, after it removes the build
+directory.
 Other files are left alone. `clean` reports the number: `Removed 1 stale keystore file(s).`
 
 ## `signing enroll` and `signing rotate`

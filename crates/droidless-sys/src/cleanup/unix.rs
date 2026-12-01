@@ -40,10 +40,13 @@ pub(super) fn install() {
     }
 }
 
-/// Removes the files, sends SIGTERM to the groups, then restores the default action and raises
-/// the signal again. The signal is blocked while this runs, so it is delivered with the default
-/// action as soon as the handler returns, and the process ends killed by it. Only
-/// async-signal-safe calls: `unlink`, `kill`, `sigaction`, `raise`; no allocation and no lock.
+/// Removes the files, sends SIGTERM to the groups, then restores the default action, raises the
+/// signal again and unblocks it (it is blocked while the handler runs), so it is delivered at once
+/// with the default action and the process ends killed by it. As the init of a PID namespace (a
+/// container's PID 1) the kernel drops a signal whose action is the default, so the process would
+/// run on half torn down: there it ends with `_exit(128 + signal)`, the status a shell gives a
+/// process killed by that signal. Only async-signal-safe calls: `unlink`, `kill`, `sigaction`,
+/// `raise`, `sigemptyset`, `sigaddset`, `pthread_sigmask`, `_exit`; no allocation and no lock.
 extern "C" fn on_signal(signal: libc::c_int) {
     super::clean_up(
         // SAFETY: the path is a NUL-terminated string that stays alive: its slot is claimed.
@@ -66,6 +69,20 @@ extern "C" fn on_signal(signal: libc::c_int) {
         libc::sigaction(signal, &default, std::ptr::null_mut());
         libc::raise(signal);
     }
+    // SAFETY: as in `install`, an all-zero sigset_t is a valid value; sigemptyset then sets it.
+    let mut pending: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `pending` is a valid sigset_t to write and the signal number is the one delivered;
+    // pthread_sigmask only reads the set, and the old mask is not wanted. All three are
+    // async-signal-safe. Unblocking delivers the raised signal before pthread_sigmask returns.
+    unsafe {
+        libc::sigemptyset(&mut pending);
+        libc::sigaddset(&mut pending, signal);
+        libc::pthread_sigmask(libc::SIG_UNBLOCK, &pending, std::ptr::null_mut());
+    }
+    // Still running: the signal was dropped, as it is for a namespace's init.
+    // SAFETY: _exit is async-signal-safe and ends the process at once, running no destructor or
+    // atexit handler; the files are already removed and the groups told to end.
+    unsafe { libc::_exit(128 + signal) }
 }
 
 /// `kill(pid, 0)` succeeds, or is refused only for permission: the process exists.

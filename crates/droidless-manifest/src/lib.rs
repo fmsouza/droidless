@@ -24,8 +24,9 @@ pub use lock::{
 };
 pub use parts::{Part, Parts, WebPart};
 pub use project::{
-    BuildNumber, ClosedTrack, GradleSection, PROJECT_FILE, ProjectFile, ProjectType,
-    ReleaseSection, ReleaseStatus, SigningSection, TesterSet, TestingSection, load_project,
+    BuildNumber, ClosedTrack, GradleSection, MAX_VERSION_CODE, PROJECT_FILE, ProjectFile,
+    ProjectType, ReleaseSection, ReleaseStatus, SigningSection, TesterSet, TestingSection,
+    load_project,
 };
 pub use text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count, normalise, text_file_bytes};
 pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load};

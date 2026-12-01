@@ -7,6 +7,10 @@ use serde::{Deserialize, Deserializer};
 
 pub const PROJECT_FILE: &str = "droidless.yml";
 
+/// The greatest `versionCode` Google Play allows (source:
+/// <https://developer.android.com/studio/publish/versioning>).
+pub const MAX_VERSION_CODE: u32 = 2_100_000_000;
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ProjectFile {
@@ -33,7 +37,7 @@ pub enum ProjectType {
     Cargo,
 }
 
-/// The `versionCode` a build gets: `next`, `dated` or an integer of at least 1.
+/// The `versionCode` a build gets: `next`, `dated` or an integer from 1 to `MAX_VERSION_CODE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildNumber {
     Next,
@@ -43,20 +47,56 @@ pub enum BuildNumber {
 
 impl<'de> Deserialize<'de> for BuildNumber {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Raw {
-            Code(u32),
-            Word(String),
+        deserializer.deserialize_any(BuildVisitor)
+    }
+}
+
+/// Reads `build:`: the words `next` and `dated`, or an integer, quoted or not, in the range Play
+/// allows. Anything else is refused with `expecting`'s words.
+struct BuildVisitor;
+
+impl BuildVisitor {
+    fn code<E: serde::de::Error>(
+        self,
+        value: Option<u32>,
+        shown: serde::de::Unexpected<'_>,
+    ) -> std::result::Result<BuildNumber, E> {
+        match value {
+            Some(code) if (1..=MAX_VERSION_CODE).contains(&code) => Ok(BuildNumber::Code(code)),
+            _ => Err(E::invalid_value(shown, &self)),
         }
-        match Raw::deserialize(deserializer)? {
-            Raw::Code(0) => Err(serde::de::Error::custom("build must be at least 1")),
-            Raw::Code(code) => Ok(Self::Code(code)),
-            Raw::Word(word) if word == "next" => Ok(Self::Next),
-            Raw::Word(word) if word == "dated" => Ok(Self::Dated),
-            Raw::Word(_) => Err(serde::de::Error::custom(
-                "build must be next, dated or an integer of at least 1",
-            )),
+    }
+}
+
+impl serde::de::Visitor<'_> for BuildVisitor {
+    type Value = BuildNumber;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("next, dated or an integer from 1 to 2100000000")
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> std::result::Result<BuildNumber, E> {
+        self.code(
+            u32::try_from(value).ok(),
+            serde::de::Unexpected::Unsigned(value),
+        )
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> std::result::Result<BuildNumber, E> {
+        self.code(
+            u32::try_from(value).ok(),
+            serde::de::Unexpected::Signed(value),
+        )
+    }
+
+    fn visit_str<E: serde::de::Error>(self, value: &str) -> std::result::Result<BuildNumber, E> {
+        match value {
+            "next" => Ok(BuildNumber::Next),
+            "dated" => Ok(BuildNumber::Dated),
+            digits if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) => {
+                self.code(digits.parse().ok(), serde::de::Unexpected::Str(value))
+            }
+            _ => Err(E::invalid_value(serde::de::Unexpected::Str(value), &self)),
         }
     }
 }

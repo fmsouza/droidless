@@ -142,3 +142,5 @@ Fix wave: DONE_WITH_CONCERNS (562f112..a3f3831, 5 commits; just check 1467). M1�
 Fix wave re-review: 10/10 addressed; 2 Important residuals — docs/listing.md push JSON misses `findings` and misstates `warnings`; four chmod tests (and context_test.rs:612) fail as root, breaking the local Docker gate.
 Fix wave: Ruling: both residuals are fixed by resuming the fix-wave implementer (docs plus a root guard per rescue_test.rs:190), not left to the owner — each is load-bearing (wrong docs; a red local gate) and the change is the smallest that clears it — cost: one more commit with no separate re-review beyond `just check` and a root run in Docker.
 Fix wave: minor (deferred → M5): M2 tells a 400 by matching "answered 400" in the cause text — give Error a structured status; a panic in a chmod test leaves a 0o500 tempdir.
+Fix wave: residuals fixed (5de46aa docs, b6f03fe root guard; just check green; the guarded tests pass as root in Docker rust:1.100-slim). Re-review kept as [the final re-review](m4-listing-final-rereview.md).
+Finish: PR #5 marked ready; squash-merge once `ci` and `title` pass.

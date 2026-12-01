@@ -55,6 +55,9 @@ pub(crate) enum Commands {
     Reviews(ReviewsArgs),
     /// Upload a signed bundle and release it on a testing track
     Upload(UploadArgs),
+    /// The version code to build the next bundle with, from what Play holds
+    #[command(name = "next-build")]
+    NextBuild,
     /// The Play listing, kept as files under play/
     // Named `Listing`: `Store` is `secrets`, and a variant named after secrets trips `secret-fields`.
     #[command(name = "store")]

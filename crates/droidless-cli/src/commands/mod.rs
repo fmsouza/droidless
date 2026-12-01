@@ -17,6 +17,7 @@ mod builds;
 mod cloud;
 mod developer;
 mod live_check;
+mod next_build;
 mod reviews;
 mod secrets;
 mod session;
@@ -130,6 +131,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             },
         },
         Commands::Upload(args) => upload::upload(context, args),
+        Commands::NextBuild => next_build::next_build(context),
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),
     }

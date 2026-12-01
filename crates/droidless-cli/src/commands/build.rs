@@ -214,7 +214,18 @@ pub(crate) fn build_stage(
         context
             .ui
             .message(&format!("Running {task} with version code {code} …"));
-        let ran = runner.run(&command)?;
+        // A wrapper that cannot be started (one unpacked from a ZIP loses its execute bit) is a
+        // build failure, not droidless's own.
+        let ran = runner.run(&command).map_err(|e| {
+            if e.stage() == Stage::Run {
+                Error::new(Stage::Build, e.cause().to_owned()).with_fix(
+                    "check that gradlew can run (chmod +x gradlew), then run droidless run \
+                     --from build",
+                )
+            } else {
+                e
+            }
+        })?;
         if ran.status != 0 {
             return Err(gradle_failed(ran.status));
         }

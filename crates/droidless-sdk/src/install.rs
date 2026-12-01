@@ -231,10 +231,11 @@ pub fn sdkmanager(
 ///
 /// # Errors
 ///
-/// Fails in the `sdk` stage when `sdkmanager` exits other than 0, and in the `run` stage when it
-/// cannot be started.
+/// Fails in the `sdk` stage when `sdkmanager` exits other than 0 or cannot be started.
 pub fn run_sdkmanager(runner: &dyn ProcessRunner, command: &Command) -> Result<()> {
-    let output = runner.run(command)?;
+    let output = runner
+        .run(command)
+        .map_err(|e| e.restaged(Stage::Run, Stage::Sdk))?;
     if output.status == 0 {
         return Ok(());
     }

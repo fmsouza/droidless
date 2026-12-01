@@ -453,7 +453,7 @@ sweep runs on every `clean` that is not a dry run.
 | 2 | `run`: `--from` comes after `--to`, or `--bundle` without `--from check`. |
 | 10 | `config`: `droidless.yml` cannot be read, or its `type` is not `gradle`; a version that holds a control character; `.droidless` or `.droidless/build` is a symlink; something to remove cannot be removed. |
 | 11 | `sdk`: no SDK or JDK, `local.properties` names another SDK, the system does not build. See [setup](setup.md#exit-codes). |
-| 12 | `build`: no wrapper, Gradle failed, or the bundle it wrote is not the one asked for. |
+| 12 | `build`: no wrapper, a wrapper that cannot be started (`chmod +x gradlew`), Gradle failed, or the bundle it wrote is not the one asked for. |
 | 13 | `check`: the bundle cannot be read, is debuggable, is signed already, has a wrong version code, or the stage before did not finish or its bundle changed. |
 | 14 | `sign`: see [signing](signing.md#exit-codes). |
 | 15 | `upload`: Google refused a request. |

@@ -207,6 +207,31 @@ fn build_takes_the_flag_code_without_reading_play_when_version_code_is_given() {
 
 #[test]
 #[cfg(unix)]
+fn build_is_exit_12_naming_chmod_when_gradlew_cannot_be_started() {
+    // Arrange: nothing scripted, so the run cannot start, as when gradlew lost its execute bit.
+    let home = Home::new(&[])
+        .with_tools()
+        .with_runner(ScriptedProcessRunner::new());
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("[build] could not run "),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages.contains("chmod +x gradlew"),
+        "{}",
+        ran.messages
+    );
+    assert!(!stage_dir(&project, "build.partial").exists());
+}
+
+#[test]
+#[cfg(unix)]
 fn build_is_exit_12_when_gradle_fails() {
     // Arrange
     let home = Home::new(&[])

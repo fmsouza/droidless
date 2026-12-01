@@ -362,6 +362,26 @@ fn run_sdkmanager_is_ok_when_it_exits_zero() {
 }
 
 #[test]
+fn run_sdkmanager_is_exit_11_when_it_cannot_be_started() {
+    // Arrange: nothing scripted, so the run cannot start.
+    let runner = ScriptedProcessRunner::new();
+    let command = sdkmanager(
+        Path::new("sdk"),
+        &jdk(),
+        &one_package(),
+        Licences::AtTerminal,
+    );
+    // Act
+    let error = run_sdkmanager(&runner, &command).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 11, "{error}");
+    assert!(
+        error.to_string().starts_with("[sdk] could not run "),
+        "{error}"
+    );
+}
+
+#[test]
 fn run_sdkmanager_is_exit_11_when_it_fails() {
     // Arrange
     let runner = ScriptedProcessRunner::new().then(exited(1));

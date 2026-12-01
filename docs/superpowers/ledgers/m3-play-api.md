@@ -166,3 +166,11 @@ Task 17: complete (commits 456757c..3743512, review clean)
 Task 18: Ruling: grants' permission refusal names `droidless users grants --help`, whose help lists the app-level values; `permissions` may take the help command as a parameter — the users list is the wrong list for grants — a changed Task 17 signature.
 Task 18: implementer dispatched (sonnet).
 Task 18: implementer DONE_WITH_CONCERNS (ec26cfe; 26 users tests, just check 1167). Concerns: remove JSON has no appLevelPermissions; grants matched by packageName. Reviewer dispatched (sonnet).
+Task 18: review — spec ✅, quality approved, 0 C / 0 I / 5 M, 2 ⚠️ (controller checked: `require_app` admits only `is_package` names — letters, digits, `_`, dots — and the generated `grants::{patch,delete}` check the name through `reserved`; not gaps).
+Task 18: minor (deferred): `set` and `remove` JSON shapes differ (remove has no appLevelPermissions).
+Task 18: minor (deferred): human messages print typed values unquoted.
+Task 18: minor (deferred): a draft app's grant (empty packageName) is never matched.
+Task 18: minor (deferred): `remove` builds the delete call before checking a grant exists.
+Task 18: minor (deferred): declined paths and add-only `set` are untested.
+Task 18: complete (commits 786870c..ec26cfe, review clean)
+Task 19: implementer dispatched (sonnet).

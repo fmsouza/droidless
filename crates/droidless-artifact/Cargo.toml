@@ -20,6 +20,8 @@ droidless-core.workspace = true
 flate2.workspace = true
 # The manifest types `BundleInfo` serializes.
 serde.workspace = true
+# The bundle's SHA-256 and its signing certificate's.
+sha2.workspace = true
 
 [dev-dependencies]
 # Builds the bundles the tests read.

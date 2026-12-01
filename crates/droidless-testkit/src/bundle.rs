@@ -69,6 +69,47 @@ impl BundleFixture {
         self
     }
 
+    /// Adds the manifest of `module`, as `<module>/manifest/AndroidManifest.xml`.
+    #[must_use]
+    pub fn manifest(self, module: &str, fixture: &ManifestFixture) -> Self {
+        self.push(
+            &format!("{module}/manifest/AndroidManifest.xml"),
+            &fixture.bytes(),
+            true,
+        )
+    }
+
+    /// Adds a library, stored, as `<module>/lib/<abi>/<name>`.
+    #[must_use]
+    pub fn native_lib(self, module: &str, abi: &str, name: &str, bytes: &[u8]) -> Self {
+        self.push(&format!("{module}/lib/{abi}/{name}"), bytes, false)
+    }
+
+    /// Adds `BundleConfig.pb` with `optimizations.uncompress_native_libraries` set to `enabled`
+    /// and `alignment` (`PageAlignment`: 0 unspecified, 1 4 KB, 2 16 KB, 3 64 KB).
+    #[must_use]
+    pub fn config(self, enabled: bool, alignment: u32) -> Self {
+        let mut uncompress = Vec::new();
+        field_varint(&mut uncompress, 1, u64::from(enabled));
+        field_varint(&mut uncompress, 2, u64::from(alignment));
+        let mut optimizations = Vec::new();
+        field_bytes(&mut optimizations, 2, &uncompress);
+        let mut config = Vec::new();
+        field_bytes(&mut config, 2, &optimizations);
+        self.push("BundleConfig.pb", &config, false)
+    }
+
+    /// Adds `META-INF/CERT.SF` and a `META-INF/CERT.RSA` signature block holding `certificate`.
+    #[must_use]
+    pub fn signed(self, certificate: &[u8]) -> Self {
+        self.push("META-INF/CERT.SF", b"Signature-Version: 1.0\r\n", false)
+            .push(
+                "META-INF/CERT.RSA",
+                &pkcs7_with_certificate(certificate),
+                false,
+            )
+    }
+
     /// The zip.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
@@ -494,4 +535,70 @@ fn field_bytes(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
     varint(out, (u64::from(field) << 3) | 2);
     varint(out, bytes.len() as u64);
     out.extend_from_slice(bytes);
+}
+
+/// A 64-bit little-endian ELF shared object whose program headers are `PT_LOAD` segments with
+/// these `p_align` values, in order.
+#[must_use]
+pub fn elf_with_alignments(alignments: &[u64]) -> Vec<u8> {
+    let count = u16::try_from(alignments.len()).unwrap_or(u16::MAX);
+    let mut out = Vec::new();
+    // e_ident: magic, class 64-bit, little-endian, then padding to 16 bytes.
+    out.extend_from_slice(b"\x7fELF\x02\x01");
+    out.resize(32, 0);
+    // e_phoff at 32, then e_shoff and e_flags and e_ehsize up to e_phentsize at 54.
+    out.extend_from_slice(&64u64.to_le_bytes());
+    out.resize(54, 0);
+    out.extend_from_slice(&56u16.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.resize(64, 0);
+    for align in alignments {
+        let mut header = Vec::new();
+        header.extend_from_slice(&1u32.to_le_bytes());
+        header.resize(48, 0);
+        header.extend_from_slice(&align.to_le_bytes());
+        out.extend_from_slice(&header);
+    }
+    out
+}
+
+/// A DER `SEQUENCE` holding `body`: a stand-in for an X.509 certificate.
+#[must_use]
+pub fn fake_certificate(body: &[u8]) -> Vec<u8> {
+    der(0x30, body)
+}
+
+/// A PKCS #7 `ContentInfo` holding a `SignedData` whose certificates are `certificate`, which is
+/// a whole DER element.
+#[must_use]
+pub fn pkcs7_with_certificate(certificate: &[u8]) -> Vec<u8> {
+    let mut signed = der(0x02, &[1]);
+    signed.extend_from_slice(&der(0x31, &[]));
+    signed.extend_from_slice(&der(
+        0x30,
+        &der(
+            0x06,
+            &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01],
+        ),
+    ));
+    signed.extend_from_slice(&der(0xa0, certificate));
+    signed.extend_from_slice(&der(0x31, &[]));
+    let mut content = der(
+        0x06,
+        &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02],
+    );
+    content.extend_from_slice(&der(0xa0, &der(0x30, &signed)));
+    der(0x30, &content)
+}
+
+/// One DER element.
+fn der(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    match content.len() {
+        len if len < 0x80 => out.push(len as u8),
+        len if len <= 0xff => out.extend_from_slice(&[0x81, len as u8]),
+        len => out.extend_from_slice(&[0x82, (len >> 8) as u8, len as u8]),
+    }
+    out.extend_from_slice(content);
+    out
 }

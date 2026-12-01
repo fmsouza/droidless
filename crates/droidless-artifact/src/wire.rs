@@ -1,8 +1,4 @@
 //! The protocol buffer wire format, read from untrusted bytes.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the bundle reader of the next task reads it")
-)]
 
 /// The value of one field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,8 +1,4 @@
 //! The zip of a bundle: the central directory and the entries, read from untrusted bytes.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the manifest reader of the next task reads it")
-)]
 
 use std::collections::HashSet;
 use std::io::{self, Read};
@@ -57,7 +53,7 @@ const CENTRAL: u32 = 0x0201_4b50;
 const LOCAL: u32 = 0x0403_4b50;
 
 /// A refusal: `[check] <path> is not a readable bundle: <what> — build it again, or pass the .aab file`.
-fn bad(path: &Path, what: impl AsRef<str>) -> Error {
+pub(crate) fn bad(path: &Path, what: impl AsRef<str>) -> Error {
     Error::new(
         Stage::Check,
         format!(
@@ -71,27 +67,27 @@ fn bad(path: &Path, what: impl AsRef<str>) -> Error {
 
 /// Little-endian numbers read from a slice, never out of range.
 #[derive(Debug, Clone, Copy)]
-struct Bytes<'a>(&'a [u8]);
+pub(crate) struct Bytes<'a>(pub(crate) &'a [u8]);
 
 impl Bytes<'_> {
-    fn take<const N: usize>(&self, at: usize) -> Option<[u8; N]> {
+    pub(crate) fn take<const N: usize>(&self, at: usize) -> Option<[u8; N]> {
         let end = at.checked_add(N)?;
         self.0.get(at..end)?.try_into().ok()
     }
 
-    fn u16(&self, at: usize) -> Option<u16> {
+    pub(crate) fn u16(&self, at: usize) -> Option<u16> {
         self.take(at).map(u16::from_le_bytes)
     }
 
-    fn u32(&self, at: usize) -> Option<u32> {
+    pub(crate) fn u32(&self, at: usize) -> Option<u32> {
         self.take(at).map(u32::from_le_bytes)
     }
 
-    fn u64(&self, at: usize) -> Option<u64> {
+    pub(crate) fn u64(&self, at: usize) -> Option<u64> {
         self.take(at).map(u64::from_le_bytes)
     }
 
-    fn slice(&self, at: usize, len: usize) -> Option<&[u8]> {
+    pub(crate) fn slice(&self, at: usize, len: usize) -> Option<&[u8]> {
         self.0.get(at..at.checked_add(len)?)
     }
 }
@@ -120,6 +116,11 @@ impl Archive {
         }
         let entries = parse_entries(path, &central, directory.count, file.len())?;
         Ok(Self { file, entries })
+    }
+
+    /// The file the zip was opened from.
+    pub(crate) fn path(&self) -> &Path {
+        self.file.path()
     }
 
     /// The entries, in the order of the central directory.

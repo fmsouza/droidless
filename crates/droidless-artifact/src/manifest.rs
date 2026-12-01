@@ -1,8 +1,4 @@
 //! The manifest of a bundle module: aapt2's `XmlNode`, read for what a release needs.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the bundle reader of the next task reads it")
-)]
 
 use droidless_core::quoted;
 
@@ -11,7 +7,7 @@ use crate::wire::{Value, fields};
 /// An attribute the manifest may or may not set, and may set as a reference.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
-pub(crate) enum Attr<T> {
+pub enum Attr<T> {
     Absent,
     Value(T),
     Unresolved(String),
@@ -19,7 +15,7 @@ pub(crate) enum Attr<T> {
 
 /// An SDK level, or the codename of a preview.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub(crate) enum Sdk {
+pub enum Sdk {
     Level(u32),
     Preview(String),
 }
@@ -27,7 +23,7 @@ pub(crate) enum Sdk {
 /// What a release needs of a manifest.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Manifest {
+pub struct Manifest {
     pub package: String,
     pub version_code: Attr<u32>,
     pub version_name: Attr<String>,

@@ -139,3 +139,6 @@ Final review (opus): ready with fixes — 0 C / 0 I / 11 M ([review](m4-listing-
 Final review: Ruling: M10 waits for M5 — reads are correct, only slow, and M5's release commands are the next to read images — cost: a push on an app with many languages waits on hundreds of sequential reads until then.
 Fix wave: dispatched (sonnet), all ten findings in one dispatch.
 Fix wave: DONE_WITH_CONCERNS (562f112..a3f3831, 5 commits; just check 1467). M1–M9, M11 fixed; M3's double failure tested through its error builder only; M2 matches "answered 400" in the cause text; chmod tests are cfg(unix). Scoped re-review dispatched (sonnet).
+Fix wave re-review: 10/10 addressed; 2 Important residuals — docs/listing.md push JSON misses `findings` and misstates `warnings`; four chmod tests (and context_test.rs:612) fail as root, breaking the local Docker gate.
+Fix wave: Ruling: both residuals are fixed by resuming the fix-wave implementer (docs plus a root guard per rescue_test.rs:190), not left to the owner — each is load-bearing (wrong docs; a red local gate) and the change is the smallest that clears it — cost: one more commit with no separate re-review beyond `just check` and a root run in Docker.
+Fix wave: minor (deferred → M5): M2 tells a 400 by matching "answered 400" in the cause text — give Error a structured status; a panic in a chmod test leaves a 0o500 tempdir.

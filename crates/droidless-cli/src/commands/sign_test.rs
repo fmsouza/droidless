@@ -1,0 +1,254 @@
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
+use droidless_core::{Command, Os, Output};
+use droidless_secrets::system_adapter;
+use droidless_testkit::{
+    BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, fake_jdk, sha256_hex,
+    x509_certificate,
+};
+use serde_json::Value;
+
+use crate::home::{Home, Ran};
+
+const YML: &[u8] = b"package: com.example.app\n";
+const PASSWORD: &str = "hunter2-store-password";
+/// What the keystore is: the start of a PKCS #12 file, which no argument's text can hold.
+const KEYSTORE: &[u8] = &[
+    0x30, 0x82, 0x0a, 0x1f, 0x02, 0x01, 0x03, 0x30, 0x82, 0x09, 0xd8, 0x06, 0x09, 0x2a, 0x86, 0x48,
+];
+const NOT_AFTER: &str = "2052-04-17T12:00:00Z";
+
+fn der() -> Vec<u8> {
+    x509_certificate(KeyAlgorithm::Rsa, NOT_AFTER)
+}
+
+fn pem() -> String {
+    let body = STANDARD.encode(der());
+    let lines: Vec<&str> = body
+        .as_bytes()
+        .chunks(64)
+        .map(|chunk| std::str::from_utf8(chunk).unwrap())
+        .collect();
+    format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        lines.join("\n")
+    )
+}
+
+fn ok(stdout: &[u8]) -> Output {
+    Output {
+        status: 0,
+        stdout: stdout.to_vec().into(),
+        stderr: Default::default(),
+    }
+}
+
+fn failed() -> Output {
+    Output {
+        status: 1,
+        stdout: Default::default(),
+        stderr: b"jarsigner: unable to sign".to_vec().into(),
+    }
+}
+
+fn unsigned() -> BundleFixture {
+    BundleFixture::new().manifest("base", &ManifestFixture::default())
+}
+
+/// The argument after `flag`.
+fn after(command: &Command, flag: &str) -> String {
+    let at = command.args.iter().position(|a| a == flag).unwrap();
+    command.args[at + 1].clone()
+}
+
+/// A home with a JDK 17, an upload key and its password in the environment.
+fn home() -> Home {
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let jdk = home.dir.path().join("jdk");
+    fake_jdk(&jdk, "17.0.9").unwrap();
+    home.with_env("JAVA_HOME", &jdk.display().to_string())
+        .with_env("DROIDLESS_UPLOAD_KEYSTORE", &STANDARD.encode(KEYSTORE))
+        .with_env("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", PASSWORD)
+}
+
+/// `keytool` prints the certificate, `jarsigner` signs, `jarsigner -verify` accepts.
+fn signing() -> ScriptedProcessRunner {
+    ScriptedProcessRunner::new()
+        .then(ok(pem().as_bytes()))
+        .then_doing(
+            ok(b""),
+            Box::new(|command| {
+                unsigned()
+                    .signed(&der())
+                    .write(Path::new(&after(command, "-signedjar")))
+                    .map_err(|e| std::io::Error::other(e.to_string()))
+            }),
+        )
+        .then(ok(b"jar verified."))
+}
+
+/// The check stage of `project`, finished with the unsigned bundle.
+fn checked(project: &Path) -> Vec<u8> {
+    let bytes = unsigned().bytes();
+    let partial = BuildDir::new(project).begin(StageName::Check).unwrap();
+    let path = partial.path().join("app.aab");
+    std::fs::write(&path, &bytes).unwrap();
+    let output = FileRecord::of("app.aab", &path).unwrap();
+    partial
+        .finish(&StageRecord {
+            stage: StageName::Check,
+            droidless: "0.0.0".to_owned(),
+            started_at: "2026-12-01T10:00:00Z".to_owned(),
+            finished_at: "2026-12-01T10:00:01Z".to_owned(),
+            input: None,
+            output: Some(output),
+        })
+        .unwrap();
+    bytes
+}
+
+fn sign(home: &Home, project: &Path, extra: &[&str]) -> Ran {
+    let path = project.display().to_string();
+    let mut args = vec!["sign", "--project", &path, "--json"];
+    args.extend_from_slice(extra);
+    home.run(&args, false)
+}
+
+fn signed_dir(project: &Path) -> PathBuf {
+    project.join(".droidless/build/sign")
+}
+
+fn keystores(home: &Home) -> Vec<PathBuf> {
+    let dir = droidless_sign::keystore_dir(&home.dirs).unwrap();
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect()
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn sign_signs_the_checked_bundle_and_removes_the_keystore_when_jarsigner_succeeds() {
+    // Arrange
+    let home = home().with_runner(signing());
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    // Act
+    let ran = sign(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(keystores(&home).is_empty());
+    let done = signed_dir(&project);
+    let signed = std::fs::read(done.join("app.aab")).unwrap();
+    let record = read_json(&done.join("sign.json"));
+    let fingerprint = droidless_artifact::Certificate::parse(&der())
+        .unwrap()
+        .sha256;
+    assert_eq!(record["certificateSha256"], fingerprint.as_str());
+    assert_eq!(record["alias"], "upload");
+    assert_eq!(record["keyOrigin"], "DROIDLESS_UPLOAD_KEYSTORE");
+    let stage = read_json(&done.join("stage.json"));
+    assert_eq!(stage["stage"], "sign");
+    assert_eq!(stage["output"]["sha256"], sha256_hex(&signed));
+    assert_eq!(ran.json()["certificateSha256"], fingerprint.as_str());
+}
+
+#[test]
+fn sign_removes_the_keystore_when_jarsigner_fails() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(ok(pem().as_bytes()))
+        .then(failed());
+    let home = home().with_runner(runner);
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    // Act
+    let ran = sign(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 14, "{}", ran.messages);
+    assert!(keystores(&home).is_empty());
+    assert!(!signed_dir(&project).exists());
+    assert!(!ran.messages.contains(PASSWORD), "{}", ran.messages);
+}
+
+#[test]
+fn sign_puts_no_password_or_keystore_byte_in_any_argument_when_jarsigner_signs() {
+    // Arrange
+    let home = home().with_runner(signing());
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    // Act
+    let ran = sign(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 3);
+    for command in &commands {
+        for arg in &command.args {
+            assert!(!arg.contains(PASSWORD), "{arg}");
+            let bytes = arg.as_bytes();
+            assert!(
+                !KEYSTORE
+                    .windows(8)
+                    .any(|window| bytes.windows(8).any(|run| run == window)),
+                "{arg}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sign_is_exit_14_naming_droidless_check_when_nothing_is_checked() {
+    // Arrange
+    let home = home().with_runner(signing());
+    let project = home.project(&[("droidless.yml", YML)]);
+    // Act
+    let ran = sign(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 14, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[sign] no checked bundle in .droidless/build/check — run droidless check"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn sign_runs_nothing_when_dry_run() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&[
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD",
+    ]);
+    let jdk = home.dir.path().join("jdk");
+    fake_jdk(&jdk, "17.0.9").unwrap();
+    let home = home.with_env("JAVA_HOME", &jdk.display().to_string());
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    // Act
+    let ran = sign(&home, &project, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.runner.ran().is_empty());
+    assert_eq!(home.system.gets(), 0);
+    assert!(keystores(&home).is_empty());
+    assert!(!signed_dir(&project).exists());
+    assert_eq!(ran.json()["dryRun"], true);
+}

@@ -537,7 +537,10 @@ fn exported_with(
 
 /// The entry's base name, the developer and the stored name: `--entry`, else `droidless.yml`'s
 /// `signing.uploadKey`, else the default.
-fn names(context: &Context<'_>, flag: Option<&str>) -> Result<(String, Option<String>, EntryName)> {
+pub(super) fn names(
+    context: &Context<'_>,
+    flag: Option<&str>,
+) -> Result<(String, Option<String>, EntryName)> {
     let base = match flag {
         Some(entry) => entry.to_owned(),
         None => context
@@ -552,7 +555,7 @@ fn names(context: &Context<'_>, flag: Option<&str>) -> Result<(String, Option<St
 }
 
 /// `signing.alias` of `droidless.yml`.
-fn project_alias(context: &Context<'_>) -> Result<Option<String>> {
+pub(super) fn project_alias(context: &Context<'_>) -> Result<Option<String>> {
     Ok(context
         .project_file()?
         .and_then(|file| file.signing.as_ref())
@@ -560,12 +563,12 @@ fn project_alias(context: &Context<'_>) -> Result<Option<String>> {
 }
 
 /// The resolver over the environment and the command's store.
-fn resolver<'c>(context: &'c Context<'_>) -> Resolver<'c> {
+pub(super) fn resolver<'c>(context: &'c Context<'_>) -> Resolver<'c> {
     Resolver::new(context.env, move || context.store().map(|(store, _)| store))
 }
 
 /// The JDK, as `setup` finds it.
-fn jdk(context: &Context<'_>, tools: &ToolFlags) -> Result<Jdk> {
+pub(super) fn jdk(context: &Context<'_>, tools: &ToolFlags) -> Result<Jdk> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = super::setup::jdk_minimum(context, &pins)?;
     let project = context.project_dir();
@@ -615,7 +618,7 @@ fn already(held: &EntryName) -> Error {
     ))
 }
 
-fn no_upload_key(entry: &str) -> Error {
+pub(super) fn no_upload_key(entry: &str) -> Error {
     Error::new(
         Stage::Sign,
         format!("no upload key: droidless found no {entry} in the environment or the store"),

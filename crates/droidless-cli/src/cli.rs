@@ -59,6 +59,8 @@ pub(crate) enum Commands {
     Build(BuildStageArgs),
     /// Check the built bundle before it is signed
     Check(CheckArgs),
+    /// Sign the checked bundle with the upload key
+    Sign(SignArgs),
     /// Upload a signed bundle and release it on a testing track
     Upload(UploadArgs),
     /// Share builds with testers outside the tracks
@@ -661,9 +663,9 @@ pub(crate) struct ReviewReplyArgs {
 /// `droidless upload`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct UploadArgs {
-    /// The signed .aab
+    /// The signed .aab; by default the one droidless sign made
     #[arg(value_name = "FILE")]
-    pub(crate) file: PathBuf,
+    pub(crate) file: Option<PathBuf>,
     /// The track to release on; else release.track of droidless.yml, else internal
     #[arg(long, value_name = "TRACK")]
     pub(crate) track: Option<String>,
@@ -1259,6 +1261,15 @@ pub(crate) struct CheckArgs {
     /// Check this bundle instead of the one droidless build made
     #[arg(long, value_name = "FILE")]
     pub(crate) bundle: Option<PathBuf>,
+}
+
+/// `droidless sign`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SignArgs {
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// Where the Android SDK and the JDK are, for the commands that build, run or sign.

@@ -501,3 +501,151 @@ fn upload_is_exit_64_before_any_token_when_the_fraction_does_not_fit_the_status(
     );
     assert!(home.transport.sent().is_empty());
 }
+
+/// The sign stage of `project`, finished with `bytes` as its bundle.
+fn signed_stage(project: &std::path::Path, bytes: &[u8]) {
+    use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
+    let partial = BuildDir::new(project).begin(StageName::Sign).unwrap();
+    let path = partial.path().join("app.aab");
+    std::fs::write(&path, bytes).unwrap();
+    let output = FileRecord::of("app.aab", &path).unwrap();
+    partial
+        .finish(&StageRecord {
+            stage: StageName::Sign,
+            droidless: "0.0.0".to_owned(),
+            started_at: "2026-12-01T10:00:00Z".to_owned(),
+            finished_at: "2026-12-01T10:00:01Z".to_owned(),
+            input: None,
+            output: Some(output),
+        })
+        .unwrap();
+}
+
+fn signed_bytes() -> Vec<u8> {
+    BundleFixture::new()
+        .manifest("base", &right())
+        .signed(&fake_certificate(b"upload key"))
+        .bytes()
+}
+
+fn upload_json(project: &std::path::Path) -> std::path::PathBuf {
+    project.join(".droidless/build/upload/upload.json")
+}
+
+#[test]
+fn upload_sends_the_signed_bundle_and_writes_upload_json_when_no_file_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[]);
+    let bytes = signed_bytes();
+    signed_stage(&project, &bytes);
+    let sha = sha256_hex(&bytes);
+    script_upload(&home, &sha);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "upload",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let written: Value =
+        serde_json::from_slice(&std::fs::read(upload_json(&project)).unwrap()).unwrap();
+    assert_eq!(written["packageName"], APP);
+    assert_eq!(written["versionCode"], 42);
+    assert_eq!(written["sha256"], sha.as_str());
+    assert_eq!(written["track"], "internal");
+    assert_eq!(written["status"], "completed");
+    assert_eq!(written["userFraction"], Value::Null);
+    assert_eq!(written["reused"], false);
+    assert_eq!(written["committed"], true);
+    assert!(
+        written["file"]
+            .as_str()
+            .unwrap()
+            .ends_with(".droidless/build/sign/app.aab")
+    );
+    assert!(written["uploadedAt"].as_str().unwrap().ends_with('Z'));
+    assert!(project.join(".droidless/build/upload/stage.json").exists());
+}
+
+#[test]
+fn upload_writes_no_upload_json_when_a_file_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home, &right(), true);
+    let project = home.project(&[]);
+    script_upload(&home, &sha);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "upload",
+            &path(&file),
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!project.join(".droidless/build/upload").exists());
+}
+
+#[test]
+fn upload_is_exit_15_naming_droidless_sign_when_there_is_no_signed_bundle() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[]);
+    // Act
+    let ran = run(
+        &home,
+        &["upload", "--app", APP, "--project", &path(&project)],
+    );
+    // Assert
+    assert_eq!(ran.code, 15, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[upload] no signed bundle in .droidless/build/sign — run droidless sign, or pass the .aab file"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn upload_writes_nothing_when_dry_run_and_no_file_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[]);
+    let bytes = signed_bytes();
+    signed_stage(&project, &bytes);
+    home.edit("e1");
+    for _ in 0..4 {
+        home.answer(200, json!({}));
+    }
+    home.empty(200);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "upload",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--dry-run",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!project.join(".droidless/build/upload").exists());
+}

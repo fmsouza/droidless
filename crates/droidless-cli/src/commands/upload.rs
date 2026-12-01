@@ -1,7 +1,10 @@
 //! `droidless upload`: a signed bundle, sent and released on a testing track.
 
+use std::path::PathBuf;
+
 use droidless_artifact::read_bundle;
-use droidless_core::{Result, Stage};
+use droidless_build::{BuildDir, FileRecord, StageName};
+use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_manifest::{ProjectFile, load};
 use droidless_play::Change;
 use droidless_play::call::segment;
@@ -12,8 +15,12 @@ use droidless_store::{
 };
 use serde_json::json;
 
+use super::{StageOutcome, in_stage, stage_record};
 use crate::cli::UploadArgs;
 use crate::context::Context;
+
+/// The record of what the upload stage sent, in `.droidless/build/upload/`.
+const RECORD: &str = "upload.json";
 
 /// The track a release goes to when neither the flag nor `droidless.yml` names one (D30).
 const DEFAULT_TRACK: &str = "internal";
@@ -54,18 +61,25 @@ pub(super) fn local_notes(context: &Context<'_>) -> Result<Vec<LocalizedText>> {
 
 /// `droidless upload`: reads the bundle and refuses what Play would, before any token; then, in
 /// one edit, sends the bundle (or finds it on Play), writes the release and commits. Under
-/// `--dry-run` it reads what Play holds and sends nothing.
+/// `--dry-run` it reads what Play holds and sends nothing. Without a file it takes the bundle the
+/// sign stage kept, and records what it did in `.droidless/build/upload/upload.json` (D25).
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage without a valid `--app`, for a bundle of another app, for a
+/// Fails in the `upload` stage when there is no file and the sign stage has not finished or its
+/// bundle changed since; in the `usage` stage without a valid `--app`, for a bundle of another app, for a
 /// production track, and for a status or fraction that do not fit; in the `check` stage for a
 /// bundle it cannot read, a debuggable or unsigned one, and a version code Play holds with other
 /// contents; in the `listing` stage for release notes `store validate` refuses; and in the
 /// `upload` stage when Google refuses a request.
-pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()> {
+pub(crate) fn upload_stage(context: &mut Context<'_>, args: &UploadArgs) -> Result<StageOutcome> {
     context.require_no_overlay()?;
-    let bundle = read_bundle(&args.file)?;
+    let dir = BuildDir::new(&context.project_dir());
+    let (file, piped) = match &args.file {
+        Some(file) => (file.clone(), false),
+        None => (signed_bundle(&dir)?, true),
+    };
+    let bundle = read_bundle(&file)?;
     let app = context.require_app()?.to_owned();
     refuse_other_app(&bundle, &app)?;
     let project = context.project_file()?;
@@ -90,6 +104,7 @@ pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()>
         .map_or("", |status| status.as_str())
         .to_owned();
     let dry_run = args.dry.dry_run;
+    let started = rfc3339(context.seams.clock.now());
     let play = context.play()?;
     let changed = play
         .change(&app, args.commit.options(), |edit| {
@@ -122,20 +137,65 @@ pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()>
             "Would find version {code} on Play already, and release it on {track} ({rollout})."
         ),
     };
-    context.ui.result(
-        &human,
-        &json!({
-            "packageName": app,
-            "versionCode": code,
-            "sha256": bundle.sha256,
-            "track": track,
-            "status": status,
-            "userFraction": wanted.user_fraction,
-            "reused": reused,
-            "committed": committed,
-            "dryRun": dry_run,
-        }),
-    )
+    let mut json = json!({
+        "packageName": app,
+        "versionCode": code,
+        "sha256": bundle.sha256,
+        "track": track,
+        "status": status,
+        "userFraction": wanted.user_fraction,
+        "reused": reused,
+        "committed": committed,
+    });
+    if piped && committed {
+        let received = FileRecord {
+            file: file.display().to_string(),
+            sha256: bundle.sha256.clone(),
+        };
+        let uploaded = rfc3339(context.seams.clock.now());
+        let mut record = json.clone();
+        if let Some(fields) = record.as_object_mut() {
+            fields.insert("file".to_owned(), json!(file.display().to_string()));
+            fields.insert("uploadedAt".to_owned(), json!(uploaded));
+        }
+        let partial = dir.begin(StageName::Upload)?;
+        in_stage(&partial, || {
+            fs::create_file(
+                &partial.path().join(RECORD),
+                format!("{record:#}\n").as_bytes(),
+            )
+        })?;
+        let stage = stage_record(context, StageName::Upload, &started, Some(received), None);
+        partial.finish(&stage)?;
+    }
+    if let Some(fields) = json.as_object_mut() {
+        fields.insert("dryRun".to_owned(), json!(dry_run));
+    }
+    Ok(StageOutcome {
+        stage: StageName::Upload,
+        human,
+        json,
+    })
+}
+
+/// `droidless upload`.
+///
+/// # Errors
+///
+/// Fails as [`upload_stage`] does.
+pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()> {
+    upload_stage(context, args)?.show(context)
+}
+
+/// The bundle the sign stage kept.
+fn signed_bundle(dir: &BuildDir) -> Result<PathBuf> {
+    if !dir.complete()?.contains(&StageName::Sign) {
+        return Err(
+            Error::new(Stage::Upload, "no signed bundle in .droidless/build/sign")
+                .with_fix("run droidless sign, or pass the .aab file"),
+        );
+    }
+    dir.input(StageName::Upload)
 }
 
 #[cfg(test)]

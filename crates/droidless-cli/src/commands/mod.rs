@@ -30,6 +30,7 @@ mod reviews;
 mod secrets;
 mod session;
 mod setup;
+mod sign;
 mod signing;
 mod store;
 mod testers;
@@ -199,6 +200,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Prepare(args) => prepare::prepare(context, args),
         Commands::Build(args) => build::build(context, args),
         Commands::Check(args) => check::check(context, args),
+        Commands::Sign(args) => sign::sign(context, args),
         Commands::Upload(args) => upload::upload(context, args),
         Commands::Testing(testing) => match &testing.command {
             TestingCommand::Share(args) => testing::share(context, args),

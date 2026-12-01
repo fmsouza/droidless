@@ -138,6 +138,12 @@ impl BuildDir {
         Self { droidless, root }
     }
 
+    /// `<project>/.droidless/build`, which holds every stage's directory.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn dir(&self, stage: StageName) -> PathBuf {
         self.root.join(stage.as_str())
     }

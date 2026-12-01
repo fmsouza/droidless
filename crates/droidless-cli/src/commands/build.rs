@@ -26,9 +26,9 @@ use crate::cli::{BuildStageArgs, ToolFlags};
 use crate::context::Context;
 
 /// The module built when `gradle.module` names none.
-const DEFAULT_MODULE: &str = "app";
+pub(super) const DEFAULT_MODULE: &str = "app";
 /// The variant built when `gradle.variant` names none.
-const DEFAULT_VARIANT: &str = "release";
+pub(super) const DEFAULT_VARIANT: &str = "release";
 /// The init script's name in the stage directory.
 const INIT_SCRIPT: &str = "droidless.init.gradle";
 /// The bundle a stage keeps, and the record of what the build stage did.

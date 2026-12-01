@@ -12,7 +12,7 @@ use crate::cli::PrepareArgs;
 use crate::context::Context;
 
 /// `droidless.yml`'s `type` as it is written there.
-fn type_name(kind: ProjectType) -> &'static str {
+pub(super) fn type_name(kind: ProjectType) -> &'static str {
     match kind {
         ProjectType::Gradle => "gradle",
         ProjectType::ReactNative => "react-native",

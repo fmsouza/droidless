@@ -75,6 +75,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("sign", Prompts::Never),
     ("upload", Prompts::Never),
     ("run", Prompts::Never),
+    ("inspect", Prompts::Never),
+    ("clean", Prompts::MayAsk),
     ("testing share", Prompts::Never),
     ("release create", Prompts::Never),
     ("release promote", Prompts::Never),
@@ -188,6 +190,8 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         Commands::Sign(_) => "sign",
         Commands::Upload(_) => "upload",
         Commands::Run(_) => "run",
+        Commands::Inspect(_) => "inspect",
+        Commands::Clean(_) => "clean",
         Commands::Testing(testing) => match testing.command {
             TestingCommand::Share(_) => "testing share",
         },

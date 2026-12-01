@@ -122,3 +122,19 @@ fn prompts_of_is_never_when_given_a_build_stage_command() {
     // Assert
     assert_eq!(prompts, [Prompts::Never; 4]);
 }
+
+#[test]
+fn prompts_of_is_never_for_inspect_and_may_ask_for_clean_when_both_are_parsed() {
+    // Arrange
+    let commands = ["inspect", "clean"];
+    // Act
+    let prompts: Vec<Prompts> = commands
+        .iter()
+        .map(|command| {
+            let cli = <Cli as clap::Parser>::try_parse_from(["droidless", command]).unwrap();
+            prompts_of(&cli.command)
+        })
+        .collect();
+    // Assert
+    assert_eq!(prompts, [Prompts::Never, Prompts::MayAsk]);
+}

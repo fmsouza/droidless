@@ -19,8 +19,10 @@ mod auth;
 mod build;
 mod builds;
 mod check;
+mod clean;
 mod cloud;
 mod developer;
+mod inspect;
 mod live_check;
 mod next_build;
 mod prepare;
@@ -203,6 +205,8 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Sign(args) => sign::sign(context, args),
         Commands::Upload(args) => upload::upload(context, args),
         Commands::Run(args) => run::pipeline(context, args),
+        Commands::Inspect(args) => inspect::inspect(context, args),
+        Commands::Clean(args) => clean::clean(context, args),
         Commands::Testing(testing) => match &testing.command {
             TestingCommand::Share(args) => testing::share(context, args),
         },

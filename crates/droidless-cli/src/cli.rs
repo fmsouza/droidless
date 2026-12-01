@@ -66,6 +66,10 @@ pub(crate) enum Commands {
     Upload(UploadArgs),
     /// Run the stages from source to Play: prepare, build, check, sign and upload
     Run(RunArgs),
+    /// Read a bundle or an APK, or report what the project's build has and needs
+    Inspect(InspectArgs),
+    /// Remove what the build made, and with --all droidless's cache
+    Clean(CleanArgs),
     /// Share builds with testers outside the tracks
     Testing(TestingArgs),
     /// Release builds that are on Play: create, promote, annotate
@@ -1271,6 +1275,27 @@ pub(crate) struct CheckArgs {
 pub(crate) struct SignArgs {
     #[command(flatten)]
     pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless inspect`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct InspectArgs {
+    /// An .aab or .apk to read; without one, the project is reported
+    #[arg(value_name = "FILE")]
+    pub(crate) file: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+}
+
+/// `droidless clean`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CleanArgs {
+    /// Also remove droidless's cache (downloads), after one question; never an SDK, a JDK or a
+    /// secret
+    #[arg(long)]
+    pub(crate) all: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

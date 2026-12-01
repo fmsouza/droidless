@@ -13,7 +13,7 @@ mod reporting;
 pub mod wire;
 
 pub use client::{PAGE_LIMIT, Play, file_sha256, verify_upload};
-pub use edit::{Change, Changed, CommitOptions, Edit, IfInReview};
+pub use edit::{Change, Changed, CommitOptions, Edit, IfInReview, refused_status};
 pub use generated::types;
 pub use reporting::ReportingApp;
 

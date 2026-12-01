@@ -612,3 +612,39 @@ fn read_is_an_account_error_and_runs_no_work_when_google_opens_an_edit_without_a
     );
     assert_eq!(calls(&transport), [format!("POST {EDITS}")]);
 }
+
+#[test]
+fn refused_status_is_the_status_google_answered_when_the_error_is_that_calls_refusal() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    refused(
+        &transport,
+        404,
+        "NOT_FOUND",
+        "Requested entity was not found.",
+    );
+    let call = crate::generated::generatedapks::list(APP, 7).unwrap();
+    let shown = call.request.clone();
+    let other = crate::generated::generatedapks::list(APP, 8)
+        .unwrap()
+        .request;
+    // Act
+    let error = play.call(call).unwrap_err();
+    // Assert
+    assert_eq!(refused_status(&error, &shown), Some(404));
+    assert_eq!(refused_status(&error, &other), None);
+}
+
+#[test]
+fn refused_status_is_none_when_the_error_is_not_a_refusal() {
+    // Arrange
+    let error = Error::new(Stage::Usage, "no such track").with_fix("pass a track");
+    let shown = crate::generated::generatedapks::list(APP, 7)
+        .unwrap()
+        .request;
+    // Act
+    let status = refused_status(&error, &shown);
+    // Assert
+    assert_eq!(status, None);
+}

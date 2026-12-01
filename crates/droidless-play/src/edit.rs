@@ -289,6 +289,13 @@ fn commit_fix(error: Error, shown: &droidless_http::Request, options: CommitOpti
     error
 }
 
+/// The HTTP status Google answered when `error` is the refusal of the call that sent `shown`;
+/// `None` for any other error, or another call's refusal.
+#[must_use]
+pub fn refused_status(error: &Error, shown: &droidless_http::Request) -> Option<u16> {
+    answered(error, shown).map(|(status, _)| status)
+}
+
 /// The status and Google's own text (status name, reason and message) of `error`, when it is
 /// `api_error`'s for a non-2xx answer to `shown`; `None` for any other error.
 fn answered(error: &Error, shown: &droidless_http::Request) -> Option<(u16, String)> {

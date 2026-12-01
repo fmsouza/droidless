@@ -44,6 +44,8 @@ pub(crate) enum Commands {
     Tracks(TracksArgs),
     /// The Google Groups that test a track
     Testers(TestersArgs),
+    /// The builds Play has: bundles, APKs and what Play generated from them
+    Builds(BuildsArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
@@ -491,3 +493,42 @@ pub(crate) struct GlobalArgs {
 #[cfg(test)]
 #[path = "cli_test.rs"]
 mod tests;
+
+/// `droidless builds …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsArgs {
+    #[command(subcommand)]
+    pub(crate) command: BuildsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum BuildsCommand {
+    /// The bundles and APKs on Play, newest version code first
+    List,
+    /// One build: its bundle, its APK and the APKs Play generated from it
+    Show(BuildArgs),
+    /// Wait until Play has processed a build
+    Wait(BuildsWaitArgs),
+}
+
+/// The build a command names.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+}
+
+/// `droidless builds wait`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsWaitArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+    /// How long to wait before giving up, such as 30m
+    #[arg(long, default_value = "30m")]
+    pub(crate) timeout: String,
+    /// How long to wait between two checks, such as 30s
+    #[arg(long, default_value = "30s")]
+    pub(crate) every: String,
+}

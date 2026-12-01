@@ -2,8 +2,8 @@
 //! runs as if `--no-input` were given.
 
 use crate::cli::{
-    AppsCommand, AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand,
-    ServiceAccountCommand, TestersCommand, TracksCommand,
+    AppsCommand, AuthCommand, BuildsCommand, CloudCommand, Commands, DeveloperCommand,
+    SecretsCommand, ServiceAccountCommand, TestersCommand, TracksCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +45,9 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("testers list", Prompts::Never),
     ("testers add", Prompts::Never),
     ("testers remove", Prompts::MayAsk),
+    ("builds list", Prompts::Never),
+    ("builds show", Prompts::Never),
+    ("builds wait", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
 
@@ -94,6 +97,11 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             TestersCommand::List(_) => "testers list",
             TestersCommand::Add(_) => "testers add",
             TestersCommand::Remove(_) => "testers remove",
+        },
+        Commands::Builds(builds) => match builds.command {
+            BuildsCommand::List => "builds list",
+            BuildsCommand::Show(_) => "builds show",
+            BuildsCommand::Wait(_) => "builds wait",
         },
         Commands::Agent(_) => "__agent",
     }

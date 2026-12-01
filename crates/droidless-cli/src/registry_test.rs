@@ -62,6 +62,7 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "auth service-account create" | "cloud bootstrap" => vec!["--project-id", "p"],
                 "tracks show" => vec!["internal"],
                 "tracks create" => vec!["beta"],
+                "builds show" | "builds wait" => vec!["1"],
                 "testers list" => vec!["--track", "t"],
                 "testers add" | "testers remove" => vec!["--track", "t", "g@x.example"],
                 "api" => vec!["GET", "/androidpublisher/v3/x"],

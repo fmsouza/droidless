@@ -244,7 +244,8 @@ A test fails the build when the list of secret words differs from the one the `s
 rule uses.
 
 Errors follow a narrower rule of their own. They name a host, or a method and a path with the
-purchase token hidden; never a query, a header or a body. Of Google's answer they quote only the
+purchase token hidden; never a header or a body, and a query only when they refuse a URL you gave
+(its user part is dropped, the rest is quoted as you wrote it). Of Google's answer they quote only the
 `error` and `error_description` of a token endpoint (up to 200 characters) and the `message` of an
 API error or a failed operation (up to 300), with any purchase token in an API error's message
 hidden.

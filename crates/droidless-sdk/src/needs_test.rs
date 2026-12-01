@@ -12,6 +12,7 @@ fn pins() -> SdkPins {
         build_tools: "36.0.0".to_owned(),
         ndk: "30.0.1".to_owned(),
         cmdline_tools_build: "1".to_owned(),
+        cmdline_tools_mb: 1,
         cmdline_tools_sha256_linux: String::new(),
         cmdline_tools_sha256_mac_x86_64: String::new(),
         cmdline_tools_sha256_mac_arm64: String::new(),

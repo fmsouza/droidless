@@ -53,6 +53,8 @@ pub struct SdkPins {
     pub ndk: String,
     /// The command-line tools build in the download's file name (D4).
     pub cmdline_tools_build: String,
+    /// About how large that download is, in megabytes: the licence question names it (D3).
+    pub cmdline_tools_mb: u32,
     pub cmdline_tools_sha256_linux: String,
     pub cmdline_tools_sha256_mac_x86_64: String,
     pub cmdline_tools_sha256_mac_arm64: String,
@@ -74,7 +76,7 @@ pub fn sdk_pins() -> Result<SdkPins> {
 }
 
 /// The keys of the file, each once.
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 16] = [
     "PLAY_TARGET_API",
     "PLAY_TARGET_API_WEAR",
     "PLAY_TARGET_API_AUTOMOTIVE",
@@ -86,6 +88,7 @@ const KEYS: [&str; 15] = [
     "SDK_BUILD_TOOLS",
     "SDK_NDK",
     "SDK_CMDLINE_TOOLS_BUILD",
+    "SDK_CMDLINE_TOOLS_MB",
     "SDK_CMDLINE_TOOLS_SHA256_LINUX",
     "SDK_CMDLINE_TOOLS_SHA256_MAC_X86_64",
     "SDK_CMDLINE_TOOLS_SHA256_MAC_ARM64",
@@ -162,6 +165,7 @@ fn parse_sdk(text: &str) -> core::result::Result<SdkPins, String> {
         build_tools: text_of(&found, "SDK_BUILD_TOOLS")?,
         ndk: text_of(&found, "SDK_NDK")?,
         cmdline_tools_build: text_of(&found, "SDK_CMDLINE_TOOLS_BUILD")?,
+        cmdline_tools_mb: number(&found, "SDK_CMDLINE_TOOLS_MB")?,
         cmdline_tools_sha256_linux: sha256_of(&found, "SDK_CMDLINE_TOOLS_SHA256_LINUX")?,
         cmdline_tools_sha256_mac_x86_64: sha256_of(&found, "SDK_CMDLINE_TOOLS_SHA256_MAC_X86_64")?,
         cmdline_tools_sha256_mac_arm64: sha256_of(&found, "SDK_CMDLINE_TOOLS_SHA256_MAC_ARM64")?,

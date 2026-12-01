@@ -152,8 +152,105 @@ fn setup_reports_why_there_is_no_sdk_and_exits_0_when_none_is_found() {
     let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    assert_eq!(ran.json()["sdk"], serde_json::Value::Null);
-    assert_eq!(ran.json()["ready"], false);
+    let json = ran.json();
+    assert_eq!(json["sdk"], serde_json::Value::Null);
+    assert_eq!(json["ready"], false);
+    assert_eq!(
+        json["sdkProblem"],
+        "[sdk] no Android SDK found — run droidless setup --download, or droidless setup --sdk \
+         <path>"
+    );
+    assert_eq!(
+        json["next"],
+        "run droidless setup --download, or droidless setup --sdk <path>"
+    );
+}
+
+#[test]
+fn setup_names_why_there_is_no_jdk_when_none_is_found() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[("app/build.gradle.kts", BUILD)]);
+    let android = sdk(&home, "android", &NEEDED);
+    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["jdk"], serde_json::Value::Null);
+    assert_eq!(
+        json["jdkProblem"],
+        "[sdk] no JDK found — install a JDK 17 or later and set JAVA_HOME, or pass --jdk <path>"
+    );
+    assert_eq!(json["sdkProblem"], serde_json::Value::Null);
+    assert_eq!(json["ready"], false);
+}
+
+#[test]
+fn setup_reports_and_exits_0_when_droidless_yml_is_unreadable() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    let project = home.project(&[
+        ("app/build.gradle.kts", BUILD),
+        ("droidless.yml", b"bogus: 1\n"),
+    ]);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    let problem = json["projectProblem"].as_str().unwrap();
+    assert!(problem.starts_with("[config] "), "{problem}");
+    assert!(problem.contains("droidless.yml"), "{problem}");
+    assert_eq!(json["needs"], serde_json::Value::Null);
+    assert_eq!(json["ready"], false);
+    assert!(json["next"].is_string(), "{json}");
+}
+
+#[test]
+fn setup_reports_and_exits_0_when_the_module_has_no_build_file() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    let project = home.project(&[("droidless.yml", b"gradle:\n  module: lib\n")]);
+    // Act
+    let ran = home.run(&["setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out.contains(&format!(
+            "Needs: unknown — lib has no build.gradle or build.gradle.kts in {}",
+            shown(&project)
+        )),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains("Next: set gradle.module in droidless.yml"),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn setup_reports_and_exits_0_when_the_sdk_cannot_be_listed() {
+    // Arrange
+    let (home, project) = home();
+    let android = sdk(&home, "android", &["build-tools"]);
+    std::fs::write(android.join("platforms"), b"not a directory").unwrap();
+    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["sdk"]["path"], shown(&android));
+    assert!(json["sdkProblem"].is_string(), "{json}");
+    assert_eq!(json["ready"], false);
 }
 
 #[test]
@@ -166,8 +263,13 @@ fn setup_is_ready_when_the_sdk_has_what_the_project_needs() {
     let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    assert_eq!(ran.json()["missing"], serde_json::json!([]));
-    assert_eq!(ran.json()["ready"], true);
+    let json = ran.json();
+    assert_eq!(json["missing"], serde_json::json!([]));
+    assert_eq!(json["ready"], true);
+    assert_eq!(json["sdkProblem"], serde_json::Value::Null);
+    assert_eq!(json["jdkProblem"], serde_json::Value::Null);
+    assert_eq!(json["projectProblem"], serde_json::Value::Null);
+    assert_eq!(json["next"], serde_json::Value::Null);
 }
 
 #[test]
@@ -717,6 +819,8 @@ fn setup_download_lists_and_sends_nothing_when_dry_run() {
             "--dry-run",
             "--sdk",
             &shown(&target),
+            "--jdk",
+            &shown(&home.dir.path().join("jdk")),
             "--project",
             &shown(&project),
         ],
@@ -756,4 +860,36 @@ fn setup_is_a_usage_error_when_accept_licenses_is_given_without_download() {
     );
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
+}
+
+#[test]
+fn setup_download_records_the_jdk_path_when_given_jdk() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(exited(0));
+    home.bytes(200, &tools_zip());
+    let target = home.dir.path().join("target-sdk");
+    let jdk = home.dir.path().join("jdk21");
+    fake_jdk(&jdk, "21.0.2").unwrap();
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--download",
+            "--accept-licenses",
+            "--sdk",
+            &shown(&target),
+            "--jdk",
+            &shown(&jdk),
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["recorded"], true);
+    assert_eq!(ran.json()["jdk"]["major"], 21);
+    assert_eq!(config(&home).jdk_path, Some(jdk));
 }

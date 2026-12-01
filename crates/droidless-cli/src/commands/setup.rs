@@ -18,9 +18,6 @@ use serde_json::{Value, json};
 use crate::cli::SetupArgs;
 use crate::context::Context;
 
-/// The size of the command-line tools download the licence question names, in megabytes: about
-/// what Google's download page lists for each system.
-const CMDLINE_TOOLS_MB: u32 = 182;
 /// The module of a project whose `droidless.yml` names none.
 const DEFAULT_MODULE: &str = "app";
 const BUILD_FILES: [&str; 2] = ["build.gradle.kts", "build.gradle"];
@@ -41,11 +38,16 @@ pub(crate) fn setup(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     }
 }
 
-/// D40's report; with `--sdk` or `--jdk`, the place is checked and recorded first (D39).
+/// D40's report; with `--sdk` or `--jdk`, the place is checked and recorded first (D39). It exits 0
+/// whatever it finds, but for D8 and a place the user named: what it cannot read is a problem
+/// it reports.
 fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let pins = (context.seams.sdk_pins)()?;
     let project = context.project_dir();
-    let minimum = jdk_minimum(context, &pins)?;
+    let (minimum, mut project_problem) = match jdk_minimum(context, &pins) {
+        Ok(minimum) => (minimum, None),
+        Err(error) => (pins.jdk_min, Some(error)),
+    };
     let runner = Arc::clone(&context.seams.runner);
     let (sdk, jdk) = {
         let places = places(context, &project);
@@ -68,10 +70,24 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     if let Ok(sdk) = &sdk {
         check_local_properties(&project, sdk)?;
     }
-    let needs = needs_of(context, &project, &pins)?;
-    let have = match &sdk {
-        Ok(sdk) => installed(&sdk.path)?,
-        Err(_) => Installed::default(),
+    // droidless.yml is read once: when it failed above, it fails here too.
+    let needs = if project_problem.is_some() {
+        None
+    } else {
+        match needs_of(context, &project, &pins) {
+            Ok(needs) => needs,
+            Err(error) => {
+                project_problem = Some(error);
+                None
+            }
+        }
+    };
+    let (have, listing_problem) = match &sdk {
+        Ok(sdk) => match installed(&sdk.path) {
+            Ok(have) => (have, None),
+            Err(error) => (Installed::default(), Some(error)),
+        },
+        Err(_) => (Installed::default(), None),
     };
     let absent = needs
         .as_ref()
@@ -102,9 +118,17 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         recorded = !dry;
     }
 
-    lines.push(match &sdk {
-        Ok(sdk) => format!("SDK: {} (from {})", sdk.path.display(), sdk.source.label()),
-        Err(error) => format!("SDK: none — {}", error.cause()),
+    let sdk_problem = sdk.as_ref().err().or(listing_problem.as_ref());
+    let jdk_problem = jdk.as_ref().err();
+    lines.push(match (&sdk, &listing_problem) {
+        (Ok(sdk), None) => format!("SDK: {} (from {})", sdk.path.display(), sdk.source.label()),
+        (Ok(sdk), Some(error)) => format!(
+            "SDK: {} (from {}) — {}",
+            sdk.path.display(),
+            sdk.source.label(),
+            error.cause()
+        ),
+        (Err(error), _) => format!("SDK: none — {}", error.cause()),
     });
     lines.push(match &jdk {
         Ok(jdk) => format!(
@@ -115,9 +139,10 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         ),
         Err(error) => format!("JDK: none — {}", error.cause()),
     });
-    lines.push(match &needs {
-        Some(needs) => format!("Needs: {}", ids(needs).join(", ")),
-        None => format!(
+    lines.push(match (&needs, &project_problem) {
+        (_, Some(error)) => format!("Needs: unknown — {}", error.cause()),
+        (Some(needs), None) => format!("Needs: {}", ids(needs).join(", ")),
+        (None, None) => format!(
             "Needs: nothing, no Android project in {}",
             shown(&project).display()
         ),
@@ -127,18 +152,31 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     } else {
         format!("Missing: {}", absent.join(", "))
     });
-    let ready = sdk.is_ok() && jdk.is_ok() && absent.is_empty();
-    lines.push(next(context, &sdk, &jdk, &absent));
+    let next = next(
+        context,
+        sdk.as_ref().ok(),
+        [sdk_problem, jdk_problem, project_problem.as_ref()],
+        &absent,
+    );
+    let ready = next.is_none();
+    lines.push(match &next {
+        Some(next) => format!("Next: {next}"),
+        None => "Ready to build.".to_owned(),
+    });
 
     let value = json!({
         "sdk": sdk.as_ref().ok().map(sdk_json),
+        "sdkProblem": sdk_problem.map(ToString::to_string),
         "jdk": jdk.as_ref().ok().map(jdk_json),
+        "jdkProblem": jdk_problem.map(ToString::to_string),
         "needs": needs.as_ref().map(ids),
+        "projectProblem": project_problem.as_ref().map(ToString::to_string),
         "missing": absent,
         "installed": Vec::<String>::new(),
         "downloaded": false,
         "recorded": recorded,
         "ready": ready,
+        "next": next,
         "dryRun": dry,
     });
     context.ui.result(&lines.join("\n"), &value)
@@ -198,16 +236,7 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
             target.display(),
             shown(&project).display()
         )];
-        if record_path {
-            lines.push(record(
-                context,
-                "sdk.path",
-                &target,
-                dry,
-                UserConfig::set_sdk_path,
-            )?);
-        }
-        outcome.recorded = record_path && !dry;
+        outcome.recorded = record_places(context, args, &target, record_path, &jdk, &mut lines)?;
         outcome.ready = true;
         return context.ui.result(&lines.join("\n"), &outcome.json());
     }
@@ -216,7 +245,8 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         let mut lines = Vec::new();
         if tools {
             lines.push(format!(
-                "Would download the command-line tools ({CMDLINE_TOOLS_MB} MB) into {}.",
+                "Would download the command-line tools ({} MB) into {}.",
+                pins.cmdline_tools_mb,
                 target.display()
             ));
         }
@@ -227,15 +257,7 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
                 target.display()
             ));
         }
-        if record_path {
-            lines.push(record(
-                context,
-                "sdk.path",
-                &target,
-                dry,
-                UserConfig::set_sdk_path,
-            )?);
-        }
+        record_places(context, args, &target, record_path, &jdk, &mut lines)?;
         return context.ui.result(&lines.join("\n"), &outcome.json());
     }
 
@@ -250,7 +272,7 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
 
     let mut lines = Vec::new();
     if tools {
-        context.accept_licence(&licence_question(&target), args.accept_licenses)?;
+        context.accept_licence(&licence_question(&target, &pins), args.accept_licenses)?;
         let download = tools_download(platform, &pins)?;
         context
             .ui
@@ -287,17 +309,8 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
             target.display()
         ));
     }
-    if record_path {
-        lines.push(record(
-            context,
-            "sdk.path",
-            &target,
-            false,
-            UserConfig::set_sdk_path,
-        )?);
-    }
     outcome.installed = &absent;
-    outcome.recorded = record_path;
+    outcome.recorded = record_places(context, args, &target, record_path, &jdk, &mut lines)?;
     outcome.ready = true;
     context.ui.result(&lines.join("\n"), &outcome.json())
 }
@@ -319,26 +332,67 @@ impl Outcome<'_> {
     fn json(&self) -> Value {
         json!({
             "sdk": sdk_json(self.chosen),
+            "sdkProblem": null,
             "jdk": jdk_json(self.jdk),
+            "jdkProblem": null,
             "needs": self.needs.map(ids),
+            "projectProblem": null,
             "missing": self.absent,
             "installed": self.installed,
             "downloaded": self.downloaded,
             "recorded": self.recorded,
             "ready": self.ready,
+            "next": null,
             "dryRun": self.dry,
         })
     }
 }
 
-/// D3's first gate.
-fn licence_question(target: &Path) -> String {
+/// D3's first gate, naming the pinned download's size.
+fn licence_question(target: &Path, pins: &SdkPins) -> String {
     format!(
         "Google's Android SDK is under the Android Software Development Kit License Agreement \
          (https://developer.android.com/studio/terms). Accept it and download the command-line \
-         tools ({CMDLINE_TOOLS_MB} MB) into {}?",
+         tools ({} MB) into {}?",
+        pins.cmdline_tools_mb,
         target.display()
     )
+}
+
+/// `setup --download`'s records (D39): `sdk.path` when D7 would not choose the target, and
+/// `jdk.path` when `--jdk` names the JDK; under `--dry-run` only the lines that say so. Whether
+/// anything was written.
+fn record_places(
+    context: &Context<'_>,
+    args: &SetupArgs,
+    target: &Path,
+    record_path: bool,
+    jdk: &Jdk,
+    lines: &mut Vec<String>,
+) -> Result<bool> {
+    let dry = args.dry.dry_run;
+    let mut recorded = false;
+    if record_path {
+        lines.push(record(
+            context,
+            "sdk.path",
+            target,
+            dry,
+            UserConfig::set_sdk_path,
+        )?);
+        recorded = !dry;
+    }
+    if args.tools.jdk.is_some() {
+        lines.push(record(
+            context,
+            "jdk.path",
+            &jdk.home,
+            dry,
+            UserConfig::set_jdk_path,
+        )?);
+        recorded = !dry;
+    }
+    Ok(recorded)
 }
 
 /// Records `path` under `key` with `set`, unless it is a dry run; the line that says so.
@@ -357,23 +411,26 @@ fn record(
     Ok(format!("{key} is now {}.", absolute.display()))
 }
 
-/// The command that comes next after the report: what fixes the first thing wrong.
-fn next(context: &Context<'_>, sdk: &Result<Sdk>, jdk: &Result<Jdk>, absent: &[String]) -> String {
-    let fix = |error: &Error| format!("Next: {}", error.fix().unwrap_or_else(|| error.cause()));
-    match (sdk, jdk) {
-        (Err(error), _) | (Ok(_), Err(error)) => fix(error),
-        (Ok(sdk), Ok(_)) if !absent.is_empty() => {
-            if same(&sdk.path, &context.dirs.data.join("sdk")) {
-                "Next: droidless setup --download".to_owned()
-            } else {
-                format!(
-                    "Next: droidless setup --download --sdk {}",
-                    sdk.path.display()
-                )
-            }
-        }
-        (Ok(_), Ok(_)) => "Ready to build.".to_owned(),
+/// What comes next after the report: the fix of the first problem, else the download of what is
+/// missing; `None` when the SDK and the JDK have what the project needs.
+fn next(
+    context: &Context<'_>,
+    sdk: Option<&Sdk>,
+    problems: [Option<&Error>; 3],
+    absent: &[String],
+) -> Option<String> {
+    if let Some(error) = problems.into_iter().flatten().next() {
+        return Some(error.fix().unwrap_or_else(|| error.cause()).to_owned());
     }
+    let sdk = sdk?;
+    if absent.is_empty() {
+        return None;
+    }
+    Some(if same(&sdk.path, &context.dirs.data.join("sdk")) {
+        "droidless setup --download".to_owned()
+    } else {
+        format!("droidless setup --download --sdk {}", sdk.path.display())
+    })
 }
 
 /// Whether D7, asked again without `--sdk` once `target` is an SDK, would choose it (D39).

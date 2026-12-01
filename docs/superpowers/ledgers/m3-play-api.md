@@ -195,3 +195,6 @@ Task 21: minor (deferred): no tests for a non-deserializing answer, `unknown_fie
 Task 21: complete (commits 3ba6ced..e398ee6, review clean)
 Task 22: implementer dispatched (sonnet), with the acceptance carry-overs.
 Task 22: implementer DONE_WITH_CONCERNS (5caac89; just check green, 153 links). Code-vs-brief differences recorded in task-22-report.md. Reviewer dispatched (sonnet).
+Task 22: review — spec ✅, needs fixes, 0 C / 1 I / 3 M, 4 ⚠️ (controller checked: `--resumable` has `requires = "upload"`; Task 16's tests pin the `/download/` URL; the rest are pinned by the commands' tests).
+Task 22: Ruling: M1 (apps.md says `changes` is empty under --dry-run; it lists the planned changes) joins fix round 1 — a doc that states wrong behaviour is the same class as I1 — one more line in the fix.
+Task 22: minor (deferred): AGENTS.md's new rows overlap two existing ones; empty-state lines undocumented.

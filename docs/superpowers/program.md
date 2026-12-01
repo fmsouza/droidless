@@ -63,7 +63,7 @@ GitHub's Windows runner after that.
 | M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
 | M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
-| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [ledger](ledgers/m7a-build-sign.md) | in progress: Tasks 0–19 done (the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)); the whole-branch review is next; its acceptance run waits on the owner |
+| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [ledger](ledgers/m7a-build-sign.md) | in progress: Tasks 0–19 done (the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)); M7a's whole-branch review, fix wave and re-review are done; M7b (Docker) is next, on the same branch and pull request; its acceptance run waits on the owner |
 | M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
@@ -74,7 +74,7 @@ resume. Look at `git log` on its branch for commits made after that line.
 The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-final-review.md),
 [re-review](ledgers/m2a-secrets-final-rereview.md); M2b [review](ledgers/m2b-credentials-final-review.md),
 [re-review](ledgers/m2b-credentials-final-rereview.md); M3 [review](ledgers/m3-play-api-final-review.md),
-[re-review](ledgers/m3-play-api-final-rereview.md); M4 [review](ledgers/m4-listing-final-review.md), [re-review](ledgers/m4-listing-final-rereview.md); M5 [review](ledgers/m5-release-final-review.md), [re-review](ledgers/m5-release-final-rereview.md).
+[re-review](ledgers/m3-play-api-final-rereview.md); M4 [review](ledgers/m4-listing-final-review.md), [re-review](ledgers/m4-listing-final-rereview.md); M5 [review](ledgers/m5-release-final-review.md), [re-review](ledgers/m5-release-final-rereview.md); M7a [review](ledgers/m7a-build-sign-final-review.md), [re-review](ledgers/m7a-build-sign-final-rereview.md).
 The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
 [M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md), [M5](ledgers/m5-release-preflight.md),

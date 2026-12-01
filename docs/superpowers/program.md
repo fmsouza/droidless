@@ -233,6 +233,6 @@ What the release milestone leaves for the packaging and release of droidless its
 - The third-party notices list gains the vendored `.proto` files of `droidless-artifact`
   (`Resources.proto`, `Configuration.proto`, `config.proto`: Apache-2.0, with `proto/NOTICE` and
   `SOURCES.txt`), and `flate2`.
-- `droidless-core` reads `versions.env` with `include_str!("../../versions.env")`, which reaches
+- `droidless-core` reads `versions.env` with `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))`, which reaches
   outside the crate, so `cargo package` fails. Copy the file into the crate at build time, or move
   it into `droidless-core`, before the first publish (M5 pre-flight N4).

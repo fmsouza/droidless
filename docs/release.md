@@ -18,7 +18,7 @@ refused, as for `store`. Every command that changes Play also takes `--dry-run` 
 and under `--dry-run` no question is asked), and the ones that commit an
 [edit](edits.md) take `--hold-review` and `--if-in-review error|cancel`.
 
-Every `--json` document has `dryRun`, and `committed` when the command may commit.
+Every `--json` document of a command that changes Play has `dryRun`, and `committed` when the command may commit. `next-build` and `release status` change nothing and have neither.
 
 ## The path to production
 
@@ -387,7 +387,7 @@ droidless testing share app-debug.apk --dry-run
 ```
 
 ```text
-https://play.google.com/apps/test/com.example.app/13
+https://play.google.com/apps/test/…
 Anyone you added as an internal app sharing tester can install it from that link.
 ```
 
@@ -452,7 +452,7 @@ The checks, in order:
 | `declarations` | The app's declarations are done. | Console |
 | `bundle-package` | The bundle is of this app. | Bundle |
 | `bundle-debuggable` | The bundle is not debuggable. | Bundle |
-| `bundle-version-code` | The code is above every code in production, and equals the code given. | Bundle, Play |
+| `bundle-version-code` | The bundle's code equals the code given and is above the highest code on Play; when the bundle is already on Play, or with `--version-code`, above every code in production. | Bundle, Play |
 | `bundle-target-api` | The target API reaches [Play's floor](#the-floors) for the track's form factor. | Bundle |
 | `bundle-16kb` | The [16 KB rule](#the-16-kb-rule). | Bundle |
 | `bundle-signed` | The bundle carries a signature. | Bundle |
@@ -479,8 +479,10 @@ never fails the pre-flight. A check is `null` when:
 - it is a step only the Console can see (`declarations`, `upload-key`, `production-access`: `web` is
   `true` and `checklist` says what to do, see below);
 - it has no input: no `play/` directory (`manifest-valid`, `listing-pushed`, `data-safety`,
-  `release-notes`), no bundle file, or a manifest field that is a resource reference droidless does
-  not resolve.
+  `release-notes`), no bundle file, Play's default language unknown (`release-notes`), Play's
+  listing not read (`listing-complete`), or a manifest field that is absent or a resource reference
+  droidless does not resolve (`bundle-16kb` when `targetSdkVersion` is; `bundle-version-code` and
+  `bundle-target-api` when theirs is a reference).
 
 With `--version-code` there is no file, so the five checks that read the file are `null`:
 `bundle-package`, `bundle-debuggable`, `bundle-target-api`, `bundle-16kb` and `bundle-signed`.
@@ -614,10 +616,17 @@ A bundle with no library in those two directories passes: `the bundle has no 64-
 The same page's rule for the dynamic section is not checked, because it concerns devices running
 the app, not Play's gate. The rule binds only when the target API is at least 35.
 
-The fix is in Gradle: build with Android Gradle Plugin 8.5.1 or later, which aligns native
-libraries to 16 KB, and rebuild. The alternative is `useLegacyPackaging = true` in
-`packaging { jniLibs { … } }`, which stores libraries compressed and so passes, at the cost of a
-larger install.
+The rule has two halves, and the check's message names the one that failed. Fix the half that
+failed, or both:
+
+- **Segments** (the `.so` files themselves): build native code with NDK r28 or later, or link it
+  with `-Wl,-z,max-page-size=16384`, and update prebuilt libraries to versions built that way.
+  Neither Gradle setting below changes a library's segments.
+- **Zip alignment** (how the libraries are stored): build with Android Gradle Plugin 8.5.1 or
+  later, which aligns uncompressed native libraries to 16 KB, or set `useLegacyPackaging = true` in
+  `packaging { jniLibs { … } }`, which stores them compressed, at the cost of a larger install.
+
+Then rebuild.
 
 The reading of an alignment names one of these strings: `compressed`, `aligned16K`, `aligned64K`,
 `aligned4K` or `unspecified`.

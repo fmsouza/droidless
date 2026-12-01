@@ -20,7 +20,7 @@ overlays.
 
 ## The eleven areas
 
-The areas are always in this order. Each step has an `action`: `none` (nothing to do), `create`,
+The areas are in this order, except that `upload-key` is left out when the secret store cannot be listed. Each step has an `action`: `none` (nothing to do), `create`,
 `add` or `send` (droidless does it), or `manual` (you do it).
 
 | Area | What it checks | Does `apply` make it? |
@@ -79,9 +79,12 @@ testing:
 ## `provision plan`
 
 ```text
-cloud         none    API credential  gives a token
-access        none    Play Console access  an edit opens
-upload-key    manual  DROIDLESS_UPLOAD_KEYSTORE  the store holds no entry …: run droidless secrets import
+cloud  none  API credential (checked)
+    gives a token
+access  none  Play Console access (checked)
+    an edit opens
+upload-key  manual  DROIDLESS_UPLOAD_KEYSTORE (checked)
+    the store holds no entry …: run droidless secrets import
 …
 ```
 
@@ -200,7 +203,7 @@ A second `plan` after `apply` shows nothing to do for the steps `apply` made.
 
 | Code | When |
 |---|---|
-| 0 | `plan` always; `apply` done, declined, dry run or nothing to do. |
+| 0 | `plan` whatever it finds (a blocker is not a failure); `apply` done, declined, dry run or nothing to do. |
 | 10 | `config`: `droidless.yml` or `play/` cannot be read. |
 | 20 | `account`: Google refused a read, or `apply` found a blocker. |
 | 23 | `input`: `apply` must ask and cannot. |

@@ -126,3 +126,4 @@ Task 15: minor (deferred → final review): send_data_safety's lock write after 
 Task 15: minor (deferred): no tests for a non-UTF-8 CSV through pull, an invalid CSV through push, `changed: false` on equal bytes, pull under --dry-run, the 1 MiB boundary; a second unreachable `let Some(dir)` in store.rs:246.
 Task 15: complete (commits 8a061e0..8da88b6, review clean)
 Task 16: implementer dispatched (sonnet), with the docs items routed to it.
+Task 16: implementer DONE_WITH_CONCERNS (db0172c; just check green, 1456 tests; gen-api-check confirmed by the controller). listing.md's `.old` advice (rename it back to play) is inferred from swap.rs's rename order; doc examples not run against a real command. Reviewer dispatched (sonnet).

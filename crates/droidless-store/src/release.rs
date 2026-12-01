@@ -249,10 +249,25 @@ pub fn choose_release(
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage for a fraction out of range, and for a resume of a release that
-/// keeps no fraction.
-pub fn rolled_out(release: &TrackRelease, change: Rollout) -> Result<Option<TrackRelease>> {
+/// Fails in the `usage` stage for a fraction out of range, for a release whose status D12 does
+/// not list for the change (a draft is not rolled out, a completed one is not set), and for a
+/// resume of a release that keeps no fraction. `track` names the release in the errors.
+pub fn rolled_out(
+    release: &TrackRelease,
+    change: Rollout,
+    track: &str,
+) -> Result<Option<TrackRelease>> {
     let status = release.status.as_ref();
+    let codes = quoted(
+        &release
+            .version_codes
+            .as_deref()
+            .unwrap_or_default()
+            .join(","),
+        MAX_SHOWN,
+    );
+    let track = quoted(track, MAX_SHOWN);
+    refuse_unlisted(release, change, &codes, &track)?;
     let mut next = release.clone();
     match change {
         Rollout::Set(fraction) => {
@@ -276,16 +291,13 @@ pub fn rolled_out(release: &TrackRelease, change: Rollout) -> Result<Option<Trac
                 return Ok(None);
             }
             if release.user_fraction.is_none() {
-                let codes = release
-                    .version_codes
-                    .as_deref()
-                    .unwrap_or_default()
-                    .join(",");
                 return Err(Error::new(
                     Stage::Usage,
-                    format!("{} has no fraction to resume to", quoted(&codes, MAX_SHOWN)),
+                    format!("{codes} on {track} has no fraction to resume to"),
                 )
-                .with_fix("run droidless release rollout complete for this release"));
+                .with_fix(format!(
+                    "run droidless release rollout complete --track {track}"
+                )));
             }
             next.status = Some(TrackReleaseStatus::InProgress);
         }
@@ -298,6 +310,66 @@ pub fn rolled_out(release: &TrackRelease, change: Rollout) -> Result<Option<Trac
         }
     }
     Ok(Some(next))
+}
+
+/// Refuses a release whose status the change does not act on (D12); a release already in the
+/// state the change leads to is left to the caller's "already so".
+fn refuse_unlisted(
+    release: &TrackRelease,
+    change: Rollout,
+    codes: &str,
+    track: &str,
+) -> Result<()> {
+    use TrackReleaseStatus::{Completed, Halted, InProgress};
+    let (verb, listed, already, words) = match change {
+        Rollout::Set(_) => (
+            "set",
+            [InProgress, Halted],
+            InProgress,
+            "inProgress or halted",
+        ),
+        Rollout::Resume => (
+            "resume",
+            [InProgress, Halted],
+            InProgress,
+            "inProgress or halted",
+        ),
+        Rollout::Halt => (
+            "halt",
+            [InProgress, Completed],
+            Halted,
+            "inProgress or completed",
+        ),
+        Rollout::Complete => (
+            "complete",
+            [InProgress, Halted],
+            Completed,
+            "inProgress or halted",
+        ),
+    };
+    let Some(status) = release.status.as_ref() else {
+        return Err(unlisted(codes, track, "without a status", verb, words));
+    };
+    if listed.contains(status) || *status == already {
+        return Ok(());
+    }
+    Err(unlisted(
+        codes,
+        track,
+        &format!("is {}", quoted(status.as_str(), MAX_SHOWN)),
+        verb,
+        words,
+    ))
+}
+
+fn unlisted(codes: &str, track: &str, state: &str, verb: &str, words: &str) -> Error {
+    Error::new(
+        Stage::Usage,
+        format!(
+            "{codes} on {track} {state}, and rollout {verb} changes only a release that is {words}"
+        ),
+    )
+    .with_fix(format!("run droidless release status --track {track}"))
 }
 
 /// A release of `codes` with the status and fraction of `wanted`; the name and the notes only

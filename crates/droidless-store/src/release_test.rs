@@ -295,7 +295,7 @@ fn rolled_out_is_none_when_the_release_is_already_halted_and_halt_is_asked() {
     // Arrange
     let halted = release(json!({"status": "halted", "versionCodes": ["2"], "userFraction": 0.2}));
     // Act
-    let changed = rolled_out(&halted, Rollout::Halt).unwrap();
+    let changed = rolled_out(&halted, Rollout::Halt, "beta").unwrap();
     // Assert
     assert!(changed.is_none());
 }
@@ -307,7 +307,9 @@ fn rolled_out_keeps_the_fraction_and_unknown_fields_when_halting() {
         "status": "inProgress", "versionCodes": ["2"], "userFraction": 0.2, "newField": 7
     }));
     // Act
-    let changed = rolled_out(&running, Rollout::Halt).unwrap().unwrap();
+    let changed = rolled_out(&running, Rollout::Halt, "beta")
+        .unwrap()
+        .unwrap();
     // Assert
     assert_eq!(changed.status, Some(TrackReleaseStatus::Halted));
     assert_eq!(changed.user_fraction, Some(0.2));
@@ -320,7 +322,9 @@ fn rolled_out_drops_the_fraction_when_completing() {
     let running =
         release(json!({"status": "inProgress", "versionCodes": ["2"], "userFraction": 0.2}));
     // Act
-    let changed = rolled_out(&running, Rollout::Complete).unwrap().unwrap();
+    let changed = rolled_out(&running, Rollout::Complete, "beta")
+        .unwrap()
+        .unwrap();
     // Assert
     assert_eq!(changed.status, Some(TrackReleaseStatus::Completed));
     assert_eq!(changed.user_fraction, None);
@@ -332,7 +336,7 @@ fn rolled_out_is_none_when_the_release_is_already_completed_and_complete_is_aske
     // Arrange
     let done = release(json!({"status": "completed", "versionCodes": ["2"]}));
     // Act
-    let changed = rolled_out(&done, Rollout::Complete).unwrap();
+    let changed = rolled_out(&done, Rollout::Complete, "beta").unwrap();
     // Assert
     assert!(changed.is_none());
 }
@@ -343,8 +347,10 @@ fn rolled_out_sets_the_fraction_when_the_release_is_in_progress() {
     let running =
         release(json!({"status": "inProgress", "versionCodes": ["2"], "userFraction": 0.2}));
     // Act
-    let changed = rolled_out(&running, Rollout::Set(0.5)).unwrap().unwrap();
-    let same = rolled_out(&running, Rollout::Set(0.2)).unwrap();
+    let changed = rolled_out(&running, Rollout::Set(0.5), "beta")
+        .unwrap()
+        .unwrap();
+    let same = rolled_out(&running, Rollout::Set(0.2), "beta").unwrap();
     // Assert
     assert_eq!(changed.user_fraction, Some(0.5));
     assert_eq!(changed.status, Some(TrackReleaseStatus::InProgress));
@@ -359,7 +365,7 @@ fn rolled_out_is_a_usage_error_when_the_fraction_is_out_of_range() {
     // Act
     let errors: Vec<_> = [0.0, 1.0, f64::NAN]
         .iter()
-        .map(|fraction| rolled_out(&running, Rollout::Set(*fraction)).unwrap_err())
+        .map(|fraction| rolled_out(&running, Rollout::Set(*fraction), "beta").unwrap_err())
         .collect();
     // Assert
     assert!(errors.iter().all(|error| error.exit_code() == 64));
@@ -370,7 +376,9 @@ fn rolled_out_resumes_with_the_kept_fraction_when_the_release_is_halted() {
     // Arrange
     let halted = release(json!({"status": "halted", "versionCodes": ["2"], "userFraction": 0.2}));
     // Act
-    let changed = rolled_out(&halted, Rollout::Resume).unwrap().unwrap();
+    let changed = rolled_out(&halted, Rollout::Resume, "beta")
+        .unwrap()
+        .unwrap();
     // Assert
     assert_eq!(changed.status, Some(TrackReleaseStatus::InProgress));
     assert_eq!(changed.user_fraction, Some(0.2));
@@ -382,7 +390,7 @@ fn rolled_out_is_none_when_the_release_is_already_in_progress_and_resume_is_aske
     let running =
         release(json!({"status": "inProgress", "versionCodes": ["2"], "userFraction": 0.2}));
     // Act
-    let changed = rolled_out(&running, Rollout::Resume).unwrap();
+    let changed = rolled_out(&running, Rollout::Resume, "beta").unwrap();
     // Assert
     assert!(changed.is_none());
 }
@@ -392,13 +400,13 @@ fn rolled_out_is_an_error_when_resuming_a_release_without_a_fraction() {
     // Arrange
     let halted = release(json!({"status": "halted", "versionCodes": ["2", "3"]}));
     // Act
-    let error = rolled_out(&halted, Rollout::Resume).unwrap_err();
+    let error = rolled_out(&halted, Rollout::Resume, "beta").unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 64);
     assert_eq!(
         error.to_string(),
-        "[usage] 2,3 has no fraction to resume to — run droidless release rollout complete for \
-         this release"
+        "[usage] 2,3 on beta has no fraction to resume to — run droidless release rollout \
+         complete --track beta"
     );
 }
 
@@ -511,4 +519,60 @@ fn write_release_is_refused_before_sending_when_the_release_has_no_version_codes
             .iter()
             .all(|request| request.method != Method::Put)
     );
+}
+
+#[test]
+fn rolled_out_is_refused_when_complete_is_asked_of_a_draft() {
+    // Arrange
+    let draft = release(json!({"status": "draft", "versionCodes": ["2"]}));
+    // Act
+    let error = rolled_out(&draft, Rollout::Complete, "production").unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 64);
+    assert_eq!(
+        error.to_string(),
+        "[usage] 2 on production is draft, and rollout complete changes only a release that is \
+         inProgress or halted — run droidless release status --track production"
+    );
+}
+
+#[test]
+fn rolled_out_is_refused_when_set_is_asked_of_a_completed_release() {
+    // Arrange
+    let done = release(json!({"status": "completed", "versionCodes": ["2"]}));
+    // Act
+    let error = rolled_out(&done, Rollout::Set(0.5), "beta").unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[usage] 2 on beta is completed, and rollout set changes only a release that is \
+         inProgress or halted — run droidless release status --track beta"
+    );
+}
+
+#[test]
+fn rolled_out_is_refused_when_the_status_is_one_the_change_does_not_list() {
+    // Arrange
+    let of = |status: &str| {
+        release(json!({"status": status, "versionCodes": ["2"], "userFraction": 0.2}))
+    };
+    // Act
+    let refused = [
+        rolled_out(&of("draft"), Rollout::Halt, "beta"),
+        rolled_out(&of("draft"), Rollout::Resume, "beta"),
+        rolled_out(&of("completed"), Rollout::Resume, "beta"),
+        rolled_out(
+            &release(json!({"versionCodes": ["2"]})),
+            Rollout::Complete,
+            "beta",
+        ),
+    ];
+    let allowed = [
+        rolled_out(&of("completed"), Rollout::Halt, "beta"),
+        rolled_out(&of("halted"), Rollout::Complete, "beta"),
+        rolled_out(&of("halted"), Rollout::Set(0.4), "beta"),
+    ];
+    // Assert
+    assert!(refused.iter().all(Result::is_err));
+    assert!(allowed.iter().all(|result| matches!(result, Ok(Some(_)))));
 }

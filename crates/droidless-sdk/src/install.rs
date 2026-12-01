@@ -42,9 +42,11 @@ pub struct ToolsDownload {
 /// Fails in the `sdk` stage on a system Google ships no build-tools for.
 pub fn tools_download(platform: Platform, pins: &SdkPins) -> Result<ToolsDownload> {
     require_native_build_host(platform)?;
+    // The names are those of https://developer.android.com/studio, "Command line tools only",
+    // checked 2026-12-01: `linux`, `mac_x86_64` and `mac_arm64`.
     let (name, sha256) = match (platform.os, platform.arch) {
-        (Os::Macos, Arch::Aarch64) => ("mac", &pins.cmdline_tools_sha256_mac_arm64),
-        (Os::Macos, _) => ("mac", &pins.cmdline_tools_sha256_mac_x86_64),
+        (Os::Macos, Arch::Aarch64) => ("mac_arm64", &pins.cmdline_tools_sha256_mac_arm64),
+        (Os::Macos, _) => ("mac_x86_64", &pins.cmdline_tools_sha256_mac_x86_64),
         _ => ("linux", &pins.cmdline_tools_sha256_linux),
     };
     let file = format!(

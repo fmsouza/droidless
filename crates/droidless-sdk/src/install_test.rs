@@ -212,14 +212,11 @@ fn tools_download_picks_the_arm64_mac_zip_when_on_apple_silicon() {
     assert_eq!(download.sha256, pins.cmdline_tools_sha256_mac_arm64);
     assert_eq!(
         download.file,
-        format!(
-            "commandlinetools-mac-{}_latest.zip",
-            pins.cmdline_tools_build
-        )
+        "commandlinetools-mac_arm64-15859902_latest.zip"
     );
     assert_eq!(
         download.url,
-        format!("{CMDLINE_TOOLS_BASE}{}", download.file)
+        "https://dl.google.com/android/repository/commandlinetools-mac_arm64-15859902_latest.zip"
     );
 }
 
@@ -242,8 +239,12 @@ fn tools_download_picks_the_other_zips_when_on_linux_or_an_intel_mac() {
 
     // Assert
     assert_eq!(on_linux.sha256, pins.cmdline_tools_sha256_linux);
-    assert!(on_linux.file.starts_with("commandlinetools-linux-"));
+    assert_eq!(on_linux.file, "commandlinetools-linux-15859902_latest.zip");
     assert_eq!(on_intel.sha256, pins.cmdline_tools_sha256_mac_x86_64);
+    assert_eq!(
+        on_intel.url,
+        "https://dl.google.com/android/repository/commandlinetools-mac_x86_64-15859902_latest.zip"
+    );
 }
 
 #[test]

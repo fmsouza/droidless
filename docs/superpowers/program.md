@@ -70,7 +70,8 @@ resume. Look at `git log` on its branch for commits made after that line.
 
 The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-final-review.md),
 [re-review](ledgers/m2a-secrets-final-rereview.md); M2b [review](ledgers/m2b-credentials-final-review.md),
-[re-review](ledgers/m2b-credentials-final-rereview.md). The pre-flight scans:
+[re-review](ledgers/m2b-credentials-final-rereview.md); M3 [review](ledgers/m3-play-api-final-review.md).
+The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
 [M3](ledgers/m3-play-api-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are

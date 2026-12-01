@@ -135,7 +135,8 @@ Collected here and sent as one message at the very end:
   - A10. `users list`; `users show <the service account>`; record the format Google returns for a
     user's `expirationTime` (`users update` compares it as text). Not run unless the owner gives a
     scratch address: `users invite`, `update`, `remove`, `grants set`, `grants remove` (an invitation
-    emails a real person).
+    emails a real person); with it, also run `users remove` with the address in other capitals and
+    record whether Google finds the user (`remove` sends the address as typed).
   - A11. `reviews list` (expected empty). Not checked: `reviews reply` (no reviews), the in-review
     refusal of a commit (the test app is never in review), Windows against the real account (M10).
 - Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's

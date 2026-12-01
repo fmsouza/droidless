@@ -204,3 +204,7 @@ All tasks complete. Final whole-branch review dispatched (opus), report to docs/
 Final review: ready with fixes — 0 C / 0 I / 11 M (m3-play-api-final-review.md). Gate green in a worktree (1200 passed). M1–M8 before merge; M9 bidi → M4, M10 builds wait on a mistyped code → M5, M11 nightly drift comment → M4.
 Final review: fix wave dispatched (opus), one subagent, M1–M8.
 Final review: fix wave DONE_WITH_CONCERNS (60f6413..a02fed2, 9 commits; just check 1207 passed, gen-api-check clean). Scoped re-review dispatched (sonnet).
+Final review: re-review — M1–M8 ADDRESSED, no new Critical/Important (final-rereview.md, workspace). Choices (a) reply `result` = Google's inner result, (b) every 5xx commit = outcome unknown, (c) `users remove` sends the typed address, (d) program.md link — all judged acceptable.
+Final review: Ruling: `users remove` keeps the typed address (it never reads the list); the capitals question goes to acceptance A10 — Google may compare paths with case — a 404 on a differently cased address until M4 reads the list first.
+Final review: minor (deferred, M4): new `# Errors` doc lines in testers.rs run past 100 columns; reviews.md should say the reply's `result` drops any top-level key Google adds.
+Final review: complete. M3 ready to merge once CI is green.

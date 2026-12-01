@@ -1,0 +1,4 @@
+# On a loaded runner an exited test process can take longer than nextest's 100 ms to close its
+# pipes; that is not a leak (M2b ledger, Task 3: an agent client test, once in 40 runs).
+[profile.default]
+leak-timeout = "1s"

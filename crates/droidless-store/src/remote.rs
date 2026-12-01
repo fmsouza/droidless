@@ -8,6 +8,11 @@ use droidless_play::Edit;
 use droidless_play::generated::edits::{details, images, listings};
 use droidless_play::types::{AppDetails, Image, Listing};
 
+use crate::pool::each_group;
+
+/// The images of a locale and a type, in the order Play lists them.
+type Images = BTreeMap<(String, ImageKind), Vec<Image>>;
+
 /// What Play holds of the listing, as it answered.
 #[derive(Debug, Clone, Default)]
 pub struct Remote {
@@ -16,12 +21,13 @@ pub struct Remote {
     pub listings: BTreeMap<String, Listing>,
     /// The images of a locale and a type, in the order Play lists them; read only when media is
     /// asked.
-    pub images: BTreeMap<(String, ImageKind), Vec<Image>>,
+    pub images: Images,
 }
 
 /// Reads Play's listing inside `edit`: details, then the listings, then — when media is asked —
 /// `images.list` for each kind of [`ImageKind::ALL`] of each locale in `image_locales` (all when
-/// `None`) that Play has, locales in sorted order.
+/// `None`) that Play has. The languages are read `workers` at a time; one language's kinds are
+/// read in order by one worker.
 ///
 /// # Errors
 ///
@@ -31,6 +37,7 @@ pub fn read_remote(
     edit: &Edit<'_>,
     parts: &Parts,
     image_locales: Option<&BTreeSet<String>>,
+    workers: usize,
 ) -> Result<Remote> {
     let package = edit.package();
     let details = edit.call(details::get(package, edit.id())?)?;
@@ -68,20 +75,28 @@ pub fn read_remote(
             .filter(|locale| image_locales.is_none_or(|asked| asked.contains(*locale)))
             .cloned()
             .collect();
-        for locale in locales {
-            for kind in ImageKind::ALL {
-                let kind_name = images::ImageType::parse(kind.wire());
-                let call = images::list(package, edit.id(), &locale, &kind_name)?;
-                let mut listed = edit.call(call)?.images.unwrap_or_default();
-                // Play's hash is compared with the local lower-case hex, so it is read as such.
-                for image in &mut listed {
-                    image.sha256 = image.sha256.take().map(|hash| hash.to_ascii_lowercase());
-                }
-                remote.images.insert((locale.clone(), kind), listed);
-            }
+        let work = |locale: String| read_images(edit, &locale);
+        for read in each_group(workers, locales, &work)? {
+            remote.images.extend(read);
         }
     }
     Ok(remote)
+}
+
+/// The images of each kind of `locale`, in the kinds' order.
+fn read_images(edit: &Edit<'_>, locale: &str) -> Result<Images> {
+    let mut read = Images::new();
+    for kind in ImageKind::ALL {
+        let kind_name = images::ImageType::parse(kind.wire());
+        let call = images::list(edit.package(), edit.id(), locale, &kind_name)?;
+        let mut listed = edit.call(call)?.images.unwrap_or_default();
+        // Play's hash is compared with the local lower-case hex, so it is read as such.
+        for image in &mut listed {
+            image.sha256 = image.sha256.take().map(|hash| hash.to_ascii_lowercase());
+        }
+        read.insert((locale.to_string(), kind), listed);
+    }
+    Ok(read)
 }
 
 #[cfg(test)]

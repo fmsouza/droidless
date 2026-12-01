@@ -401,6 +401,7 @@ fn options(only: &[&str], dry_run: bool) -> PullOptions {
             parts(only)
         },
         dry_run,
+        workers: 1,
     }
 }
 

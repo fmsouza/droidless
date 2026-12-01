@@ -207,6 +207,7 @@ pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()
     let options = PullOptions {
         parts: Parts::only(&args.parts.only)?,
         dry_run: args.dry.dry_run,
+        workers: context.seams.media_workers,
     };
     let play = context.play()?;
     let random = std::sync::Arc::clone(&context.seams.random);

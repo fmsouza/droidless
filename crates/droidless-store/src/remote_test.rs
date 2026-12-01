@@ -1,5 +1,7 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use droidless_http::Response;
 use droidless_http::testing::ScriptedTransport;
 use droidless_manifest::Parts;
 use droidless_play::Play;
@@ -11,7 +13,7 @@ use crate::fixture_test::{PACKAGE, calls, play_over, script_remote};
 const BASE: &str = "/androidpublisher/v3/applications/com.example.app/edits/e1";
 
 fn read(play: &Play, parts: &Parts) -> Result<Remote> {
-    play.read(PACKAGE, |edit| read_remote(edit, parts, None))
+    play.read(PACKAGE, |edit| read_remote(edit, parts, None, 1))
 }
 
 #[test]
@@ -60,6 +62,96 @@ fn read_remote_lists_images_of_each_type_of_each_locale_when_media_is_asked() {
             .as_deref(),
         Some("ab")
     );
+}
+
+/// How many times a request waits for another to arrive before it gives up.
+const SPINS: usize = 10_000_000;
+
+#[test]
+fn read_remote_reads_languages_in_parallel_when_given_two_workers() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    script_remote(
+        &transport,
+        json!({"defaultLanguage": "en-US"}),
+        json!({"listings": [{"language": "en-US"}, {"language": "de-DE"}]}),
+        &[],
+    );
+    let arrived = Arc::new(AtomicUsize::new(0));
+    let together = Arc::new(AtomicUsize::new(0));
+    let (waiting, met) = (arrived.clone(), together.clone());
+    transport.answer_by_path(move |path| {
+        let mut parts = path.rsplit('/');
+        let kind = parts.next()?;
+        let locale = parts.next()?;
+        if parts.next()? != "listings" {
+            return None;
+        }
+        // The first request of each language waits for the other language's.
+        if kind == "phoneScreenshots" {
+            waiting.fetch_add(1, Ordering::SeqCst);
+            let mut turns = 0;
+            while waiting.load(Ordering::SeqCst) < 2 && turns < SPINS {
+                std::thread::yield_now();
+                turns += 1;
+            }
+            if waiting.load(Ordering::SeqCst) >= 2 {
+                met.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let body = json!({"images": [{"id": format!("{locale}/{kind}"), "sha256": "AB"}]});
+        Some(Response {
+            status: 200,
+            headers: vec![("content-type".to_string(), "application/json".to_string())],
+            body: body.to_string().into_bytes(),
+        })
+    });
+    // Act
+    let remote = play
+        .read(PACKAGE, |edit| read_remote(edit, &Parts::all(), None, 2))
+        .unwrap();
+    // Assert
+    assert_eq!(together.load(Ordering::SeqCst), 2);
+    assert_eq!(remote.images.len(), 16);
+    for locale in ["de-DE", "en-US"] {
+        let icon = &remote.images[&(locale.to_string(), ImageKind::Icon)];
+        assert_eq!(
+            icon[0].id.as_deref(),
+            Some(format!("{locale}/icon").as_str())
+        );
+        assert_eq!(icon[0].sha256.as_deref(), Some("ab"));
+    }
+}
+
+#[test]
+fn read_remote_reads_only_the_asked_languages_when_some_are_given() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    let images: Vec<_> = (0..8).map(|_| json!({"images": []})).collect();
+    script_remote(
+        &transport,
+        json!({"defaultLanguage": "en-US"}),
+        json!({"listings": [{"language": "en-US"}, {"language": "fr-FR"}]}),
+        &images,
+    );
+    let asked: BTreeSet<String> = ["en-US".to_string(), "xx-XX".to_string()].into();
+    // Act
+    let remote = play
+        .read(PACKAGE, |edit| {
+            read_remote(edit, &Parts::all(), Some(&asked), 1)
+        })
+        .unwrap();
+    // Assert
+    let reads = calls(&transport);
+    assert_eq!(reads.len(), 10);
+    assert!(
+        reads.iter().all(|call| !call.contains("fr-FR")),
+        "{reads:?}"
+    );
+    assert_eq!(remote.images.len(), 8);
+    assert!(remote.listings.contains_key("fr-FR"));
 }
 
 #[test]

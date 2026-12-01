@@ -208,9 +208,11 @@ fn in_edit(
     plan_options: &PlanOptions,
     approve: &mut dyn FnMut(&StorePlan) -> Result<bool>,
 ) -> Result<Change<Outcome>> {
-    // Every locale Play has is read, so a local locale is never planned against images Play
-    // holds but this read left out; a local locale Play has no listing for has none.
-    let remote = read_remote(edit, &options.parts, None)?;
+    // The plan compares the images of the languages `play/` has; a language only Play has is
+    // read too when `--prune` may remove it.
+    let local_languages: BTreeSet<String> = local.listings.keys().cloned().collect();
+    let image_languages = (!options.prune).then_some(&local_languages);
+    let remote = read_remote(edit, &options.parts, image_languages, options.workers)?;
     let plan = crate::build::plan(edit.package(), local, &remote, plan_options)?;
     let mut outcome = Outcome {
         plan,

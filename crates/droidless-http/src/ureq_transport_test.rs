@@ -3,12 +3,17 @@
 use super::*;
 use crate::{Body, Failure, Method, Request, Transport, Url};
 use droidless_core::{Command, Env, EnvPolicy, ProcessRunner, Secret, SystemProcessRunner};
-use droidless_testkit::LoopbackServer;
+use droidless_testkit::{ClosedPort, LoopbackServer};
+use std::time::Duration;
 
 const PUBLISHER: &str = "https://androidpublisher.googleapis.com/androidpublisher/v3/x?a=1";
 
 fn transport(server: &LoopbackServer) -> UreqTransport {
-    let env = Env::from_pairs([("DROIDLESS_TEST_ENDPOINT", server.endpoint())]);
+    transport_to(server.endpoint())
+}
+
+fn transport_to(endpoint: String) -> UreqTransport {
+    let env = Env::from_pairs([("DROIDLESS_TEST_ENDPOINT", endpoint)]);
     UreqTransport::new(Hosts::from_env(&env).unwrap(), "droidless/0.0.0")
 }
 
@@ -150,9 +155,8 @@ fn send_is_refused_when_the_caller_sets_authorization_itself() {
 #[test]
 fn send_is_a_network_failure_naming_the_host_when_nothing_listens() {
     // Arrange
-    let server = LoopbackServer::start().unwrap();
-    let transport = transport(&server);
-    drop(server);
+    let closed = ClosedPort::new().unwrap();
+    let transport = transport_to(closed.endpoint());
     // Act
     let failure = transport
         .send(&request(Method::Get, PUBLISHER))
@@ -235,7 +239,8 @@ fn send_ignores_proxy_variables_when_they_are_set() {
         ))
         .arg("--exact")
         .env_policy(EnvPolicy::Trusted)
-        .env(TARGET_MARKER, target.endpoint());
+        .env(TARGET_MARKER, target.endpoint())
+        .timeout(Duration::from_secs(60));
     for name in [
         "HTTP_PROXY",
         "HTTPS_PROXY",

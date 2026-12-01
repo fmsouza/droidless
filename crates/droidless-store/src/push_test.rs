@@ -11,6 +11,8 @@ use droidless_testkit::{SequenceRandom, png, sha256_hex};
 use serde_json::{Value, json};
 
 use super::*;
+#[cfg(unix)]
+use crate::fixture_test::runs_as_root;
 use crate::fixture_test::{PACKAGE, play_over, tree};
 use crate::plan::Action;
 
@@ -551,6 +553,9 @@ fn push_says_plays_form_was_accepted_when_only_its_lock_cannot_be_written() {
         ("listings/de-DE/full_description.txt", b"Hallo\n"),
         ("data-safety.csv", b"a,b\n"),
     ]);
+    if runs_as_root(dir.path()) {
+        return;
+    }
     let root = dir.path().join("play");
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
     // Act
@@ -578,6 +583,9 @@ fn send_data_safety_says_google_took_the_form_when_only_its_lock_cannot_be_writt
     let play = play_over(&transport);
     transport.then_json(200, json!({}));
     let (dir, local) = tree(&[("data-safety.csv", b"a,b\n")]);
+    if runs_as_root(dir.path()) {
+        return;
+    }
     let root = dir.path().join("play");
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
     // Act
@@ -615,6 +623,9 @@ fn push_says_the_listing_was_committed_when_the_media_lock_cannot_be_written() {
     let mut files = phone_files(&[1]);
     files.push(("data-safety.csv".to_string(), b"a,b\n".to_vec()));
     let (dir, local) = local_with(&files);
+    if runs_as_root(dir.path()) {
+        return;
+    }
     let root = dir.path().join("play");
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
     // Act

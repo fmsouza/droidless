@@ -69,3 +69,14 @@ pub(crate) fn calls(transport: &ScriptedTransport) -> Vec<String> {
         .map(|request| format!("GET {}", request.url.path()))
         .collect()
 }
+
+/// Whether `scratch`, a directory this run just made, belongs to root. Root ignores a read-only
+/// directory, so a test that relies on a refused write returns early then (as `rescue_test.rs`
+/// does); the non-root run covers it.
+#[cfg(unix)]
+pub(crate) fn runs_as_root(scratch: &std::path::Path) -> bool {
+    droidless_core::fs::owner_and_mode(scratch)
+        .ok()
+        .flatten()
+        .is_some_and(|(owner, _)| owner == 0)
+}

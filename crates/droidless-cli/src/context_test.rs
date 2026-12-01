@@ -85,6 +85,12 @@ pub(super) struct Home {
 }
 
 impl Home {
+    /// Whether the tests run as root, which a read-only directory does not stop; a test that
+    /// relies on a refused write returns early then, as `rescue_test.rs` does.
+    pub(super) fn is_root(&self) -> bool {
+        self.user == 0
+    }
+
     pub(super) fn new(answers: &[&str]) -> Self {
         Self::with_vars(answers, &[])
     }
@@ -614,6 +620,9 @@ fn store_put_succeeds_with_a_warning_when_the_state_file_cannot_be_written() {
     // Arrange
     use std::os::unix::fs::PermissionsExt;
     let home = Home::new(&[]);
+    if home.is_root() {
+        return;
+    }
     fs::create_private_dir(&home.dirs.state).unwrap();
     std::fs::set_permissions(&home.dirs.state, std::fs::Permissions::from_mode(0o500)).unwrap();
     // Act

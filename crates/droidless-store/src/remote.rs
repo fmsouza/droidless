@@ -25,8 +25,8 @@ pub struct Remote {
 ///
 /// # Errors
 ///
-/// Fails in the `account` stage when Google refuses a read or lists a listing without a language or with one that is not a language code (a directory name
-/// in a pull).
+/// Fails in the `account` stage when Google refuses a read, lists a listing without a language,
+/// or lists one whose language is not a language code (a pull names a directory after it).
 pub fn read_remote(
     edit: &Edit<'_>,
     parts: &Parts,

@@ -118,6 +118,9 @@ fn not_read_names_the_stem_path_when_the_image_is_a_single_one() {
 fn swap_in_says_root_holds_the_listing_when_the_old_tree_cannot_be_removed() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();
+    if crate::fixture_test::runs_as_root(dir.path()) {
+        return;
+    }
     let root = dir.path().join("play");
     let partial = dir.path().join("play.0a0b0c0d.partial");
     put(&root.join("locked/old.txt"), b"old");

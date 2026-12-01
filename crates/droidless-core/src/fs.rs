@@ -332,25 +332,47 @@ pub fn write_new_with(
     fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
     let temporary = write_temporary(path, random, fill)?;
+    let placed = place(&temporary, path, &|from, to| sys::hard_link(from, to));
+    let _ = sys::remove_file(&temporary);
+    placed?;
+    sync_dir(parent_of(path))
+}
+
+/// Puts `temporary` at `path`, which must not exist, through `link`: a hard link, which fails when
+/// `path` exists.
+///
+/// Only a file system that cannot link at all takes the check-then-rename fallback: `Unsupported`
+/// (no hard links, as on some network shares) and `PermissionDenied` (FAT, and SMB shares, which
+/// refuse the call with EPERM). Any other failure, such as a full disk or an I/O error, is
+/// returned as it is: a rename after it could replace a file that appeared meanwhile.
+fn place(
+    temporary: &Path,
+    path: &Path,
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<()> {
     let exists = || {
         Error::new(Stage::Config, format!("{} exists", path.display()))
             .with_fix("choose another --out, or move it away")
     };
-    let placed = match sys::hard_link(&temporary, path) {
+    match link(temporary, path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(exists()),
-        // No hard links here (a file system without them): check, then rename.
-        Err(_) => {
-            if sys::symlink_metadata(path).is_ok() {
-                Err(exists())
-            } else {
-                sys::rename(&temporary, path).map_err(|e| failure(path, &e))
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            match sys::symlink_metadata(path) {
+                Ok(_) => Err(exists()),
+                Err(missing) if missing.kind() == io::ErrorKind::NotFound => {
+                    sys::rename(temporary, path).map_err(|e| failure(path, &e))
+                }
+                Err(other) => Err(failure(path, &other)),
             }
         }
-    };
-    let _ = sys::remove_file(&temporary);
-    placed?;
-    sync_dir(parent_of(path))
+        Err(e) => Err(failure(path, &e)),
+    }
 }
 
 /// A 0600 temporary beside `path`, filled by `fill` and synced; it is removed again when any of

@@ -61,6 +61,15 @@ impl Edit<'_> {
         self.play.call(call)
     }
 
+    /// Sends `call`, which works in this edit, and returns its answer as Google sent it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Play::call_value`].
+    pub fn call_value<R>(&self, call: Call<R>) -> Result<serde_json::Value> {
+        self.play.call_value(call)
+    }
+
     /// Uploads `file` as `content_type` to the upload `call`, in one request or a resumable
     /// session by its size.
     ///

@@ -10,12 +10,14 @@ mod edit;
 #[allow(rustdoc::broken_intra_doc_links)]
 pub mod generated;
 mod reporting;
+pub mod shape;
 pub mod wire;
 
 pub use client::{PAGE_LIMIT, Play, file_sha256, verify_upload};
 pub use edit::{Change, Changed, CommitOptions, Edit, IfInReview, refused_status};
 pub use generated::types;
 pub use reporting::ReportingApp;
+pub use shape::unknown_fields;
 
 #[cfg(test)]
 #[path = "generated_test.rs"]

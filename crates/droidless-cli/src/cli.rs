@@ -50,6 +50,9 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// Read from a real account and name what Google answers that droidless does not know
+    #[command(name = "live-check", hide = true)]
+    LiveCheck,
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),

@@ -61,6 +61,7 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("builds wait", Prompts::Never),
     ("builds download", Prompts::Never),
     ("builds symbols upload", Prompts::Never),
+    ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
 
@@ -136,6 +137,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             ReviewsCommand::Show(_) => "reviews show",
             ReviewsCommand::Reply(_) => "reviews reply",
         },
+        Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",
     }
 }

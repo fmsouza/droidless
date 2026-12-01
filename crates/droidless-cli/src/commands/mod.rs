@@ -16,6 +16,7 @@ mod auth;
 mod builds;
 mod cloud;
 mod developer;
+mod live_check;
 mod reviews;
 mod secrets;
 mod session;
@@ -117,6 +118,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReviewsCommand::Show(args) => reviews::show(context, args),
             ReviewsCommand::Reply(args) => reviews::reply(context, args),
         },
+        Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),
     }
 }

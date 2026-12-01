@@ -85,6 +85,24 @@ fn bundles(edit: &Edit<'_>) -> Result<serde_json::Value> {
 }
 
 #[test]
+fn call_value_is_the_answer_as_google_sent_it_when_it_has_fields_the_pin_does_not_list() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    transport.then_json(200, json!({"bundles": [], "newThing": 1}));
+    empty(&transport, 204);
+    // Act
+    let value = play
+        .read(APP, |edit| {
+            edit.call_value(edits::bundles::list(edit.package(), edit.id())?)
+        })
+        .unwrap();
+    // Assert
+    assert_eq!(value, json!({"bundles": [], "newThing": 1}));
+}
+
+#[test]
 fn read_deletes_the_edit_when_the_work_succeeds() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());

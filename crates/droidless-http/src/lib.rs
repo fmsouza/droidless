@@ -17,6 +17,6 @@ pub use hosts::{API_HOSTS, Hosts, api_url};
 pub use message::{Body, Method, Request, Response, Url};
 pub use paging::pages;
 pub use retry::Retrying;
-pub use trace::{TraceSink, Traced, redact_json};
+pub use trace::{TraceSink, Traced, redact_json, shown_path, shown_url};
 pub use transport::{Failure, Transport};
 pub use ureq_transport::UreqTransport;

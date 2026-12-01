@@ -93,7 +93,6 @@ fn stubs_are_a_usage_error_when_the_command_is_not_built_yet() {
             vec!["cloud", "bootstrap", "--project-id", "p"],
             "cloud bootstrap",
         ),
-        (vec!["api", "GET", "/androidpublisher/v3/x"], "api"),
     ];
     // Act
     let ran: Vec<_> = stubs

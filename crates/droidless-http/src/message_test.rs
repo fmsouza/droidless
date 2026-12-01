@@ -221,3 +221,17 @@ fn debug_shows_no_body_or_token_when_a_request_and_response_are_formatted_with_d
         assert!(!shown.contains(hidden), "{hidden} in {shown}");
     }
 }
+
+#[test]
+fn debug_hides_the_purchase_token_when_a_url_path_holds_one() {
+    // Arrange
+    let url = Url::parse(
+        "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/a/purchases/products/p/tokens/SECRET?a=1",
+    )
+    .unwrap();
+    // Act
+    let text = format!("{url:?}");
+    // Assert
+    assert!(!text.contains("SECRET"), "{text}");
+    assert!(text.contains("/tokens/<redacted>?a"), "{text}");
+}

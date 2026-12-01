@@ -4,6 +4,8 @@ use std::fmt;
 
 use droidless_core::{Error, Result, Secret, Stage};
 
+use crate::trace::shown_path;
+
 /// An HTTP method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -135,7 +137,7 @@ fn without_userinfo(text: &str) -> String {
 /// Shows the host and path and the names of the query's parameters, never their values.
 impl fmt::Debug for Url {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "https://{}{}", self.host(), self.path())?;
+        write!(f, "https://{}{}", self.host(), shown_path(self.path()))?;
         let names: Vec<_> = self.0.query_pairs().map(|(name, _)| name).collect();
         if !names.is_empty() {
             write!(f, "?{}", names.join("&"))?;

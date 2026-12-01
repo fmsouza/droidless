@@ -186,3 +186,18 @@ fn api_error_hides_the_purchase_token_when_the_path_holds_one() {
     assert!(error.to_string().contains("/tokens/"), "{error}");
     assert!(!error.to_string().contains("SECRET"), "{error}");
 }
+
+#[test]
+fn api_error_hides_the_purchase_token_when_googles_message_echoes_it() {
+    // Arrange
+    let request = request(
+        Method::Get,
+        "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/a/purchases/products/p/tokens/SECRET",
+    );
+    let message = "Purchase token SECRET not found at /androidpublisher/v3/applications/a/purchases/products/p/tokens/SECRET";
+    // Act
+    let error = api_error(&request, &google(404, "NOT_FOUND", message, "notFound"));
+    // Assert
+    assert!(!error.to_string().contains("SECRET"), "{error}");
+    assert!(error.cause().contains("<redacted>"), "{error}");
+}

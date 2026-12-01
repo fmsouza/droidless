@@ -156,6 +156,20 @@ impl<'a> Context<'a> {
             .confirm(&self.settings.interaction, question, self.input)
     }
 
+    /// The command's own input, to its end.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `input` stage when it cannot be read.
+    pub(crate) fn read_input(&mut self) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.input.read_to_end(&mut bytes).map_err(|source| {
+            Error::new(Stage::Input, format!("cannot read the input: {source}"))
+                .with_fix("check what is piped into droidless")
+        })?;
+        Ok(bytes)
+    }
+
     /// The developer account: `--developer`, else the config's.
     pub(crate) fn developer(&self) -> Option<&str> {
         self.global
@@ -367,10 +381,6 @@ impl<'a> Context<'a> {
     /// # Errors
     ///
     /// Fails as `credential` does.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the auth and api commands of later tasks call it")
-    )]
     pub(crate) fn api(&self) -> Result<ApiClient> {
         let chosen = self.credential()?;
         Ok(ApiClient::new(

@@ -103,7 +103,9 @@ impl<T: Transport> Traced<T> {
                 }
                 self.body(">", &request.body);
                 if streamed.is_none() {
-                    self.indented("<", &redact_json(&response.body));
+                    // Google's message may echo the path, and with it a purchase token.
+                    let shown = hide_path_secrets(&redact_json(&response.body), request.url.path());
+                    self.indented("<", &shown);
                 }
                 Ok(response)
             }
@@ -212,7 +214,7 @@ fn shown_header(name: &str, value: &str) -> String {
 }
 
 /// The path with the segment after a segment named `tokens` replaced.
-pub(crate) fn shown_path(path: &str) -> String {
+pub fn shown_path(path: &str) -> String {
     let mut after_tokens = false;
     let segments: Vec<&str> = path
         .split('/')
@@ -225,8 +227,29 @@ pub(crate) fn shown_path(path: &str) -> String {
     segments.join("/")
 }
 
+/// `text` with every segment of `path` that `shown_path` hides replaced, as it is written in the
+/// path and percent-decoded.
+pub(crate) fn hide_path_secrets(text: &str, path: &str) -> String {
+    let mut shown = text.to_string();
+    let mut after_tokens = false;
+    for segment in path.split('/') {
+        if after_tokens && !segment.is_empty() {
+            let decoded = url::form_urlencoded::parse(segment.as_bytes())
+                .next()
+                .map(|(name, _)| name.into_owned());
+            for secret in std::iter::once(segment.to_string()).chain(decoded) {
+                if !secret.is_empty() {
+                    shown = shown.replace(&secret, REDACTED);
+                }
+            }
+        }
+        after_tokens = segment.eq_ignore_ascii_case("tokens");
+    }
+    shown
+}
+
 /// The URL with the value of every secret query parameter, and of `key`, replaced.
-fn shown_url(url: &Url) -> String {
+pub fn shown_url(url: &Url) -> String {
     let mut text = format!("https://{}{}", url.host(), shown_path(url.path()));
     if let Some(query) = url.query() {
         let parts: Vec<String> = query

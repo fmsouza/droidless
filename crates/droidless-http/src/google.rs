@@ -4,7 +4,7 @@ use droidless_core::{Error, Stage};
 
 use crate::hosts::API_HOSTS;
 use crate::message::{Request, Response};
-use crate::trace::shown_path;
+use crate::trace::{hide_path_secrets, shown_path};
 
 /// The longest part of Google's message that an error quotes.
 const MAX_MESSAGE: usize = 300;
@@ -25,7 +25,7 @@ fn text(value: &serde_json::Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn detail(response: &Response) -> Option<Detail> {
+fn detail(request: &Request, response: &Response) -> Option<Detail> {
     let body: serde_json::Value = serde_json::from_slice(&response.body).ok()?;
     let error = body.get("error").filter(|error| error.is_object())?;
     let details = error
@@ -48,7 +48,13 @@ fn detail(response: &Response) -> Option<Detail> {
     Some(Detail {
         status: text(error, "status"),
         reason,
-        message: text(error, "message").map(|message| message.chars().take(MAX_MESSAGE).collect()),
+        // Google may echo the path, and with it a purchase token; it is hidden before the cut.
+        message: text(error, "message").map(|message| {
+            hide_path_secrets(&message, request.url.path())
+                .chars()
+                .take(MAX_MESSAGE)
+                .collect()
+        }),
         permission,
     })
 }
@@ -62,7 +68,7 @@ pub fn api_error(request: &Request, response: &Response) -> Error {
         request.method.as_str(),
         shown_path(request.url.path())
     );
-    let detail = detail(response);
+    let detail = detail(request, response);
     if let Some(detail) = &detail {
         if let Some(name) = &detail.status {
             cause.push(' ');

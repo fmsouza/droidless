@@ -4,6 +4,8 @@ mod clock;
 mod image;
 mod keys;
 mod loopback;
+#[cfg(unix)]
+mod mode;
 mod passphrase;
 mod play;
 mod process;
@@ -16,6 +18,8 @@ pub use clock::FakeClock;
 pub use image::{jpeg, png, sha256_hex};
 pub use keys::{rsa_key_pem, rsa_public_key_pem, service_account_json};
 pub use loopback::{ClosedPort, LoopbackServer, Received};
+#[cfg(unix)]
+pub use mode::ModeGuard;
 pub use passphrase::ScriptedPassphrase;
 pub use play::{api_client, token_answer};
 pub use process::ScriptedProcessRunner;

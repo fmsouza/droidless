@@ -1,8 +1,6 @@
 use std::path::Path;
 
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-
 use droidless_testkit::SequenceRandom;
 
 use super::*;
@@ -126,12 +124,13 @@ fn swap_in_says_root_holds_the_listing_when_the_old_tree_cannot_be_removed() {
     put(&root.join("locked/old.txt"), b"old");
     put(&partial.join("new.txt"), b"new");
     let locked = root.join("locked");
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let mut guard = droidless_testkit::ModeGuard::set(&locked, 0o500);
     // Act
     let result = swap_in(&root, &partial, &SequenceRandom::new());
     // Assert
     let old = dir.path().join("play.00010203.old");
-    std::fs::set_permissions(old.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    guard.moved_to(&old.join("locked"));
+    drop(guard);
     let error = result.unwrap_err();
     assert_eq!(std::fs::read(root.join("new.txt")).unwrap(), b"new");
     assert!(

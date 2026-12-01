@@ -619,13 +619,12 @@ fn store_value_max_is_the_systems_when_it_remembers_the_first_put() {
 #[test]
 fn store_put_succeeds_with_a_warning_when_the_state_file_cannot_be_written() {
     // Arrange
-    use std::os::unix::fs::PermissionsExt;
     let home = Home::new(&[]);
     if home.is_root() {
         return;
     }
     fs::create_private_dir(&home.dirs.state).unwrap();
-    std::fs::set_permissions(&home.dirs.state, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&home.dirs.state, 0o500);
     // Act
     let (put, messages) = with_context(&home, &global(), "secrets import", |context| {
         let (store, _) = context.store().unwrap();
@@ -634,7 +633,7 @@ fn store_put_succeeds_with_a_warning_when_the_state_file_cannot_be_written() {
         (first, second)
     });
     // Assert
-    std::fs::set_permissions(&home.dirs.state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     put.0.unwrap();
     put.1.unwrap();
     assert!(

@@ -1,8 +1,5 @@
 use std::sync::Arc;
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-
 use droidless_http::testing::ScriptedTransport;
 use droidless_http::{Body, Request, Response};
 use droidless_manifest::{MediaLock, PlayDir};
@@ -577,11 +574,11 @@ fn push_says_plays_form_was_accepted_when_only_its_lock_cannot_be_written() {
         return;
     }
     let root = dir.path().join("play");
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&root, 0o500);
     // Act
     let result = run(&play, &local, &options(&["text", "data-safety"]), &mut yes);
     // Assert
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 10);
     assert!(
@@ -607,11 +604,11 @@ fn send_data_safety_says_google_took_the_form_when_only_its_lock_cannot_be_writt
         return;
     }
     let root = dir.path().join("play");
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&root, 0o500);
     // Act
     let result = send_data_safety(&play, PACKAGE, &local, &SequenceRandom::new());
     // Assert
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 10);
     assert!(
@@ -647,11 +644,11 @@ fn push_says_the_listing_was_committed_when_the_media_lock_cannot_be_written() {
         return;
     }
     let root = dir.path().join("play");
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&root, 0o500);
     // Act
     let result = run(&play, &local, &options(&["media", "data-safety"]), &mut yes);
     // Assert
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 10);
     assert!(

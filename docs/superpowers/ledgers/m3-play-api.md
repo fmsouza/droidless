@@ -117,3 +117,5 @@ Task 13: ⚠️ resolved: errors print through `Messages::line` (`Ui::error`, ou
 Ruling: fix round 1 takes I1, review Minor 3 (`Messages::prompt` also replaces control characters: a confirmation names Google-sourced things) and Minor 4 (a CR followed by LF is kept as a line end; a lone CR is still replaced, since it can overwrite a line) — the terminal-safety ruling covers every human path — a few lines.
 Ruling (TDD): as for Task 9, the tracks code stands without a recorded red run; the fix round's tests are each shown red — none.
 Task 13: fix round 1 dispatched (resume implementer, sonnet).
+Task 13: fix round 1 re-review: all 3 fixed, no new Critical/Important.
+Task 13: complete (commits 37e0bca..defbc4a, review clean after 1 round)

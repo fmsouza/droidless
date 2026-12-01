@@ -26,7 +26,8 @@ pub struct Remote {
 
 /// Reads Play's listing inside `edit`: details, then the listings, then — when media is asked —
 /// `images.list` for each kind of [`ImageKind::ALL`] of each locale in `image_locales` (all when
-/// `None`) that Play has. The languages are read `workers` at a time; one language's kinds are
+/// `None`) that Play has, and of Play's default language even when it is not among them (D24).
+/// The languages are read `workers` at a time; one language's kinds are
 /// read in order by one worker.
 ///
 /// # Errors
@@ -69,10 +70,14 @@ pub fn read_remote(
         images: BTreeMap::new(),
     };
     if parts.has(Part::Media) {
+        let default = remote.details.default_language.as_deref();
         let locales: Vec<String> = remote
             .listings
             .keys()
-            .filter(|locale| image_locales.is_none_or(|asked| asked.contains(*locale)))
+            .filter(|locale| {
+                image_locales.is_none_or(|asked| asked.contains(*locale))
+                    || default == Some(locale.as_str())
+            })
             .cloned()
             .collect();
         let work = |locale: String| read_images(edit, &locale);

@@ -155,6 +155,40 @@ fn read_remote_reads_only_the_asked_languages_when_some_are_given() {
 }
 
 #[test]
+fn read_remote_reads_the_default_languages_images_when_it_is_not_among_the_asked() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    let images: Vec<_> = (0..16).map(|_| json!({"images": []})).collect();
+    script_remote(
+        &transport,
+        json!({"defaultLanguage": "en-US"}),
+        json!({"listings": [{"language": "en-US"}, {"language": "fr-FR"}, {"language": "de-DE"}]}),
+        &images,
+    );
+    let asked: BTreeSet<String> = ["fr-FR".to_string()].into();
+    // Act
+    let remote = play
+        .read(PACKAGE, |edit| {
+            read_remote(edit, &Parts::all(), Some(&asked), 1)
+        })
+        .unwrap();
+    // Assert
+    let reads = calls(&transport);
+    assert_eq!(reads.len(), 18);
+    assert!(
+        reads
+            .iter()
+            .any(|call| call.contains("/listings/en-US/icon"))
+    );
+    assert!(
+        reads.iter().all(|call| !call.contains("de-DE")),
+        "{reads:?}"
+    );
+    assert_eq!(remote.images.len(), 16);
+}
+
+#[test]
 fn read_remote_reads_no_images_when_only_text_is_asked() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());

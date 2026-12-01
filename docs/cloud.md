@@ -160,6 +160,22 @@ When Google refuses the login itself (an expired or revoked login, or a token in
 `DROIDLESS_GCLOUD_ACCESS_TOKEN` that is too old), the fix says to renew it:
 `your Google Cloud login was refused; run gcloud auth application-default login again, or give a fresh DROIDLESS_GCLOUD_ACCESS_TOKEN`.
 
+### A login droidless cannot use
+
+A login file with an empty `client_id`, `client_secret` or `refresh_token` is refused before
+anything is sent (exit 10):
+
+```text
+[config] /home/me/.config/gcloud/application_default_credentials.json has an empty client_secret — run gcloud auth application-default login again, or point GOOGLE_APPLICATION_CREDENTIALS at a service account or workload identity file
+```
+
+When Google fails while it renews the login (a 5xx status), nothing is wrong with the login.
+It is exit 20, and the fix is to wait:
+
+```text
+[account] Google failed to refresh your Cloud login (503) — run it again later
+```
+
 ### With no Cloud login
 
 Without one, droidless cannot make anything. It prints every step as one for you, with the page of
@@ -305,7 +321,7 @@ creation can then answer 409, and droidless says
 | Code | When |
 |---|---|
 | 0 | Done, or you declined the question and nothing was changed. `--dry-run` is also 0. |
-| 10 | `config`: the Cloud login file is not one droidless reads. |
-| 20 | `account`: no Cloud login (without `--dry-run`), Google refuses a step, the store is closed (`DROIDLESS_NO_SECRET_STORE=1`, without `--github`), or the store fails after Google made the key (the key is in the rescue file). |
+| 10 | `config`: the Cloud login file is not one droidless reads, or has an empty field. |
+| 20 | `account`: no Cloud login (without `--dry-run`), Google fails to renew the login, Google refuses a step, the store is closed (`DROIDLESS_NO_SECRET_STORE=1`, without `--github`), or the store fails after Google made the key (the key is in the rescue file). |
 | 23 | `input`: it would ask (the plan, or the vault's passphrase) under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
 | 64 | `usage`: no developer, a project, account or repository name Google would refuse, or `create --github`. |

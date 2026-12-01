@@ -110,9 +110,10 @@ Downloaded 48211234 bytes to app.apk.
 }
 ```
 
-- `--out` must not exist: `[usage] "app.apk" exists — choose another path` (exit 64). droidless
-  never overwrites a file. The APK is written to a temporary file and moved into place when the
-  download ends, so a failure leaves no half file.
+- `--out` must not exist: `[usage] app.apk exists — choose another path` (exit 64). droidless
+  refuses a path that exists when it starts. The APK is written to a temporary file and moved into
+  place when the download ends, so a failure leaves no half file. A file that another program
+  creates at that path during the download is replaced.
 - droidless looks up the universal APK in the list of generated APKs. When Play has none yet it is
   `[account] version code 12 has no universal APK yet — run droidless builds wait 12`.
 - When the generated APKs are for several signing keys, pass `--download-id` to choose one (the

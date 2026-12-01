@@ -113,3 +113,11 @@ Task 11: fix round 1 committed (a504511). Re-review dispatched.
 Task 11: fix round 1/5 (3 addressed, 0 open — import's own password names and the shadowing refusal; exact-name collision check; Play Console text; commits d747c3b..a504511)
 Task 11: minor (deferred, fix in the final wave): M11-9 `DROIDLESS_UPLOAD_KEY_PASSWORD(_FILE)` is not in create/import's refusal list — a stale value pairs with the new single-password key at sign time; add it.
 Task 11: complete (commits 4c34a1f..a504511, review clean)
+Task 12: dispatched (sonnet), BASE 50f3c9f.
+Task 12: implementer DONE_WITH_CONCERNS (a6e3aed): appSigning already generated; enroll omits pemUploadCertificate when no key is stored and none is given; --kms-key shape checked (usage). Review dispatched (sonnet).
+Task 12: review ✅ spec, 1 Important (the irreversible-call question cuts the KMS key at 80 chars, hiding the version), 6 Minor. Omitting `pemUploadCertificate` with no stored key: valid (discovery doc does not require it; D23 defaults it only when stored).
+Task 12: minor (deferred): M12-1 the `--kms-key` shape check is an unrequested extra (keep: a usage error before an irreversible call is cheap); M12-2 doc says `config` stage for a >1 MiB file, code says `usage`; M12-3 edge-case tests missing; M12-4 the upload entry resolved twice; M12-5 size checked then read (a growing file truncates silently); M12-6 the unknown-reason test was never red for the right reason.
+Task 12: fix round 1 dispatched (resumed implementer), FIX_BASE a6e3aed.
+Task 12: fix round 1/5 (1 addressed, 0 open — the whole KMS key in both questions; commits a6e3aed..70d1c61)
+Task 12: minor (deferred): M12-7 `kms_key` checks only the `/` shape; inner whitespace is folded by `quoted`, so the question could show a key slightly unlike the one sent — refuse whitespace in `--kms-key`.
+Task 12: complete (commits 50f3c9f..70d1c61, review clean)

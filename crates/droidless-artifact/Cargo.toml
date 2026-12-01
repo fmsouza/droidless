@@ -1,0 +1,30 @@
+[package]
+name = "droidless-artifact"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Reads an Android App Bundle without Java: its zip, its manifest, its native libraries and its signer."
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Error`, `Result`, `Stage` and the file reads.
+droidless-core.workspace = true
+# Inflates the deflated entries of the bundle's zip.
+flate2.workspace = true
+# The manifest types `BundleInfo` serializes.
+serde.workspace = true
+# The bundle's SHA-256 and its signing certificate's.
+sha2.workspace = true
+
+[dev-dependencies]
+# Builds the bundles the tests read.
+droidless-testkit.workspace = true
+# The scratch directory a fixture is written to.
+tempfile.workspace = true

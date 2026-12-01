@@ -61,8 +61,9 @@ GitHub's Windows runner after that.
 | M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | merged into `main` ([#2](https://github.com/fmsouza/droidless/pull/2)) |
 | M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | merged into `main` ([#3](https://github.com/fmsouza/droidless/pull/3)) |
 | M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
-| M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | in progress; its ledger names the task; [pull request #5](https://github.com/fmsouza/droidless/pull/5) (draft) |
-| M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
+| M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | in progress: Tasks 0–15 are done and the whole-branch review is next; [pull request #6](https://github.com/fmsouza/droidless/pull/6) (draft) |
+| M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
@@ -72,10 +73,10 @@ resume. Look at `git log` on its branch for commits made after that line.
 The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-final-review.md),
 [re-review](ledgers/m2a-secrets-final-rereview.md); M2b [review](ledgers/m2b-credentials-final-review.md),
 [re-review](ledgers/m2b-credentials-final-rereview.md); M3 [review](ledgers/m3-play-api-final-review.md),
-[re-review](ledgers/m3-play-api-final-rereview.md); M4 [review](ledgers/m4-listing-final-review.md), [re-review](ledgers/m4-listing-final-rereview.md).
+[re-review](ledgers/m3-play-api-final-rereview.md); M4 [review](ledgers/m4-listing-final-review.md), [re-review](ledgers/m4-listing-final-rereview.md); M5 [review](ledgers/m5-release-final-review.md), [re-review](ledgers/m5-release-final-rereview.md).
 The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
-[M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md).
+[M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md), [M5](ledgers/m5-release-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md).
 
@@ -173,6 +174,48 @@ Collected here and sent as one message at the very end:
     in review); the api-drift single comment (needs a real drift); Windows against the real account
     (M10), and `fs::rename`, `remove_tree` of directories and pull's swap on Windows until the first
     push runs GitHub's Windows leg.
+- The milestone 5 acceptance run (M5 plan, Task 15), recorded by the owner in `docs/acceptance-m5.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. The commands are in [releases](../release.md) and [provision](../provision.md). On the test
+  app only:
+  - C1. CI green on the four runners. `live-check --app <test app>`: every check ok, including the
+    internal releases.
+  - C2. `next-build --app <test app>`: record it against the highest code Play Console shows.
+  - C3. A full internal release from an existing signed bundle you built:
+    `upload <file.aab> --track internal` (with `play/release-notes/` in two languages). Record:
+    whether the bundle went resumable (over 5 MiB), whether Play's `sha256` equalled the file's
+    (D17), `release status --track internal` after it (D9's state), whether an earlier internal
+    release was kept or retired (D10), and what `tracks list` calls the internal track (D31).
+  - C4. The reading of that bundle against `bundletool dump manifest` and `bundletool dump config`
+    (or Android Studio's APK Analyzer), run by you with your own tools: package, version code, SDK
+    levels, `PAGE_ALIGNMENT_*`, the 16 KB result (D5); the signer's SHA-256 against the upload key
+    certificate on the Console's app signing page (D23).
+  - C5. `upload` of the same file again: `reused: true`, no upload (D17).
+  - C6. Rollout on a closed track: `release promote --from internal --to alpha --status inProgress --fraction 0.2`,
+    then `rollout set 0.5`, `halt`, `resume`, `complete`, with `release status --track alpha` after
+    each. Record Google's answer to a staged rollout off production, the lifecycle states, and
+    whether the earlier alpha release survived each write (D10). If it arises (a rejection of a
+    release), also record whether Play accepts the same version code again after a rejection
+    (`submit` sends it again, D22).
+  - C7. `release notes --track alpha` with a 500-character note holding a character outside the
+    BMP; record Google's answer.
+  - C8. `release submit --dry-run --version-code <code from C3>`: the real gaps of the test app.
+    Record each check's result against the Console's dashboard tasks; nothing is sent. Under
+    `--version-code` only `bundle-version-code` of the bundle checks runs, so the file's checks
+    (package, debuggable, target API, 16 KB, signed) read `null`. If a release of the test app was
+    rejected, record here too whether Play accepts the same version code again.
+  - C9. `testing share <file.aab>`: record whether internal app sharing had to be switched on in
+    the Console, whether the link installs, and whether the answer's `sha256` equals the file's.
+  - C10. `provision plan` with a `droidless.yml` naming one closed track and one group; then, only
+    if you agree, `provision apply`; a second `plan` shows nothing to do; a group added in the
+    Console shows as drift. Record what Google answered for opening an edit on a package that does
+    not exist (403 or 404, D26), and whether Play accepts adding groups to a closed track created
+    in the same edit (`apply` does the two in one edit).
+  - C11. Only if you have a bundle targeting below 36: `upload` to internal; record Google's
+    answer (D8). Otherwise not checked.
+  - Not checked: a real production submission (the test app is not sent to review); the
+    `NOT_SENT_FOR_REVIEW` resume (D22) unless it arises; the `[web]` checklists' Console paths
+    beyond the ones visited; Windows against the real account (M10).
 - Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
   numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
   the same name does not inherit it. It needs either a new option where the ID is pasted, or
@@ -182,3 +225,14 @@ Collected here and sent as one message at the very end:
 - Windows: installing an MSVC SDK locally would need Microsoft's licence, so Windows is checked by
   GitHub's runner only.
 - The Play API usage-instructions concern recorded in the [program log](program-log.md).
+
+## Notes for M10
+
+What the release milestone leaves for the packaging and release of droidless itself:
+
+- The third-party notices list gains the vendored `.proto` files of `droidless-artifact`
+  (`Resources.proto`, `Configuration.proto`, `config.proto`: Apache-2.0, with `proto/NOTICE` and
+  `SOURCES.txt`), and `flate2`.
+- `droidless-core` reads `versions.env` with `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))`, which reaches
+  outside the crate, so `cargo package` fails. Copy the file into the crate at build time, or move
+  it into `droidless-core`, before the first publish (M5 pre-flight N4).

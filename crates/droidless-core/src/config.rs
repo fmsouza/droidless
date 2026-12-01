@@ -304,8 +304,43 @@ pub fn parse_yaml<T: serde::de::DeserializeOwned>(text: &str, shown: &str, fix: 
     serde_saphyr::from_str(text).map_err(|e| {
         let message = e.without_snippet().to_string();
         let first = message.lines().next().unwrap_or_default();
-        refused(shown, first.strip_prefix("error: ").unwrap_or(first), fix)
+        let first = without_quoted_value(first.strip_prefix("error: ").unwrap_or(first));
+        refused(shown, &first, fix)
     })
+}
+
+/// `message` without the value serde quotes after `invalid value:` or `invalid type:`: a `"…"` or
+/// `` `…` `` span, and the space before it, are dropped. Any other message is returned as it is.
+fn without_quoted_value(message: &str) -> String {
+    for marker in ["invalid value:", "invalid type:"] {
+        let Some(at) = message.find(marker) else {
+            continue;
+        };
+        let after = at + marker.len();
+        let rest = &message[after..];
+        let Some(open) = rest.find(['"', '`']) else {
+            return message.to_string();
+        };
+        let quote = rest[open..].chars().next().unwrap_or('"');
+        let mut escaped = false;
+        let mut close = None;
+        for (index, c) in rest[open + 1..].char_indices() {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' && quote == '"' {
+                escaped = true;
+            } else if c == quote {
+                close = Some(open + 1 + index + c.len_utf8());
+                break;
+            }
+        }
+        let Some(close) = close else {
+            return message.to_string();
+        };
+        let before = rest[..open].trim_end_matches(' ');
+        return format!("{}{}{}", &message[..after], before, &rest[close..]);
+    }
+    message.to_string()
 }
 
 fn refused(shown: &str, cause: &str, fix: &str) -> Error {

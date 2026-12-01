@@ -1,8 +1,5 @@
 use std::sync::Arc;
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-
 use droidless_http::testing::ScriptedTransport;
 use droidless_http::{Body, Request, Response};
 use droidless_manifest::{MediaLock, PlayDir};
@@ -506,6 +503,26 @@ fn push_names_the_commit_when_data_safety_fails_after_it() {
 }
 
 #[test]
+fn push_treats_a_400_as_refused_when_the_cause_text_says_nothing_of_it() {
+    // Arrange
+    let refused = Error::new(Stage::Account, "Google found the form wrong").with_status(400);
+    let unread = Error::new(Stage::Account, "Google found the form wrong");
+    // Act
+    let (with_status, without) = (
+        was_refused_as_wrong(&refused),
+        was_refused_as_wrong(&unread),
+    );
+    let fix = form_failed_after_commit(&refused);
+    // Assert
+    assert!(with_status);
+    assert!(!without);
+    assert_eq!(
+        fix.fix(),
+        Some("fix play/data-safety.csv, then run droidless store data-safety push")
+    );
+}
+
+#[test]
 fn push_tells_to_rerun_data_safety_when_it_fails_after_the_commit_for_another_cause() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());
@@ -557,11 +574,11 @@ fn push_says_plays_form_was_accepted_when_only_its_lock_cannot_be_written() {
         return;
     }
     let root = dir.path().join("play");
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&root, 0o500);
     // Act
     let result = run(&play, &local, &options(&["text", "data-safety"]), &mut yes);
     // Assert
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 10);
     assert!(
@@ -587,11 +604,11 @@ fn send_data_safety_says_google_took_the_form_when_only_its_lock_cannot_be_writt
         return;
     }
     let root = dir.path().join("play");
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&root, 0o500);
     // Act
     let result = send_data_safety(&play, PACKAGE, &local, &SequenceRandom::new());
     // Assert
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 10);
     assert!(
@@ -627,11 +644,11 @@ fn push_says_the_listing_was_committed_when_the_media_lock_cannot_be_written() {
         return;
     }
     let root = dir.path().join("play");
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&root, 0o500);
     // Act
     let result = run(&play, &local, &options(&["media", "data-safety"]), &mut yes);
     // Assert
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 10);
     assert!(
@@ -684,6 +701,47 @@ fn push_deletes_the_edit_and_writes_no_lock_when_the_second_upload_fails() {
 }
 
 #[test]
+fn push_reads_no_images_of_a_language_only_play_has_when_not_pruning() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    script_read(
+        &transport,
+        json!({"listings": [{"language": "en-US"}, {"language": "fr-FR"}]}),
+        &locale_images(&[hash(9)]),
+    );
+    empty_answer(&transport);
+    let mut files = phone_files(&[1]);
+    files.push((
+        "listings/de-DE/screenshots/phoneScreenshots/01-s.png".to_string(),
+        shot(3),
+    ));
+    let (_dir, local) = local_with(&files);
+    let mut options = options(&["media"]);
+    options.dry_run = true;
+    // Act
+    let pushed = run(&play, &local, &options, &mut yes).unwrap();
+    // Assert
+    let image_reads: Vec<String> = reads(&transport)
+        .into_iter()
+        .filter(|path| path.contains("/listings/") && path.matches('/').count() > 8)
+        .collect();
+    assert_eq!(image_reads.len(), 8);
+    assert!(
+        image_reads.iter().all(|path| !path.contains("/fr-FR/")),
+        "{image_reads:?}"
+    );
+    assert!(image_reads[0].ends_with("/listings/en-US/phoneScreenshots"));
+    let en = pushed
+        .plan
+        .changes
+        .iter()
+        .find(|change| change.subject == PHONE)
+        .unwrap();
+    assert_eq!(en.action, Action::Update);
+}
+
+#[test]
 fn push_reads_images_of_every_local_and_remote_locale_when_media_is_asked() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());
@@ -705,6 +763,7 @@ fn push_reads_images_of_every_local_and_remote_locale_when_media_is_asked() {
     let (_dir, local) = local_with(&files);
     let mut options = options(&["media"]);
     options.dry_run = true;
+    options.prune = true;
     // Act
     let pushed = run(&play, &local, &options, &mut yes).unwrap();
     // Assert

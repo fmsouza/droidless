@@ -255,6 +255,14 @@ fn release_notes_findings(root: &Path, file: &TextFile, found: &mut Findings) {
         found.error(None, &path, "is not UTF-8 text; save it as UTF-8");
         return;
     };
+    if text.trim().is_empty() {
+        found.error(
+            None,
+            &path,
+            "release notes are empty; write them or remove the file",
+        );
+        return;
+    }
     let count = char_count(text);
     if count > RELEASE_NOTES_LIMIT {
         found.error(

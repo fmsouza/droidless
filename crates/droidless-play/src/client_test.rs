@@ -418,6 +418,27 @@ fn download_writes_the_file_when_google_answers() {
 }
 
 #[test]
+fn download_refuses_and_keeps_the_file_when_one_is_already_there() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let out = dir.path().join("app.apk");
+    fs::write_new_private(&out, b"MINE").unwrap();
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    transport.then(raw(200, b"APK BYTES"));
+    let call = generatedapks::download("com.example.app", 12, "d1").unwrap();
+    // Act
+    let error = play
+        .download(call, &out, &SequenceRandom::new())
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(error.to_string().contains("exists"), "{error}");
+    assert_eq!(fs::read(&out).unwrap(), b"MINE");
+    assert_eq!(names(&dir), ["app.apk"]);
+}
+
+#[test]
 fn download_leaves_nothing_when_google_refuses() {
     // Arrange
     let dir = TempDir::new().unwrap();

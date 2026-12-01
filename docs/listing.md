@@ -63,7 +63,8 @@ play/
   there is a validate error, not a kept file; and a pull that changes that group removes it,
   after the question.
 - **`release-notes/<language>.txt`** holds the notes of a release. `store` checks their length,
-  and does not send them: the release commands do.
+  and does not send them: [`upload`, `release create`, `release promote`, `release notes` and
+  `release submit`](release.md) do. `promote` copies the notes of the release it copies.
 - **`app.yml`** is the app's own settings ([below](#appyml)).
 - **`data-safety.csv`** is the data safety form, as Play Console exports it.
 - **`media.lock`** and **`data-safety.lock`** are bookkeeping ([below](#the-two-lock-files)).

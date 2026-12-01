@@ -315,6 +315,73 @@ pub fn write_atomic_with(
     random: &dyn Random,
     fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
+    let temporary = write_temporary(path, random, fill)?;
+    sys::rename(&temporary, path).map_err(|e| {
+        let _ = sys::remove_file(&temporary);
+        failure(path, &e)
+    })?;
+    sync_dir(parent_of(path))
+}
+
+/// As [`write_atomic_with`], but `path` must not exist: the temporary is hard-linked to `path`,
+/// which fails when it exists, then removed. Where hard links are not supported, it checks, then
+/// renames. A file that appears while `fill` runs is refused and left as it is.
+pub fn write_new_with(
+    path: &Path,
+    random: &dyn Random,
+    fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    let temporary = write_temporary(path, random, fill)?;
+    let placed = place(&temporary, path, &|from, to| sys::hard_link(from, to));
+    let _ = sys::remove_file(&temporary);
+    placed?;
+    sync_dir(parent_of(path))
+}
+
+/// Puts `temporary` at `path`, which must not exist, through `link`: a hard link, which fails when
+/// `path` exists.
+///
+/// Only a file system that cannot link at all takes the check-then-rename fallback: `Unsupported`
+/// (no hard links, as on some network shares) and `PermissionDenied` (FAT, and SMB shares, which
+/// refuse the call with EPERM). Any other failure, such as a full disk or an I/O error, is
+/// returned as it is: a rename after it could replace a file that appeared meanwhile.
+fn place(
+    temporary: &Path,
+    path: &Path,
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<()> {
+    let exists = || {
+        Error::new(Stage::Config, format!("{} exists", path.display()))
+            .with_fix("choose another --out, or move it away")
+    };
+    match link(temporary, path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(exists()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            match sys::symlink_metadata(path) {
+                Ok(_) => Err(exists()),
+                Err(missing) if missing.kind() == io::ErrorKind::NotFound => {
+                    sys::rename(temporary, path).map_err(|e| failure(path, &e))
+                }
+                Err(other) => Err(failure(path, &other)),
+            }
+        }
+        Err(e) => Err(failure(path, &e)),
+    }
+}
+
+/// A 0600 temporary beside `path`, filled by `fill` and synced; it is removed again when any of
+/// that fails.
+fn write_temporary(
+    path: &Path,
+    random: &dyn Random,
+    fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
+) -> Result<PathBuf> {
     let mut suffix = [0_u8; 4];
     random.fill(&mut suffix)?;
     let hex: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
@@ -333,11 +400,7 @@ pub fn write_atomic_with(
         let _ = sys::remove_file(&temporary);
         return Err(e);
     }
-    sys::rename(&temporary, path).map_err(|e| {
-        let _ = sys::remove_file(&temporary);
-        failure(path, &e)
-    })?;
-    sync_dir(parent_of(path))
+    Ok(temporary)
 }
 
 /// A file opened for reading in ranges, as an upload reads its bundle chunk by chunk.

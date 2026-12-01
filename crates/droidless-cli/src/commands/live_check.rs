@@ -3,6 +3,7 @@
 
 use droidless_core::{Error, Result, Stage};
 use droidless_play::call::Call;
+use droidless_play::generated::applications::tracks::releases;
 use droidless_play::generated::edits::{apks, bundles, details, images, listings, testers, tracks};
 use droidless_play::generated::{generatedapks, reviews, users};
 use droidless_play::types::{AppDetails, BundlesListResponse};
@@ -232,6 +233,14 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
         read(
             "reviews.list",
             reviews::list(&app, &reviews::ListParams::default()),
+            Sender::Play(&play),
+        )
+        .0,
+    );
+    checks.push(
+        read(
+            "releases.list",
+            releases::list(&format!("applications/{app}/tracks/{TRACK}")),
             Sender::Play(&play),
         )
         .0,

@@ -424,6 +424,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-artifact"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-testkit",
+ "flate2",
+ "serde",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "droidless-cli"
 version = "0.0.0"
 dependencies = [
@@ -431,6 +443,7 @@ dependencies = [
  "base64",
  "clap",
  "droidless-agent",
+ "droidless-artifact",
  "droidless-cloud",
  "droidless-core",
  "droidless-google-auth",
@@ -548,6 +561,7 @@ dependencies = [
  "core-foundation",
  "droidless-core",
  "droidless-sys",
+ "droidless-testkit",
  "security-framework",
  "serde",
  "serde_json",
@@ -560,6 +574,7 @@ dependencies = [
 name = "droidless-store"
 version = "0.0.0"
 dependencies = [
+ "droidless-artifact",
  "droidless-core",
  "droidless-http",
  "droidless-manifest",
@@ -587,9 +602,11 @@ dependencies = [
  "droidless-google-auth",
  "droidless-http",
  "droidless-secrets",
+ "flate2",
  "rsa",
  "serde_json",
  "sha2",
+ "tempfile",
  "zeroize",
 ]
 

@@ -1,11 +1,13 @@
 //! The command handlers.
 
 use droidless_core::{Error, Result};
+use droidless_store::Rollout;
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReviewsCommand,
-    SecretsCommand, ServiceAccountCommand, TestersCommand, TracksCommand, UsersCommand,
+    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
+    ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
+    TestersCommand, TestingCommand, TracksCommand, UsersCommand,
 };
 use crate::context::Context;
 
@@ -17,13 +19,18 @@ mod builds;
 mod cloud;
 mod developer;
 mod live_check;
+mod next_build;
+mod provision;
+mod release;
 mod reviews;
 mod secrets;
 mod session;
 mod store;
 mod testers;
+mod testing;
 mod tracks;
 mod unlock;
+mod upload;
 mod users;
 
 pub(crate) use agent::agent;
@@ -119,6 +126,10 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReviewsCommand::Show(args) => reviews::show(context, args),
             ReviewsCommand::Reply(args) => reviews::reply(context, args),
         },
+        Commands::Provision(provision) => match &provision.command {
+            ProvisionCommand::Plan => provision::plan(context),
+            ProvisionCommand::Apply(args) => provision::apply(context, args),
+        },
         Commands::Listing(listing) => match &listing.command {
             ListingCommand::Validate(args) => store::validate(context, args),
             ListingCommand::Push(args) => store::push(context, args),
@@ -128,6 +139,28 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
                 DataSafetyCommand::Push(dry) => store::data_safety_push(context, dry),
             },
         },
+        Commands::Upload(args) => upload::upload(context, args),
+        Commands::Testing(testing) => match &testing.command {
+            TestingCommand::Share(args) => testing::share(context, args),
+        },
+        Commands::Release(release) => match &release.command {
+            ReleaseCommand::Create(args) => release::create(context, args),
+            ReleaseCommand::Promote(args) => release::promote(context, args),
+            ReleaseCommand::Notes(args) => release::notes(context, args),
+            ReleaseCommand::Status(args) => release::status(context, args),
+            ReleaseCommand::Submit(args) => release::submit(context, args),
+            ReleaseCommand::Rollout(rollout) => match &rollout.command {
+                RolloutCommand::Set(args) => release::rollout_set(context, args),
+                RolloutCommand::Halt(target) => release::rollout(context, target, Rollout::Halt),
+                RolloutCommand::Resume(target) => {
+                    release::rollout(context, target, Rollout::Resume)
+                }
+                RolloutCommand::Complete(target) => {
+                    release::rollout(context, target, Rollout::Complete)
+                }
+            },
+        },
+        Commands::NextBuild => next_build::next_build(context),
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),
     }

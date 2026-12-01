@@ -410,11 +410,107 @@ fn developer_prefers_the_option_over_the_config_when_both_are_set() {
     let mut global = global();
     global.developer = Some("222".to_owned());
     // Act
-    let (developer, _) = with_context(&home, &global, "secrets list", |context| {
-        context.developer().map(str::to_owned)
-    });
+    let developer = developer_of(&home, &global);
     // Assert
-    assert_eq!(developer.as_deref(), Some("222"));
+    assert_eq!(developer.unwrap().as_deref(), Some("222"));
+}
+
+fn developer_of(home: &Home, global: &GlobalArgs) -> Result<Option<String>> {
+    let (developer, _) = with_context(home, global, "secrets list", |context| {
+        context
+            .developer()
+            .map(|developer| developer.map(str::to_owned))
+    });
+    developer
+}
+
+fn in_project(yaml: &str) -> (TempDir, GlobalArgs) {
+    let project = TempDir::new().unwrap();
+    std::fs::write(project.path().join("droidless.yml"), yaml).unwrap();
+    let mut global = global();
+    global.project = Some(project.path().to_path_buf());
+    (project, global)
+}
+
+#[test]
+fn developer_comes_from_droidless_yml_when_no_flag_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("developer: \"111\"\n");
+    let (_project, global) = in_project("developer: \"222\"\n");
+    // Act
+    let developer = developer_of(&home, &global);
+    // Assert
+    assert_eq!(developer.unwrap().as_deref(), Some("222"));
+}
+
+#[test]
+fn developer_comes_from_the_config_when_droidless_yml_names_none() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("developer: \"111\"\n");
+    let (_project, global) = in_project("package: com.example.app\n");
+    // Act
+    let developer = developer_of(&home, &global);
+    // Assert
+    assert_eq!(developer.unwrap().as_deref(), Some("111"));
+}
+
+#[test]
+fn developer_comes_from_the_flag_when_droidless_yml_names_another() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config("developer: \"111\"\n");
+    let (_project, mut global) = in_project("developer: \"222\"\n");
+    global.developer = Some("333".to_owned());
+    // Act
+    let developer = developer_of(&home, &global);
+    // Assert
+    assert_eq!(developer.unwrap().as_deref(), Some("333"));
+}
+
+#[test]
+fn developer_is_exit_10_when_droidless_yml_is_broken_and_no_flag_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (_project, broken) = in_project("unknownKey: x\n");
+    let (_other, mut flagged) = in_project("unknownKey: x\n");
+    flagged.developer = Some("333".to_owned());
+    // Act
+    let error = developer_of(&home, &broken).unwrap_err();
+    let with_flag = developer_of(&home, &flagged);
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(error.cause().starts_with("droidless.yml: "), "{error}");
+    assert_eq!(with_flag.unwrap().as_deref(), Some("333"));
+}
+
+#[test]
+fn api_commands_are_exit_10_when_droidless_yml_is_broken_and_no_developer_is_given() {
+    // Arrange
+    let home = crate::home::Home::new(&[]).with_play();
+    let project = home.project(&[("droidless.yml", b"unknownKey: x\n")]);
+    let project = project.display().to_string();
+    // Act
+    let ran = home.run(
+        &[
+            "--project",
+            &project,
+            "builds",
+            "list",
+            "--app",
+            "com.example.app",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("[config] droidless.yml: "),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
 }
 
 #[test]
@@ -619,13 +715,12 @@ fn store_value_max_is_the_systems_when_it_remembers_the_first_put() {
 #[test]
 fn store_put_succeeds_with_a_warning_when_the_state_file_cannot_be_written() {
     // Arrange
-    use std::os::unix::fs::PermissionsExt;
     let home = Home::new(&[]);
     if home.is_root() {
         return;
     }
     fs::create_private_dir(&home.dirs.state).unwrap();
-    std::fs::set_permissions(&home.dirs.state, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&home.dirs.state, 0o500);
     // Act
     let (put, messages) = with_context(&home, &global(), "secrets import", |context| {
         let (store, _) = context.store().unwrap();
@@ -634,7 +729,7 @@ fn store_put_succeeds_with_a_warning_when_the_state_file_cannot_be_written() {
         (first, second)
     });
     // Assert
-    std::fs::set_permissions(&home.dirs.state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(locked);
     put.0.unwrap();
     put.1.unwrap();
     assert!(

@@ -622,6 +622,10 @@ fn from_store(
 /// uses, and in the `account` stage when the store cannot be opened or listed.
 pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
     let mut credential = from_environment(context)?;
+    // A droidless.yml that cannot be read is shown, not fatal: status is how a person finds out.
+    let developer = context
+        .developer()
+        .map(|developer| developer.map(str::to_owned));
     let mut several = Vec::new();
     let mut store = serde_json::Value::Null;
     let mut store_line = String::from("store: closed (DROIDLESS_NO_SECRET_STORE=1)");
@@ -638,7 +642,13 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
             if locked { " (locked)" } else { "" }
         );
         if credential.is_none() {
-            match from_store(&opened.list()?, context.developer()) {
+            match from_store(
+                &opened.list()?,
+                developer
+                    .as_ref()
+                    .ok()
+                    .and_then(|developer| developer.as_deref()),
+            ) {
                 Ok(found) => credential = found,
                 Err(names) => several = names,
             }
@@ -667,8 +677,13 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
              service-account create.",
         )),
     }
-    if let Some(developer) = context.developer() {
-        lines.push(format!("developer: {developer}"));
+    match &developer {
+        Ok(Some(developer)) => lines.push(format!("developer: {developer}")),
+        Ok(None) => {}
+        Err(error) => lines.push(format!(
+            "developer: droidless.yml cannot be read: {}",
+            error.cause()
+        )),
     }
     lines.push(store_line);
     for unlock in &held {
@@ -676,7 +691,7 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
     }
     let document = json!({
         "credential": shown,
-        "developer": context.developer(),
+        "developer": developer.as_ref().ok().and_then(|developer| developer.as_deref()),
         "held": held,
         "session": serde_json::Value::Null,
         "several": several,

@@ -3,8 +3,9 @@
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReviewsCommand,
-    SecretsCommand, ServiceAccountCommand, TestersCommand, TracksCommand, UsersCommand,
+    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
+    ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
+    TestersCommand, TestingCommand, TracksCommand, UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,11 +62,25 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("builds wait", Prompts::Never),
     ("builds download", Prompts::Never),
     ("builds symbols upload", Prompts::Never),
+    ("provision plan", Prompts::Never),
+    ("provision apply", Prompts::MayAsk),
     ("store validate", Prompts::Never),
     ("store push", Prompts::MayAsk),
     ("store pull", Prompts::MayAsk),
     ("store data-safety pull", Prompts::Never),
     ("store data-safety push", Prompts::Never),
+    ("upload", Prompts::Never),
+    ("testing share", Prompts::Never),
+    ("release create", Prompts::Never),
+    ("release promote", Prompts::Never),
+    ("release notes", Prompts::Never),
+    ("release status", Prompts::Never),
+    ("release submit", Prompts::MayAsk),
+    ("release rollout set", Prompts::Never),
+    ("release rollout halt", Prompts::MayAsk),
+    ("release rollout resume", Prompts::Never),
+    ("release rollout complete", Prompts::MayAsk),
+    ("next-build", Prompts::Never),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
@@ -142,6 +157,10 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             ReviewsCommand::Show(_) => "reviews show",
             ReviewsCommand::Reply(_) => "reviews reply",
         },
+        Commands::Provision(provision) => match provision.command {
+            ProvisionCommand::Plan => "provision plan",
+            ProvisionCommand::Apply(_) => "provision apply",
+        },
         Commands::Listing(listing) => match listing.command {
             ListingCommand::Validate(_) => "store validate",
             ListingCommand::Push(_) => "store push",
@@ -151,6 +170,24 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
                 DataSafetyCommand::Push(_) => "store data-safety push",
             },
         },
+        Commands::Upload(_) => "upload",
+        Commands::Testing(testing) => match testing.command {
+            TestingCommand::Share(_) => "testing share",
+        },
+        Commands::Release(release) => match release.command {
+            ReleaseCommand::Create(_) => "release create",
+            ReleaseCommand::Promote(_) => "release promote",
+            ReleaseCommand::Notes(_) => "release notes",
+            ReleaseCommand::Status(_) => "release status",
+            ReleaseCommand::Submit(_) => "release submit",
+            ReleaseCommand::Rollout(ref rollout) => match rollout.command {
+                RolloutCommand::Set(_) => "release rollout set",
+                RolloutCommand::Halt(_) => "release rollout halt",
+                RolloutCommand::Resume(_) => "release rollout resume",
+                RolloutCommand::Complete(_) => "release rollout complete",
+            },
+        },
+        Commands::NextBuild => "next-build",
         Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",
     }

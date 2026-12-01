@@ -81,7 +81,9 @@ pub fn api_error(request: &Request, response: &Response) -> Error {
             cause.push_str(&format!(": {message}"));
         }
     }
-    Error::new(Stage::Account, cause).with_fix(fix(request, status, detail.as_ref()))
+    Error::new(Stage::Account, cause)
+        .with_fix(fix(request, status, detail.as_ref()))
+        .with_status(status)
 }
 
 fn fix(request: &Request, status: u16, detail: Option<&Detail>) -> String {

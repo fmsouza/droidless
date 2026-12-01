@@ -1075,7 +1075,7 @@ fn import_says_the_entry_is_stored_when_the_file_cannot_be_deleted() {
     std::fs::create_dir(&folder).unwrap();
     let key = folder.join("key.json");
     std::fs::write(&key, key_json()).unwrap();
-    std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
+    let locked = droidless_testkit::ModeGuard::set(&folder, 0o500);
     // Act
     let ran = home.run(
         &[
@@ -1089,7 +1089,7 @@ fn import_says_the_entry_is_stored_when_the_file_cannot_be_deleted() {
         false,
     );
     // Assert
-    std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    drop(locked);
     assert_ne!(ran.code, 0);
     assert!(ran.messages.contains("was stored"), "{}", ran.messages);
     assert!(

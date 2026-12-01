@@ -51,6 +51,16 @@ fn api_error_names_the_request_the_status_and_a_fix_when_google_refuses() {
 }
 
 #[test]
+fn api_error_carries_the_status_when_google_answers_403() {
+    // Arrange
+    let response = google(403, "PERMISSION_DENIED", "no", "forbidden");
+    // Act
+    let error = api_error(&publisher(Method::Get), &response);
+    // Assert
+    assert_eq!(error.status(), Some(403));
+}
+
+#[test]
 fn api_error_has_a_fix_for_each_documented_status_when_asked() {
     // Arrange
     let cases = [

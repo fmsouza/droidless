@@ -125,6 +125,64 @@ fn build_number_is_refused_when_it_is_zero_or_a_word() {
 }
 
 #[test]
+fn build_is_code_42_when_written_as_a_quoted_string() {
+    // Arrange / Act
+    let code = build_of("\"42\"").unwrap();
+    // Assert
+    assert_eq!(code, Some(BuildNumber::Code(42)));
+}
+
+#[test]
+fn build_names_the_three_forms_when_it_is_a_sequence() {
+    // Arrange / Act
+    let sequence = build_of("[1]").unwrap_err();
+    let spaced = build_of("\"4 2\"").unwrap_err();
+    let float = build_of("1.5").unwrap_err();
+    // Assert
+    let expected = "expected next, dated or an integer from 1 to 2100000000";
+    assert!(sequence.cause().contains(expected), "{}", sequence.cause());
+    assert!(
+        !sequence.cause().contains("untagged"),
+        "{}",
+        sequence.cause()
+    );
+    assert!(spaced.cause().contains(expected), "{}", spaced.cause());
+    assert!(float.cause().contains(expected), "{}", float.cause());
+}
+
+#[test]
+fn build_is_refused_when_above_2100000000() {
+    // Arrange / Act
+    let above = build_of("2100000001").unwrap_err();
+    let at = build_of("2100000000").unwrap();
+    // Assert
+    assert!(
+        above.cause().contains("from 1 to 2100000000"),
+        "{}",
+        above.cause()
+    );
+    assert_eq!(at, Some(BuildNumber::Code(MAX_VERSION_CODE)));
+}
+
+#[test]
+fn build_is_refused_when_0() {
+    // Arrange / Act
+    let zero = build_of("0").unwrap_err();
+    let negative = build_of("-3").unwrap_err();
+    // Assert
+    assert!(
+        zero.cause().contains("from 1 to 2100000000"),
+        "{}",
+        zero.cause()
+    );
+    assert!(
+        negative.cause().contains("from 1 to 2100000000"),
+        "{}",
+        negative.cause()
+    );
+}
+
+#[test]
 fn load_project_is_empty_when_droidless_yml_has_only_a_comment() {
     // Arrange
     let dir = project_with("# nothing set yet\n");

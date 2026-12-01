@@ -1,0 +1,240 @@
+//! A bundle on its way to Play: reused when Play holds it, refused when its version code holds
+//! other contents, else uploaded and compared with Google's hash (D17).
+
+use std::time::SystemTime;
+
+use droidless_artifact::{Attr, BundleInfo};
+use droidless_core::{Error, Result, Stage, play_floors, quoted};
+use droidless_manifest::MAX_VERSION_CODE;
+use droidless_play::Edit;
+use droidless_play::generated::edits::bundles::{self, UploadParams};
+use serde::Serialize;
+
+use crate::codes::codes_on_play;
+use crate::preflight::{Check, Inputs, checks};
+
+/// How much of a name from a bundle or from Play an error shows.
+const MAX_SHOWN: usize = 80;
+const CONTENT_TYPE: &str = "application/octet-stream";
+
+/// The bundle a release is for, once Play holds it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SentBundle {
+    pub version_code: u32,
+    pub sha256: String,
+    /// Play held the file already, so nothing was uploaded.
+    pub reused: bool,
+}
+
+/// Whether Play holds the bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnPlay {
+    /// A bundle with the file's SHA-256.
+    Held,
+    /// No bundle with its version code.
+    Missing,
+}
+
+/// The version code of `bundle`, which must be one Play takes (D3).
+///
+/// # Errors
+///
+/// Fails in the `check` stage when the manifest sets none, sets a resource reference, or sets 0 or
+/// a number above `MAX_VERSION_CODE`.
+pub fn version_code(bundle: &BundleInfo) -> Result<u32> {
+    let file = quoted(&bundle.path.display().to_string(), MAX_SHOWN);
+    match &bundle.manifest.version_code {
+        Attr::Value(code) if (1..=MAX_VERSION_CODE).contains(code) => Ok(*code),
+        Attr::Value(code) => Err(Error::new(
+            Stage::Check,
+            format!("{file} has version code {code}, which Play does not take"),
+        )
+        .with_fix(format!(
+            "build with a version code from 1 to {MAX_VERSION_CODE}"
+        ))),
+        Attr::Absent => Err(Error::new(
+            Stage::Check,
+            format!("{file} has no versionCode in its manifest"),
+        )
+        .with_fix("set versionCode in the app's build")),
+        Attr::Unresolved(_) => Err(Error::new(
+            Stage::Check,
+            "versionCode is a resource reference droidless does not resolve",
+        )
+        .with_fix("set it as a literal in the manifest")),
+    }
+}
+
+/// Refuses a bundle of an app other than `package` (D18).
+///
+/// # Errors
+///
+/// Fails in the `usage` stage when the manifest's package is another.
+pub fn refuse_other_app(bundle: &BundleInfo, package: &str) -> Result<()> {
+    if bundle.manifest.package == package {
+        return Ok(());
+    }
+    let file = quoted(&bundle.path.display().to_string(), MAX_SHOWN);
+    let (found, wanted) = (
+        quoted(&bundle.manifest.package, MAX_SHOWN),
+        quoted(package, MAX_SHOWN),
+    );
+    Err(Error::new(
+        Stage::Usage,
+        format!("{file} is a bundle of {found}, not {wanted}"),
+    )
+    .with_fix(format!(
+        "pass --app {found}, or build the bundle of {wanted}"
+    )))
+}
+
+/// What is wrong with `bundle` before it goes to `track` of `package`, and what only deserves a
+/// warning: a bundle of another app is a `usage` error (D18); a debuggable or unsigned one, or a
+/// version code Play does not take, a `check` error; a target API below the floor and the 16 KB
+/// rule are the returned warnings (D8).
+///
+/// # Errors
+///
+/// As above.
+pub fn check_bundle(
+    bundle: &BundleInfo,
+    package: &str,
+    track: &str,
+    now: SystemTime,
+) -> Result<Vec<String>> {
+    refuse_other_app(bundle, package)?;
+    let code = version_code(bundle)?;
+    let floors = play_floors()?;
+    let none = std::collections::BTreeSet::new();
+    let found = checks(&Inputs {
+        package,
+        developer: None,
+        track,
+        findings: None,
+        store_plan: None,
+        remote: None,
+        default_language: None,
+        local: None,
+        bundle: Some(bundle),
+        version_code: code,
+        bundle_on_play: false,
+        codes_on_play: &none,
+        production_codes: &none,
+        floors: &floors,
+        now,
+    });
+    let failed = |id: &str| {
+        found
+            .iter()
+            .find(|check| check.id == id && check.ok == Some(false))
+    };
+    for id in ["bundle-debuggable", "bundle-signed"] {
+        if let Some(check) = failed(id) {
+            return Err(Error::new(Stage::Check, check.message.clone())
+                .with_fix(check.fix.clone().unwrap_or_default()));
+        }
+    }
+    Ok(["bundle-target-api", "bundle-16kb"]
+        .into_iter()
+        .filter_map(failed)
+        .map(warning)
+        .collect())
+}
+
+fn warning(check: &Check) -> String {
+    match &check.fix {
+        Some(fix) => format!("warning: {} — {fix}", check.message),
+        None => format!("warning: {}", check.message),
+    }
+}
+
+/// Whether Play holds `bundle`, by its SHA-256 in `edits.bundles.list`.
+///
+/// # Errors
+///
+/// Fails in the `check` stage when Play holds the version code with other contents, and in the
+/// `account` stage when Google refuses the list.
+pub fn bundle_on_play(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
+    let code = version_code(bundle)?;
+    let listed = edit.call(bundles::list(edit.package(), edit.id())?)?;
+    let mut taken = false;
+    for held in listed.bundles.unwrap_or_default() {
+        if held
+            .sha256
+            .as_deref()
+            .is_some_and(|sha| sha.eq_ignore_ascii_case(&bundle.sha256))
+        {
+            return Ok(OnPlay::Held);
+        }
+        taken |= held
+            .version_code
+            .is_some_and(|held| u32::try_from(held) == Ok(code));
+    }
+    if taken {
+        return Err(Error::new(
+            Stage::Check,
+            format!("version code {code} is on Play with other contents"),
+        )
+        .with_fix("build it with droidless next-build's code"));
+    }
+    Ok(OnPlay::Missing)
+}
+
+/// What `send_bundle` would do, sending nothing: whether Play holds the file, and refusing a
+/// version code that Play holds for another bundle, an APK or a release.
+///
+/// # Errors
+///
+/// As `bundle_on_play`, and in the `check` stage when another build or release holds the code.
+pub fn would_send(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
+    let found = bundle_on_play(edit, bundle)?;
+    let code = version_code(bundle)?;
+    if found == OnPlay::Missing && codes_on_play(edit)?.contains(&code) {
+        return Err(Error::new(
+            Stage::Check,
+            format!("version code {code} is on Play in another build or release"),
+        )
+        .with_fix("build it with droidless next-build's code"));
+    }
+    Ok(found)
+}
+
+/// D17: reuses a bundle with the file's hash, refuses a code taken by other contents, else
+/// uploads and compares Google's `Bundle.sha256` with the file's, which `bundle` already holds.
+///
+/// # Errors
+///
+/// Fails in the `check` stage as `bundle_on_play` does, and in the `account` stage when Google
+/// refuses the list or the upload, or stored a file whose SHA-256 differs.
+pub fn send_bundle(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<SentBundle> {
+    let code = version_code(bundle)?;
+    let reused = bundle_on_play(edit, bundle)? == OnPlay::Held;
+    if !reused {
+        let call = bundles::upload(edit.package(), edit.id(), &UploadParams::default())?;
+        let stored = edit.upload(call, &bundle.path, CONTENT_TYPE)?;
+        let differs = stored
+            .sha256
+            .as_deref()
+            .is_some_and(|sha| !sha.eq_ignore_ascii_case(&bundle.sha256));
+        if differs {
+            return Err(Error::new(
+                Stage::Account,
+                format!(
+                    "Google stored a file whose SHA-256 differs from {}",
+                    bundle.path.display()
+                ),
+            )
+            .with_fix("discard the edit and upload it again"));
+        }
+    }
+    Ok(SentBundle {
+        version_code: code,
+        sha256: bundle.sha256.clone(),
+        reused,
+    })
+}
+
+#[cfg(test)]
+#[path = "upload_test.rs"]
+mod tests;

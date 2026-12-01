@@ -14,6 +14,8 @@ description = "The listing as files: the plan of a change to Play and its render
 workspace = true
 
 [dependencies]
+# `BundleInfo`: what the bundle checks read.
+droidless-artifact.workspace = true
 # `Error`, `Result` and `Stage`: the plan's refusals and what reading Play can fail with.
 droidless-core.workspace = true
 droidless-manifest.workspace = true

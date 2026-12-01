@@ -75,6 +75,7 @@ pub struct Error {
     stage: Stage,
     cause: String,
     fix: Option<String>,
+    status: Option<u16>,
 }
 
 impl Error {
@@ -83,12 +84,20 @@ impl Error {
             stage,
             cause: cause.into(),
             fix: None,
+            status: None,
         }
     }
 
     #[must_use]
     pub fn with_fix(mut self, fix: impl Into<String>) -> Self {
         self.fix = Some(fix.into());
+        self
+    }
+
+    /// The HTTP status Google answered, when the error is Google's answer.
+    #[must_use]
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.status = Some(status);
         self
     }
 
@@ -116,6 +125,12 @@ impl Error {
     #[must_use]
     pub fn fix(&self) -> Option<&str> {
         self.fix.as_deref()
+    }
+
+    /// The HTTP status Google answered, when the error is Google's answer.
+    #[must_use]
+    pub fn status(&self) -> Option<u16> {
+        self.status
     }
 
     #[must_use]

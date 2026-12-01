@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
+use droidless_core::Result;
+use droidless_manifest::{MAX_VERSION_CODE, ProjectFile};
 use droidless_play::{CommitOptions, IfInReview};
+use droidless_store::{Wanted, parse_status};
 
 #[derive(Debug, clap::Parser)]
 #[command(
@@ -50,6 +53,17 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// Upload a signed bundle and release it on a testing track
+    Upload(UploadArgs),
+    /// Share builds with testers outside the tracks
+    Testing(TestingArgs),
+    /// Release builds that are on Play: create, promote, annotate
+    Release(ReleaseArgs),
+    /// The version code to build the next bundle with, from what Play holds
+    #[command(name = "next-build")]
+    NextBuild,
+    /// What the Google account lacks for a project, and the steps that supply it
+    Provision(ProvisionArgs),
     /// The Play listing, kept as files under play/
     // Named `Listing`: `Store` is `secrets`, and a variant named after secrets trips `secret-fields`.
     #[command(name = "store")]
@@ -60,6 +74,30 @@ pub(crate) enum Commands {
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
+}
+
+/// `droidless provision …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProvisionArgs {
+    #[command(subcommand)]
+    pub(crate) command: ProvisionCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ProvisionCommand {
+    /// Read the account and say what the project lacks, changing nothing
+    Plan,
+    /// Do the steps of the plan that droidless can do itself, after one question
+    Apply(ProvisionApplyArgs),
+}
+
+/// `droidless provision apply`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProvisionApplyArgs {
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `droidless store …`
@@ -608,6 +646,251 @@ pub(crate) struct ReviewReplyArgs {
     pub(crate) file: Option<PathBuf>,
     #[command(flatten)]
     pub(crate) dry: DryRun,
+}
+
+/// `droidless upload`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadArgs {
+    /// The signed .aab
+    #[arg(value_name = "FILE")]
+    pub(crate) file: PathBuf,
+    /// The track to release on; else release.track of droidless.yml, else internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless testing …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestingArgs {
+    #[command(subcommand)]
+    pub(crate) command: TestingCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TestingCommand {
+    /// Send an .aab or an .apk through internal app sharing and print the download link
+    Share(TestingShareArgs),
+}
+
+/// `droidless testing share`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestingShareArgs {
+    /// The .aab or .apk to share
+    #[arg(value_name = "FILE")]
+    pub(crate) file: PathBuf,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReleaseCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReleaseCommand {
+    /// Release bundles that are on Play on a testing track
+    Create(ReleaseCreateArgs),
+    /// Copy a release of one track to another testing track
+    Promote(ReleasePromoteArgs),
+    /// Replace a release's notes with play/release-notes/
+    Notes(ReleaseNotesArgs),
+    /// Show the releases of every track, or of one, with where they are in review
+    Status(ReleaseStatusArgs),
+    /// Stage, halt, resume or complete a release's rollout
+    Rollout(RolloutArgs),
+    /// Check a release and send it to review on the production track
+    Submit(ReleaseSubmitArgs),
+}
+
+/// `droidless release submit`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseSubmitArgs {
+    /// The signed bundle to send, unless Play holds it already
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with = "version_code",
+        required_unless_present = "version_code"
+    )]
+    pub(crate) bundle: Option<PathBuf>,
+    /// The version code of a bundle on Play
+    #[arg(
+        long = "version-code",
+        value_name = "CODE",
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_code: Option<u32>,
+    /// The production track to release on
+    #[arg(long, value_name = "TRACK", default_value = "production")]
+    pub(crate) track: String,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseCreateArgs {
+    /// The track to release on; else release.track of droidless.yml, else internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+    /// The version code of a bundle on Play; repeat it for several
+    #[arg(
+        long = "version-code",
+        value_name = "CODE",
+        required = true,
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_codes: Vec<u32>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release promote`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleasePromoteArgs {
+    /// The track whose release is copied
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) from: String,
+    /// The testing track that gets the copy
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) to: String,
+    /// The release of --from that holds this version code; else its only completed or
+    /// in-progress release
+    #[arg(long = "version-code", value_name = "CODE")]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release notes`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseNotesArgs {
+    /// The track of the release
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: String,
+    /// The release that holds this version code; else the track's only unfinished release
+    #[arg(long = "version-code", value_name = "CODE")]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release status`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseStatusArgs {
+    /// Only this track
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+}
+
+/// `droidless release rollout …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct RolloutArgs {
+    #[command(subcommand)]
+    pub(crate) command: RolloutCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum RolloutCommand {
+    /// Roll the release out to a fraction of users
+    Set(RolloutSetArgs),
+    /// Stop updates reaching users; the fraction is kept
+    Halt(RolloutTarget),
+    /// Start a halted rollout again at its fraction
+    Resume(RolloutTarget),
+    /// Roll the release out to every user
+    Complete(RolloutTarget),
+}
+
+/// `droidless release rollout set`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RolloutSetArgs {
+    /// The fraction of users, above 0 and below 1
+    #[arg(value_name = "FRACTION")]
+    pub(crate) fraction: f64,
+    #[command(flatten)]
+    pub(crate) target: RolloutTarget,
+}
+
+/// The release a rollout command changes, and how the change is made.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RolloutTarget {
+    /// The track of the release
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: String,
+    /// The release that holds this version code; else the track's only release the change fits
+    #[arg(long = "version-code", value_name = "CODE")]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// What a command that writes a release says about it; `upload`, `release create`,
+/// `release promote` and `release submit` share them.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseFlags {
+    /// draft, inProgress, halted or completed; else release.status of droidless.yml
+    #[arg(long, value_name = "STATUS")]
+    pub(crate) status: Option<String>,
+    /// The fraction of users, above 0 and below 1, for inProgress or halted
+    #[arg(long, value_name = "FRACTION")]
+    pub(crate) fraction: Option<f64>,
+    /// The release's name in Play Console
+    #[arg(long, value_name = "NAME")]
+    pub(crate) name: Option<String>,
+}
+
+impl ReleaseFlags {
+    /// The status and fraction a release is written with (D14): the flag, else the project's
+    /// `release` section, else `completed` without a fraction. A fraction in the project is not
+    /// read when `--status` is given.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `usage` stage for a status that is not one, and for a fraction that does not
+    /// fit the status.
+    pub(crate) fn wanted(&self, project: Option<&ProjectFile>) -> Result<Wanted> {
+        let section = project.and_then(|file| file.release.as_ref());
+        let status = match self.status.as_deref() {
+            Some(text) => parse_status(text)?,
+            None => section
+                .and_then(|release| release.status)
+                .unwrap_or(droidless_manifest::ReleaseStatus::Completed),
+        };
+        let fraction = self.fraction.or_else(|| {
+            if self.status.is_some() {
+                None
+            } else {
+                section.and_then(|release| release.user_fraction)
+            }
+        });
+        Wanted::new(status, fraction)
+    }
 }
 
 /// How a command that changes an app commits its edit.

@@ -253,6 +253,116 @@ fn write_atomic_with_leaves_no_file_when_the_fill_fails() {
 }
 
 #[test]
+fn write_new_with_refuses_and_leaves_the_file_when_it_exists() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    write_new_private(&path, b"mine").unwrap();
+    // Act
+    let error = write_new_with(&path, &Counter::default(), &mut |out| {
+        out.write_all(b"theirs").map_err(|e| failure(&path, &e))
+    })
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[config] {} exists \u{2014} choose another --out, or move it away",
+            path.display()
+        )
+    );
+    assert_eq!(read(&path).unwrap(), b"mine");
+    assert_eq!(list(dir.path()).unwrap(), vec![path.clone()]);
+}
+
+#[test]
+fn write_new_with_writes_the_file_when_absent() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    // Act
+    let result = write_new_with(&path, &Counter::default(), &mut |out| {
+        out.write_all(b"hello ").map_err(|e| failure(&path, &e))?;
+        out.write_all(b"world").map_err(|e| failure(&path, &e))
+    });
+    // Assert
+    assert!(result.is_ok());
+    assert_eq!(read(&path).unwrap(), b"hello world");
+    assert_eq!(list(dir.path()).unwrap(), vec![path.clone()]);
+    #[cfg(unix)]
+    assert_eq!(mode_of(&path), 0o600);
+}
+
+#[test]
+fn place_renames_when_the_file_system_cannot_link_and_the_target_is_absent() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let (temporary, path) = (dir.path().join("t.tmp"), dir.path().join("out"));
+    std::fs::write(&temporary, b"new").unwrap();
+    // Act
+    let results = [io::ErrorKind::Unsupported, io::ErrorKind::PermissionDenied].map(|kind| {
+        let result = place(&temporary, &path, &|_, _| Err(io::Error::from(kind)));
+        let there = path.exists();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&temporary, b"new").unwrap();
+        (result.is_ok(), there)
+    });
+    // Assert
+    assert_eq!(results, [(true, true), (true, true)]);
+}
+
+#[test]
+fn place_refuses_and_keeps_the_file_when_the_file_system_cannot_link_and_it_exists() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let (temporary, path) = (dir.path().join("t.tmp"), dir.path().join("out"));
+    std::fs::write(&temporary, b"new").unwrap();
+    std::fs::write(&path, b"mine").unwrap();
+    // Act
+    let error = place(&temporary, &path, &|_, _| {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    })
+    .unwrap_err();
+    // Assert
+    assert!(error.cause().ends_with("out exists"), "{error}");
+    assert_eq!(read(&path).unwrap(), b"mine");
+    assert_eq!(read(&temporary).unwrap(), b"new");
+}
+
+#[test]
+fn place_returns_the_error_and_renames_nothing_when_the_link_fails_for_another_reason() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let (temporary, path) = (dir.path().join("t.tmp"), dir.path().join("out"));
+    std::fs::write(&temporary, b"new").unwrap();
+    // Act
+    let error = place(&temporary, &path, &|_, _| {
+        Err(io::Error::from(io::ErrorKind::StorageFull))
+    })
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(!path.exists());
+    assert_eq!(read(&temporary).unwrap(), b"new");
+}
+
+#[test]
+fn write_new_with_leaves_no_file_when_the_fill_fails() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    // Act
+    let error = write_new_with(&path, &Counter::default(), &mut |_| {
+        Err(Error::new(Stage::Config, "the stream broke").with_fix("try again"))
+    })
+    .unwrap_err();
+    // Assert
+    assert!(error.to_string().contains("the stream broke"));
+    assert!(list(dir.path()).unwrap().is_empty());
+}
+
+#[test]
 fn read_optional_is_none_when_the_file_is_missing() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

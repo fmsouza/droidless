@@ -96,6 +96,20 @@ fn restaged_changes_only_the_named_stage_when_asked() {
 }
 
 #[test]
+fn status_is_kept_when_an_error_is_restaged() {
+    // Arrange
+    let error = Error::new(Stage::Account, "Google refused")
+        .with_fix("run it again")
+        .with_status(403);
+    // Act
+    let moved = error.restaged(Stage::Account, Stage::Upload);
+    // Assert
+    assert_eq!(moved.stage(), Stage::Upload);
+    assert_eq!(moved.status(), Some(403));
+    assert_eq!(Error::new(Stage::Account, "x").status(), None);
+}
+
+#[test]
 fn quoted_folds_whitespace_and_dashes_when_googles_text_has_them() {
     // Arrange
     let cases = [

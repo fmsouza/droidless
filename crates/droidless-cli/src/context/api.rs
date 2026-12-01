@@ -9,7 +9,7 @@ use droidless_google_auth::{
     ApiClient, Chosen, Found, Origin, SERVICE_ACCOUNT, api_credential, person,
 };
 use droidless_http::{Hosts, Retrying, Traced, Transport, UreqTransport};
-use droidless_manifest::{AppFile, PLAY_DIR, load_app, load_project, package_conflict};
+use droidless_manifest::{AppFile, PLAY_DIR, load_app, package_conflict};
 use droidless_play::Play;
 use droidless_secrets::Source;
 
@@ -42,7 +42,7 @@ impl Context<'_> {
     /// `config` stage when it is not a credential droidless uses, and in the `usage` stage when
     /// several developers' entries fit and no developer is given.
     pub(crate) fn credential(&self) -> Result<Chosen> {
-        let developer = self.developer();
+        let developer = self.developer()?;
         let resolver = self.account_resolver();
         let lookup = || -> Result<Option<Found>> {
             let Some(resolved) = resolver.resolve(SERVICE_ACCOUNT, developer)? else {
@@ -192,9 +192,9 @@ impl Context<'_> {
 
     /// The package `droidless.yml` or `play/app.yml` names.
     fn app_from_files(&self) -> Result<String> {
-        let project = load_project(&self.project_dir())?;
+        let project = self.project_file()?;
         let app = load_app(&self.play_dir())?;
-        if let Some((from_project, from_app)) = package_conflict(project.as_ref(), app.as_ref()) {
+        if let Some((from_project, from_app)) = package_conflict(project, app.as_ref()) {
             return Err(Error::new(
                 Stage::Config,
                 format!(
@@ -206,7 +206,7 @@ impl Context<'_> {
             .with_fix("make both name the same package"));
         }
         project
-            .and_then(|project| project.package)
+            .and_then(|project| project.package.clone())
             .or_else(|| app.and_then(|app| app.package))
             .ok_or_else(|| {
                 Error::new(Stage::Usage, "which app is this for?").with_fix(

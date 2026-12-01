@@ -445,6 +445,8 @@ pub fn pull_plan(
 pub struct PullOptions {
     pub parts: Parts,
     pub dry_run: bool,
+    /// How many languages' images are read at once.
+    pub workers: usize,
 }
 
 /// What a pull did.
@@ -500,7 +502,9 @@ pub fn pull(
 ) -> Result<Pulled> {
     let removed = clear_leftovers(root, options.dry_run)?;
     let old = load(root)?;
-    let remote = play.read(package, |edit| read_remote(edit, &options.parts, None))?;
+    let remote = play.read(package, |edit| {
+        read_remote(edit, &options.parts, None, options.workers)
+    })?;
     let mut plan = pull_plan(package, old.as_ref(), &remote, &options.parts)?;
     let unchanged = |plan, declined| Pulled {
         plan,

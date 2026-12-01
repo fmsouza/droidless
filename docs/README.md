@@ -12,6 +12,10 @@ droidless is not released yet, so these pages are for people who work on it.
 - [The `api` command](api.md): one request to a Google Play API host.
 - Changing an app on Play: [edits](edits.md) (every change is one edit and one commit),
   [apps](apps.md), [tracks and testers](tracks.md), [builds](builds.md), [reviews](reviews.md).
+- [Releases](release.md): `next-build`, `upload`, `release create`, `promote`, `notes`, `status`,
+  `rollout`, `testing share` and `release submit` with its pre-flight.
+- [Provision](provision.md): what the Google account lacks for a project, and the steps that
+  supply it.
 - [The listing as files](listing.md): the `play/` directory, and `store validate`, `pull` and
   `push`.
 - [Users and grants](users.md): who has access to the developer account, and to which apps.
@@ -28,5 +32,6 @@ droidless is not released yet, so these pages are for people who work on it.
   [M1, the foundation](superpowers/plans/2026-11-30-m1-foundation.md),
   [M2a, secrets](superpowers/plans/2026-11-30-m2a-secrets.md),
   [M2b, credentials](superpowers/plans/2026-11-30-m2b-credentials.md),
-  [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md) and
-  [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md).
+  [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md),
+  [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md) and
+  [M5, release](superpowers/plans/2026-12-01-m5-release.md).

@@ -133,6 +133,44 @@ fn load_reads_the_file_when_the_config_directory_has_one() {
 }
 
 #[test]
+fn parse_yaml_does_not_echo_the_value_when_serde_quotes_it() {
+    // Arrange
+    struct Count;
+    impl<'de> serde::Deserialize<'de> for Count {
+        fn deserialize<D: serde::Deserializer<'de>>(
+            deserializer: D,
+        ) -> core::result::Result<Self, D::Error> {
+            struct Visitor;
+            impl serde::de::Visitor<'_> for Visitor {
+                type Value = Count;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("an integer")
+                }
+                fn visit_u64<E: serde::de::Error>(self, _: u64) -> core::result::Result<Count, E> {
+                    Ok(Count)
+                }
+            }
+            deserializer.deserialize_any(Visitor)
+        }
+    }
+    let long = "x".repeat(2000);
+    let text = format!("{long}\n");
+    // Act
+    let error = parse_yaml::<Count>(&text, "droidless.yml", "fix it")
+        .map(|_| ())
+        .unwrap_err();
+    // Assert
+    assert!(!error.cause().contains("xxxx"), "{}", error.cause());
+    assert!(
+        error
+            .cause()
+            .starts_with("droidless.yml: invalid type: string, expected an integer"),
+        "{}",
+        error.cause()
+    );
+}
+
+#[test]
 fn parse_is_one_line_without_the_file_values_when_the_yaml_is_refused() {
     // Arrange
     let refused = [

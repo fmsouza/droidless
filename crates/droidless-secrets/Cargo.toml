@@ -35,6 +35,9 @@ core-foundation.workspace = true
 security-framework.workspace = true
 
 [dev-dependencies]
+# Restores a directory's mode when a chmod test panics. The testkit depends on this crate for
+# its contract suite: a dev-only cycle, and no type crosses it.
+droidless-testkit.workspace = true
 # The chunking scheme is tested on every system, with a fake Credential Manager.
 sha2.workspace = true
 tempfile.workspace = true

@@ -331,8 +331,9 @@ stage's document when it ran, and is `null` otherwise or under `--dry-run`.
 [sdk] droidless builds on Linux and macOS — run the build in WSL or on a Mac
 ```
 
-(exit 11). On Windows run `check`, `sign` and `upload` yourself. On Linux arm64 it is refused with
-the build-tools message of [setup](setup.md#windows-and-linux-on-arm).
+(exit 11). On Windows run `check`, `sign` and `upload` yourself. On Linux arm64 a range that holds
+`prepare` or `build` is refused before anything is read, with the build-tools message of
+[setup](setup.md#windows-and-linux-on-arm); `run --from check` or `--from sign` works there.
 
 ## `inspect`
 

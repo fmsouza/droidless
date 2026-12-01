@@ -3,7 +3,7 @@
 //! resume.
 
 use droidless_build::StageName;
-use droidless_core::{Error, Result, Stage, fs};
+use droidless_core::{Error, Os, Result, Stage, fs};
 use droidless_sdk::require_native_build_host;
 use droidless_store::refuse_production;
 use serde_json::{Map, Value, json};
@@ -34,16 +34,25 @@ const BUILT: &str = ".droidless/build/build/app.aab";
 ///
 /// # Errors
 ///
-/// Fails in the `sdk` stage, before reading anything, on a system droidless does not build on
-/// (D11); in the `usage` stage with `--config`; in the `run` stage when `--from` comes after
-/// `--to`, or `--bundle` is given without `--from check`; and as the first stage that fails,
-/// with its own exit code and a fix that names `droidless run --from <stage>`.
+/// Fails in the `sdk` stage, before reading anything, on Windows, and on Linux arm64 when the
+/// range holds `prepare` or `build` (D11); in the `usage` stage with `--config`; in the `run`
+/// stage when `--from` comes after `--to`, or `--bundle` is given without `--from check`; and as
+/// the first stage that fails, with its own exit code and a fix that names
+/// `droidless run --from <stage>`.
 pub(crate) fn pipeline(context: &mut Context<'_>, args: &RunArgs) -> Result<()> {
-    // D11: `run` builds, so it is refused where droidless does not build, whatever the range;
-    // `check`, `sign` and `upload` alone still work there.
-    require_native_build_host(context.seams.platform)?;
+    // D11: on Windows `run` is refused whatever the range; on Linux arm64 only a range that
+    // builds, so CI's `run --from sign` works there. Both before anything is read.
+    if context.seams.platform.os == Os::Windows {
+        require_native_build_host(context.seams.platform)?;
+    }
     context.require_no_overlay()?;
     let stages = chosen(args)?;
+    if stages
+        .iter()
+        .any(|stage| matches!(stage, StageName::Prepare | StageName::Build))
+    {
+        require_native_build_host(context.seams.platform)?;
+    }
     let dry_run = args.dry.dry_run;
     let mut done = Vec::new();
     let mut upload = Value::Null;

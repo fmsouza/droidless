@@ -389,6 +389,60 @@ fn run_is_exit_11_before_reading_anything_when_the_platform_is_windows() {
     );
 }
 
+/// The home's seams on Linux arm64, where Google ships no build-tools.
+fn on_linux_arm64(home: &Home) -> crate::context::Seams {
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Linux,
+        arch: Arch::Aarch64,
+    };
+    seams
+}
+
+#[test]
+fn run_signs_when_from_is_sign_and_the_platform_is_linux_arm64() {
+    // Arrange
+    let home = home().with_runner(signing(ScriptedProcessRunner::new(), 42));
+    let project = project(&home, "package: com.example.app\n");
+    checked(&project);
+    let path = shown(&project);
+    // Act
+    let ran = home.run_seams(
+        &["run", "--project", &path, "--from", "sign", "--to", "sign"],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(programs(&home), ["keytool", "jarsigner", "jarsigner"]);
+}
+
+#[test]
+fn run_is_exit_11_before_reading_anything_when_it_builds_on_linux_arm64() {
+    // Arrange
+    let home = home();
+    // Not YAML: a run that read droidless.yml would fail in the config stage.
+    let project = project(&home, "package: [\n");
+    let path = shown(&project);
+    // Act
+    let ran = home.run_seams(
+        &["run", "--project", &path, "--to", "build"],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 11, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[sdk] Google ships no Android build-tools for Linux arm64 — "),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
 #[test]
 fn run_is_exit_2_when_from_comes_after_to() {
     // Arrange

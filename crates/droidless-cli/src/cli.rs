@@ -211,6 +211,15 @@ pub(crate) struct ApiArgs {
     /// The file whose content is the request body; `-` is standard input
     #[arg(long, value_name = "FILE")]
     pub(crate) input: Option<String>,
+    /// Upload this file to an /upload/ path; --input becomes its metadata
+    #[arg(long, value_name = "FILE")]
+    pub(crate) upload: Option<PathBuf>,
+    /// The media type of the uploaded file
+    #[arg(long, value_name = "TYPE", default_value = "application/octet-stream")]
+    pub(crate) content_type: String,
+    /// Send the upload through a resumable session whatever its size
+    #[arg(long, requires = "upload")]
+    pub(crate) resumable: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

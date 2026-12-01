@@ -334,3 +334,187 @@ fn api_is_a_usage_error_naming_the_entries_when_several_fit_and_no_developer_is_
     );
     assert!(home.transport.sent().is_empty());
 }
+
+const BUNDLES: &str = "/upload/androidpublisher/v3/applications/com.example/edits/1/bundles";
+/// The SHA-256 of `abc`.
+const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+fn upload_args<'a>(file: &'a str, rest: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["--json", "api", "POST", BUNDLES, "--upload", file];
+    args.extend_from_slice(rest);
+    args
+}
+
+#[test]
+fn api_uploads_the_file_in_one_request_when_it_is_small() {
+    // Arrange
+    let home = home();
+    home.answer(200, json!({"versionCode": 7, "sha256": ABC_SHA256}));
+    let file = home.file("app.aab", "abc").display().to_string();
+    // Act
+    let ran = run(&home, &upload_args(&file, &[]));
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.calls(), [format!("POST {BUNDLES}?uploadType=media")]);
+    assert_eq!(ran.json()["versionCode"], 7);
+}
+
+#[test]
+fn api_uploads_the_metadata_with_the_file_when_input_is_given() {
+    // Arrange
+    let home = home();
+    home.answer(200, json!({"versionCode": 7}));
+    let file = home.file("app.aab", "abc").display().to_string();
+    let metadata = home.file("meta.json", r#"{"a":1}"#).display().to_string();
+    // Act
+    let ran = run(&home, &upload_args(&file, &["--input", &metadata]));
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [format!("POST {BUNDLES}?uploadType=multipart")]
+    );
+}
+
+#[test]
+fn api_uploads_through_a_session_when_resumable_is_asked() {
+    // Arrange
+    let home = home();
+    home.transport.then(droidless_http::Response {
+        status: 200,
+        headers: vec![(
+            "Location".to_string(),
+            format!(
+                "https://androidpublisher.googleapis.com{BUNDLES}?uploadType=resumable&upload_id=U1"
+            ),
+        )],
+        body: Vec::new(),
+    });
+    home.answer(200, json!({"versionCode": 7}));
+    let file = home.file("app.aab", "abc").display().to_string();
+    // Act
+    let ran = run(&home, &upload_args(&file, &["--resumable"]));
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[0], format!("POST {BUNDLES}?uploadType=resumable"));
+    assert!(
+        calls[1].starts_with(&format!("PUT {BUNDLES}?")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn api_sends_nothing_when_the_upload_target_is_not_an_upload_path() {
+    // Arrange
+    let home = home();
+    let file = home.file("app.aab", "abc").display().to_string();
+    let message = "[usage] --upload needs POST and a path that starts with /upload/ — use a target such as /upload/androidpublisher/v3/…";
+    // Act
+    let wrong_path = run(&home, &["api", "POST", EDITS, "--upload", &file]);
+    let wrong_method = run(&home, &["api", "PUT", BUNDLES, "--upload", &file]);
+    // Assert
+    for ran in [wrong_path, wrong_method] {
+        assert_eq!(ran.code, 64, "{}", ran.messages);
+        assert!(ran.messages.contains(message), "{}", ran.messages);
+    }
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn api_is_exit_20_when_google_stored_a_file_with_another_sha256() {
+    // Arrange
+    let home = home();
+    home.answer(200, json!({"sha256": "00".repeat(32)}));
+    let file = home.file("app.aab", "abc").display().to_string();
+    // Act
+    let ran = run(&home, &upload_args(&file, &[]));
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.out.is_empty(), "{}", ran.out);
+}
+
+#[test]
+fn api_upload_sends_nothing_when_dry_run() {
+    // Arrange
+    let home = home();
+    let file = home.file("app.aab", "abc").display().to_string();
+    // Act
+    let ran = run(&home, &upload_args(&file, &["--dry-run"]));
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(
+        ran.json(),
+        json!({
+            "dryRun": true,
+            "method": "POST",
+            "url": format!("https://androidpublisher.googleapis.com{BUNDLES}"),
+            "upload": {"file": file, "bytes": 3, "protocol": "media"},
+        })
+    );
+}
+
+#[test]
+fn api_upload_names_the_protocol_when_dry_run_with_metadata_or_resumable() {
+    // Arrange
+    let home = home();
+    let file = home.file("app.aab", "abc").display().to_string();
+    let metadata = home.file("meta.json", "{}").display().to_string();
+    // Act
+    let multipart = run(
+        &home,
+        &upload_args(&file, &["--dry-run", "--input", &metadata]),
+    );
+    let resumable = run(&home, &upload_args(&file, &["--dry-run", "--resumable"]));
+    // Assert
+    assert_eq!(multipart.json()["upload"]["protocol"], "multipart");
+    assert_eq!(resumable.json()["upload"]["protocol"], "resumable");
+}
+
+#[test]
+fn api_sends_nothing_when_the_content_type_holds_a_line_break() {
+    // Arrange
+    let home = home();
+    let file = home.file("app.aab", "abc").display().to_string();
+    // Act
+    let ran = run(
+        &home,
+        &upload_args(&file, &["--content-type", "a\r\nX-Evil: 1"]),
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+    assert!(
+        ran.messages
+            .contains(&droidless_core::quoted("a\r\nX-Evil: 1", 64)),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains('\r'), "{}", ran.messages);
+}
+
+#[test]
+fn api_is_a_usage_error_when_paginate_comes_with_upload() {
+    // Arrange
+    let home = home();
+    let file = home.file("app.aab", "abc").display().to_string();
+    // Act
+    let ran = run(&home, &upload_args(&file, &["--paginate"]));
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn api_is_exit_10_when_the_upload_file_is_missing() {
+    // Arrange
+    let home = home();
+    let missing = home.file("x", "").with_file_name("missing.aab");
+    // Act
+    let ran = run(&home, &upload_args(&missing.display().to_string(), &[]));
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+}

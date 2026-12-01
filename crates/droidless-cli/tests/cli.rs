@@ -183,6 +183,78 @@ mod api {
             stderr.contains("> GET ") && !stderr.contains("t0k") && !stderr.contains("PRIVATE KEY")
         );
     }
+
+    #[test]
+    fn api_upload_resumes_through_the_real_transport_when_google_answers_308() {
+        // Arrange
+        const BUNDLES: &str =
+            "/upload/androidpublisher/v3/applications/com.example/edits/1/bundles";
+        let home = tempfile::tempdir().unwrap();
+        let bundle = home.path().join("app.aab");
+        let content: Vec<u8> = (0..614_400_u32).map(|n| (n % 251) as u8).collect();
+        std::fs::write(&bundle, &content).unwrap();
+        let sha256 = droidless_play::file_sha256(&bundle).unwrap();
+        let server = LoopbackServer::start().unwrap();
+        server.then(
+            200,
+            &[("content-type", "application/json")],
+            br#"{"access_token":"t0k","expires_in":3600}"#,
+        );
+        let session = format!(
+            "https://androidpublisher.googleapis.com{BUNDLES}?uploadType=resumable&upload_id=U1"
+        );
+        server.then(200, &[("location", session.as_str())], b"");
+        server.then(308, &[("range", "bytes=0-299999")], b"");
+        server.then(
+            200,
+            &[("content-type", "application/json")],
+            format!(r#"{{"versionCode":7,"sha256":"{sha256}"}}"#).as_bytes(),
+        );
+        let key = home.path().join("key.json");
+        std::fs::write(
+            &key,
+            droidless_testkit::service_account_json("sa@p1.iam.gserviceaccount.com"),
+        )
+        .unwrap();
+        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        droidless
+            .env_clear()
+            .env("HOME", home.path())
+            .env("APPDATA", home.path())
+            .env("LOCALAPPDATA", home.path())
+            .env("DROIDLESS_SERVICE_ACCOUNT_FILE", &key)
+            .env("DROIDLESS_NO_SECRET_STORE", "1")
+            .env("DROIDLESS_TEST_ENDPOINT", server.endpoint())
+            .args([
+                "--verbose",
+                "api",
+                "POST",
+                BUNDLES,
+                "--resumable",
+                "--upload",
+            ])
+            .arg(&bundle);
+        if let Some(root) = droidless_core::Env::from_process().get("SystemRoot") {
+            droidless.env("SystemRoot", root);
+        }
+        // Act
+        let output = droidless.output().unwrap();
+        // Assert
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        let received = server.received();
+        assert_eq!(received.len(), 4, "{received:?}");
+        assert_eq!(received[1].method, "POST");
+        assert_eq!(received[2].method, "PUT");
+        assert_eq!(received[3].method, "PUT");
+        assert_eq!(
+            received[3].header("content-range"),
+            Some("bytes 300000-614399/614400")
+        );
+        assert_eq!(received[3].body, content[300_000..]);
+        assert!(stderr.contains("> PUT "), "{stderr}");
+        assert!(!stderr.contains("U1"), "{stderr}");
+    }
 }
 
 #[cfg(unix)]

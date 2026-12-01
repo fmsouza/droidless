@@ -453,6 +453,7 @@ dependencies = [
  "droidless-play",
  "droidless-sdk",
  "droidless-secrets",
+ "droidless-sign",
  "droidless-store",
  "droidless-sys",
  "droidless-testkit",

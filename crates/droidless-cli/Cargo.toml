@@ -39,6 +39,8 @@ droidless-store = { workspace = true }
 droidless-artifact = { workspace = true }
 # `setup` finds the SDK and the JDK, and downloads and installs the SDK.
 droidless-sdk = { workspace = true }
+# `signing upload-key` makes, imports and exports the upload key with it.
+droidless-sign = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

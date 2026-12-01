@@ -264,3 +264,67 @@ fn resolve_outside_store_reads_the_file_and_never_opens_the_store_when_no_variab
     assert_eq!(from_file.source, Source::File(path));
     assert!(absent.is_none());
 }
+
+#[test]
+fn locate_finds_a_store_entry_without_reading_its_value_when_only_the_store_holds_it() {
+    // Arrange
+    let store = store_with(&[("K", "from store")]);
+    let none = env(&[]);
+    let open = || Ok(Arc::clone(&store) as Arc<dyn SecretStore>);
+    // Act
+    let located = Resolver::new(&none, open)
+        .locate("K", None)
+        .unwrap()
+        .unwrap();
+    // Assert
+    assert_eq!(
+        located.source,
+        Source::Store(EntryName::parse("K").unwrap())
+    );
+    assert_eq!(located.entry, "K");
+    assert_eq!(store.gets(), 0);
+}
+
+#[test]
+fn locate_takes_the_environment_name_first_when_both_hold_it() {
+    // Arrange
+    let store = store_with(&[("K", "from store")]);
+    let both = env(&[("K", "from env")]);
+    let open = || Ok(Arc::clone(&store) as Arc<dyn SecretStore>);
+    // Act
+    let located = Resolver::new(&both, open)
+        .locate("K", None)
+        .unwrap()
+        .unwrap();
+    // Assert
+    assert_eq!(located.source, Source::Env("K".to_owned()));
+    assert_eq!(located.entry, "K");
+}
+
+#[test]
+fn locate_names_the_file_without_reading_it_when_the_file_variable_is_set() {
+    // Arrange
+    let store = store_with(&[]);
+    let named = env(&[("K_FILE", "/no/such/file")]);
+    let open = || Ok(Arc::clone(&store) as Arc<dyn SecretStore>);
+    // Act
+    let located = Resolver::new(&named, open)
+        .locate("K", None)
+        .unwrap()
+        .unwrap();
+    // Assert
+    assert_eq!(located.source, Source::File(PathBuf::from("/no/such/file")));
+    assert_eq!(located.entry, "K_FILE");
+}
+
+#[test]
+fn locate_is_none_when_nothing_holds_the_name() {
+    // Arrange
+    let store = store_with(&[("OTHER", "x")]);
+    let none = env(&[]);
+    let open = || Ok(Arc::clone(&store) as Arc<dyn SecretStore>);
+    // Act
+    let located = Resolver::new(&none, open).locate("K", None).unwrap();
+    // Assert
+    assert!(located.is_none());
+}

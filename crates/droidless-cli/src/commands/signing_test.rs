@@ -1,0 +1,446 @@
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use droidless_core::{Command, Os, Output};
+use droidless_secrets::{EntryName, Kind, SecretStore, system_adapter};
+use droidless_testkit::{KeyAlgorithm, ScriptedProcessRunner, fake_jdk, x509_certificate};
+
+use crate::home::{Home, Ran};
+
+const ENTRY: &str = "DROIDLESS_UPLOAD_KEYSTORE";
+const PASSWORD: &str = "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD";
+/// What a scripted `keytool` writes as the keystore.
+const KEYSTORE: &[u8] = &[
+    0x30, 0x82, 0x0a, 0x1f, 0x02, 0x01, 0x03, 0x30, 0x82, 0x09, 0xd8, 0x06, 0x09, 0x2a, 0x86, 0x48,
+];
+const NOT_AFTER: &str = "2052-04-17T12:00:00Z";
+
+/// A home whose store is the system's, with a JDK 17 in `JAVA_HOME`.
+fn home(answers: &[&str]) -> Home {
+    let home = Home::new(answers);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    let jdk = home.dir.path().join("jdk");
+    fake_jdk(&jdk, "17.0.9").unwrap();
+    home.with_env("JAVA_HOME", &jdk.display().to_string())
+}
+
+fn ok(stdout: &[u8]) -> Output {
+    Output {
+        status: 0,
+        stdout: stdout.to_vec().into(),
+        stderr: Default::default(),
+    }
+}
+
+fn pem() -> String {
+    let der = x509_certificate(KeyAlgorithm::Rsa, NOT_AFTER);
+    let body = STANDARD.encode(der);
+    let lines: Vec<&str> = body
+        .as_bytes()
+        .chunks(64)
+        .map(|chunk| std::str::from_utf8(chunk).unwrap())
+        .collect();
+    format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        lines.join("\n")
+    )
+}
+
+/// The argument after `flag`.
+fn after(command: &Command, flag: &str) -> String {
+    let at = command.args.iter().position(|a| a == flag).unwrap();
+    command.args[at + 1].clone()
+}
+
+/// A `keytool` that makes the keystore at `-keystore` or `-destkeystore`, then prints the PEM.
+fn making(flag: &'static str) -> ScriptedProcessRunner {
+    ScriptedProcessRunner::new()
+        .then_doing(
+            ok(b""),
+            Box::new(move |command| std::fs::write(after(command, flag), KEYSTORE)),
+        )
+        .then(ok(pem().as_bytes()))
+}
+
+fn run(home: &Home, args: &[&str], terminal: bool) -> Ran {
+    let project = home.project(&[]).display().to_string();
+    let mut argv = vec!["--json", "--project", &project];
+    argv.extend_from_slice(args);
+    home.run(&argv, terminal)
+}
+
+fn held(home: &Home, name: &str) -> Option<(droidless_secrets::Entry, Vec<u8>)> {
+    home.system
+        .get(&EntryName::parse(name).unwrap())
+        .unwrap()
+        .map(|(entry, secret)| (entry, secret.expose().to_vec()))
+}
+
+fn create(home: &Home, extra: &[&str]) -> Ran {
+    let mut args = vec!["signing", "upload-key", "create", "--dname", "CN=test"];
+    args.extend_from_slice(extra);
+    run(home, &args, false)
+}
+
+#[test]
+fn create_stores_the_keystore_and_its_password_when_keytool_succeeds() {
+    // Arrange
+    let home = home(&[]).with_runner(making("-keystore"));
+    // Act
+    let ran = create(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let (entry, bytes) = held(&home, ENTRY).unwrap();
+    assert_eq!(bytes, KEYSTORE);
+    assert_eq!(entry.metadata.kind, Kind::UploadKey);
+    assert_eq!(entry.metadata.fields["alias"], "upload");
+    assert_eq!(entry.metadata.fields["keyAlgorithm"], "rsa");
+    assert_eq!(entry.metadata.fields["notAfter"], NOT_AFTER);
+    assert!(entry.metadata.fields["certificateSha256"].contains(':'));
+    let (password, secret) = held(&home, PASSWORD).unwrap();
+    assert_eq!(password.metadata.kind, Kind::Password);
+    assert!(!secret.is_empty());
+    let json = ran.json();
+    assert_eq!(json["entry"], ENTRY);
+    assert_eq!(json["alias"], "upload");
+    assert_eq!(
+        json["certificateSha256"],
+        entry.metadata.fields["certificateSha256"].as_str()
+    );
+    assert_eq!(json["keyAlgorithm"], "rsa");
+    assert_eq!(json["notAfter"], NOT_AFTER);
+    assert_eq!(json["dryRun"], false);
+}
+
+#[test]
+fn create_stores_both_entries_under_the_developer_when_one_is_set() {
+    // Arrange
+    let home = home(&[]).with_runner(making("-keystore"));
+    // Act
+    let ran = create(&home, &["--developer", "123", "--alias", "mine"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let (entry, _) = held(&home, &format!("{ENTRY}@123")).unwrap();
+    assert_eq!(entry.metadata.developer.as_deref(), Some("123"));
+    assert_eq!(entry.metadata.fields["alias"], "mine");
+    assert!(held(&home, &format!("{PASSWORD}@123")).is_some());
+}
+
+#[test]
+fn create_runs_no_keytool_when_the_store_already_holds_the_entry() {
+    // Arrange
+    let home = home(&[]);
+    home.system_with(&[ENTRY]);
+    // Act
+    let ran = create(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 14, "{}", ran.messages);
+    assert!(
+        ran.messages.starts_with(&format!(
+            "[sign] the store already holds {ENTRY} — remove it with droidless secrets rm \
+             {ENTRY}, or pass --entry <other>"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn create_prints_no_password_when_run_with_json() {
+    // Arrange
+    let home = home(&[]).with_runner(making("-keystore"));
+    // Act
+    let ran = create(&home, &[]);
+    // Assert
+    let (_, password) = held(&home, PASSWORD).unwrap();
+    let password = String::from_utf8(password).unwrap();
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!ran.out.contains(&password), "{}", ran.out);
+    assert!(!ran.messages.contains(&password), "{}", ran.messages);
+    assert!(!ran.out.contains("BEGIN CERTIFICATE"));
+    assert!(!ran.out.contains(&STANDARD.encode(KEYSTORE)));
+}
+
+#[test]
+fn create_says_where_to_register_the_certificate_when_it_succeeds() {
+    // Arrange
+    let home = home(&[]).with_runner(making("-keystore"));
+    let project = home.project(&[]).display().to_string();
+    // Act
+    let ran = home.run(
+        &[
+            "--project",
+            &project,
+            "signing",
+            "upload-key",
+            "create",
+            "--dname",
+            "CN=test",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out.starts_with(
+            "Made upload key upload in DROIDLESS_UPLOAD_KEYSTORE (certificate SHA-256 "
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains("Register it in Play Console: "),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("BEGIN CERTIFICATE"));
+}
+
+#[test]
+fn create_runs_nothing_when_dry_run() {
+    // Arrange
+    let home = home(&[]);
+    // Act
+    let ran = create(&home, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.runner.ran().is_empty());
+    assert!(home.system.list().unwrap().is_empty());
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["entry"], ENTRY);
+    assert_eq!(json["alias"], "upload");
+}
+
+#[test]
+fn create_names_the_distinguished_name_given_when_dname_is_passed() {
+    // Arrange
+    let home = home(&[]).with_runner(making("-keystore"));
+    // Act
+    let ran = create(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let ran = home.runner.ran();
+    assert_eq!(after(&ran[0], "-dname"), "CN=test");
+    assert_eq!(after(&ran[0], "-alias"), "upload");
+}
+
+fn import(home: &Home, terminal: bool, extra: &[&str]) -> Ran {
+    let file = home.file("old.jks", "jks").display().to_string();
+    let mut args = vec!["signing", "upload-key", "import", &file, "--alias", "old"];
+    args.extend_from_slice(extra);
+    run(home, &args, terminal)
+}
+
+#[test]
+fn import_reads_the_password_without_echo_when_at_a_terminal() {
+    // Arrange
+    let home = home(&["store-pw", "key-pw"]).with_runner(making("-destkeystore"));
+    // Act
+    let ran = import(&home, true, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.asker.asked(),
+        [
+            "Keystore password",
+            "Key password (press Enter if it is the store's)"
+        ]
+    );
+    let keytool = &home.runner.ran()[0];
+    let names: Vec<&str> = keytool.secret_env.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(names.contains(&"DROIDLESS_KEYTOOL_SRCSTOREPASS"));
+    assert!(names.contains(&"DROIDLESS_KEYTOOL_SRCKEYPASS"));
+    assert!(
+        keytool
+            .args
+            .iter()
+            .all(|a| !a.contains("store-pw") && !a.contains("key-pw"))
+    );
+    let (entry, bytes) = held(&home, ENTRY).unwrap();
+    assert_eq!(bytes, KEYSTORE);
+    assert_eq!(entry.metadata.fields["alias"], "old");
+    assert!(held(&home, PASSWORD).is_some());
+}
+
+#[test]
+fn import_leaves_the_key_password_out_when_the_answer_is_empty() {
+    // Arrange
+    let home = home(&["store-pw", ""]).with_runner(making("-destkeystore"));
+    // Act
+    let ran = import(&home, true, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let keytool = &home.runner.ran()[0];
+    assert!(!keytool.args.contains(&"-srckeypass:env".to_owned()));
+}
+
+#[test]
+fn import_takes_the_password_from_the_environment_when_set() {
+    // Arrange
+    let home = home(&[])
+        .with_env(PASSWORD, "env-pw")
+        .with_runner(making("-destkeystore"));
+    // Act
+    let ran = import(&home, false, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.asker.asked().is_empty());
+    let keytool = &home.runner.ran()[0];
+    let value = keytool
+        .secret_env
+        .iter()
+        .find(|(n, _)| n == "DROIDLESS_KEYTOOL_SRCSTOREPASS")
+        .map(|(_, v)| v.as_str());
+    assert_eq!(value, Some("env-pw"));
+    assert!(held(&home, ENTRY).is_some());
+}
+
+#[test]
+fn import_asks_nothing_and_fails_when_there_is_no_password_and_no_terminal() {
+    // Arrange
+    let home = home(&["unused"]);
+    // Act
+    let ran = import(&home, false, &[]);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(home.runner.ran().is_empty());
+    assert!(home.system.list().unwrap().is_empty());
+}
+
+fn show(home: &Home) -> Ran {
+    run(home, &["signing", "upload-key", "show"], false)
+}
+
+#[test]
+fn show_prints_metadata_without_opening_the_value_when_asked() {
+    // Arrange
+    let home = home(&[]).with_runner(making("-keystore"));
+    assert_eq!(create(&home, &[]).code, 0);
+    let before = home.system.gets();
+    // Act
+    let ran = show(&home);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.system.gets(), before);
+    let json = ran.json();
+    assert_eq!(json["entry"], ENTRY);
+    assert_eq!(json["source"], "store");
+    assert_eq!(json["alias"], "upload");
+    assert_eq!(json["keyAlgorithm"], "rsa");
+    assert_eq!(json["notAfter"], NOT_AFTER);
+    assert_eq!(json["passwordHeld"], true);
+    assert!(json["certificateSha256"].as_str().unwrap().contains(':'));
+}
+
+#[test]
+fn show_names_the_variable_when_the_environment_holds_the_key() {
+    // Arrange
+    let home = home(&[]).with_env(ENTRY, "AAAA");
+    // Act
+    let ran = show(&home);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["source"], "environment");
+    assert_eq!(ran.json()["passwordHeld"], false);
+}
+
+#[test]
+fn show_is_an_error_when_nothing_holds_the_key() {
+    // Arrange
+    let home = home(&[]);
+    // Act
+    let ran = show(&home);
+    // Assert
+    assert_eq!(ran.code, 14, "{}", ran.messages);
+    assert!(
+        ran.messages.starts_with("[sign] no upload key: "),
+        "{}",
+        ran.messages
+    );
+}
+
+/// A home holding an upload key made by the scripted `create`, and a runner for `export`: the
+/// certificate it prints.
+fn holding_key() -> Home {
+    let home = home(&[]).with_runner(making("-keystore"));
+    assert_eq!(create(&home, &[]).code, 0);
+    let runner = ScriptedProcessRunner::new().then(ok(pem().as_bytes()));
+    home.with_runner(runner)
+}
+
+#[test]
+fn export_writes_the_pem_when_out_is_given() {
+    // Arrange
+    let home = holding_key();
+    let out = home.dir.path().join("upload.pem");
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "signing",
+            "upload-key",
+            "export",
+            "--out",
+            &out.display().to_string(),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), pem());
+    let json = ran.json();
+    assert_eq!(json["certificate"], pem().as_str());
+    assert_eq!(json["alias"], "upload");
+    let keytool = &home.runner.ran()[0];
+    assert!(keytool.args.contains(&"-exportcert".to_owned()));
+    assert!(keytool.args.contains(&"-rfc".to_owned()));
+    // The keystore file is gone once the command ends.
+    assert!(!std::path::Path::new(&after(keytool, "-keystore")).exists());
+}
+
+#[test]
+fn export_prints_the_pem_when_no_out_is_given() {
+    // Arrange
+    let home = holding_key();
+    let project = home.project(&[]).display().to_string();
+    // Act
+    let ran = home.run(
+        &["--project", &project, "signing", "upload-key", "export"],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, pem());
+}
+
+#[test]
+fn export_is_an_error_when_the_out_file_exists() {
+    // Arrange
+    let home = holding_key();
+    let out = home.file("upload.pem", "old");
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "signing",
+            "upload-key",
+            "export",
+            "--out",
+            &out.display().to_string(),
+        ],
+        false,
+    );
+    // Assert
+    assert_ne!(ran.code, 0);
+    assert!(
+        ran.messages.contains("upload.pem exists"),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "old");
+    assert!(home.runner.ran().is_empty());
+}

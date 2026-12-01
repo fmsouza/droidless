@@ -7,7 +7,7 @@ use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
     DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
     ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
-    TestersCommand, TestingCommand, TracksCommand, UsersCommand,
+    SigningCommand, TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
 };
 use crate::context::Context;
 
@@ -26,6 +26,7 @@ mod reviews;
 mod secrets;
 mod session;
 mod setup;
+mod signing;
 mod store;
 mod testers;
 mod testing;
@@ -163,6 +164,14 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         },
         Commands::NextBuild => next_build::next_build(context),
         Commands::Setup(args) => setup::setup(context, args),
+        Commands::Signing(signing) => match &signing.command {
+            SigningCommand::UploadKey(command) => match command {
+                UploadKeyCommand::Create(args) => signing::create(context, args),
+                UploadKeyCommand::Import(args) => signing::import(context, args),
+                UploadKeyCommand::Show(args) => signing::show(context, args),
+                UploadKeyCommand::Export(args) => signing::export(context, args),
+            },
+        },
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),
     }

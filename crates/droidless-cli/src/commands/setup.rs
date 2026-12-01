@@ -474,14 +474,14 @@ fn needs_of(context: &mut Context<'_>, project: &Path, pins: &SdkPins) -> Result
 }
 
 /// The JDK the project needs: `jdk:` of `droidless.yml`, else the pin (D10).
-fn jdk_minimum(context: &Context<'_>, pins: &SdkPins) -> Result<u32> {
+pub(super) fn jdk_minimum(context: &Context<'_>, pins: &SdkPins) -> Result<u32> {
     Ok(context
         .project_file()?
         .and_then(|file| file.jdk)
         .unwrap_or(pins.jdk_min))
 }
 
-fn places<'c>(context: &'c Context<'_>, project: &'c Path) -> SdkPlaces<'c> {
+pub(super) fn places<'c>(context: &'c Context<'_>, project: &'c Path) -> SdkPlaces<'c> {
     SdkPlaces {
         env: context.env,
         dirs: &context.dirs,

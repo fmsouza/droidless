@@ -164,6 +164,19 @@ impl<'a> Context<'a> {
         })
     }
 
+    /// Asks for a secret on the terminal, with no echo, through the passphrase seam.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage for a command registered as never prompting, and in the `input`
+    /// stage when asking is not allowed.
+    pub(crate) fn ask_secret(&self, prompt: &str) -> Result<Secret> {
+        may_prompt(self.path)?;
+        self.settings
+            .interaction
+            .passphrase(prompt, &*self.seams.asker)
+    }
+
     /// Asks a yes/no question; see [`Ui::confirm`].
     ///
     /// # Errors

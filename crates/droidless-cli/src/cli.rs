@@ -70,6 +70,8 @@ pub(crate) enum Commands {
     Listing(ListingArgs),
     /// Find, record or download the Android SDK and the JDK a build uses
     Setup(SetupArgs),
+    /// The upload key that signs the bundles
+    Signing(SigningArgs),
     /// Read from a real account and name what Google answers that droidless does not know
     #[command(name = "live-check", hide = true)]
     LiveCheck,
@@ -1073,6 +1075,93 @@ pub(crate) struct SetupArgs {
     pub(crate) accept_licenses: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
+}
+
+/// `droidless signing …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct SigningArgs {
+    #[command(subcommand)]
+    pub(crate) command: SigningCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum SigningCommand {
+    /// The key that signs the bundles Play receives
+    #[command(name = "upload-key", subcommand)]
+    UploadKey(UploadKeyCommand),
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum UploadKeyCommand {
+    /// Make a new upload key and keep it in the secret store
+    Create(UploadKeyCreateArgs),
+    /// Keep an existing keystore (JKS or PKCS #12) as the upload key
+    Import(UploadKeyImportArgs),
+    /// Say where the upload key is and which certificate it has, without opening it
+    Show(UploadKeyShowArgs),
+    /// Write the upload key's certificate, to register it in Play Console
+    Export(UploadKeyExportArgs),
+}
+
+/// `droidless signing upload-key create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyCreateArgs {
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    /// The key's alias; by default `signing.alias` of droidless.yml, else `upload`
+    #[arg(long, value_name = "ALIAS")]
+    pub(crate) alias: Option<String>,
+    /// The certificate's distinguished name; by default CN= and the package name
+    #[arg(long, value_name = "DNAME")]
+    pub(crate) dname: Option<String>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless signing upload-key import`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyImportArgs {
+    /// The keystore file
+    #[arg(value_name = "FILE")]
+    pub(crate) file: PathBuf,
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    /// The key to import, when the file holds more than one; by default `signing.alias`
+    #[arg(long, value_name = "ALIAS")]
+    pub(crate) alias: Option<String>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless signing upload-key show`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyShowArgs {
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+}
+
+/// `droidless signing upload-key export`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyExportArgs {
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    /// Write the certificate to this new file instead of the standard output
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
 }
 
 /// Where the Android SDK and the JDK are, for the commands that build, run or sign.

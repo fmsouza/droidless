@@ -74,6 +74,7 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "users grants remove" => vec!["a@x.example"],
                 "reviews show" | "reviews reply" => vec!["r1"],
                 "upload" => vec!["app.aab"],
+                "signing upload-key import" => vec!["old.jks"],
                 "testing share" => vec!["app.aab"],
                 "release create" => vec!["--version-code", "1"],
                 "release promote" => vec!["--from", "a", "--to", "b"],

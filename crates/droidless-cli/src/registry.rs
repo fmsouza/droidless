@@ -5,7 +5,7 @@ use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
     DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
     ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
-    TestersCommand, TestingCommand, TracksCommand, UsersCommand,
+    SigningCommand, TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +82,10 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("release rollout complete", Prompts::MayAsk),
     ("next-build", Prompts::Never),
     ("setup", Prompts::MayAsk),
+    ("signing upload-key create", Prompts::MayAsk),
+    ("signing upload-key import", Prompts::MayAsk),
+    ("signing upload-key show", Prompts::Never),
+    ("signing upload-key export", Prompts::MayAsk),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
@@ -190,6 +194,14 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         },
         Commands::NextBuild => "next-build",
         Commands::Setup(_) => "setup",
+        Commands::Signing(signing) => match &signing.command {
+            SigningCommand::UploadKey(command) => match command {
+                UploadKeyCommand::Create(_) => "signing upload-key create",
+                UploadKeyCommand::Import(_) => "signing upload-key import",
+                UploadKeyCommand::Show(_) => "signing upload-key show",
+                UploadKeyCommand::Export(_) => "signing upload-key export",
+            },
+        },
         Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",
     }

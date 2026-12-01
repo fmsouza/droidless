@@ -35,7 +35,7 @@ pub use memory::MemoryStore;
 pub use migrate::{MigrateReport, migrate};
 pub use model::{Adapter, Entry, EntryName, Kind, Metadata, StoreStatus};
 pub use rescue::store_or_rescue;
-pub use resolve::{Resolved, Resolver, Source};
+pub use resolve::{Located, Resolved, Resolver, Source};
 #[cfg(any(target_os = "linux", all(unix, test)))]
 pub use secret_service::SecretServiceStore;
 pub use store::{SecretStore, VALUE_MAX, check_value_size};

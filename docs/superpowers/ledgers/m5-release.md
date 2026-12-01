@@ -143,3 +143,5 @@ Ruling (final I1): on a production track, release rollout and release notes read
 Ruling (final wave): the fix wave takes I1, the four must-fix deferred minors (fixless errors in provision.rs:124, apply.rs:172, apply.rs:237, testing.rs:72; spaces-only notes; form_factor's fix text) and new M1–M4; M5 and every other deferred minor wait for a later milestone, with the final review's reasons — cost: those minors ship in M5.
 Final review: fix wave dispatched (one implementer, sonnet).
 Final review: fix wave DONE_WITH_CONCERNS (7bbe43d..fab4afb, 7 commits; just check 1876 tests green, the link check failed only on the unlinked final-review file, now linked from program.md). I1's refusal sits after the no-change checks and before --dry-run and the question.
+Final review: re-review (opus) clean (m5-release-final-rereview.md) — I1 and all seven items addressed; no write path on production commits an unreviewed release. Two Minors wait: NOT_SENT_FOR_REVIEW is sent to submit, which then exits 24 with the Console steps (two steps, the ruling's choice); "has not been through Google's review" is inexact for NOT_APPROVED.
+M5 complete: ready to merge on green CI.

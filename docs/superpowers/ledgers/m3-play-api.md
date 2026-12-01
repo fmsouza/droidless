@@ -104,3 +104,4 @@ Task 11: fix round 1 dispatched (resume implementer, opus).
 Task 11: fix round 1 re-review: I1 and I2 fixed, no new Critical/Important; a token failure before the commit is sent reads "outcome unknown" (cautious, accepted).
 Task 11: complete (commits 0b870ac..79869b1, review clean after 1 round)
 Task 12: dispatched (BASE 2480c76, opus), with Task 10's carry-overs (remove the dead_code expects; quoted refusals) and Task 11's dry-run check.
+Task 12: implementer DONE (e71ba72..b9e3a4d; just check 1088 passed): Task 10's carry-overs done; dry-run sends only the edit insert, a details GET and the delete. Reviewer dispatched (sonnet).

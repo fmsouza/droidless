@@ -217,10 +217,12 @@ Each line is a change to a local file or group of files: `+` made, `~` replaced,
   image ([security](security.md#network)). The file is named `NN-<8 hex of its hash>.png` (or `.jpg`)
   for a screenshot, `icon.png` and so on for a single image. A file you already have that is the
   same image keeps its name after the number. An image in another format than PNG or JPEG is not pulled, with a warning.
-  **A skipped image is not in `play/`**, so the next push sees a shorter group than Play's and
-  asks to delete Play's image; `--yes` deletes it. Keep the image by hand, or answer no.
   Play lists an image's address as a preview, so a copy may be re-encoded: see
   [`media.lock`](#the-two-lock-files).
+  **A skipped image is not in `play/`**, so the next push sees a shorter group than Play's and
+  asks to delete Play's image; `--yes` deletes it. Keep the image by hand, or answer no.
+  A language Play lists that is not a valid language code (it could not name a directory) makes
+  push and pull stop with an `[account]` error.
 - **Images without a hash.** When Play lists an image of a group with no SHA-256, droidless leaves
   that group alone, on pull and on push, and says so under `notChecked`.
 - **Data safety.** Pull cannot read the form: the Play API has no read for it. It lists
@@ -438,6 +440,7 @@ make `play/` writable and run `droidless store push` again.
     }
   ],
   "warnings": [],
+  "findings": [],
   "uploaded": 0,
   "dryRun": false,
   "committed": true,
@@ -450,7 +453,10 @@ make `play/` writable and run `droidless store push` again.
 there"; an image position's `from` is `sha256:<hash>` and its `to` is your file's path.
 `uploaded` counts the images sent. `committed` is `false` for `--dry-run`, for a plan with
 nothing in an edit, and when you said no. `sentForReview` is `true` when it committed without
-`--hold-review`. `warnings` holds what the uploads noticed.
+`--hold-review`. `findings` lists what the validation of `play/` found, as `store validate --json`
+does (a push with an error finding stops before it prints, so here they are warnings). `warnings`
+holds the validation warnings first, as `warning  <path>  <message>` lines, then what the uploads
+noticed. `--dry-run` prints the same document, with `dryRun` true and nothing sent.
 
 ## The `[web]` parts
 

@@ -30,3 +30,4 @@ Task 2: review round 0: spec ✅, quality approved, 0 Critical/Important, 4 Mino
 Task 2: ⚠️ resolved: `UreqTransport::stream` returns a non-2xx answer whole through `read_all` (ureq_transport.rs:248-249) and `Retrying::stream` retries only when nothing was written, so a 401 retry on `stream` is safe.
 Task 2: minor (deferred): the 4 Minors of task-2-review.md.
 Task 2: complete (commits fda31e5..3d57348, review clean)
+Task 3: dispatched (BASE 0ba9664, sonnet).

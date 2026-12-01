@@ -165,3 +165,12 @@ Task 17: complete (commits 613bfb4..401b1b8, review clean)
 Ruling: Task 18's implementer may download the official Gradle distribution into scratch (SHA-256 checked against gradle.org) to generate the wrapper, since no Gradle is installed here — the brief requires `gradle wrapper` with a checked sum — cost: one verified download, nothing committed but the wrapper.
 Task 18: dispatched (opus implementer), BASE 401b1b8.
 Task 18: implementer DONE_WITH_CONCERNS (634d6ad): AGP 9.5.3 / Gradle 9.6.0; distribution and wrapper jar sums match gradle.org; runner image 20261122.23.1 lists android-36 and build-tools 36.0.0; sample never built (D33); added .gitattributes/.gitignore. Review dispatched (sonnet); pushed to run real-jdk.
+Task 18: review ✅ spec, approved, 0 Critical, 0 Important, 2 Minor.
+Task 18: minor (deferred): M18-1 no pipefail on `setup --json | tee`; M18-2 add-mask note.
+Task 18: complete (commits 401b1b8..634d6ad, review clean; real-jdk on CI pending)
+Task 19: dispatched (sonnet implementer), BASE d16306d.
+Task 19: implementer DONE_WITH_CONCERNS (601059a): examples illustrative; extra plan/code differences listed in its report. Review dispatched (sonnet).
+Task 19: review ✅ spec, approved, 0 Critical, 0 Important, 5 Minor (32 claims sampled).
+Task 19: minor (deferred): M19-1 setup.md says the tools archive limit is 2 GiB, code is 1 GiB (install.rs:21-24) while D31 says 2 GiB — final wave settles code vs doc; M19-2 enroll's --entry/--sdk/--jdk missing from the table; M19-3 no Windows data directory; M19-4 run JSON example and dry-run claim; M19-5 security.md says clean sweeps first (it sweeps last), and upload-key show does not sweep.
+Task 19: complete (commits d16306d..601059a, review clean)
+Final review: dispatched (opus), MERGE_BASE 3557e80.

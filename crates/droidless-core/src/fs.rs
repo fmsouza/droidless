@@ -3,7 +3,7 @@
 //! Every failure is a `[config]` error that names the path and says what the system said.
 
 use std::fs::{self as sys, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
@@ -230,18 +230,109 @@ pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Replaces a file in one step: a 0600 temporary beside it is written, synced and renamed over it,
 /// then the directory is synced.
 pub fn write_atomic(path: &Path, bytes: &[u8], random: &dyn Random) -> Result<()> {
+    write_atomic_with(path, random, &mut |out| {
+        out.write_all(bytes).map_err(|e| failure(path, &e))
+    })
+}
+
+/// As [`write_atomic`], with the bytes streamed by `fill` into the temporary. When `fill` or any
+/// later step fails the temporary is removed and the error returned; `path` is left as it was.
+pub fn write_atomic_with(
+    path: &Path,
+    random: &dyn Random,
+    fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
     let mut suffix = [0_u8; 4];
     random.fill(&mut suffix)?;
     let hex: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
     let mut name = path.file_name().map(ToOwned::to_owned).unwrap_or_default();
     name.push(format!(".{hex}.tmp"));
     let temporary = path.with_file_name(name);
-    write_new(&temporary, bytes).map_err(|e| failure(&temporary, &e))?;
+    let mut file = private_options()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|e| failure(&temporary, &e))?;
+    let filled =
+        fill(&mut file).and_then(|()| file.sync_all().map_err(|e| failure(&temporary, &e)));
+    drop(file);
+    if let Err(e) = filled {
+        let _ = sys::remove_file(&temporary);
+        return Err(e);
+    }
     sys::rename(&temporary, path).map_err(|e| {
         let _ = sys::remove_file(&temporary);
         failure(path, &e)
     })?;
     sync_dir(parent_of(path))
+}
+
+/// A file opened for reading in ranges, as an upload reads its bundle chunk by chunk.
+#[derive(Debug)]
+pub struct OpenFile {
+    path: PathBuf,
+    file: File,
+    len: u64,
+}
+
+/// Opens a file for [`OpenFile::read_at`], following symlinks as [`read`] does. A directory, a pipe
+/// or a device is refused.
+pub fn open(path: &Path) -> Result<OpenFile> {
+    let not_a_file = || {
+        Error::new(Stage::Config, format!("{} is not a file", path.display()))
+            .with_fix("name a file, not a directory")
+    };
+    let meta = sys::metadata(path).map_err(|e| failure(path, &e))?;
+    if !meta.is_file() {
+        return Err(not_a_file());
+    }
+    let file = File::open(path).map_err(|e| failure(path, &e))?;
+    let opened = file.metadata().map_err(|e| failure(path, &e))?;
+    if !opened.is_file() {
+        return Err(not_a_file());
+    }
+    Ok(OpenFile {
+        path: path.to_path_buf(),
+        file,
+        len: opened.len(),
+    })
+}
+
+impl OpenFile {
+    /// The size of the file when it was opened.
+    #[must_use]
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// Whether the file was empty when it was opened.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The path it was opened by.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Up to `max` bytes from `offset`: fewer at the end of the file, none past it.
+    pub fn read_at(&mut self, offset: u64, max: usize) -> Result<Vec<u8>> {
+        let want = u64::try_from(max)
+            .unwrap_or(u64::MAX)
+            .min(self.len.saturating_sub(offset));
+        if want == 0 {
+            return Ok(Vec::new());
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(want).unwrap_or(max));
+        (|| {
+            self.file.seek(SeekFrom::Start(offset))?;
+            (&mut self.file).take(want).read_to_end(&mut bytes)
+        })()
+        .map_err(|e| failure(&self.path, &e))?;
+        Ok(bytes)
+    }
 }
 
 /// Removes a file; says whether there was one.

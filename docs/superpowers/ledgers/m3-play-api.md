@@ -112,3 +112,8 @@ Task 12: minor (deferred): no test of a two-field PATCH or of clap refusing a ba
 Task 12: complete (commits e71ba72..b9e3a4d, review clean)
 Task 13: dispatched (BASE 747cbdf, sonnet), with the Ui control-character ruling as its first commit.
 Task 13: implementer DONE_WITH_CONCERNS (37e0bca, 2e62d39; just check 1106 passed): tracks tests and code written together (no red run; the control-character fix has one); an unknown prefix (phone:) refused [usage]; Messages::line strips control characters for message and error too; prompt/text/bytes unchanged. Reviewer dispatched (sonnet).
+Task 13: review round 0: spec ✅, quality needs fixes, 1 Important (the unknown-prefix refusal quotes with {:?}, not `quoted`), 6 Minor, 4 ⚠️.
+Task 13: ⚠️ resolved: errors print through `Messages::line` (`Ui::error`, output.rs:218); `Ui::text` carries clap's help and version (app.rs:48) and `api`'s raw answer (api.rs:109), which stays raw like curl's; the pin lists no TV/ANDROID_XR form factor (Task 8, E1).
+Ruling: fix round 1 takes I1, review Minor 3 (`Messages::prompt` also replaces control characters: a confirmation names Google-sourced things) and Minor 4 (a CR followed by LF is kept as a line end; a lone CR is still replaced, since it can overwrite a line) — the terminal-safety ruling covers every human path — a few lines.
+Ruling (TDD): as for Task 9, the tracks code stands without a recorded red run; the fix round's tests are each shown red — none.
+Task 13: fix round 1 dispatched (resume implementer, sonnet).

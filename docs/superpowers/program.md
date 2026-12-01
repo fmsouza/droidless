@@ -75,7 +75,7 @@ The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-
 [re-review](ledgers/m3-play-api-final-rereview.md).
 The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
-[M3](ledgers/m3-play-api-preflight.md).
+[M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md).
 

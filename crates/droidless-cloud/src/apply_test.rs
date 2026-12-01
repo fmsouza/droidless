@@ -441,7 +441,7 @@ fn apply_says_the_project_id_is_taken_when_google_answers_409_to_the_create() {
         failed.error.cause(),
         format!("the project ID {PROJECT} is taken, or you cannot see it")
     );
-    assert_eq!(failed.error.fix(), Some("choose another with --project"));
+    assert_eq!(failed.error.fix(), Some("choose another with --project-id"));
 }
 
 #[test]

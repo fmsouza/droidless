@@ -116,7 +116,7 @@ impl Cloud {
             if started.status == 409 {
                 return Err(account_error(
                     format!("the project ID {project} is taken, or you cannot see it"),
-                    "choose another with --project",
+                    "choose another with --project-id",
                 ));
             }
             if !started.ok() {

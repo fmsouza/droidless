@@ -76,3 +76,11 @@ Task 8: ⚠️ → Task 9 dispatch: read images for every local locale and every
 Task 8: complete (commits c6aca19..29e992a, review clean)
 Task 9: implementer dispatched (sonnet).
 Task 9: implementer DONE (b28e617; store 64, just check green). Reviewer dispatched (opus — the write path to Play).
+Task 9: review (opus) — spec ✅, approved, 0 C / 0 I / 7 M (task-9-review.md); both Task 8 carries hold (read with None, sha256 lowercased on read and on upload); retry never repeats a POST, so no duplicate upload.
+Task 9: Ruling: images of a locale only Play has stay unplanned — Task 8's brief says they "are covered by that locale" (the Text part reports it and, under --prune, deletes the listing); under `--only media` they are left alone, as nothing unasked is deleted — cost: `--only media --prune` leaves a Play-only locale's images; the final review can widen it.
+Task 9: minor (deferred): push reads images of Play-only locales it never plans (8 reads each) — read only local locales Play has.
+Task 9: minor (deferred → final review): the decline test has no data-safety.csv, so dropping `!outcome.declined` (push.rs:344) fails nothing; the no-lock-on-failed-upload test is vacuous (use two files); no `workers: 2` push test; loose step-order and image-read filter assertions.
+Task 9: minor (deferred → final review): an error after the commit (media.lock write, push.rs:336) does not say the listing was committed and skips data safety silently; the data-safety wrapper says "fix play/data-safety.csv" for a lock-write failure and a non-UTF-8 CSV (should be [config], exit 10).
+Task 9: minor (deferred): push's doc comment says data safety before the locks (code writes media.lock first — better); the lock is written only when media is asked.
+Task 9: complete (commits 23234db..b28e617, review clean)
+Task 10: implementer dispatched (sonnet).

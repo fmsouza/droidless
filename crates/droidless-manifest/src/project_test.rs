@@ -123,3 +123,13 @@ fn build_number_is_refused_when_it_is_zero_or_a_word() {
     assert_eq!(word.exit_code(), 10);
     assert!(zero.to_string().starts_with("[config] droidless.yml:"));
 }
+
+#[test]
+fn load_project_is_empty_when_droidless_yml_has_only_a_comment() {
+    // Arrange
+    let dir = project_with("# nothing set yet\n");
+    // Act
+    let file = load_project(dir.path()).unwrap();
+    // Assert
+    assert_eq!(file, Some(ProjectFile::default()));
+}

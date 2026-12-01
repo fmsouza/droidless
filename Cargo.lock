@@ -505,9 +505,11 @@ name = "droidless-manifest"
 version = "0.0.0"
 dependencies = [
  "droidless-core",
+ "droidless-testkit",
  "serde",
  "serde-saphyr",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

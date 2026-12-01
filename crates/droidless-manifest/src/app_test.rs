@@ -107,3 +107,16 @@ fn package_conflict_names_both_packages_when_the_files_differ() {
     assert_eq!(no_app, None);
     assert_eq!(no_project, None);
 }
+
+#[test]
+fn load_app_is_empty_when_app_yml_is_empty() {
+    // Arrange
+    let dir = play_with("");
+    let commented = play_with("# nothing\n");
+    // Act
+    let file = load_app(dir.path()).unwrap();
+    let from_comment = load_app(commented.path()).unwrap();
+    // Assert
+    assert_eq!(file, Some(AppFile::default()));
+    assert_eq!(from_comment, Some(AppFile::default()));
+}

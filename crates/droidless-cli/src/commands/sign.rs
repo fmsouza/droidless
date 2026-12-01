@@ -44,15 +44,7 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
     let alias = project_alias(context)?;
 
     if args.dry.dry_run {
-        // Presence only: the key and its password are located, never read.
-        let (key, password) = {
-            let resolver = resolver(context);
-            let key = resolver
-                .locate(&base, developer.as_deref())?
-                .ok_or_else(|| no_upload_key(&base))?;
-            let password = resolver.locate(&format!("{base}_PASSWORD"), developer.as_deref())?;
-            (key, password)
-        };
+        let (key, password) = located_key(context, &base, developer.as_deref())?;
         let jdk = jdk(context, &args.tools)?;
         let shown = alias.as_deref().unwrap_or("upload");
         let human = format!(
@@ -133,8 +125,27 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
     })
 }
 
+/// The upload key `base` and its password, located and never read: presence only.
+///
+/// # Errors
+///
+/// Fails in the `sign` stage when no upload key is found, and as the store does when it cannot
+/// be opened.
+pub(super) fn located_key(
+    context: &Context<'_>,
+    base: &str,
+    developer: Option<&str>,
+) -> Result<(Located, Option<Located>)> {
+    let resolver = resolver(context);
+    let key = resolver
+        .locate(base, developer)?
+        .ok_or_else(|| no_upload_key(base))?;
+    let password = resolver.locate(&format!("{base}_PASSWORD"), developer)?;
+    Ok((key, password))
+}
+
 /// Where a located key is, as `signing.json` names an origin.
-fn origin(key: &Located) -> String {
+pub(super) fn origin(key: &Located) -> String {
     match &key.source {
         Source::Env(name) => name.clone(),
         Source::File(_) => key.entry.clone(),

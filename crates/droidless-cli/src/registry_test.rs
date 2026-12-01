@@ -110,7 +110,7 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
 #[test]
 fn prompts_of_is_never_when_given_a_build_stage_command() {
     // Arrange
-    let stages = ["prepare", "build", "check"];
+    let stages = ["prepare", "build", "check", "run"];
     // Act
     let prompts: Vec<Prompts> = stages
         .iter()
@@ -120,5 +120,5 @@ fn prompts_of_is_never_when_given_a_build_stage_command() {
         })
         .collect();
     // Assert
-    assert_eq!(prompts, [Prompts::Never; 3]);
+    assert_eq!(prompts, [Prompts::Never; 4]);
 }

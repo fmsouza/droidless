@@ -34,7 +34,7 @@ pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>)
         messages,
         terminal,
     } = io;
-    let cli = match Cli::try_parse_from(args) {
+    let mut cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(failure) => {
             // No arguments, or a command group with no command: its help, as a usage failure.
@@ -69,6 +69,9 @@ pub(crate) fn run_with(args: Vec<OsString>, env: &Env, seams: Seams, io: Io<'_>)
         Ok(settings) => settings,
         Err(error) => return finish(&mut Ui::new(out, messages, OutputMode::Human), Err(error)),
     };
+    if let Err(error) = cli.project_from_run() {
+        return finish(&mut Ui::new(out, messages, settings.mode), Err(error));
+    }
     // The context owns the streams; a failure to build it is written to the messages directly.
     let report = messages.clone();
     let ui = Ui::new(out, messages, settings.mode);

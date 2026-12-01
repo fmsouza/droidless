@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use droidless_core::Result;
+use droidless_build::StageName;
+use droidless_core::{Error, Result, Stage};
 use droidless_manifest::{MAX_VERSION_CODE, ProjectFile};
 use droidless_play::{CommitOptions, IfInReview};
 use droidless_store::{Wanted, parse_status};
@@ -63,6 +64,8 @@ pub(crate) enum Commands {
     Sign(SignArgs),
     /// Upload a signed bundle and release it on a testing track
     Upload(UploadArgs),
+    /// Run the stages from source to Play: prepare, build, check, sign and upload
+    Run(RunArgs),
     /// Share builds with testers outside the tracks
     Testing(TestingArgs),
     /// Release builds that are on Play: create, promote, annotate
@@ -864,7 +867,7 @@ pub(crate) struct RolloutTarget {
 
 /// What a command that writes a release says about it; `upload`, `release create`,
 /// `release promote` and `release submit` share them.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct ReleaseFlags {
     /// draft, inProgress, halted or completed; else release.status of droidless.yml
     #[arg(long, value_name = "STATUS")]
@@ -906,7 +909,7 @@ impl ReleaseFlags {
 }
 
 /// How a command that changes an app commits its edit.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct CommitArgs {
     /// Keep the changes out of review until you send them from Play Console
     #[arg(long)]
@@ -936,7 +939,7 @@ impl CommitArgs {
 }
 
 /// `--dry-run`, for a command that changes something.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct DryRun {
     /// Show what would change and change nothing
     #[arg(long)]
@@ -1272,8 +1275,68 @@ pub(crate) struct SignArgs {
     pub(crate) dry: DryRun,
 }
 
-/// Where the Android SDK and the JDK are, for the commands that build, run or sign.
+/// `droidless run`.
 #[derive(Debug, clap::Args)]
+pub(crate) struct RunArgs {
+    /// The project directory, as --project names it
+    #[arg(value_name = "DIR")]
+    pub(crate) dir: Option<PathBuf>,
+    /// The first stage to run; by default prepare
+    #[arg(long, value_name = "STAGE")]
+    pub(crate) from: Option<StageName>,
+    /// The last stage to run; by default upload
+    #[arg(long, value_name = "STAGE")]
+    pub(crate) to: Option<StageName>,
+    /// With --from check: check this bundle instead of the one droidless build made
+    #[arg(long, value_name = "FILE")]
+    pub(crate) bundle: Option<PathBuf>,
+    /// The version code to build with, instead of the one `build` of droidless.yml gives
+    #[arg(
+        long,
+        value_name = "CODE",
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    /// The track to release on; else release.track of droidless.yml, else internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+impl Cli {
+    /// Moves `run`'s `<dir>` into `--project`, which every stage reads the project from (D26).
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `usage` stage when both name the project.
+    pub(crate) fn project_from_run(&mut self) -> Result<()> {
+        let Commands::Run(args) = &mut self.command else {
+            return Ok(());
+        };
+        let Some(dir) = args.dir.take() else {
+            return Ok(());
+        };
+        if self.global.project.is_some() {
+            return Err(Error::new(
+                Stage::Usage,
+                "run's <dir> and --project both name the project",
+            )
+            .with_fix("pass only one of them"));
+        }
+        self.global.project = Some(dir);
+        Ok(())
+    }
+}
+
+/// Where the Android SDK and the JDK are, for the commands that build, run or sign.
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct ToolFlags {
     /// The Android SDK to use, instead of the one in the config or the cache
     #[arg(long, value_name = "PATH")]

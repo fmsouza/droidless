@@ -11,7 +11,9 @@ use droidless_build::{
 };
 use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_manifest::BuildNumber;
-use droidless_sdk::{check_local_properties, require_jdk, require_native_build_host, require_sdk};
+use droidless_sdk::{
+    Jdk, Sdk, check_local_properties, require_jdk, require_native_build_host, require_sdk,
+};
 use droidless_store::{codes_on_play, next_code};
 use serde_json::{Value, json};
 
@@ -20,7 +22,7 @@ use super::prepare::require_gradle;
 use super::setup::{jdk_json, jdk_minimum, places, sdk_json};
 use super::signing::DEFAULT_ENTRY;
 use super::{StageOutcome, in_stage, stage_record};
-use crate::cli::BuildStageArgs;
+use crate::cli::{BuildStageArgs, ToolFlags};
 use crate::context::Context;
 
 /// The module built when `gradle.module` names none.
@@ -96,6 +98,32 @@ fn version_code(context: &Context<'_>, flag: Option<u32>) -> Result<u32> {
     next_code(&build, &on_play, today)
 }
 
+/// The SDK and the JDK a build of `project` uses, found as `setup` finds them; the SDK must be
+/// the one `local.properties` names, when it names one (D8).
+///
+/// # Errors
+///
+/// Fails in the `sdk` stage without an SDK or a JDK, or when `local.properties` names another
+/// SDK; in the `config` stage when `droidless.yml` cannot be read.
+pub(super) fn build_tools(
+    context: &Context<'_>,
+    project: &Path,
+    tools: &ToolFlags,
+) -> Result<(Sdk, Jdk)> {
+    let pins = (context.seams.sdk_pins)()?;
+    let minimum = jdk_minimum(context, &pins)?;
+    let places = places(context, project);
+    let sdk = require_sdk(&places, tools.sdk.as_deref())?;
+    check_local_properties(project, &sdk)?;
+    let jdk = require_jdk(
+        &places,
+        tools.jdk.as_deref(),
+        minimum,
+        &*context.seams.runner,
+    )?;
+    Ok((sdk, jdk))
+}
+
 /// The build stage.
 ///
 /// # Errors
@@ -128,16 +156,8 @@ pub(crate) fn build_stage(
     let task = bundle_task(&module, &variant)?;
     // Absolute, so the wrapper and the init script are found whatever the current directory.
     let project = fs::canonicalize(&context.project_dir())?;
-    let pins = (context.seams.sdk_pins)()?;
-    let minimum = jdk_minimum(context, &pins)?;
     let runner = Arc::clone(&context.seams.runner);
-    let (sdk, jdk) = {
-        let places = places(context, &project);
-        let sdk = require_sdk(&places, args.tools.sdk.as_deref())?;
-        check_local_properties(&project, &sdk)?;
-        let jdk = require_jdk(&places, args.tools.jdk.as_deref(), minimum, &*runner)?;
-        (sdk, jdk)
-    };
+    let (sdk, jdk) = build_tools(context, &project, &args.tools)?;
     let code = version_code(context, args.version_code)?;
     // build.json; the result adds the package, the kept bundle and whether it was a dry run.
     let record = |name: Option<&str>| -> Value {

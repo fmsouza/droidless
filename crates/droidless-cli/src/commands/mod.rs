@@ -27,6 +27,7 @@ mod prepare;
 mod provision;
 mod release;
 mod reviews;
+mod run;
 mod secrets;
 mod session;
 mod setup;
@@ -46,7 +47,6 @@ pub(crate) use agent::agent;
 /// as its result and `run` gathers.
 #[derive(Debug)]
 pub(crate) struct StageOutcome {
-    #[expect(dead_code, reason = "run (M7a Task 16) reads which stage it was")]
     pub(crate) stage: StageName,
     pub(crate) human: String,
     pub(crate) json: serde_json::Value,
@@ -202,6 +202,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Check(args) => check::check(context, args),
         Commands::Sign(args) => sign::sign(context, args),
         Commands::Upload(args) => upload::upload(context, args),
+        Commands::Run(args) => run::pipeline(context, args),
         Commands::Testing(testing) => match &testing.command {
             TestingCommand::Share(args) => testing::share(context, args),
         },

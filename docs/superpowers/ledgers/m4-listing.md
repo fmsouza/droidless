@@ -46,3 +46,4 @@ Task 4: minor (deferred): image_info tests miss DHT/C8/CC before SOF, a marker l
 Task 4: Ruling: Task 5's validator also errors on two files for one single image (`icon.png` and `icon.jpg`), and says "is not a PNG or JPEG image this tool can read" without blaming the extension for a zero-dimension image — load keeps both, so validate is the only place to catch it — cost: one more rule and test in Task 5.
 Task 4: complete (commits 0bc3a81..505b1e7, review clean)
 Task 5: implementer dispatched (sonnet), with the duplicate-single-image rule.
+Task 5: implementer DONE (b959343; manifest 78, just check 1323; red on stubs). Reviewer dispatched (sonnet).

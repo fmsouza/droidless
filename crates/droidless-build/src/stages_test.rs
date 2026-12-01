@@ -206,3 +206,35 @@ fn stage_name_is_its_lower_case_word_when_asked_for_a_str() {
     assert_eq!(StageName::Upload.as_str(), "upload");
     assert_eq!(StageName::Prepare.as_str(), "prepare");
 }
+
+#[test]
+fn input_is_an_error_when_stage_json_names_a_file_outside_its_directory() {
+    // Arrange
+    let project = project();
+    let dir = BuildDir::new(project.path());
+    run_stage(&dir, StageName::Build, Some(b"built"));
+    let path = project.path().join(".droidless/build/build/stage.json");
+    let text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
+    std::fs::write(&path, text.replace("\"app.aab\"", "\"../../../secret\"")).unwrap();
+    // Act
+    let error = dir.input(StageName::Check).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Check);
+    assert!(
+        error
+            .to_string()
+            .contains("not a file in its stage directory")
+    );
+    assert!(error.to_string().contains("run droidless run --from build"));
+}
+
+#[test]
+fn input_is_an_error_with_a_fix_when_the_stage_reads_no_earlier_one() {
+    // Arrange
+    let project = project();
+    let dir = BuildDir::new(project.path());
+    // Act
+    let error = dir.input(StageName::Prepare).unwrap_err();
+    // Assert
+    assert!(error.fix().is_some());
+}

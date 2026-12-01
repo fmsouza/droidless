@@ -166,6 +166,7 @@ impl BuildDir {
         let dir = self.partial_dir(stage);
         fs::create_dirs(&dir)?;
         Ok(Partial {
+            stage,
             dir,
             done: self.dir(stage),
         })
@@ -216,7 +217,8 @@ impl BuildDir {
             return Err(Error::new(
                 stage.error_stage(),
                 format!("{} reads no earlier stage", stage.as_str()),
-            ));
+            )
+            .with_fix("report this"));
         };
         let name = previous.as_str();
         let shown = format!(".droidless/build/{name}/{BUNDLE}");
@@ -226,6 +228,19 @@ impl BuildDir {
         let Some(output) = record.output else {
             return Err(fail(format!("droidless {name} wrote no bundle"), previous));
         };
+        let plain = !output.file.is_empty()
+            && output.file != ".."
+            && output.file != "."
+            && !output.file.contains(['/', '\\']);
+        if !plain {
+            return Err(fail(
+                format!(
+                    ".droidless/build/{name}/stage.json names {:?}, which is not a file in its stage directory",
+                    output.file
+                ),
+                previous,
+            ));
+        }
         let path = self.dir(previous).join(&output.file);
         let changed = || {
             fail(
@@ -258,6 +273,7 @@ impl BuildDir {
 /// A stage in progress: its `.partial` directory.
 #[derive(Debug)]
 pub struct Partial {
+    stage: StageName,
     dir: PathBuf,
     done: PathBuf,
 }
@@ -275,8 +291,13 @@ impl Partial {
     ///
     /// Fails when the record cannot be written or the directory renamed.
     pub fn finish<T: Serialize>(self, record: &T) -> Result<PathBuf> {
-        let mut text = serde_json::to_string_pretty(record)
-            .map_err(|e| Error::new(Stage::Run, format!("cannot write the stage record: {e}")))?;
+        let mut text = serde_json::to_string_pretty(record).map_err(|e| {
+            Error::new(
+                self.stage.error_stage(),
+                format!("cannot write the stage record: {e}"),
+            )
+            .with_fix("report this")
+        })?;
         text.push('\n');
         fs::create_file(&self.dir.join(RECORD), text.as_bytes())?;
         fs::rename(&self.dir, &self.done)?;

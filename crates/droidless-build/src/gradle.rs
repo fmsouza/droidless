@@ -86,7 +86,18 @@ pub fn bundle_task(module: &str, variant: &str) -> Result<String> {
 /// module or the variant is not a name Gradle takes.
 pub fn gradle_command(build: &GradleBuild<'_>) -> Result<Command> {
     let task = bundle_task(build.module, build.variant)?;
-    let wrapper = build.project.join(if cfg!(windows) {
+    if !build.init_script.is_absolute() {
+        return Err(Error::new(
+            Stage::Run,
+            format!(
+                "the init script path {} is not absolute",
+                build.init_script.display()
+            ),
+        )
+        .with_fix("report this"));
+    }
+    let project = fs::canonicalize(build.project)?;
+    let wrapper = project.join(if cfg!(windows) {
         "gradlew.bat"
     } else {
         "gradlew"
@@ -94,10 +105,7 @@ pub fn gradle_command(build: &GradleBuild<'_>) -> Result<Command> {
     if !fs::exists(&wrapper) {
         return Err(Error::new(
             Stage::Build,
-            format!(
-                "{} has no Gradle wrapper (gradlew)",
-                build.project.display()
-            ),
+            format!("{} has no Gradle wrapper (gradlew)", project.display()),
         )
         .with_fix("add one with gradle wrapper"));
     }
@@ -114,7 +122,7 @@ pub fn gradle_command(build: &GradleBuild<'_>) -> Result<Command> {
         .env("JAVA_HOME", build.jdk.home.to_string_lossy().into_owned())
         .streams(Streams::Stderr)
         .scrub(build.scrub.iter().cloned());
-    command.cwd = Some(build.project.to_path_buf());
+    command.cwd = Some(project);
     Ok(command)
 }
 
@@ -170,14 +178,16 @@ fn shown<T: ToString>(attr: &Attr<T>) -> String {
     }
 }
 
-fn not_taken(what: &str, got: &str, want: &str) -> Error {
+fn not_taken(module: &str, what: &str, got: &str, want: &str) -> Error {
     Error::new(
         Stage::Build,
         format!(
             "the bundle Gradle wrote has version {what} {got}, not {want}; droidless's init script did not take effect"
         ),
     )
-    .with_fix("check that the module applies com.android.application, and report this")
+    .with_fix(format!(
+        "check that {module} applies com.android.application, and report this"
+    ))
 }
 
 /// Checks that Gradle made the bundle droidless asked for: the version code, the version name when
@@ -188,12 +198,14 @@ fn not_taken(what: &str, got: &str, want: &str) -> Error {
 /// Fails in the `build` stage when any of the three is not so.
 pub fn verify_built(
     info: &BundleInfo,
+    module: &str,
     version_code: u32,
     version_name: Option<&str>,
 ) -> Result<()> {
     let manifest = &info.manifest;
     if !matches!(&manifest.version_code, Attr::Value(code) if *code == version_code) {
         return Err(not_taken(
+            module,
             "code",
             &shown(&manifest.version_code),
             &version_code.to_string(),
@@ -202,7 +214,12 @@ pub fn verify_built(
     if let Some(name) = version_name
         && !matches!(&manifest.version_name, Attr::Value(got) if got == name)
     {
-        return Err(not_taken("name", &shown(&manifest.version_name), name));
+        return Err(not_taken(
+            module,
+            "name",
+            &shown(&manifest.version_name),
+            name,
+        ));
     }
     if info.signer.is_some() {
         return Err(Error::new(

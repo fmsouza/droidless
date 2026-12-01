@@ -118,15 +118,13 @@ fn gradle_command_sets_both_sdk_variables_and_java_home_when_given_an_sdk_and_jd
     // Act
     let command = gradle_command(&build(project.path(), &sdk, &jdk, &init, Vec::new())).unwrap();
     // Assert
+    let real = fs::canonicalize(project.path()).unwrap();
     let wrapper_name = if cfg!(windows) {
         "gradlew.bat"
     } else {
         "gradlew"
     };
-    assert_eq!(
-        command.program,
-        project.path().join(wrapper_name).to_string_lossy()
-    );
+    assert_eq!(command.program, real.join(wrapper_name).to_string_lossy());
     assert_eq!(
         command.args,
         [
@@ -137,7 +135,7 @@ fn gradle_command_sets_both_sdk_variables_and_java_home_when_given_an_sdk_and_jd
             ":app:bundleRelease"
         ]
     );
-    assert_eq!(command.cwd.as_deref(), Some(project.path()));
+    assert_eq!(command.cwd.as_deref(), Some(real.as_path()));
     assert_eq!(command.streams, droidless_core::Streams::Stderr);
     assert_eq!(command.timeout, None);
     let env = child_env(&Env::from_pairs([("PATH", "/bin")]), &command);
@@ -184,12 +182,13 @@ fn gradle_command_is_exit_12_when_there_is_no_wrapper() {
     // Act
     let error = gradle_command(&build(project.path(), &sdk, &jdk, &init, Vec::new())).unwrap_err();
     // Assert
+    let real = fs::canonicalize(project.path()).unwrap();
     assert_eq!(error.stage(), Stage::Build);
     assert_eq!(
         error.to_string(),
         format!(
             "[build] {} has no Gradle wrapper (gradlew) — add one with gradle wrapper",
-            project.path().display()
+            real.display()
         )
     );
 }
@@ -257,8 +256,8 @@ fn verify_built_succeeds_when_code_and_name_match_and_the_bundle_is_unsigned() {
     let dir = tempfile::tempdir().unwrap();
     let info = written(dir.path(), &unsigned(42, "1.2.3"));
     // Act
-    let with_name = verify_built(&info, 42, Some("1.2.3"));
-    let without_name = verify_built(&info, 42, None);
+    let with_name = verify_built(&info, "app", 42, Some("1.2.3"));
+    let without_name = verify_built(&info, "app", 42, None);
     // Assert
     assert!(with_name.is_ok());
     assert!(without_name.is_ok());
@@ -270,12 +269,12 @@ fn verify_built_is_exit_12_when_the_code_differs() {
     let dir = tempfile::tempdir().unwrap();
     let info = written(dir.path(), &unsigned(1, "1.2.3"));
     // Act
-    let error = verify_built(&info, 42, None).unwrap_err();
+    let error = verify_built(&info, "app", 42, None).unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Build);
     assert_eq!(
         error.to_string(),
-        "[build] the bundle Gradle wrote has version code 1, not 42; droidless's init script did not take effect — check that the module applies com.android.application, and report this"
+        "[build] the bundle Gradle wrote has version code 1, not 42; droidless's init script did not take effect — check that app applies com.android.application, and report this"
     );
 }
 
@@ -285,7 +284,7 @@ fn verify_built_is_exit_12_when_the_name_differs() {
     let dir = tempfile::tempdir().unwrap();
     let info = written(dir.path(), &unsigned(42, "0.9"));
     // Act
-    let error = verify_built(&info, 42, Some("1.2.3")).unwrap_err();
+    let error = verify_built(&info, "app", 42, Some("1.2.3")).unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Build);
     assert!(error.to_string().contains("version name 0.9, not 1.2.3"));
@@ -299,11 +298,48 @@ fn verify_built_is_exit_12_when_the_bundle_is_signed() {
         x509_certificate(droidless_testkit::KeyAlgorithm::Rsa, "2052-04-17T12:00:00Z");
     let info = written(dir.path(), &unsigned(42, "1.2.3").signed(&certificate));
     // Act
-    let error = verify_built(&info, 42, Some("1.2.3")).unwrap_err();
+    let error = verify_built(&info, "app", 42, Some("1.2.3")).unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Build);
     assert_eq!(
         error.to_string(),
         "[build] the bundle Gradle wrote is signed although droidless switched signing off — remove android.injected.signing.* from gradle.properties or the build's own signing step"
     );
+}
+
+#[test]
+fn gradle_command_uses_absolute_paths_when_the_project_is_relative() {
+    // Arrange
+    let project = tempfile::tempdir_in(".").unwrap();
+    wrapper(project.path());
+    let relative = Path::new(project.path().file_name().unwrap());
+    let (sdk, jdk) = (sdk(), jdk());
+    let init = fs::canonicalize(project.path())
+        .unwrap()
+        .join("droidless.init.gradle");
+    // Act
+    let command = gradle_command(&build(relative, &sdk, &jdk, &init, Vec::new())).unwrap();
+    // Assert
+    assert!(Path::new(&command.program).is_absolute());
+    assert!(Path::new(&command.args[1]).is_absolute());
+    assert!(command.cwd.as_deref().is_some_and(Path::is_absolute));
+}
+
+#[test]
+fn gradle_command_is_an_error_when_the_init_script_path_is_relative() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    wrapper(project.path());
+    let (sdk, jdk) = (sdk(), jdk());
+    // Act
+    let error = gradle_command(&build(
+        project.path(),
+        &sdk,
+        &jdk,
+        Path::new("droidless.init.gradle"),
+        Vec::new(),
+    ))
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
 }

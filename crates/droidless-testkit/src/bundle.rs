@@ -214,3 +214,235 @@ fn deflate(bytes: &[u8]) -> Vec<u8> {
     let _ = encoder.write_all(bytes);
     encoder.finish().unwrap_or_default()
 }
+
+/// How a manifest fixture writes the values of its attributes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ManifestEncoding {
+    /// A compiled item (a primitive or a string) beside the value text, as aapt2 writes them.
+    #[default]
+    Compiled,
+    /// The value text only, with no compiled item.
+    Text,
+    /// A compiled item, with the attribute's name left empty and its resource id set.
+    ResourceId,
+}
+
+/// An `AndroidManifest.xml` as aapt2's protocol buffer (`XmlNode`), made when the tests run.
+#[derive(Debug, Clone)]
+pub struct ManifestFixture {
+    /// The name of the root element.
+    pub root: String,
+    pub package: String,
+    pub version_code: u32,
+    pub version_name: String,
+    pub min_sdk: u32,
+    pub target_sdk: u32,
+    pub debuggable: bool,
+    /// The `uses-permission` elements.
+    pub permissions: Vec<String>,
+    /// The `uses-permission-sdk-23` elements.
+    pub permissions_sdk_23: Vec<String>,
+    pub encoding: ManifestEncoding,
+    /// When set, `versionCode` is a reference with this name (an empty name: an id only).
+    pub version_code_reference: Option<String>,
+    /// When set, `targetSdkVersion` is this text (a codename) instead of a number.
+    pub target_sdk_codename: Option<String>,
+}
+
+impl Default for ManifestFixture {
+    fn default() -> Self {
+        Self {
+            root: "manifest".to_owned(),
+            package: "com.example.app".to_owned(),
+            version_code: 42,
+            version_name: "1.2.3".to_owned(),
+            min_sdk: 24,
+            target_sdk: 36,
+            debuggable: false,
+            permissions: Vec::new(),
+            permissions_sdk_23: Vec::new(),
+            encoding: ManifestEncoding::Compiled,
+            version_code_reference: None,
+            target_sdk_codename: None,
+        }
+    }
+}
+
+const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
+
+/// What an attribute holds, before it is written.
+enum Content {
+    Int(u32),
+    Bool(bool),
+    Text(String),
+    Reference { id: u32, name: String },
+}
+
+impl ManifestFixture {
+    /// The manifest, as the protocol buffer a bundle holds at `base/manifest/AndroidManifest.xml`.
+    #[must_use]
+    pub fn bytes(&self) -> Vec<u8> {
+        let version_code = match &self.version_code_reference {
+            Some(name) => Content::Reference {
+                id: 0x7f01_0001,
+                name: name.clone(),
+            },
+            None => Content::Int(self.version_code),
+        };
+        let target = match &self.target_sdk_codename {
+            Some(name) => Content::Text(name.clone()),
+            None => Content::Int(self.target_sdk),
+        };
+        let mut root = Vec::new();
+        field_bytes(&mut root, 3, self.root.as_bytes());
+        field_bytes(&mut root, 4, &self.plain("package", &self.package));
+        field_bytes(
+            &mut root,
+            4,
+            &self.android("versionCode", 0x0101_021b, &version_code),
+        );
+        field_bytes(
+            &mut root,
+            4,
+            &self.android(
+                "versionName",
+                0x0101_021c,
+                &Content::Text(self.version_name.clone()),
+            ),
+        );
+        let mut uses_sdk = element("uses-sdk");
+        field_bytes(
+            &mut uses_sdk,
+            4,
+            &self.android("minSdkVersion", 0x0101_020c, &Content::Int(self.min_sdk)),
+        );
+        field_bytes(
+            &mut uses_sdk,
+            4,
+            &self.android("targetSdkVersion", 0x0101_0270, &target),
+        );
+        field_bytes(&mut root, 5, &node(&uses_sdk));
+        for (name, list) in [
+            ("uses-permission", &self.permissions),
+            ("uses-permission-sdk-23", &self.permissions_sdk_23),
+        ] {
+            for permission in list {
+                let mut child = element(name);
+                field_bytes(
+                    &mut child,
+                    4,
+                    &self.android("name", 0x0101_0003, &Content::Text(permission.clone())),
+                );
+                field_bytes(&mut root, 5, &node(&child));
+            }
+        }
+        let mut application = element("application");
+        if self.debuggable {
+            field_bytes(
+                &mut application,
+                4,
+                &self.android("debuggable", 0x0101_000f, &Content::Bool(true)),
+            );
+        }
+        field_bytes(&mut root, 5, &node(&application));
+        node(&root)
+    }
+
+    fn plain(&self, name: &str, value: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        field_bytes(&mut out, 2, name.as_bytes());
+        field_bytes(&mut out, 3, value.as_bytes());
+        out
+    }
+
+    fn android(&self, name: &str, id: u32, content: &Content) -> Vec<u8> {
+        let mut out = Vec::new();
+        field_bytes(&mut out, 1, ANDROID_NS.as_bytes());
+        if self.encoding != ManifestEncoding::ResourceId {
+            field_bytes(&mut out, 2, name.as_bytes());
+        }
+        let text = match content {
+            Content::Int(value) => value.to_string(),
+            Content::Bool(value) => value.to_string(),
+            Content::Text(value) => value.clone(),
+            Content::Reference { .. } => String::new(),
+        };
+        field_bytes(&mut out, 3, text.as_bytes());
+        if self.encoding == ManifestEncoding::ResourceId {
+            field_varint(&mut out, 5, u64::from(id));
+        }
+        if self.encoding != ManifestEncoding::Text || matches!(content, Content::Reference { .. }) {
+            field_bytes(&mut out, 6, &item(content));
+        }
+        out
+    }
+}
+
+fn element(name: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    field_bytes(&mut out, 3, name.as_bytes());
+    out
+}
+
+/// An `XmlNode` holding the `XmlElement` bytes.
+fn node(element: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    field_bytes(&mut out, 1, element);
+    out
+}
+
+fn item(content: &Content) -> Vec<u8> {
+    let mut out = Vec::new();
+    match content {
+        Content::Int(value) => {
+            let mut prim = Vec::new();
+            field_varint(&mut prim, 6, u64::from(*value));
+            field_bytes(&mut out, 7, &prim);
+        }
+        Content::Bool(value) => {
+            let mut prim = Vec::new();
+            field_varint(&mut prim, 8, u64::from(*value));
+            field_bytes(&mut out, 7, &prim);
+        }
+        Content::Text(value) => {
+            let mut string = Vec::new();
+            field_bytes(&mut string, 1, value.as_bytes());
+            field_bytes(&mut out, 2, &string);
+        }
+        Content::Reference { id, name } => {
+            let mut reference = Vec::new();
+            field_varint(&mut reference, 2, u64::from(*id));
+            if !name.is_empty() {
+                field_bytes(&mut reference, 3, name.as_bytes());
+            }
+            field_bytes(&mut out, 1, &reference);
+        }
+    }
+    out
+}
+
+/// A varint.
+fn varint(out: &mut Vec<u8>, mut value: u64) {
+    loop {
+        let low = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            out.push(low);
+            return;
+        }
+        out.push(low | 0x80);
+    }
+}
+
+/// A field of wire type 0.
+fn field_varint(out: &mut Vec<u8>, field: u32, value: u64) {
+    varint(out, u64::from(field) << 3);
+    varint(out, value);
+}
+
+/// A field of wire type 2.
+fn field_bytes(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
+    varint(out, (u64::from(field) << 3) | 2);
+    varint(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}

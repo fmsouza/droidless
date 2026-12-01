@@ -18,6 +18,8 @@ workspace = true
 droidless-core.workspace = true
 # Inflates the deflated entries of the bundle's zip.
 flate2.workspace = true
+# The manifest types `BundleInfo` serializes.
+serde.workspace = true
 
 [dev-dependencies]
 # Builds the bundles the tests read.

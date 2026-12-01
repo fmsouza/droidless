@@ -28,3 +28,5 @@ Task 0: fix round 1 returned (faa2441, 30b5c36). Re-review dispatched (sonnet).
 Task 0: fix round 1/5 (2 addressed, 0 open; commits a128813..30b5c36)
 Task 0: complete (commits 10b9d59..30b5c36, review clean)
 Task 1: dispatched (opus implementer), BASE 30b5c36.
+Task 0: minor (deferred): M0-1 a wrong passphrase in provision plan becomes a misleading blocker (provision.rs:40); M0-2 docs/users.md:71 and listing.md:511 still say 'asks nothing'; M0-3 exit-23 tests accept any [input] refusal; M0-4 READS_THE_STORE is hand-kept (registry_test.rs:160).
+Task 1: implementer DONE_WITH_CONCERNS (3dd7d39): amd64 manifest digests pinned 2026-12-01; local docker build + scan passed; extra exports OwnImage/own_image/build_image; ARG RECIPE after FROM; setup --docker without --image-only refused 64 until Task 2. Review dispatched (opus); pushed to run the image job.

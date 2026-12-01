@@ -493,6 +493,7 @@ dependencies = [
  "droidless-core",
  "droidless-testkit",
  "serde_json",
+ "tempfile",
  "ureq",
  "url",
  "zeroize",

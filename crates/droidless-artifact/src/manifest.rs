@@ -4,6 +4,8 @@
     expect(dead_code, reason = "the bundle reader of the next task reads it")
 )]
 
+use droidless_core::quoted;
+
 use crate::wire::{Value, fields};
 
 /// An attribute the manifest may or may not set, and may set as a reference.
@@ -48,6 +50,30 @@ const TARGET_SDK: (&str, u32) = ("targetSdkVersion", 0x0101_0270);
 const DEBUGGABLE: (&str, u32) = ("debuggable", 0x0101_000f);
 const NAME: (&str, u32) = ("name", 0x0101_0003);
 
+/// The most `uses-permission` and `uses-permission-sdk-23` elements a manifest may hold.
+const MAX_PERMISSIONS: usize = 10_000;
+/// The elements of the root that are read; the first `uses-sdk` and the first `application`, and
+/// every permission.
+const READ_CHILDREN: [&str; 4] = [
+    "uses-sdk",
+    "application",
+    "uses-permission",
+    "uses-permission-sdk-23",
+];
+
+/// How much of an element is kept while it is walked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// The root: its attributes, and the children that are read.
+    Root,
+    /// A child of the root, not yet known to be one that is read.
+    Candidate,
+    /// A child of the root that is read: its attributes.
+    Child,
+    /// Everything else: walked for the depth and the wire format, and dropped.
+    Skipped,
+}
+
 type Parsed<T> = core::result::Result<T, String>;
 
 /// What an attribute holds.
@@ -78,11 +104,11 @@ struct Element {
 
 /// The manifest in `bytes`, or why it cannot be read.
 pub(crate) fn read_manifest(bytes: &[u8]) -> core::result::Result<Manifest, String> {
-    let root = node(bytes, 1)?.ok_or("the manifest has no root element")?;
+    let root = node(bytes, 1, Level::Root)?.ok_or("the manifest has no root element")?;
     if root.name != "manifest" {
         return Err(format!(
             "the root element is `{}`, not `manifest`",
-            root.name
+            quoted(&root.name, 64)
         ));
     }
     let package = root
@@ -208,18 +234,20 @@ fn parse_number(text: &str) -> Option<i64> {
 }
 
 /// An `XmlNode`: its element, or `None` for a text node.
-fn node(bytes: &[u8], depth: usize) -> Parsed<Option<Element>> {
+fn node(bytes: &[u8], depth: usize, level: Level) -> Parsed<Option<Element>> {
     let mut found = None;
     for field in fields(bytes) {
         if let (1, Value::Bytes(element)) = field? {
-            found = Some(self::element(element, depth)?);
+            found = Some(self::element(element, depth, level)?);
         }
     }
     Ok(found)
 }
 
-/// An `XmlElement`, nested `depth` deep (the root is 1).
-fn element(bytes: &[u8], depth: usize) -> Parsed<Element> {
+/// An `XmlElement`, nested `depth` deep (the root is 1). Only what `level` says is kept: the
+/// attributes the manifest is read for (the first of each), and, of the root, the children it
+/// reads. The rest is walked and dropped, so what is held is bounded by what is read.
+fn element(bytes: &[u8], depth: usize, level: Level) -> Parsed<Element> {
     if depth > MAX_DEPTH {
         return Err(format!(
             "the manifest nests elements deeper than {MAX_DEPTH} levels"
@@ -227,14 +255,88 @@ fn element(bytes: &[u8], depth: usize) -> Parsed<Element> {
     }
     let mut element = Element::default();
     for field in fields(bytes) {
+        if let (3, Value::Bytes(name)) = field? {
+            element.name = string(name)?;
+        }
+    }
+    let level = match level {
+        Level::Candidate if READ_CHILDREN.contains(&element.name.as_str()) => Level::Child,
+        Level::Candidate => Level::Skipped,
+        other => other,
+    };
+    let child_level = if level == Level::Root {
+        Level::Candidate
+    } else {
+        Level::Skipped
+    };
+    let mut seen = [false; SELECTORS];
+    let mut permissions = 0usize;
+    for field in fields(bytes) {
         match field? {
-            (3, Value::Bytes(name)) => element.name = string(name)?,
-            (4, Value::Bytes(attribute)) => element.attributes.push(self::attribute_of(attribute)?),
-            (5, Value::Bytes(child)) => element.children.extend(node(child, depth + 1)?),
+            (4, Value::Bytes(attribute)) => {
+                let attribute = self::attribute_of(attribute)?;
+                if let Some(which) = selector(&attribute).filter(|_| level != Level::Skipped)
+                    && let Some(was) = seen.get_mut(which)
+                    && !*was
+                {
+                    *was = true;
+                    element.attributes.push(attribute);
+                }
+            }
+            (5, Value::Bytes(child)) => {
+                let Some(child) = node(child, depth + 1, child_level)? else {
+                    continue;
+                };
+                if level != Level::Root || !keeps(&element, &child) {
+                    continue;
+                }
+                if child.name.starts_with("uses-permission") {
+                    permissions += 1;
+                    if permissions > MAX_PERMISSIONS {
+                        return Err(format!(
+                            "the manifest has more than {MAX_PERMISSIONS} permissions"
+                        ));
+                    }
+                }
+                element.children.push(child);
+            }
             _ => {}
         }
     }
     Ok(element)
+}
+
+/// Whether the root, holding `root` so far, keeps `child`: a child that is read, and for
+/// `uses-sdk` and `application`, the first of its name.
+fn keeps(root: &Element, child: &Element) -> bool {
+    if !READ_CHILDREN.contains(&child.name.as_str()) {
+        return false;
+    }
+    child.name.starts_with("uses-permission") || !root.children.iter().any(|c| c.name == child.name)
+}
+
+/// How many attributes are read, so how many an element may keep.
+const SELECTORS: usize = 7;
+
+/// Which of the attributes read this one is: `package`, or one of the six by name or resource id.
+fn selector(attribute: &Attribute) -> Option<usize> {
+    if attribute.namespace.is_empty() && attribute.name == "package" {
+        return Some(0);
+    }
+    [
+        VERSION_CODE,
+        VERSION_NAME,
+        MIN_SDK,
+        TARGET_SDK,
+        DEBUGGABLE,
+        NAME,
+    ]
+    .iter()
+    .position(|(name, id)| {
+        (attribute.namespace == ANDROID && attribute.name == *name)
+            || (attribute.name.is_empty() && attribute.resource_id == *id)
+    })
+    .map(|index| index + 1)
 }
 
 /// An `XmlAttribute`.

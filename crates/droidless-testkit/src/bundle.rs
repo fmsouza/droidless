@@ -247,6 +247,14 @@ pub struct ManifestFixture {
     pub version_code_reference: Option<String>,
     /// When set, `targetSdkVersion` is this text (a codename) instead of a number.
     pub target_sdk_codename: Option<String>,
+    /// How many `activity` elements the manifest holds besides the ones it is read for.
+    pub ignored_elements: usize,
+    /// How many `android:label` attributes the root, `application` and each ignored element hold.
+    pub ignored_attributes: usize,
+    /// When above 0, one more `activity` holds a chain of this many nested elements.
+    pub ignored_depth: usize,
+    /// When set, the root holds a second `versionCode` attribute with this value, after the first.
+    pub second_version_code: Option<u32>,
 }
 
 impl Default for ManifestFixture {
@@ -264,6 +272,10 @@ impl Default for ManifestFixture {
             encoding: ManifestEncoding::Compiled,
             version_code_reference: None,
             target_sdk_codename: None,
+            ignored_elements: 0,
+            ignored_attributes: 0,
+            ignored_depth: 0,
+            second_version_code: None,
         }
     }
 }
@@ -310,6 +322,16 @@ impl ManifestFixture {
                 &Content::Text(self.version_name.clone()),
             ),
         );
+        if let Some(second) = self.second_version_code {
+            field_bytes(
+                &mut root,
+                4,
+                &self.android("versionCode", 0x0101_021b, &Content::Int(second)),
+            );
+        }
+        for _ in 0..self.ignored_attributes {
+            field_bytes(&mut root, 4, &self.label());
+        }
         let mut uses_sdk = element("uses-sdk");
         field_bytes(
             &mut uses_sdk,
@@ -344,8 +366,35 @@ impl ManifestFixture {
                 &self.android("debuggable", 0x0101_000f, &Content::Bool(true)),
             );
         }
+        for _ in 0..self.ignored_attributes {
+            field_bytes(&mut application, 4, &self.label());
+        }
         field_bytes(&mut root, 5, &node(&application));
+        for _ in 0..self.ignored_elements {
+            let mut activity = element("activity");
+            for _ in 0..self.ignored_attributes {
+                field_bytes(&mut activity, 4, &self.label());
+            }
+            field_bytes(&mut activity, 5, &node(&element("intent-filter")));
+            field_bytes(&mut root, 5, &node(&activity));
+        }
+        if self.ignored_depth > 0 {
+            let mut chain = element("meta-data");
+            for _ in 1..self.ignored_depth {
+                let mut outer = element("meta-data");
+                field_bytes(&mut outer, 5, &node(&chain));
+                chain = outer;
+            }
+            let mut activity = element("activity");
+            field_bytes(&mut activity, 5, &node(&chain));
+            field_bytes(&mut root, 5, &node(&activity));
+        }
         node(&root)
+    }
+
+    /// An `android:label` attribute: one the manifest is not read for.
+    fn label(&self) -> Vec<u8> {
+        self.android("label", 0x0101_0001, &Content::Text("x".to_owned()))
     }
 
     fn plain(&self, name: &str, value: &str) -> Vec<u8> {

@@ -175,7 +175,7 @@ fn read_manifest_is_an_error_when_the_root_is_not_manifest() {
     let error = read_manifest(&fixture.bytes()).unwrap_err();
 
     // Assert
-    assert!(error.contains("manifest"));
+    assert!(error.contains("`resources`") && error.contains("not `manifest`"));
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn read_manifest_is_an_error_when_the_nesting_is_deeper_than_sixty_four() {
 fn read_manifest_skips_unknown_fields_when_the_manifest_has_them() {
     // Arrange
     let mut bytes = ManifestFixture::default().bytes();
-    bytes.extend([0x18, 0x07]); // an unknown field on the XmlNode (3 is `source`, a varint is skipped)
+    bytes.extend([0x18, 0x07]); // field 3 (`source`) of the XmlNode: a message sent as a varint, which is ignored
     bytes.extend([0x45, 1, 2, 3, 4]); // an unknown fixed32
 
     // Act
@@ -294,6 +294,149 @@ fn read_manifest_skips_unknown_fields_when_the_manifest_has_them() {
 
     // Assert
     assert_eq!(manifest.package, "com.example.app");
+}
+
+#[test]
+fn read_manifest_gives_the_same_manifest_when_many_elements_and_attributes_are_ignored() {
+    // Arrange
+    let plain = ManifestFixture {
+        permissions: vec!["android.permission.INTERNET".to_owned()],
+        debuggable: true,
+        ..ManifestFixture::default()
+    };
+    let crowded = ManifestFixture {
+        ignored_elements: 5_000,
+        ignored_attributes: 20,
+        ..plain.clone()
+    };
+
+    // Act
+    let expected = read(&plain);
+    let manifest = read(&crowded);
+
+    // Assert
+    assert_eq!(manifest, expected);
+    assert_eq!(manifest.permissions, vec!["android.permission.INTERNET"]);
+    assert!(manifest.debuggable);
+}
+
+#[test]
+fn read_manifest_keeps_the_first_attribute_when_a_second_one_has_the_same_name() {
+    // Arrange
+    let fixture = ManifestFixture {
+        second_version_code: Some(7),
+        ..ManifestFixture::default()
+    };
+
+    // Act
+    let manifest = read(&fixture);
+
+    // Assert
+    assert_eq!(manifest.version_code, Attr::Value(42));
+}
+
+#[test]
+fn read_manifest_walks_a_skipped_subtree_when_it_is_exactly_at_the_depth_cap() {
+    // Arrange
+    // root (1) > activity (2) > a chain of 62 elements: 64 deep.
+    let fixture = ManifestFixture {
+        ignored_depth: 62,
+        ..ManifestFixture::default()
+    };
+
+    // Act
+    let manifest = read(&fixture);
+
+    // Assert
+    assert_eq!(manifest.package, "com.example.app");
+}
+
+#[test]
+fn read_manifest_is_an_error_when_a_skipped_subtree_is_deeper_than_sixty_four() {
+    // Arrange
+    let fixture = ManifestFixture {
+        ignored_depth: 63,
+        ..ManifestFixture::default()
+    };
+
+    // Act
+    let error = read_manifest(&fixture.bytes()).unwrap_err();
+
+    // Assert
+    assert!(error.contains("deeper than 64"));
+}
+
+#[test]
+fn read_manifest_is_an_error_when_a_skipped_subtree_is_not_a_message() {
+    // Arrange
+    let package = [&[0x12, 0x07][..], b"package", &[0x1a, 0x01], b"p"].concat();
+    let mut element = vec![0x1a, 0x08];
+    element.extend(b"manifest");
+    element.extend([0x22, package.len() as u8]);
+    element.extend(package);
+    // A child (field 5) whose XmlNode holds an element whose child's length overruns it.
+    let child = [0x0a, 0x03, 0x2a, 0x7f, 0x0a];
+    element.extend([0x2a, child.len() as u8]);
+    element.extend(child);
+    let mut bytes = vec![0x0a, element.len() as u8];
+    bytes.extend(element);
+
+    // Act
+    let error = read_manifest(&bytes);
+
+    // Assert
+    assert!(error.is_err_and(|e| e.contains("length")));
+}
+
+#[test]
+fn read_manifest_is_an_error_when_the_manifest_has_more_than_ten_thousand_permissions() {
+    // Arrange
+    let permissions = |count: usize| ManifestFixture {
+        permissions: (0..count).map(|n| format!("p.{n}")).collect(),
+        ..ManifestFixture::default()
+    };
+
+    // Act
+    let refused = read_manifest(&permissions(10_001).bytes());
+    let read = read_manifest(&permissions(10_000).bytes());
+
+    // Assert
+    assert!(refused.is_err_and(|e| e.contains("more than 10000 permissions")));
+    assert_eq!(read.unwrap().permissions.len(), 10_000);
+}
+
+#[test]
+fn read_manifest_quotes_the_root_name_when_it_holds_a_dash_with_spaces() {
+    // Arrange
+    let fixture = ManifestFixture {
+        root: "evil — name".to_owned(),
+        ..ManifestFixture::default()
+    };
+
+    // Act
+    let error = read_manifest(&fixture.bytes()).unwrap_err();
+
+    // Assert
+    assert_eq!(error.matches(" — ").count(), 0);
+    assert!(error.contains("evil; name"));
+}
+
+#[test]
+fn read_manifest_names_a_reference_with_an_at_sign_when_aapt2_leaves_it_out() {
+    // Arrange
+    let fixture = ManifestFixture {
+        version_code_reference: Some("com.example.app:integer/code".to_owned()),
+        ..ManifestFixture::default()
+    };
+
+    // Act
+    let manifest = read(&fixture);
+
+    // Assert
+    assert_eq!(
+        manifest.version_code,
+        Attr::Unresolved("@com.example.app:integer/code".to_owned())
+    );
 }
 
 /// The fields the decoder reads, by the message (or enum) that holds them.

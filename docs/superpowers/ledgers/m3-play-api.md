@@ -181,3 +181,9 @@ Task 19: minor (deferred): the 6 minors of task-19-review.md.
 Task 19: complete (commits 4f2fc09..170a295, review clean)
 Task 20: implementer dispatched (sonnet). Carries: `--content-type` is user-typed; upload already refuses CR/LF in it — test it from `api`.
 Task 20: implementer DONE_WITH_CONCERNS (8d76fc2; api 43, +test-endpoint 45, just check green; red shown, binary test red by stash). Unreachable upload-specific paginate refusal (GET-only check comes first). Reviewer dispatched (sonnet).
+Task 20: review — spec ✅, quality approved, 0 C / 0 I / 5 M, 3 ⚠️ (controller checked: the dry-run label's `> SIMPLE_LIMIT` matches upload.rs's `<= SIMPLE_LIMIT` for one request; `verify_upload` returns Ok without a string `sha256`).
+Task 20: minor (deferred): `--upload --paginate` on POST hits the GET-only check first, whose fix says "use GET" — wrong advice; the upload-specific refusal is dead code.
+Task 20: minor (deferred): the dry-run protocol label is re-derived in api.rs rather than shared with `upload`.
+Task 20: minor (deferred): the binary test checks `U1` in stderr only; no test refuses `--resumable` without `--upload`; one doc comment wrapped badly.
+Task 20: complete (commits c414789..8d76fc2, review clean)
+Task 21: implementer dispatched (sonnet).

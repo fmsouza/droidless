@@ -157,3 +157,11 @@ Task 16: minor (deferred): M16-1 the dry run checks less than the stages do; M16
 Task 16: fix round 1/5 (2 addressed, 0 open; commits 4d2a214..8aaca80)
 Task 16: complete (commits f7d905a..8aaca80, review clean; Windows CI on 8aaca80 pending)
 Task 17: dispatched (sonnet implementer), BASE 8aaca80.
+CI 8aaca80: green on all four OSes (Tasks 0–16).
+Task 17: implementer DONE (401b1b8): BuildDir::root(), type_name/DEFAULT_MODULE/DEFAULT_VARIANT pub(super), private human_size; sweep on every non-dry clean. Review dispatched (sonnet).
+Task 17: review ✅ spec, approved, 0 Critical, 0 Important, 5 Minor.
+Task 17: minor (deferred): M17-1 three duplicated json! bodies in clean.rs; M17-2 a "no" to clean --all also skips the build directory and the sweep; M17-3 inspect's project() too long; M17-4 --sdk/--jdk ignored silently with a file; M17-5 inspect.rs:559 serialization error has no fix (rule 8 — final wave must fix).
+Task 17: complete (commits 613bfb4..401b1b8, review clean)
+Ruling: Task 18's implementer may download the official Gradle distribution into scratch (SHA-256 checked against gradle.org) to generate the wrapper, since no Gradle is installed here — the brief requires `gradle wrapper` with a checked sum — cost: one verified download, nothing committed but the wrapper.
+Task 18: dispatched (opus implementer), BASE 401b1b8.
+Task 18: implementer DONE_WITH_CONCERNS (634d6ad): AGP 9.5.3 / Gradle 9.6.0; distribution and wrapper jar sums match gradle.org; runner image 20261122.23.1 lists android-36 and build-tools 36.0.0; sample never built (D33); added .gitattributes/.gitignore. Review dispatched (sonnet); pushed to run real-jdk.

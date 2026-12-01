@@ -4,7 +4,7 @@ use droidless_http::Body;
 use droidless_testkit::{BundleFixture, ManifestFixture, fake_certificate, sha256_hex};
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
@@ -209,6 +209,36 @@ fn upload_is_exit_13_when_the_version_code_is_on_play_with_other_contents() {
             format!("DELETE {EDITS}/e1"),
         ]
     );
+}
+
+#[test]
+fn upload_asks_for_the_vault_passphrase_when_the_vault_is_locked() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let (file, sha) = aab(&home, &right(), true);
+    script_upload(&home, &sha);
+    // Act
+    let ran = home.run(&["upload", &path(&file), "--app", APP], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.asker.asked().len(), 1);
+    assert_eq!(
+        home.calls().last().unwrap(),
+        &format!("POST {EDITS}/{COMMIT}")
+    );
+}
+
+#[test]
+fn upload_is_exit_23_and_sends_nothing_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let (file, _) = aab(&home, &right(), true);
+    // Act
+    let ran = home.run(&["--no-input", "upload", &path(&file), "--app", APP], true);
+    // Assert
+    assert!(ran.refused_to_ask(), "{}: {}", ran.code, ran.messages);
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
 }
 
 #[test]

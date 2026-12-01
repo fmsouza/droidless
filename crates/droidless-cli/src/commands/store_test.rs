@@ -1,7 +1,7 @@
 use droidless_testkit::png;
 use serde_json::json;
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const TITLE: (&str, &[u8]) = ("play/listings/en-US/title.txt", b"Droidless\n");
 const LONG_TITLE: (&str, &[u8]) = (
@@ -798,5 +798,20 @@ fn store_data_safety_push_is_exit_10_when_there_is_no_csv() {
         "[config] play/data-safety.csv does not exist — export the form from Play Console and \
          run droidless store data-safety pull --from <file>"
     );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn store_data_safety_push_is_exit_23_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let project = home.project(&[APP_YML, ("play/data-safety.csv", FORM.as_bytes())]);
+    let path = project.display().to_string();
+    let commands: [&[&str]; 1] = [&["store", "data-safety", "push", "--project", &path]];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }

@@ -4,7 +4,7 @@ use droidless_http::Body;
 use droidless_testkit::{BundleFixture, ManifestFixture, fake_certificate, sha256_hex};
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
@@ -2146,4 +2146,28 @@ fn submit_exits_24_with_a_version_code_when_the_release_waits_unsent() {
     // Assert
     assert_eq!(ran.code, 24, "{}", ran.messages);
     assert!(!home.calls().iter().any(|call| call.contains("commit")));
+}
+
+#[test]
+fn release_commands_are_exit_23_and_send_nothing_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let project = home.project(&[("play/release-notes/en-US.txt", b"Fixes\n")]);
+    let path = project.display().to_string();
+    let commands: [&[&str]; 6] = [
+        &["release", "create", "--version-code", "1"],
+        &["release", "promote", "--from", "internal", "--to", "beta"],
+        &["release", "notes", "--track", "internal"],
+        &["release", "status"],
+        &["release", "rollout", "set", "0.5", "--track", "beta"],
+        &["release", "rollout", "resume", "--track", "beta"],
+    ];
+    let commands = commands.map(|args| [args, &["--app", APP, "--project", &path]].concat());
+    let commands: Vec<&[&str]> = commands.iter().map(Vec::as_slice).collect();
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
 }

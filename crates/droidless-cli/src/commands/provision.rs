@@ -26,7 +26,7 @@ struct Read {
 
 /// Reads the credential, Play (one edit, deleted) and the secret store's list, and makes the
 /// plan. A missing credential or an app that does not open is a blocker in the plan, not an
-/// error.
+/// error; a locked vault whose passphrase may not be asked is an error.
 fn read(context: &mut Context<'_>) -> Result<Read> {
     context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
@@ -35,6 +35,8 @@ fn read(context: &mut Context<'_>) -> Result<Read> {
     let local = load(&context.play_dir())?;
     let workers = context.seams.media_workers;
     let (client, api_access, app_opens, play) = match context.play() {
+        // A locked vault that may not be asked for its passphrase holds a credential: no blocker.
+        Err(error) if error.stage() == Stage::Input => return Err(error),
         Err(error) => (None, missing(&error), None, None),
         Ok(client) => {
             match observe_play(&client, &app, local.as_ref(), project.as_ref(), workers) {
@@ -72,8 +74,9 @@ fn read(context: &mut Context<'_>) -> Result<Read> {
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app` or with `--config`, in the `config` stage
-/// when `droidless.yml` or `play/` cannot be read, and in the `account` stage when Google refuses
-/// a read for a reason other than the credential, or the app not opening.
+/// when `droidless.yml` or `play/` cannot be read, in the `account` stage when Google refuses
+/// a read for a reason other than the credential, or the app not opening, and in the `input`
+/// stage when the credential is in a locked vault whose passphrase may not be asked.
 pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
     let found = read(context)?;
     context.ui.result(&human(&found.plan), &found.plan)

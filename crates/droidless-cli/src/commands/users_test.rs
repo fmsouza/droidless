@@ -1,7 +1,7 @@
 use droidless_http::{Body, Method};
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const USERS: &str = "/androidpublisher/v3/developers/123/users";
 const GRANTS: &str = "/androidpublisher/v3/developers/123/users/a%40b.example/grants";
@@ -918,4 +918,21 @@ fn users_writes_use_the_address_google_returned_when_the_typed_one_differs_in_ca
         format!("PATCH {GRANT}?updateMask=appLevelPermissions")
     );
     assert_eq!(remove.calls()[1], format!("DELETE {GRANT}"));
+}
+
+#[test]
+fn users_list_show_and_invite_are_exit_23_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let commands: [&[&str]; 3] = [
+        &["users", "list", "--developer", "123"],
+        &["users", "show", "a@b.example", "--developer", "123"],
+        &["users", "invite", "a@b.example", "--developer", "123"],
+    ];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
 }

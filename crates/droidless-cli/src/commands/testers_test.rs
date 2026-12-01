@@ -1,7 +1,7 @@
 use droidless_http::{Body, Method};
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
@@ -476,4 +476,28 @@ fn testers_commands_are_a_usage_error_and_send_nothing_when_the_track_would_move
         0,
     );
     assert_eq!(ran, [refusal.clone(), refusal.clone(), refusal]);
+}
+
+#[test]
+fn testers_list_and_add_are_exit_23_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let commands: [&[&str]; 2] = [
+        &["testers", "list", "--track", "internal", "--app", APP],
+        &[
+            "testers",
+            "add",
+            "--track",
+            "internal",
+            "g@x.example",
+            "--app",
+            APP,
+        ],
+    ];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
 }

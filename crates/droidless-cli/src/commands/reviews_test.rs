@@ -1,7 +1,7 @@
 use droidless_http::{Body, Method};
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
 const REVIEWS: &str = "/androidpublisher/v3/applications/com.example.app/reviews";
@@ -388,5 +388,21 @@ fn reviews_reply_is_a_usage_error_and_sends_nothing_when_the_file_is_not_utf8() 
             droidless_core::quoted(shown, 60)
         )
     );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn reviews_list_and_show_are_exit_23_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let commands: [&[&str]; 2] = [
+        &["reviews", "list", "--app", APP],
+        &["reviews", "show", "r1", "--app", APP],
+    ];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }

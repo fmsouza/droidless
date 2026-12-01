@@ -4,7 +4,7 @@ use droidless_http::Body;
 use droidless_testkit::{BundleFixture, ManifestFixture, sha256_hex};
 use serde_json::json;
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
 const SHARE: &str =
@@ -210,4 +210,19 @@ fn testing_share_accepts_an_upper_case_sha256_when_google_answers_one() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(ran.out.starts_with(LINK), "{}", ran.out);
+}
+
+#[test]
+fn testing_share_is_exit_23_and_sends_nothing_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let (file, _) = aab(&home, APP);
+    let file = path(&file);
+    let commands: [&[&str]; 1] = [&["testing", "share", &file, "--app", APP]];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
 }

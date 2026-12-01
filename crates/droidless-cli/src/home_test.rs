@@ -63,6 +63,14 @@ impl Ran {
     pub(crate) fn json(&self) -> Value {
         serde_json::from_str(&self.out).unwrap()
     }
+
+    /// Whether the run was refused as a question it may not ask (exit 23, `[input]`), and not as
+    /// a command registered as never prompting.
+    pub(crate) fn refused_to_ask(&self) -> bool {
+        self.code == 23
+            && self.messages.starts_with("[input] ")
+            && !self.messages.contains("registered as never prompting")
+    }
 }
 
 impl Home {
@@ -139,6 +147,34 @@ impl Home {
             serde_json::json!({"access_token": "ya29.play", "expires_in": 3599}),
         );
         home
+    }
+
+    /// The same home, whose API credential is a service account in a locked vault that [`PASS`]
+    /// opens, and the answer to one token request scripted: what a command that calls Play meets
+    /// before the vault is unlocked.
+    pub(crate) fn with_locked_play(self) -> Self {
+        self.config("secrets:\n  backend: vault\n");
+        let vault = self.vault_with(&[PASS, PASS]);
+        vault.init().unwrap();
+        let email = "bot@p1.iam.gserviceaccount.com";
+        let entry = Entry {
+            name: EntryName::parse("DROIDLESS_SERVICE_ACCOUNT").unwrap(),
+            metadata: Metadata {
+                kind: Kind::ServiceAccount,
+                developer: None,
+                created: 1_700_000_000,
+                expires: None,
+                fields: BTreeMap::from([("clientEmail".to_owned(), email.to_owned())]),
+            },
+        };
+        vault
+            .put(&entry, &Secret::from(service_account_json(email)))
+            .unwrap();
+        self.transport.then_json(
+            200,
+            serde_json::json!({"access_token": "ya29.play", "expires_in": 3599}),
+        );
+        self
     }
 
     /// Scripts `edits.insert`'s answer: the edit `id`.
@@ -312,6 +348,18 @@ impl Home {
 
     pub(crate) fn run(&self, args: &[&str], terminal: bool) -> Ran {
         self.run_typing(args, terminal, "")
+    }
+
+    /// Runs each of `commands` at a terminal under `--no-input`, and names each that was not
+    /// refused as a question it may not ask, with its exit code and what it said.
+    pub(crate) fn not_refused_to_ask(&self, commands: &[&[&str]]) -> Vec<String> {
+        commands
+            .iter()
+            .filter_map(|args| {
+                let ran = self.run(&[&["--no-input"], *args].concat(), true);
+                (!ran.refused_to_ask()).then(|| format!("{args:?}: {} {}", ran.code, ran.messages))
+            })
+            .collect()
     }
 
     /// A run whose standard input holds `typed`.

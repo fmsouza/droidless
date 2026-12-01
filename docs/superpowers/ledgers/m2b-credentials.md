@@ -190,3 +190,8 @@ Task 22: implementer DONE_WITH_CONCERNS (af5e316): docs from the code as built; 
 Controller fix: `--project` → `--project-id` in apply.rs's 409 fix, red then green (one word; droidless-cloud 44/44).
 Carry-over to the final review: a `revoke` of an entry made with `secrets import` (no keyId) only removes it and leaves the key at Google; the Play permission names in docs/cloud.md are unverified (the acceptance run checks them).
 Task 22: reviewer dispatched (sonnet).
+Task 22: review round 0: spec ✅, 1 Important (the key workflow snippet uses `runner.temp` in job-level env, which GitHub rejects), 8 Minor (doc inaccuracies against the code).
+Ruling: all 8 Minors join fix round 1 — each is a doc sentence that disagrees with the code, and docs are this task's whole deliverable — one round.
+Task 22: fix round 1 dispatched (resume implementer, sonnet).
+Task 22: fix round 1 re-review: the Important and Minors 1–7 fixed; Minor 8 (the origin prefix) still wrong. Controller fix: the example now shows `<path> (named by DROIDLESS_SERVICE_ACCOUNT_FILE): …` and lists each origin as select.rs:151 and auth.rs:204 build it (docs only).
+Task 22: complete (commits af5e316..HEAD, review clean after 1 round and a controller doc fix)

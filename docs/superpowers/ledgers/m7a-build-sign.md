@@ -144,3 +144,16 @@ Task 15: minor (deferred): M15-1 dry run can name the wrong alias; M15-2 a dry r
 Task 15: fix round 1 dispatched (resumed implementer), FIX_BASE 8afa662.
 Task 15: fix round 1/5 (1 addressed, 0 open — the leak check can fail, proven red with a deliberate base64 leak; commits 8afa662..d2e8f18)
 Task 15: complete (commits 5e67b8b..d2e8f18, review clean)
+Task 16: dispatched (opus implementer), BASE f7d905a.
+Task 16: implementer DONE_WITH_CONCERNS (2aca041): dry run fails on a missing SDK/JDK/key; Windows refused only when the range holds prepare/build (D11 says run); out-of-range flags ignored; upload in stages and top level; app.rs, build_tools and located_key touched. Review dispatched (opus).
+Ruling: the controller fixed the Windows failure in gradle_test.rs (a joined 'app/build/…' path in the expected message) itself — a one-line test-only change, cheaper than a dispatch — cost: none beyond an unreviewed test edit, to be seen by the final review.
+Task 16: review ❌ spec, 2 Important (Windows-unsafe run tests: gradlew-only fixture, bare keytool/jarsigner names; run not refused on Windows per D11), 5 Minor.
+Ruling: `run` on Windows is refused up front whatever the range (D11 literal) — D11 names `run` and D26's `run --from sign` CI step runs on Linux; Windows users run check/sign/upload directly — cost: a Windows user types three commands instead of one.
+Ruling: `run --dry-run` fails with the stage's own error when the SDK, JDK or key is missing, as build/sign --dry-run do — consistency with Tasks 14–15 — cost: a dry run reports one missing piece at a time.
+Task 16: fix round 1 dispatched (resumed implementer), FIX_BASE 4d2a214; also audits Tasks 14–15 tests for Windows-unsafe patterns hidden by nextest fail-fast.
+CI 4d2a214: windows test fails in build_test.rs (Task 14: build_is_exit_12_when_gradle_fails, …_code_gradle_wrote_differs, …_no_credential_or_upload_key…); routed into Task 16 fix round 1's audit.
+Task 16: fix round 1 returned (8aaca80): run refused on Windows up front; 8 build_test + 3 run_test Gradle tests Unix-only; upload_test path by components.
+Task 16: minor (deferred): M16-1 the dry run checks less than the stages do; M16-2 run.rs `BUILT` restates the build directory and BUNDLE; M16-3 flags of stages outside the range are ignored silently; M16-4 multi-segment joins in run_test.rs; M16-5 registry test green on first run unlabelled. Out of scope (re-review): `with_tools()` fixtures unchecked for `.exe` on Windows — CI decides.
+Task 16: fix round 1/5 (2 addressed, 0 open; commits 4d2a214..8aaca80)
+Task 16: complete (commits f7d905a..8aaca80, review clean; Windows CI on 8aaca80 pending)
+Task 17: dispatched (sonnet implementer), BASE 8aaca80.

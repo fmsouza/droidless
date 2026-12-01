@@ -91,3 +91,4 @@ Carry-over to Task 12: remove the `expect(dead_code)` on `Context::play` and `re
 Carry-over to Task 20: `api --upload`'s content type is user-typed; `droidless_http::upload` already refuses CR/LF (upload.rs:86) before any send.
 Task 10: minor (deferred): a page decode error locates the re-serialized page, not Google's bytes; the 2 other Minors of task-10-review.md.
 Task 10: complete (commits e526683..c05e0b3, review clean)
+Task 11: dispatched (BASE f1db1d9, opus).

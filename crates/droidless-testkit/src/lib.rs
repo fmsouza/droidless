@@ -15,6 +15,7 @@ mod random;
 mod secrets;
 mod sleeper;
 mod transport;
+mod trees;
 
 pub use apk::{
     ApkFixture, AxmlFault, V2_BLOCK_ID, V3_BLOCK_ID, VERSION_CODE_RESOURCE, signing_block,
@@ -36,3 +37,4 @@ pub use random::SequenceRandom;
 pub use secrets::MemoryStore;
 pub use sleeper::RecordingSleeper;
 pub use transport::ScriptedTransport;
+pub use trees::{fake_java_home, fake_jdk, fake_sdk};

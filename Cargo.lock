@@ -555,6 +555,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-sdk"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-testkit",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "droidless-secrets"
 version = "0.0.0"
 dependencies = [

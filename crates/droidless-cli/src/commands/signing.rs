@@ -27,11 +27,12 @@ const DEFAULT_ENTRY: &str = "DROIDLESS_UPLOAD_KEYSTORE";
 const DEFAULT_ALIAS: &str = "upload";
 /// The distinguished name of a new key's certificate when there is no package to name.
 const DEFAULT_DNAME: &str = "CN=droidless upload key";
-/// The key's own password when it differs from the store's, in the environment or a file.
-const KEY_PASSWORD: &str = "DROIDLESS_UPLOAD_KEY_PASSWORD";
-const REGISTER: &str = "Register it in Play Console: open the app, then Test and release, App \
-                        integrity, Play app signing, and give it the certificate that droidless \
-                        signing upload-key export writes.";
+/// The passwords of the keystore `import` reads, in the environment or a file (`NAME_FILE`).
+const IMPORT_STORE_PASSWORD: &str = "DROIDLESS_IMPORT_STORE_PASSWORD";
+const IMPORT_KEY_PASSWORD: &str = "DROIDLESS_IMPORT_KEY_PASSWORD";
+const REGISTER: &str = "Register it in Play Console: a new app takes it from the first bundle you \
+                        upload; for an app that has an upload key, request an upload key reset \
+                        with the certificate that droidless signing upload-key export writes.";
 
 /// `droidless signing upload-key create`: a new key made by `keytool`, kept in the store.
 ///
@@ -40,10 +41,10 @@ const REGISTER: &str = "Register it in Play Console: open the app, then Test and
 /// Fails in the `sign` stage when the entry exists or `keytool` fails, in the `sdk` stage when
 /// there is no JDK, and in the `config` stage when the store refuses the key.
 pub(crate) fn create(context: &mut Context<'_>, args: &UploadKeyCreateArgs) -> Result<()> {
-    let (base, developer, name) = names(context, args.entry.as_deref())?;
+    let (_, _, name) = names(context, args.entry.as_deref())?;
     let dir = keystore_dir(&context.dirs)?;
     sweep_stale(&dir)?;
-    refuse_existing(context, &base, developer.as_deref())?;
+    refuse_existing(context, &name)?;
     let alias = match &args.alias {
         Some(alias) => alias.clone(),
         None => project_alias(context)?.unwrap_or_else(|| DEFAULT_ALIAS.to_owned()),
@@ -80,10 +81,10 @@ pub(crate) fn create(context: &mut Context<'_>, args: &UploadKeyCreateArgs) -> R
 ///
 /// Fails as `create` does, and in the `input` stage when a password is needed and cannot be asked.
 pub(crate) fn import(context: &mut Context<'_>, args: &UploadKeyImportArgs) -> Result<()> {
-    let (base, developer, name) = names(context, args.entry.as_deref())?;
+    let (_, _, name) = names(context, args.entry.as_deref())?;
     let dir = keystore_dir(&context.dirs)?;
     sweep_stale(&dir)?;
-    refuse_existing(context, &base, developer.as_deref())?;
+    refuse_existing(context, &name)?;
     if !fs::exists(&args.file) {
         return Err(Error::new(
             Stage::Config,
@@ -107,7 +108,7 @@ pub(crate) fn import(context: &mut Context<'_>, args: &UploadKeyImportArgs) -> R
             .result(&human, &document(&name, shown, None, true));
     }
     let jdk = jdk(context, &args.tools)?;
-    let store_password = store_password(context, &base)?;
+    let store_password = store_password(context)?;
     let key_password = key_password(context)?;
     let made = import_key(
         &*context.seams.runner,
@@ -296,42 +297,45 @@ fn jdk(context: &Context<'_>, tools: &ToolFlags) -> Result<Jdk> {
     require_jdk(&places, tools.jdk.as_deref(), minimum, &*runner)
 }
 
-/// Refuses to make or import a key when the keystore is already held, or its password is already
-/// in the store: either would be shadowed or replaced without a word.
-fn refuse_existing(context: &Context<'_>, base: &str, developer: Option<&str>) -> Result<()> {
-    let resolver = resolver(context);
-    if let Some(held) = resolver.locate(base, developer)? {
-        return Err(already(&held));
+/// Refuses to make or import a key when a variable would hide what is stored (the resolver reads
+/// the environment first), or the store already holds either entry under its exact name. A bare
+/// entry does not block a developer's: they are different names.
+fn refuse_existing(context: &Context<'_>, name: &EntryName) -> Result<()> {
+    let base = name.base();
+    for variable in [
+        base.to_owned(),
+        format!("{base}_FILE"),
+        format!("{base}_PASSWORD"),
+        format!("{base}_PASSWORD_FILE"),
+    ] {
+        if context.env.get(&variable).is_some_and(|v| !v.is_empty()) {
+            return Err(Error::new(
+                Stage::Sign,
+                format!("{variable} is set and would hide the upload key droidless stores"),
+            )
+            .with_fix("unset it, then run this again"));
+        }
     }
-    // The password variable is where `import` reads the old keystore's password: only a stored one
-    // is in the way.
-    let password = resolver.locate(&format!("{base}_PASSWORD"), developer)?;
-    match password {
-        Some(held) if matches!(held.source, Source::Store(_)) => Err(already(&held)),
-        _ => Ok(()),
+    let password = EntryName::of(&format!("{base}_PASSWORD"), name.developer())?;
+    let (store, _) = context.store()?;
+    let held = store.list()?;
+    for wanted in [name, &password] {
+        if held.iter().any(|entry| entry.name == *wanted) {
+            return Err(already(wanted));
+        }
     }
+    Ok(())
 }
 
-fn already(held: &Located) -> Error {
-    match &held.source {
-        Source::Store(name) => Error::new(
-            Stage::Sign,
-            format!("the store already holds {}", name.as_str()),
-        )
-        .with_fix(format!(
-            "remove it with droidless secrets rm {0}, or pass --entry <other>",
-            name.as_str()
-        )),
-        Source::Env(name) => {
-            Error::new(Stage::Sign, format!("the environment already holds {name}"))
-                .with_fix(format!("unset {name}, or pass --entry <other>"))
-        }
-        Source::File(path) => Error::new(
-            Stage::Sign,
-            format!("{} names {}", held.entry, path.display()),
-        )
-        .with_fix(format!("unset {}, or pass --entry <other>", held.entry)),
-    }
+fn already(held: &EntryName) -> Error {
+    Error::new(
+        Stage::Sign,
+        format!("the store already holds {}", held.as_str()),
+    )
+    .with_fix(format!(
+        "remove it with droidless secrets rm {0}, or pass --entry <other>",
+        held.as_str()
+    ))
 }
 
 fn no_upload_key(entry: &str) -> Error {
@@ -344,9 +348,10 @@ fn no_upload_key(entry: &str) -> Error {
     ))
 }
 
-/// The password of the keystore to import: the variable or file, else the terminal.
-fn store_password(context: &Context<'_>, base: &str) -> Result<Secret> {
-    let found = resolver(context).resolve_outside_store(&format!("{base}_PASSWORD"))?;
+/// The password of the keystore to import: the variable or file, else the terminal. Not the
+/// variable the stored result is read through: that one must stay unset.
+fn store_password(context: &Context<'_>) -> Result<Secret> {
+    let found = resolver(context).resolve_outside_store(IMPORT_STORE_PASSWORD)?;
     match found {
         Some(found) => Ok(found.as_password()),
         None => context.ask_secret("Keystore password"),
@@ -356,7 +361,7 @@ fn store_password(context: &Context<'_>, base: &str) -> Result<Secret> {
 /// The key's own password: the variable or file, else a question where one can be asked; an empty
 /// answer means it is the store's.
 fn key_password(context: &Context<'_>) -> Result<Option<Secret>> {
-    if let Some(found) = resolver(context).resolve_outside_store(KEY_PASSWORD)? {
+    if let Some(found) = resolver(context).resolve_outside_store(IMPORT_KEY_PASSWORD)? {
         return Ok(Some(found.as_password()));
     }
     let interaction = context.settings.interaction;

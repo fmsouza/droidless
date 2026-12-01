@@ -282,7 +282,8 @@ fn import_leaves_the_key_password_out_when_the_answer_is_empty() {
 fn import_takes_the_password_from_the_environment_when_set() {
     // Arrange
     let home = home(&[])
-        .with_env(PASSWORD, "env-pw")
+        .with_env("DROIDLESS_IMPORT_STORE_PASSWORD", "env-pw")
+        .with_env("DROIDLESS_IMPORT_KEY_PASSWORD", "env-key-pw")
         .with_runner(making("-destkeystore"));
     // Act
     let ran = import(&home, false, &[]);
@@ -296,7 +297,77 @@ fn import_takes_the_password_from_the_environment_when_set() {
         .find(|(n, _)| n == "DROIDLESS_KEYTOOL_SRCSTOREPASS")
         .map(|(_, v)| v.as_str());
     assert_eq!(value, Some("env-pw"));
+    let key = keytool
+        .secret_env
+        .iter()
+        .find(|(n, _)| n == "DROIDLESS_KEYTOOL_SRCKEYPASS")
+        .map(|(_, v)| v.as_str());
+    assert_eq!(key, Some("env-key-pw"));
     assert!(held(&home, ENTRY).is_some());
+}
+
+#[test]
+fn import_refuses_and_runs_nothing_when_the_stored_names_are_set_in_the_environment() {
+    // Arrange
+    let variables = [
+        ENTRY,
+        "DROIDLESS_UPLOAD_KEYSTORE_FILE",
+        PASSWORD,
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD_FILE",
+    ];
+    // Act
+    let ran: Vec<(Home, Ran)> = variables
+        .iter()
+        .map(|variable| {
+            let home = home(&[]).with_env(variable, "x");
+            let ran = import(&home, false, &[]);
+            (home, ran)
+        })
+        .collect();
+    // Assert
+    for (variable, (home, ran)) in variables.iter().zip(&ran) {
+        assert_eq!(ran.code, 14, "{variable}: {}", ran.messages);
+        assert!(
+            ran.messages.starts_with(&format!(
+                "[sign] {variable} is set and would hide the upload key droidless stores — unset it"
+            )),
+            "{}",
+            ran.messages
+        );
+        assert!(home.runner.ran().is_empty());
+        assert!(home.system.list().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn create_refuses_and_runs_nothing_when_the_password_is_set_in_the_environment() {
+    // Arrange
+    let home = home(&[]).with_env(PASSWORD, "old");
+    // Act
+    let ran = create(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 14, "{}", ran.messages);
+    assert!(
+        ran.messages.starts_with(&format!(
+            "[sign] {PASSWORD} is set and would hide the upload key droidless stores — unset it"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn create_makes_the_developers_entry_when_only_the_bare_one_is_stored() {
+    // Arrange
+    let home = home(&[]).with_runner(making("-keystore"));
+    home.system_with(&[ENTRY]);
+    // Act
+    let ran = create(&home, &["--developer", "123"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(held(&home, &format!("{ENTRY}@123")).is_some());
+    assert_eq!(held(&home, ENTRY).unwrap().1, b"s3cret");
 }
 
 #[test]

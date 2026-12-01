@@ -4,6 +4,8 @@ use std::path::Path;
 
 use droidless_core::{Result, fs};
 
+use crate::BundleFixture;
+
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 
 /// An SDK at `dir` holding each of `packages` as sdkmanager names it: `platforms;android-35` is
@@ -38,4 +40,18 @@ pub fn fake_java_home(dir: &Path, version: &str, tools: &[&str]) -> Result<()> {
         drop(file);
     }
     Ok(())
+}
+
+/// A small stand-in for Google's command-line tools zip: one top directory, `cmdline-tools`, with
+/// an executable `bin/sdkmanager` and a `source.properties`. Its SHA-256 is its own, which no
+/// scripted transport could take from Google's real file.
+#[must_use]
+pub fn tools_zip() -> Vec<u8> {
+    const UNIX: u16 = (3 << 8) | 20;
+    BundleFixture::new()
+        .entry("cmdline-tools/bin/", b"")
+        .entry("cmdline-tools/bin/sdkmanager", b"#!/bin/sh\n")
+        .attributes(UNIX, 0o100_755 << 16)
+        .entry("cmdline-tools/source.properties", b"Pkg.Revision=20.0\n")
+        .bytes()
 }

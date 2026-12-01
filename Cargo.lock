@@ -558,8 +558,11 @@ dependencies = [
 name = "droidless-sdk"
 version = "0.0.0"
 dependencies = [
+ "droidless-artifact",
  "droidless-core",
+ "droidless-http",
  "droidless-testkit",
+ "sha2",
  "tempfile",
  "zeroize",
 ]

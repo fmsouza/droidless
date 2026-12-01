@@ -16,6 +16,12 @@ workspace = true
 [dependencies]
 # `Env`, `Dirs`, `Error`, `Result`, `Stage` and the file reads.
 droidless-core.workspace = true
+# Unpacks the command-line tools zip.
+droidless-artifact.workspace = true
+# The `Transport` the tools are downloaded through.
+droidless-http.workspace = true
+# Hashes the download as it is written.
+sha2.workspace = true
 
 [dev-dependencies]
 # Builds the SDK and JDK trees the tests look at.

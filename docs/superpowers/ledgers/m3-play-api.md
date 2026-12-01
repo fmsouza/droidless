@@ -145,3 +145,5 @@ Task 15: minor (deferred): `read` rebinds `(mut bundles, mut apks)`.
 Task 15: minor (deferred): a mistyped version code makes `wait` poll to the timeout (the brief's 404 rule).
 Task 15: complete (commits 356975d..15118e6, review clean)
 Task 16: implementer dispatched (sonnet). Carries the useMediaDownloadService ruling (`/download/` prefix).
+Task 16: implementer DONE_WITH_CONCERNS (2b91cd3 generator `/download/` path via `Call::download_service`; 911af1f commands; 18 builds tests, 141 play/play-gen tests, gen-api-check clean, just check green). Concerns: symbols JSON `type` is the CLI value; `out`/`file` are the typed paths; two tests went green on first run.
+Task 16: reviewer dispatched (sonnet).

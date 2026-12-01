@@ -131,6 +131,11 @@ droidless users remove someone@example.com
 It asks: `Remove "someone@example.com" from developer 5166846112789481355? They lose access to
 every app. [y/N]`. Say no (or use `--dry-run`) and nothing is sent, and the exit code is 0.
 
+`remove` looks the address up in the user list first (without regard to case) and deletes the
+address as Google holds it. An address with no access is not an error: nothing is asked or sent,
+the message is `someone@example.com has no access to developer 5166846112789481355; nothing to
+remove.`, and `changed` is `false`.
+
 ```json
 { "developer": "5166846112789481355", "email": "someone@example.com", "changed": true, "dryRun": false }
 ```

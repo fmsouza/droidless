@@ -335,7 +335,7 @@ fn users_update_is_exit_23_and_sends_nothing_when_it_drops_a_permission_under_no
 #[test]
 fn users_remove_asks_then_deletes_when_confirmed() {
     // Arrange
-    let home = Home::new(&[]).with_play();
+    let home = listing(json!([user(&[])]));
     home.empty(204);
     // Act
     let ran = home.run(
@@ -352,7 +352,10 @@ fn users_remove_asks_then_deletes_when_confirmed() {
     );
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    assert_eq!(home.calls(), [format!("DELETE {ONE}")]);
+    assert_eq!(
+        home.calls(),
+        [format!("GET {USERS}"), format!("DELETE {ONE}")]
+    );
     assert_eq!(
         ran.json(),
         json!({"developer": "123", "email": "a@b.example", "changed": true, "dryRun": false})
@@ -360,9 +363,67 @@ fn users_remove_asks_then_deletes_when_confirmed() {
 }
 
 #[test]
+fn users_remove_deletes_the_address_google_returned_when_typed_in_other_capitals() {
+    // Arrange
+    let home = listing(
+        json!([{"name": "developers/123/users/someone@x.example", "email": "someone@x.example"}]),
+    );
+    home.empty(204);
+    // Act
+    let ran = home.run(
+        &[
+            "--yes",
+            "--developer",
+            "123",
+            "users",
+            "remove",
+            "Someone@X.example",
+            "--json",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [
+            format!("GET {USERS}"),
+            format!("DELETE {USERS}/someone%40x.example")
+        ]
+    );
+    assert_eq!(ran.json()["changed"], json!(true));
+}
+
+#[test]
+fn users_remove_sends_nothing_and_exits_0_when_the_address_has_no_access() {
+    // Arrange
+    let home = listing(json!([user(&[])]));
+    // Act
+    let ran = home.run(
+        &[
+            "--yes",
+            "--developer",
+            "123",
+            "users",
+            "remove",
+            "nobody@x.example",
+            "--json",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json(),
+        json!({"developer": "123", "email": "nobody@x.example", "changed": false, "dryRun": false})
+    );
+    assert_eq!(home.calls(), [format!("GET {USERS}")]);
+}
+
+#[test]
 fn users_remove_sends_nothing_when_declined() {
     // Arrange
-    let home = Home::new(&[]).with_play();
+    let home = listing(json!([user(&[])]));
     // Act
     let ran = home.run_typing(
         &[
@@ -385,13 +446,13 @@ fn users_remove_sends_nothing_when_declined() {
         ran.messages
     );
     assert_eq!(ran.json()["changed"], json!(false));
-    assert!(home.transport.sent().is_empty());
+    assert_eq!(home.calls(), [format!("GET {USERS}")]);
 }
 
 #[test]
-fn users_remove_sends_nothing_when_dry_run() {
+fn users_remove_deletes_nothing_when_dry_run() {
     // Arrange
-    let home = Home::new(&[]).with_play();
+    let home = listing(json!([user(&[])]));
     // Act
     let ran = run(
         &home,
@@ -403,7 +464,7 @@ fn users_remove_sends_nothing_when_dry_run() {
         ran.json(),
         json!({"developer": "123", "email": "a@b.example", "changed": false, "dryRun": true})
     );
-    assert!(home.transport.sent().is_empty());
+    assert_eq!(home.calls(), [format!("GET {USERS}")]);
 }
 
 #[test]

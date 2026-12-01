@@ -3,3 +3,7 @@
 Branch `m4/listing` from 639d0e0 (main after M3 #4). Spec: docs/superpowers/specs/2026-11-30-droidless-design.md.
 Plan written by an opus subagent (17 tasks, 0–16; rulings D1–D29 in its Decisions table).
 Pre-flight dispatched (opus) → ledgers/m4-listing-preflight.md.
+Pre-flight (opus): 24 conflicts F1–F24, 5 defects D1–D5, 12 code mismatches S1–S12, 5 notes N1–N5, 6 environment items E1–E6; none blocking once ruled (ledgers/m4-listing-preflight.md).
+Ruling: adopt every ruling the pre-flight proposes (F1–F24, D1–D5, S1–S12, N1–N5), applied into the plan text before Task 0 so each brief carries them — the scan read the code at HEAD and each ruling is the smallest change that makes its task pass `just check` or keep a spec rule — cost: a ruling that turns out wrong surfaces in that task's review.
+Ruling: the spec narrowings (F15 data-safety pull as a [web] step with a lock file, F16 groups four at a time, F17 no rate limiter, F18 products/subscriptions in M9, F19 `--config` refused by store commands until M8, F20 pull removes a leftover `.partial` itself) are recorded in the plan's Decisions and in docs at Task 16 — each is forced by the API or a later milestone — cost: the spec reads wider than M4 until those milestones.
+Plan amendment dispatched (sonnet).

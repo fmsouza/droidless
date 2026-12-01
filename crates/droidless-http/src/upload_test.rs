@@ -1,4 +1,4 @@
-use droidless_core::{Error, Stage, fs};
+use droidless_core::{Error, Secret, Stage, fs};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -140,6 +140,98 @@ fn upload_sends_multipart_related_when_the_target_has_metadata() {
     expected.extend_from_slice(&bytes);
     expected.extend_from_slice(b"\r\n--droidless-2--\r\n");
     assert_eq!(body, expected.as_slice());
+}
+
+#[test]
+fn boundary_takes_the_smallest_free_number_when_parts_hold_earlier_ones() {
+    // Arrange
+    let metadata = b"{\"a\": \"droidless-0 droidless-1\"}".as_slice();
+    let bytes = b"x droidless-123 droidless-3 droidless-007 droidless-".as_slice();
+    // Act
+    let both = boundary(&[metadata, bytes]);
+    let none = boundary(&[b"nothing here".as_slice()]);
+    let prefixes = boundary(&[b"droidless-0 droidless-123".as_slice()]);
+    let zero_run = boundary(&[b"droidless-01 droidless-12".as_slice()]);
+    // Assert
+    assert_eq!(both, "droidless-2");
+    assert_eq!(none, "droidless-0");
+    assert_eq!(prefixes, "droidless-2");
+    assert_eq!(zero_run, "droidless-2");
+}
+
+#[test]
+fn boundary_finishes_quickly_when_a_part_repeats_the_stem_many_times() {
+    // Arrange
+    let part: Vec<u8> = (0..20_000)
+        .flat_map(|n| format!("droidless-{n}").into_bytes())
+        .collect();
+    let mut steps = 0;
+    // Act
+    let chosen = boundary_counted(&[part.as_slice()], &mut steps);
+    // Assert
+    assert_eq!(chosen, "droidless-20000");
+    let length = u64::try_from(part.len()).unwrap();
+    assert!(steps < 20 * length, "{steps} steps for {length} bytes");
+}
+
+#[test]
+fn upload_is_exit_20_and_says_the_session_ended_when_a_chunk_answers_410() {
+    // Arrange
+    let (_dir, mut file) = scratch(&content(SIZE));
+    let transport = ScriptedTransport::new();
+    session_opened(&transport);
+    transport.then_json(410, json!({"error": {"status": "GONE"}}));
+    // Act
+    let error = run(&transport, &target(), media(&mut file, Protocol::Resumable)).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[account] PUT {PATH} answered 410: the upload session ended before the file was sent — run it again"
+        )
+    );
+    assert_eq!(transport.sent().len(), 2);
+}
+
+#[test]
+fn upload_sends_the_bearer_on_every_chunk_when_resumable() {
+    // Arrange
+    let (_dir, mut file) = scratch(&content(SIZE));
+    let transport = ScriptedTransport::new();
+    session_opened(&transport);
+    resume_incomplete(&transport, "bytes=0-262143");
+    resume_incomplete(&transport, "bytes=0-524287");
+    transport.then_json(200, json!({}));
+    let target = target().bearer(Secret::new(b"t0ken".to_vec()));
+    // Act
+    run(&transport, &target, media(&mut file, Protocol::Resumable)).unwrap();
+    // Assert
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 4);
+    for request in &sent {
+        let bearer = request.bearer.as_ref().map(Secret::expose);
+        assert_eq!(bearer, Some(b"t0ken".as_slice()), "{request:?}");
+    }
+}
+
+#[test]
+fn upload_opening_request_carries_its_headers_when_resumable() {
+    // Arrange
+    let (_dir, mut file) = scratch(&content(SIZE));
+    let transport = ScriptedTransport::new();
+    session_opened(&transport);
+    resume_incomplete(&transport, "bytes=0-262143");
+    resume_incomplete(&transport, "bytes=0-524287");
+    transport.then_json(200, json!({}));
+    let target = target().header("X-Goog-Api-Format-Version", "2");
+    // Act
+    run(&transport, &target, media(&mut file, Protocol::Resumable)).unwrap();
+    // Assert
+    let sent = transport.sent();
+    assert_eq!(header(&sent[0], "X-Goog-Api-Format-Version"), Some("2"));
+    assert_eq!(header(&sent[0], "X-Upload-Content-Type"), Some(MEDIA_TYPE));
+    assert_eq!(header(&sent[1], "X-Goog-Api-Format-Version"), None);
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! Google's upload protocols: one media or multipart request, or a resumable session.
 
+use std::collections::HashSet;
+
 use droidless_core::fs::OpenFile;
 use droidless_core::{Error, Result, Secret, Stage};
 
@@ -194,21 +196,52 @@ fn multipart(metadata: &[u8], content_type: &str, bytes: &[u8]) -> (String, Vec<
 
 /// `droidless-<n>` with the smallest `n` from 0 that occurs in none of `parts`.
 fn boundary(parts: &[&[u8]]) -> String {
-    // `droidless-<n>` occurs where what follows the stem starts with the digits of `n`.
-    let tails: Vec<&[u8]> = parts
-        .iter()
-        .flat_map(|part| {
-            (0..part.len()).filter_map(|at| part.get(at..)?.strip_prefix(BOUNDARY_STEM))
-        })
-        .collect();
-    let mut n: u64 = 0;
-    loop {
-        let digits = n.to_string();
-        if !tails.iter().any(|tail| tail.starts_with(digits.as_bytes())) {
-            return format!("droidless-{digits}");
+    boundary_counted(parts, &mut 0)
+}
+
+/// How many digits after the stem count: a `u64` holds every number of 19 digits.
+const MAX_DIGITS: usize = 19;
+
+/// `boundary`, adding each byte comparison it makes to `steps`.
+///
+/// One pass finds each occurrence of the stem. `droidless-<n>` occurs where the digits after a
+/// stem start with the digits of `n`, so the run of digits after it (at most 19) rules out every
+/// number whose decimal is a prefix of that run; a run starting with `0` rules out only 0.
+fn boundary_counted(parts: &[&[u8]], steps: &mut u64) -> String {
+    let mut taken: HashSet<u64> = HashSet::new();
+    for part in parts {
+        let mut at = 0;
+        while at < part.len() {
+            let mut matched = 0;
+            while let Some(wanted) = BOUNDARY_STEM.get(matched) {
+                *steps += 1;
+                if part.get(at + matched) != Some(wanted) {
+                    break;
+                }
+                matched += 1;
+            }
+            if matched < BOUNDARY_STEM.len() {
+                at += 1;
+                continue;
+            }
+            at += matched;
+            let mut number: u64 = 0;
+            for (index, byte) in part.iter().skip(at).take(MAX_DIGITS).enumerate() {
+                *steps += 1;
+                if !byte.is_ascii_digit() {
+                    break;
+                }
+                if index > 0 && number == 0 {
+                    // `0` is a whole number: `01` is the prefix of no other.
+                    break;
+                }
+                number = number * 10 + u64::from(byte - b'0');
+                taken.insert(number);
+            }
         }
-        n += 1;
     }
+    let smallest = (0..).find(|candidate| !taken.contains(candidate));
+    format!("droidless-{}", smallest.unwrap_or_default())
 }
 
 /// Opens a resumable session, then sends the file to it chunk by chunk.

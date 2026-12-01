@@ -198,3 +198,6 @@ Task 22: implementer DONE_WITH_CONCERNS (5caac89; just check green, 153 links). 
 Task 22: review — spec ✅, needs fixes, 0 C / 1 I / 3 M, 4 ⚠️ (controller checked: `--resumable` has `requires = "upload"`; Task 16's tests pin the `/download/` URL; the rest are pinned by the commands' tests).
 Task 22: Ruling: M1 (apps.md says `changes` is empty under --dry-run; it lists the planned changes) joins fix round 1 — a doc that states wrong behaviour is the same class as I1 — one more line in the fix.
 Task 22: minor (deferred): AGENTS.md's new rows overlap two existing ones; empty-state lines undocumented.
+Task 22: fix round 1/5 (2 addressed, 0 open — grants examples use app-level CAN_VIEW_FINANCIAL_DATA; apps.md dry-run note; commits 5caac89..144b6b9).
+Task 22: complete (commits c5da0fe..144b6b9, review clean)
+All tasks complete. Final whole-branch review dispatched (opus), report to docs/superpowers/ledgers/m3-play-api-final-review.md.

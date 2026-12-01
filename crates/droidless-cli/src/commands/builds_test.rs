@@ -137,7 +137,7 @@ fn builds_show_is_exit_20_when_the_version_code_is_not_on_play() {
 #[test]
 fn builds_wait_polls_until_the_apks_exist_when_play_is_still_processing() {
     // Arrange
-    let home = Home::new(&[]).with_play();
+    let home = building(&[7], &[]);
     home.answer(200, json!({}));
     home.answer(
         404,
@@ -156,7 +156,8 @@ fn builds_wait_polls_until_the_apks_exist_when_play_is_still_processing() {
         home.sleeper.slept(),
         [Duration::from_secs(30), Duration::from_secs(30)]
     );
-    let mut calls = vec![format!("GET {GENERATED}"); 3];
+    let mut calls = read_calls();
+    calls.extend(vec![format!("GET {GENERATED}"); 3]);
     calls.extend(read_calls());
     assert_eq!(home.calls(), calls);
     assert!(
@@ -172,7 +173,7 @@ fn builds_wait_polls_until_the_apks_exist_when_play_is_still_processing() {
 #[test]
 fn builds_wait_gives_up_when_the_timeout_passes() {
     // Arrange
-    let home = Home::new(&[]).with_play();
+    let home = building(&[7], &[]);
     for _ in 0..3 {
         home.answer(200, json!({}));
     }
@@ -201,7 +202,9 @@ fn builds_wait_gives_up_when_the_timeout_passes() {
         "{}",
         ran.messages
     );
-    assert_eq!(home.calls(), vec![format!("GET {GENERATED}"); 3]);
+    let mut calls = read_calls();
+    calls.extend(vec![format!("GET {GENERATED}"); 3]);
+    assert_eq!(home.calls(), calls);
     assert_eq!(
         home.sleeper.slept(),
         [Duration::from_secs(30), Duration::from_secs(30)]
@@ -211,7 +214,7 @@ fn builds_wait_gives_up_when_the_timeout_passes() {
 #[test]
 fn builds_wait_fails_at_once_when_play_refuses_other_than_with_404() {
     // Arrange
-    let home = Home::new(&[]).with_play();
+    let home = building(&[7], &[]);
     home.answer(
         403,
         json!({"error": {"code": 403, "status": "PERMISSION_DENIED", "message": "x"}}),
@@ -220,8 +223,30 @@ fn builds_wait_fails_at_once_when_play_refuses_other_than_with_404() {
     let ran = run(&home, &["builds", "wait", "7", "--app", APP]);
     // Assert
     assert_eq!(ran.code, 20, "{}", ran.messages);
-    assert_eq!(home.calls(), [format!("GET {GENERATED}")]);
+    let mut calls = read_calls();
+    calls.push(format!("GET {GENERATED}"));
+    assert_eq!(home.calls(), calls);
     assert!(home.sleeper.slept().is_empty());
+}
+
+#[test]
+fn builds_wait_is_exit_20_at_once_when_the_version_code_is_not_on_play() {
+    // Arrange
+    let home = building(&[5], &[6]);
+    // Act
+    let ran = run(&home, &["builds", "wait", "7", "--app", APP]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[account] version code 7 is not on Play for com.example.app \u{2014} list them with \
+             droidless builds list"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.sleeper.slept().is_empty());
+    assert_eq!(home.calls(), read_calls());
 }
 
 #[test]

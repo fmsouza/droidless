@@ -68,11 +68,7 @@ pub(crate) fn show(context: &mut Context<'_>, args: &BuildArgs) -> Result<()> {
     let play = context.play()?;
     let (bundle, apk) = find(read(&play, &app)?, code);
     if bundle.is_none() && apk.is_none() {
-        return Err(Error::new(
-            Stage::Account,
-            format!("version code {code} is not on Play for {app}"),
-        )
-        .with_fix("list them with droidless builds list"));
+        return Err(not_on_play(&app, code));
     }
     let generated = generated(&play, &app, code)?;
     document(context, &app, code, bundle, apk, &generated)
@@ -84,8 +80,9 @@ pub(crate) fn show(context: &mut Context<'_>, args: &BuildArgs) -> Result<()> {
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app`, with a duration that is not one, or with
-/// `--every` longer than `--timeout`; in the `account` stage when Google refuses a poll other
-/// than with a 404, a read, or when the timeout passes first.
+/// `--every` longer than `--timeout`; in the `account` stage when Play has no build with that
+/// version code, when Google refuses a poll other than with a 404, a read, or when the timeout
+/// passes first.
 pub(crate) fn wait(context: &mut Context<'_>, args: &BuildsWaitArgs) -> Result<()> {
     let app = context.require_app()?.to_owned();
     let code = args.version_code;
@@ -103,6 +100,10 @@ pub(crate) fn wait(context: &mut Context<'_>, args: &BuildsWaitArgs) -> Result<(
         .with_fix("pass an --every that is not longer than the --timeout"));
     }
     let play = context.play()?;
+    let (bundle, apk) = find(read(&play, &app)?, code);
+    if bundle.is_none() && apk.is_none() {
+        return Err(not_on_play(&app, code));
+    }
     let polls = timeout.as_secs() / every.as_secs() + 1;
     context.ui.message(&format!(
         "Waiting for Play to process version code {code}\u{2026}"
@@ -265,6 +266,15 @@ fn generated(play: &Play, app: &str, code: i32) -> Result<Vec<GeneratedApksPerSi
         Err(error) if refused_status(&error, &shown) == Some(404) => Ok(Vec::new()),
         Err(error) => Err(error),
     }
+}
+
+/// The error for a version code that is neither a bundle nor an APK of `app` on Play.
+fn not_on_play(app: &str, code: i32) -> Error {
+    Error::new(
+        Stage::Account,
+        format!("version code {code} is not on Play for {app}"),
+    )
+    .with_fix("list them with droidless builds list")
 }
 
 /// The bundles and APKs of `app`, read in an edit that is then deleted.

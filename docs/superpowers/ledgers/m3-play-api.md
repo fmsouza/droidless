@@ -136,3 +136,12 @@ Task 15: implementer dispatched (sonnet; BASE 356975d).
 Task 15: implementer DONE_WITH_CONCERNS (15118e6; 8 builds tests + 2 refused_status tests, just check 1129 passed; red shown twice). Added public `refused_status` in droidless-play edit.rs.
 Task 15: Ruling: `show` reads a 404 from generatedapks.list as no generated APKs when the bundle or APK exists — a build still processing, or an APK-only build, must still show — if wrong, `show` hides a real refusal as an empty list.
 Task 15: reviewer dispatched (sonnet).
+Task 15: review — spec ✅, quality approved, 0 C / 0 I / 5 M, 1 ⚠️.
+Task 15: ⚠️ whether real Play answers generatedapks.list with 404 while a bundle is processing — carried to Task 22's acceptance list.
+Task 15: minor (deferred): the APK sha-line logic is duplicated in `list` and `document`.
+Task 15: minor (deferred): the new args structs in cli.rs sit after `mod tests`.
+Task 15: minor (deferred): no test feeds an unparsable `--timeout`.
+Task 15: minor (deferred): `read` rebinds `(mut bundles, mut apks)`.
+Task 15: minor (deferred): a mistyped version code makes `wait` poll to the timeout (the brief's 404 rule).
+Task 15: complete (commits 356975d..15118e6, review clean)
+Task 16: implementer dispatched (sonnet). Carries the useMediaDownloadService ruling (`/download/` prefix).

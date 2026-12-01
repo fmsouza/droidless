@@ -94,3 +94,4 @@ Task 10: minor (deferred): no tests for Delete items (text, group, old-only loca
 Task 10: fix round 1/5 (2 addressed, 0 open — package only without an old app.yml; an all-skipped group (no fetchable address) with no local files is an Update; commits b89af56..2b0be46).
 Task 10: complete (commits a4fd060..2b0be46, review clean)
 Task 11: implementer dispatched (sonnet), with the owner == None copy ruling and position naming.
+Task 11: implementer DONE_WITH_CONCERNS (af7850a; store 94, just check green; red = compile). Made droidless-manifest's `sha256_hex` public instead of adding sha2 to the store; the unchanged-image test asks text+media (eight image lists, no image host) instead of the brief's "two GETs". Reviewer dispatched (opus — it replaces the user's play/ tree).

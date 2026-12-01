@@ -222,7 +222,9 @@ fn find_output_returns_the_bundle_when_gradle_wrote_one() {
 fn find_output_is_exit_12_when_gradle_wrote_two_bundles() {
     // Arrange
     let project = tempfile::tempdir().unwrap();
-    let dir = project.path().join("app/build/outputs/bundle/release");
+    let dir = ["app", "build", "outputs", "bundle", "release"]
+        .iter()
+        .fold(project.path().to_path_buf(), |path, part| path.join(part));
     fs::create_dirs(&dir).unwrap();
     std::fs::write(dir.join("one.aab"), b"x").unwrap();
     std::fs::write(dir.join("two.aab"), b"x").unwrap();

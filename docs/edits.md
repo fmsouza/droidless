@@ -57,13 +57,17 @@ the edit is gone, and the error says:
 ```
 
 Run the command again. It starts from what the app is now. Any other answer to that question, an
-outage or a quota, leaves Google's own error as it was.
+outage or a quota, leaves Google's own error as it was. A commit refused for one of the reasons
+above (changes in review, `--hold-review`) keeps its fix: droidless does not ask about the edit
+then.
 
-If a commit was sent and no answer droidless could read came back, Google may have committed
-it. droidless does not read it back, since that would hide the doubt:
+If a commit was sent and no answer droidless could read came back, or Google answered with a
+failure on its own side (a 5xx status), Google may have committed it. droidless does not read it
+back, since that would hide the doubt:
 
 ```text
 [account] POST /androidpublisher/v3/applications/com.example.app/edits/1:commit got no answer droidless could read, so the commit's outcome is unknown — check the app in Play Console before running the command again
+[account] POST /androidpublisher/v3/applications/com.example.app/edits/1:commit answered 500, so the commit's outcome is unknown — check the app in Play Console before running the command again
 ```
 
 ## Exit codes

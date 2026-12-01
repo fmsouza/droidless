@@ -403,6 +403,69 @@ fn commit_says_its_outcome_is_unknown_when_the_answer_does_not_decode() {
 }
 
 #[test]
+fn commit_says_its_outcome_is_unknown_when_google_fails_on_its_own_side() {
+    // Arrange
+    let statuses = [500, 502, 504];
+    // Act
+    let errors = statuses.map(|status| {
+        unknown_commit(|transport| refused(transport, status, "INTERNAL", "backend error"))
+    });
+    // Assert
+    for (status, error) in statuses.iter().zip(errors) {
+        assert_eq!(error.exit_code(), 20, "{status}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "[account] POST {EDIT}:commit answered {status}, so the commit's outcome is \
+                 unknown — check the app in Play Console before running the command again"
+            ),
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn commit_keeps_its_fix_and_reads_nothing_back_when_google_refuses_it_for_a_known_reason() {
+    // Arrange
+    let holding = CommitOptions {
+        hold_review: true,
+        if_in_review: IfInReview::Error,
+    };
+    let cases = [
+        (
+            CommitOptions::default(),
+            "Some changes are in review.",
+            IN_REVIEW_FIX,
+        ),
+        (
+            holding,
+            "changesNotSentForReview must not be set for this app.",
+            HOLD_REVIEW_FIX,
+        ),
+    ];
+    // Act
+    let results = cases.map(|(options, message, _)| {
+        let transport = Arc::new(ScriptedTransport::new());
+        let play = play(&transport);
+        opened(&transport, "e1");
+        refused(&transport, 400, "FAILED_PRECONDITION", message);
+        refused(&transport, 404, "NOT_FOUND", "This Edit has been deleted.");
+        empty(&transport, 204);
+        let error = play
+            .change(APP, options, |_| Ok(Change::Commit(())))
+            .unwrap_err();
+        (error, calls(&transport))
+    });
+    // Assert
+    for ((error, sent), (_, message, fix)) in results.iter().zip(cases) {
+        assert_eq!(error.exit_code(), 20, "{message}");
+        assert_eq!(error.fix(), Some(fix), "{message}");
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert_eq!(sent[2], format!("DELETE {EDIT}"), "{sent:?}");
+    }
+}
+
+#[test]
 fn change_keeps_googles_error_when_the_edit_still_exists_after_a_failure() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());
@@ -470,7 +533,8 @@ fn change_reads_the_edit_back_when_the_work_fails_without_calling_google() {
     );
 }
 
-/// The error of a commit Google refuses with `status` and `message`, for `package`.
+/// The error of a commit Google refuses with `status` and `message`, for `package`, when the edit
+/// still exists if it is read back; asserts the edit is deleted last.
 fn refused_commit(package: &str, options: CommitOptions, status: u16, message: &str) -> Error {
     let transport = Arc::new(ScriptedTransport::new());
     let play = play(&transport);
@@ -482,10 +546,7 @@ fn refused_commit(package: &str, options: CommitOptions, status: u16, message: &
         .change(package, options, |_| Ok(Change::Commit(())))
         .unwrap_err();
     let path = format!("/androidpublisher/v3/applications/{package}/edits/e1");
-    assert_eq!(
-        calls(&transport)[2..],
-        [format!("GET {path}"), format!("DELETE {path}")]
-    );
+    assert_eq!(calls(&transport).last(), Some(&format!("DELETE {path}")));
     error
 }
 
@@ -532,7 +593,10 @@ fn commit_names_cancel_when_google_refuses_because_changes_are_in_review() {
         Some("check the request's name, parameters and body")
     );
     assert_ne!(cancelling.fix(), Some(IN_REVIEW_FIX));
-    assert_eq!(not_refused.fix(), Some("Google failed; run it again later"));
+    assert_eq!(
+        not_refused.fix(),
+        Some("check the app in Play Console before running the command again")
+    );
 }
 
 #[test]

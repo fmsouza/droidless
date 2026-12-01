@@ -128,7 +128,8 @@ impl Play {
     /// `work` returns [`Change::Commit`], and deletes it when `work` returns [`Change::Discard`]
     /// or anything fails. After a failure the edit is read back: when Google answers that it no
     /// longer has it, another change closed it, and the error says so. A commit that got no
-    /// answer droidless could read is not read back, as Google may have committed it.
+    /// answer droidless could read, or a failure on Google's side (5xx), is not read back, as
+    /// Google may have committed it; nor is a refusal whose reason droidless names in its fix.
     ///
     /// # Errors
     ///
@@ -159,7 +160,7 @@ impl Play {
                     committed: Some(committed),
                 }),
                 Err(Commit::Refused(error)) => Err(self.fail(&edit, error)),
-                Err(Commit::Unknown(error)) => {
+                Err(Commit::Unknown(error) | Commit::Explained(error)) => {
                     self.close(&edit);
                     Err(error)
                 }
@@ -205,22 +206,20 @@ impl Play {
         let call = edits::commit(edit.package, &edit.id, &params).map_err(Commit::Refused)?;
         let shown = named(&call.request);
         self.call(call).map_err(|error| {
-            if answered(&error, &shown).is_some() {
-                return Commit::Refused(commit_fix(error, &shown, options));
+            let request = format!("{} {}", shown.method.as_str(), shown_path(shown.url.path()));
+            match answered(&error, &shown) {
+                // A failure on Google's side: Google may have committed before it failed.
+                Some((status @ 500..=599, _)) => Commit::Unknown(unknown(format!(
+                    "{request} answered {status}, so the commit's outcome is unknown"
+                ))),
+                Some(_) => commit_fix(error, &shown, options),
+                // Sent, but no status came back that droidless could read: Google may have
+                // committed.
+                None => Commit::Unknown(unknown(format!(
+                    "{request} got no answer droidless could read, so the commit's outcome is \
+                     unknown"
+                ))),
             }
-            // Sent, but no status came back that droidless could read: Google may have committed.
-            Commit::Unknown(
-                Error::new(
-                    Stage::Account,
-                    format!(
-                        "{} {} got no answer droidless could read, so the commit's outcome is \
-                         unknown",
-                        shown.method.as_str(),
-                        shown_path(shown.url.path())
-                    ),
-                )
-                .with_fix("check the app in Play Console before running the command again"),
-            )
         })
     }
 
@@ -266,36 +265,46 @@ impl Play {
 
 /// How a commit failed.
 enum Commit {
-    /// Google answered with a status, or the commit was never sent: the edit is not committed.
+    /// Google refused it, or it was never sent: the edit is not committed.
     Refused(Error),
-    /// Sent, with no status droidless could read: the edit may be committed.
+    /// Google refused it for a reason of `options` that the error's fix names: the edit is not
+    /// committed, and reading it back would only replace that fix.
+    Explained(Error),
+    /// Sent, with no status droidless could read or a failure on Google's side: the edit may be
+    /// committed.
     Unknown(Error),
 }
 
-/// `error` of the commit `shown`, with the fix for Google's refusal of `options` when its text
-/// names it.
-fn commit_fix(error: Error, shown: &droidless_http::Request, options: CommitOptions) -> Error {
+/// The error of a commit whose outcome is unknown, with `cause`.
+fn unknown(cause: String) -> Error {
+    Error::new(Stage::Account, cause)
+        .with_fix("check the app in Play Console before running the command again")
+}
+
+/// The refusal `error` of the commit `shown`, explained with the fix for Google's refusal of
+/// `options` when its text names it.
+fn commit_fix(error: Error, shown: &droidless_http::Request, options: CommitOptions) -> Commit {
     let Some((status, text)) = answered(&error, shown) else {
-        return error;
+        return Commit::Refused(error);
     };
     if !matches!(status, 400 | 409) {
-        return error;
+        return Commit::Refused(error);
     }
     let text = text.to_lowercase();
     if options.hold_review && text.contains("changesnotsentforreview") {
-        return error.with_fix(
+        return Commit::Explained(error.with_fix(
             "this app sends changes for review on its own; run it again without --hold-review",
-        );
+        ));
     }
     if options.if_in_review == IfInReview::Error
         && (text.contains("in review") || text.contains("changesinreviewbehavior"))
     {
-        return error.with_fix(
+        return Commit::Explained(error.with_fix(
             "changes are in review; run it again with --if-in-review cancel to cancel that \
              review, or wait for it to end",
-        );
+        ));
     }
-    error
+    Commit::Refused(error)
 }
 
 /// The HTTP status Google answered when `error` is the refusal of the call that sent `shown`;

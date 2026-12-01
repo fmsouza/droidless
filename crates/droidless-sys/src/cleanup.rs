@@ -77,6 +77,7 @@ pub fn install() {
 /// disk). Remove the file first and then drop the guard: a signal between the two only finds the
 /// file already gone.
 #[derive(Debug)]
+#[must_use = "dropping the guard unregisters the file"]
 pub struct FileGuard {
     slot: usize,
 }

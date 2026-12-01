@@ -88,3 +88,13 @@ Task 9: minor (deferred → final review): the purpose text composes oddly ("int
 Task 9: fix round 1 dispatched (resume).
 Task 9: fix round 1/5 (2 addressed, 0 open — promote refuses --from equal to --to before any token; release notes calls require_no_overlay first; commits 080f07c..b1f4a05). Re-review (sonnet) clean (task-9-rereview-1.md).
 Task 9: complete (commits f66ed2d..b1f4a05, review clean)
+Task 10: BASE e9bd117. Implementer dispatched (sonnet), told to pass the track to rolled_out and keep its status refusal.
+Task 10: implementer DONE (15da6b9; 17 red first; just check 1786). releases.list is not paged (at most 20 shown); JSON releaseLifecycleState keeps Google's full value; a declined halt/complete reports changed:false. Reviewer dispatched (opus — rollouts act on production).
+Task 10: review (opus) — spec ✅, needs fixes, 0 C / 1 I / 3 M (task-10-review.md): a declined halt or complete reports the release as halted or completed in --json though nothing was written. Gate check passed: every rollout path reaches rolled_out with the real track.
+Task 10: Ruling: D12 is refined for rollouts without --version-code — halt picks the only inProgress release, else the only completed one (as notes falls back); and when no release can take the change but exactly one is already in its target state, the command sends nothing (changed: false, exit 0, D13's "same state") — the canonical staged rollout (a completed release beside an inProgress one) otherwise always needs --version-code to halt, and a re-run halt or complete in CI would fail with 64; folded into fix round 1 as it is the same code — cost: a halt meant for a completed release beside an in-progress one needs --version-code.
+Task 10: minor (deferred → final review): the purpose text's singular verb ("holds 2 releases that is …", from Task 9); live_check_reads_the_internal_releases_when_the_app_has_them adds no assertion beyond the full-shape test.
+Task 10: fix round 1 dispatched (resume).
+Task 10: fix round 1/5 (1 addressed + the D12 ruling, 0 open — a declined halt/complete reports the release as read with declined: true; halt picks the inProgress release, else the completed one; a re-run halt or complete sends nothing; rolled_out's refusal still runs on every writing path; commits 15da6b9..54a8685). Re-review (sonnet) clean (task-10-rereview-1.md).
+Task 10: → Task 15 docs: rollout JSON has seven keys (Task 9's six plus `declined`), not the brief's/F13's "six".
+Task 10: minor (deferred → final review): two or more halted (or completed) releases with none in flight say "has no release…" though several exist; halt on a completed release beside a halted one sends only that release (D10's write rule).
+Task 10: complete (commits e9bd117..54a8685, review clean)

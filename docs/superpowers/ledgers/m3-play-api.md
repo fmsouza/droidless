@@ -17,3 +17,8 @@ Task 0: review round 0: spec ✅, quality approved, 0 Critical/Important, 5 Mino
 Task 0: ⚠️ resolved by PR #4's CI (run 46560697416 on 27e3210, which holds 9107598): the full gate after the test-only commit, `ClosedPort` and `leak-timeout` on the Windows and Linux runners. Ruling: Task 1 starts while that run finishes; a red leg is fixed on the branch before Task 2 — CI is the only Windows check and waiting on it idles the run — a fix commit inside Task 1's range.
 Task 0: minor (deferred): the duplicated revoke dry-run test; `quoted`'s cases in one test without per-case messages; `a — — b` → `a;; b`; the docs of the 5xx refresh and empty-field errors (Task 22); the nextest.toml comment names a test that never leaked here.
 Task 0: complete (commits ba41ff3..9107598, review clean)
+Task 1: dispatched (BASE b6cdddf, sonnet). Implementer DONE (36b713c..860585b; just check green). Reviewer dispatched (sonnet).
+Task 1: review round 0: spec ✅, quality approved, 0 Critical/Important, 4 Minor, 2 ⚠️.
+Task 1: ⚠️ resolved: `Retrying` retries only 429/503 and, when repeatable, 500/502/504 (retry.rs:120-122), so a 308 passes through; `Traced` only traces. The gate result is the implementer's `just check` and PR #4's CI.
+Task 1: minor (deferred): a redundant `starts_with` assert; the short-token test's red not observed; `uploadId` (JSON) not covered by `hides_parameter`; a password with `?`/`#` leaks its head into `refused_text` (as before).
+Task 1: complete (commits 36b713c..860585b, review clean)

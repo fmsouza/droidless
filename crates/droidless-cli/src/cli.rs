@@ -1286,6 +1286,9 @@ pub(crate) struct CheckArgs {
 pub(crate) struct SignArgs {
     #[command(flatten)]
     pub(crate) tools: ToolFlags,
+    /// Sign in a container of droidless's image, with no network, not with this system's JDK
+    #[arg(long, conflicts_with_all = ["jdk", "sdk"])]
+    pub(crate) docker: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }
@@ -1335,6 +1338,10 @@ pub(crate) struct RunArgs {
     pub(crate) version_code: Option<u32>,
     #[command(flatten)]
     pub(crate) tools: ToolFlags,
+    /// Build and sign in containers of droidless's image, not with this system's SDK and JDK;
+    /// the version code and the upload stay on this system
+    #[arg(long, conflicts_with_all = ["jdk", "sdk"])]
+    pub(crate) docker: bool,
     /// The track to release on; else release.track of droidless.yml, else internal
     #[arg(long, value_name = "TRACK")]
     pub(crate) track: Option<String>,

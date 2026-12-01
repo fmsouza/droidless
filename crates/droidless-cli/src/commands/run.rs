@@ -1,19 +1,22 @@
 //! `droidless run`: the stages from `--from` to `--to` in order, each through the function its own
 //! command runs (D26). A failing stage stops the run with its own error, which names where to
-//! resume.
+//! resume. With `--docker` the build and the sign run in two containers, and everything else, the
+//! version code and the upload with the API credential among it, on this system (M7b D8).
+
+use std::sync::Arc;
 
 use droidless_build::StageName;
 use droidless_core::{Error, Os, Result, Stage, fs};
-use droidless_sdk::require_native_build_host;
+use droidless_sdk::{Docker, require_native_build_host};
 use droidless_store::refuse_production;
 use serde_json::{Map, Value, json};
 
 use super::StageOutcome;
-use super::build::{build_stage, build_tools};
+use super::build::{build_stage, build_tools, planned_in_docker};
 use super::check::check_stage;
-use super::prepare::{prepare_stage, require_gradle};
+use super::prepare::{prepare_for_docker, prepare_stage, require_gradle};
 use super::setup::{jdk_json, sdk_json};
-use super::sign::{located_key, origin, sign_stage};
+use super::sign::{image_described, image_json, located_key, origin, sign_image, sign_stage};
 use super::signing::{jdk, key_variables, names};
 use super::upload::{release_track, upload_stage};
 use crate::cli::{BuildStageArgs, CheckArgs, DryRun, PrepareArgs, RunArgs, SignArgs, UploadArgs};
@@ -35,21 +38,29 @@ const BUILT: &str = ".droidless/build/build/app.aab";
 /// # Errors
 ///
 /// Fails in the `sdk` stage, before reading anything, on Windows, and on Linux arm64 when the
-/// range holds `prepare` or `build` (D11); in the `usage` stage with `--config`; in the `run`
-/// stage when `--from` comes after `--to`, or `--bundle` is given without `--from check`; and as
-/// the first stage that fails, with its own exit code and a fix that names
+/// range holds `prepare` or `build` without `--docker` (D11); in the `run` stage, before reading
+/// anything, with `--docker` on Windows (M7b D12); in the `usage` stage with `--config`; in the
+/// `run` stage when `--from` comes after `--to`, or `--bundle` is given without `--from check`;
+/// and as the first stage that fails, with its own exit code and a fix that names
 /// `droidless run --from <stage>`.
 pub(crate) fn pipeline(context: &mut Context<'_>, args: &RunArgs) -> Result<()> {
-    // D11: on Windows `run` is refused whatever the range; on Linux arm64 only a range that
-    // builds, so CI's `run --from sign` works there. Both before anything is read.
+    // D11: on Windows `run` is refused whatever the range, with `--docker`'s own words when it is
+    // given; on Linux arm64 only a range that builds on this system, so CI's `run --from sign`
+    // works there, and `--docker` builds in an amd64 container (M7b D12). All before anything is
+    // read.
     if context.seams.platform.os == Os::Windows {
+        if args.docker {
+            let runner = Arc::clone(&context.seams.runner);
+            Docker::require(&*runner, context.seams.platform)?;
+        }
         require_native_build_host(context.seams.platform)?;
     }
     context.require_no_overlay()?;
     let stages = chosen(args)?;
-    if stages
-        .iter()
-        .any(|stage| matches!(stage, StageName::Prepare | StageName::Build))
+    if !args.docker
+        && stages
+            .iter()
+            .any(|stage| matches!(stage, StageName::Prepare | StageName::Build))
     {
         require_native_build_host(context.seams.platform)?;
     }
@@ -104,14 +115,14 @@ fn chosen(args: &RunArgs) -> Result<Vec<StageName>> {
 fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<StageOutcome> {
     let dry = DryRun { dry_run: false };
     match stage {
+        StageName::Prepare if args.docker => prepare_for_docker(context, &PrepareArgs { dry }),
         StageName::Prepare => prepare_stage(context, &PrepareArgs { dry }),
         StageName::Build => build_stage(
             context,
             &BuildStageArgs {
                 tools: args.tools.clone(),
                 version_code: args.version_code,
-                // Task 4 takes it from `run --docker`.
-                docker: false,
+                docker: args.docker,
                 dry,
             },
         ),
@@ -125,6 +136,7 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
             context,
             &SignArgs {
                 tools: args.tools.clone(),
+                docker: args.docker,
                 dry,
             },
         ),
@@ -142,16 +154,44 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
 }
 
 /// What `stage` would do, under `--dry-run`: the SDK, the JDK and the upload key are found (the
-/// key and its password located, never read), and nothing runs, is written or is sent.
+/// key and its password located, never read), and nothing runs, is written or is sent. With
+/// `--docker` no SDK or JDK is needed: Docker is found, droidless's image is here or would be
+/// built, the SDK pack holds what the build needs, and the daemon is on this machine
+/// (pre-flight 15).
 fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<StageOutcome> {
     let (human, json) = match stage {
-        StageName::Prepare => {
-            return prepare_stage(
-                context,
-                &PrepareArgs {
-                    dry: DryRun { dry_run: true },
-                },
+        StageName::Build if args.docker => {
+            require_gradle(context)?;
+            planned_in_docker(context)?
+        }
+        StageName::Sign if args.docker => {
+            let runner = Arc::clone(&context.seams.runner);
+            let docker = Docker::require(&*runner, context.seams.platform)?;
+            let (base, developer, _) = names(context, None)?;
+            let (key, password) = located_key(context, &base, developer.as_deref())?;
+            let image = sign_image(context, &docker)?;
+            let human = format!(
+                "Would sign with the upload key from {} in Docker, {}.",
+                key.entry,
+                image_described(&image)
             );
+            let json = json!({
+                "keyOrigin": origin(&key),
+                "passwordHeld": password.is_some(),
+                "jdk": null,
+                "docker": image_json(&image),
+            });
+            (human, json)
+        }
+        StageName::Prepare => {
+            let dry = PrepareArgs {
+                dry: DryRun { dry_run: true },
+            };
+            return if args.docker {
+                prepare_for_docker(context, &dry)
+            } else {
+                prepare_stage(context, &dry)
+            };
         }
         StageName::Build => {
             require_native_build_host(context.seams.platform)?;

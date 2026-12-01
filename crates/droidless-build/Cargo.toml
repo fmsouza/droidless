@@ -20,6 +20,10 @@ droidless-core.workspace = true
 droidless-sdk.workspace = true
 # Reads the bundle Gradle wrote.
 droidless-artifact.workspace = true
+# The upload key the sign container gets, and the checks of its failure and of what it signed.
+droidless-sign.workspace = true
+# The keystore goes to the sign container in base64, after its two passwords' lines.
+base64.workspace = true
 # `StageName` is a `--from` value.
 clap.workspace = true
 # The stage records.

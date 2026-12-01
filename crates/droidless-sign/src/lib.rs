@@ -19,7 +19,7 @@ mod key;
 mod keystore;
 mod keytool;
 
-pub use jarsigner::{Signed, sigalg, sign_bundle};
+pub use jarsigner::{Signed, check_signed, sigalg, sign_bundle};
 pub use key::{UploadKey, resolve_upload_key, upload_key_variables};
 pub use keystore::{TempKeystore, keystore_dir, reserve_keystore, sweep_stale, write_keystore};
 pub use keytool::{Made, certificate, create_key, import_key};
@@ -64,20 +64,22 @@ pub(crate) fn run_tool(
         .run(command)
         .map_err(|e| e.restaged(Stage::Run, Stage::Sign))?;
     if output.status != 0 {
-        return Err(failed(name, &output, passwords, fix));
+        return Err(tool_failed(name, &output, passwords, fix));
     }
     Ok(output)
 }
 
 /// The error of a tool that exited with a failure: its last lines of output, stdout then stderr
 /// (`keytool` and `jarsigner` print their own errors on stdout), each made one line with no
-/// ` — `. Stdin is never quoted: nothing is sent on it.
+/// ` — `. Stdin is never quoted: for the sign container, it holds the key itself. `name` names
+/// the tool in the cause; the error is `[sign]` (14).
 ///
 /// When any of `passwords` could show through the output, none of it is quoted, and the cause
 /// names only the tool and its exit status: a password that appears in it, and one short enough
 /// to be an ordinary word of it, such as `password` in `keystore password was incorrect`.
 /// Replacing it with a placeholder would state it all the same.
-fn failed(name: &str, output: &Output, passwords: &[&Secret], fix: &str) -> Error {
+#[must_use]
+pub fn tool_failed(name: &str, output: &Output, passwords: &[&Secret], fix: &str) -> Error {
     let mut printed = output.stdout.to_vec();
     printed.push(b'\n');
     printed.extend_from_slice(&output.stderr);

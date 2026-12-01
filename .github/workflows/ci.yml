@@ -279,6 +279,20 @@ jobs:
           target/debug/droidless setup --docker --image-only --project "$project" --json > "$RUNNER_TEMP/image21.json"
           image="$(jq -er .image "$RUNNER_TEMP/image21.json")"
           scripts/check-image-sdk-free.sh "$image"
+      # The `#[ignore]` sign container test (pre-flight 16): a throwaway key made by the Temurin
+      # 17 keytool at JAVA_HOME signs a fixture bundle in droidless's JDK 17 image, built above.
+      # No SDK pack: signing uses only the JDK.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.140
+      - name: Sign a fixture bundle in the sign container
+        env:
+          DROIDLESS_TEST_DOCKER: "1"
+        run: cargo nextest run -p droidless-build --locked --run-ignored only
 
   ci:
     if: always()

@@ -303,6 +303,34 @@ fn in_docker<'r>(
     })
 }
 
+/// What `run --dry-run --docker` says of the build stage: Docker found, the image here or to be
+/// made, and the SDK pack holding what the module needs; no host SDK or JDK (pre-flight 15). It
+/// builds and pulls nothing, and reads the pack only with an image that is here.
+///
+/// # Errors
+///
+/// Fails as [`build_stage`]'s Docker dry run does.
+pub(super) fn planned_in_docker(context: &mut Context<'_>) -> Result<(String, Value)> {
+    let runner = Arc::clone(&context.seams.runner);
+    let docker = Docker::require(&*runner, context.seams.platform)?;
+    let module = context
+        .project_file()?
+        .and_then(|file| file.gradle.as_ref())
+        .and_then(|gradle| gradle.module.clone())
+        .unwrap_or_else(|| DEFAULT_MODULE.to_owned());
+    let project = fs::canonicalize(&context.project_dir())?;
+    let builder = Builder::Docker(in_docker(context, docker, &project, &module, true)?);
+    let fields: serde_json::Map<String, Value> = builder
+        .fields()
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    Ok((
+        format!("Would build{}.", builder.described()),
+        Value::Object(fields),
+    ))
+}
+
 /// The build stage, on this system or, with `--docker`, in a container (M7b D9).
 ///
 /// # Errors

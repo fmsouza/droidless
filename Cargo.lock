@@ -440,10 +440,12 @@ dependencies = [
 name = "droidless-build"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "clap",
  "droidless-artifact",
  "droidless-core",
  "droidless-sdk",
+ "droidless-sign",
  "droidless-testkit",
  "serde",
  "serde_json",

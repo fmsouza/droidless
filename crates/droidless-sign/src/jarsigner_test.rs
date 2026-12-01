@@ -308,6 +308,47 @@ fn sign_bundle_is_exit_14_and_deletes_the_output_when_the_fingerprint_differs() 
 }
 
 #[test]
+fn check_signed_is_exit_14_and_deletes_the_output_when_another_key_signed_it() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("app.aab");
+    let other = der(droidless_testkit::KeyAlgorithm::Rsa, "2049-01-01T00:00:00Z");
+    unsigned().signed(&other).write(&output).unwrap();
+    let expected = Certificate::parse(&der(
+        droidless_testkit::KeyAlgorithm::Rsa,
+        "2052-04-17T12:00:00Z",
+    ))
+    .unwrap();
+    // Act
+    let error = check_signed(&output, &expected).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 14);
+    assert!(
+        error
+            .cause()
+            .ends_with(&format!("is not the upload key's {}", expected.sha256)),
+        "{error}"
+    );
+    assert!(!fs::exists(&output));
+}
+
+#[test]
+fn check_signed_gives_the_bundle_and_signer_hashes_when_the_key_signed_it() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("app.aab");
+    let mine = der(droidless_testkit::KeyAlgorithm::Ec, "2052-04-17T12:00:00Z");
+    unsigned().signed(&mine).write(&output).unwrap();
+    let expected = Certificate::parse(&mine).unwrap();
+    // Act
+    let signed = check_signed(&output, &expected).unwrap();
+    // Assert
+    assert_eq!(signed.signer_sha256, expected.sha256);
+    assert_eq!(signed.sha256, read_bundle(&output).unwrap().sha256);
+    assert!(fs::exists(&output));
+}
+
+#[test]
 fn sign_bundle_deletes_the_output_when_jarsigner_verify_fails() {
     // Arrange: a password long enough that jarsigner's output is quoted.
     let key = UploadKey {

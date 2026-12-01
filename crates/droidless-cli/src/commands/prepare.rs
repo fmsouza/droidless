@@ -52,6 +52,20 @@ pub(super) fn require_gradle(context: &Context<'_>) -> Result<()> {
 /// with `--config`, and in the `config` stage for a type other than `gradle`.
 pub(crate) fn prepare_stage(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcome> {
     require_native_build_host(context.seams.platform)?;
+    prepare_for_docker(context, args)
+}
+
+/// The prepare stage of `run --docker`, which reads files only: no check of this system, whose
+/// build runs in an amd64 container on any Linux or macOS host (M7b D12); `run` refuses Windows
+/// before it.
+///
+/// # Errors
+///
+/// Fails as [`prepare_stage`] does, but never for the system.
+pub(crate) fn prepare_for_docker(
+    context: &mut Context<'_>,
+    args: &PrepareArgs,
+) -> Result<StageOutcome> {
     context.require_no_overlay()?;
     require_gradle(context)?;
     let dry_run = args.dry.dry_run;

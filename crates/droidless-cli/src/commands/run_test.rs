@@ -607,3 +607,229 @@ fn run_lists_the_stages_and_runs_nothing_when_dry_run() {
     assert_eq!(home.system.gets(), 0);
     assert!(!project.join(".droidless").exists());
 }
+
+// `run --docker` (M7b D8): the build and the sign in containers, everything else on the host.
+
+/// What `docker context inspect` prints for a daemon on this machine.
+const LOCAL: &str = "unix:///var/run/docker.sock\n";
+/// What `docker info --format '{{.SecurityOptions}}'` prints for a daemon run as root.
+const ROOTFUL: &str = "[name=seccomp,profile=builtin name=cgroupns]\n";
+
+/// The tag of droidless's own JDK 17 image.
+fn own_tag() -> String {
+    let base = droidless_core::image_base(Some(17)).unwrap();
+    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), 17, &base)
+}
+
+/// The recipe label `docker image inspect` prints for droidless's own JDK 17 image.
+fn recipe() -> String {
+    format!("{}\n", own_tag().rsplit('-').next().unwrap())
+}
+
+/// The pack's manifest, holding what the project needs: `compileSdk = 36` and the pinned build
+/// tools.
+fn pack_manifest() -> String {
+    let pins = droidless_testkit::tools_pins().unwrap();
+    json!({
+        "packages": ["platforms;android-36", format!("build-tools;{}", pins.build_tools)],
+        "source": "download",
+        "createdAt": "2023-01-01T00:00:00Z",
+        "droidless": "0.0.0",
+    })
+    .to_string()
+}
+
+/// The host directory a container binds at `target`.
+fn bound(command: &Command, target: &str) -> PathBuf {
+    let suffix = format!(",target={target}");
+    command
+        .args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("type=bind,source="))
+        .and_then(|rest| rest.strip_suffix(suffix.as_str()))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// A home with no SDK and no JDK, the upload key and its password in the environment.
+fn docker_home() -> Home {
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.with_env("DROIDLESS_UPLOAD_KEYSTORE", &STANDARD.encode(KEYSTORE))
+        .with_env("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", PASSWORD)
+}
+
+/// What Docker answers for a whole `run --docker`: the build container writes an unsigned bundle
+/// with version code `code`, the sign container signs it.
+fn docker_run(code: u32) -> ScriptedProcessRunner {
+    ScriptedProcessRunner::new()
+        // build: the daemon, droidless's image, the pack and its manifest, root, the container.
+        .then(exit(0, b"linux\n"))
+        .then(exit(0, recipe().as_bytes()))
+        .then(exit(0, b"[]"))
+        .then(exit(0, pack_manifest().as_bytes()))
+        .then(exit(0, ROOTFUL.as_bytes()))
+        .then_doing(
+            exit(0, b""),
+            Box::new(move |command| {
+                let file = bound(command, "/work")
+                    .join("app/build/outputs/bundle/release/app-release.aab");
+                std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+                std::fs::write(file, unsigned(code).bytes())
+            }),
+        )
+        // sign: the daemon, where it is, droidless's image, root, the container.
+        .then(exit(0, b"linux\n"))
+        .then(exit(0, LOCAL.as_bytes()))
+        .then(exit(0, recipe().as_bytes()))
+        .then(exit(0, ROOTFUL.as_bytes()))
+        .then_doing(
+            exit(
+                0,
+                format!("{}droidless-sigalg: SHA256withRSA\n", pem()).as_bytes(),
+            ),
+            Box::new(move |command| {
+                unsigned(code)
+                    .signed(&der())
+                    .write(&bound(command, "/out").join("app.aab"))
+                    .map_err(|e| std::io::Error::other(e.to_string()))
+            }),
+        )
+}
+
+/// What each `docker run` ran: the command after the image.
+fn containers(home: &Home) -> Vec<String> {
+    home.runner
+        .ran()
+        .iter()
+        .filter(|command| command.args.first().is_some_and(|arg| arg == "run"))
+        .map(|command| {
+            let at = command
+                .args
+                .iter()
+                .position(|arg| arg.starts_with("droidless:"))
+                .unwrap();
+            command.args[at + 1].clone()
+        })
+        .collect()
+}
+
+#[test]
+fn run_docker_builds_and_signs_in_containers_and_uploads_from_the_host_when_given_no_range() {
+    // Arrange
+    let home = docker_home().with_play().with_runner(docker_run(42));
+    let project = project(&home, "package: com.example.app\nbuild: 42\n");
+    script_upload(&home, &sha256_hex(&signed(42)));
+    // Act
+    let ran = run(&home, &project, &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(containers(&home), ["cat", "./gradlew", "sh"]);
+    let ran_commands = home.runner.ran();
+    assert!(
+        ran_commands
+            .iter()
+            .all(|command| command.program == "docker")
+    );
+    let calls = home.calls();
+    assert_eq!(calls.len(), 5, "{calls:?}");
+    assert!(calls.last().unwrap().ends_with(COMMIT), "{calls:?}");
+    let document = ran.json();
+    assert_eq!(stages(&document), ALL);
+    assert_eq!(document["stages"][1]["docker"]["image"], own_tag().as_str());
+    assert_eq!(document["stages"][3]["docker"]["image"], own_tag().as_str());
+    assert_eq!(document["upload"]["sha256"], sha256_hex(&signed(42)));
+    assert_eq!(document["upload"]["committed"], true);
+}
+
+#[test]
+fn run_docker_dry_run_needs_no_host_jdk_when_docker_and_a_pack_exist() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&[
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD",
+    ]);
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(exit(0, b"linux\n"))
+            .then(exit(0, recipe().as_bytes()))
+            .then(exit(0, b"[]"))
+            .then(exit(0, pack_manifest().as_bytes()))
+            .then(exit(0, b"linux\n"))
+            .then(exit(0, LOCAL.as_bytes()))
+            .then(exit(0, recipe().as_bytes())),
+    );
+    let project = project(&home, "package: com.example.app\n");
+    // Act
+    let ran = run(&home, &project, &["--docker", "--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let document = ran.json();
+    assert_eq!(stages(&document), ALL);
+    let build = &document["stages"][1];
+    assert_eq!(build["sdk"], Value::Null);
+    assert_eq!(build["jdk"], Value::Null);
+    assert_eq!(build["docker"]["image"], own_tag().as_str());
+    let sign = &document["stages"][3];
+    assert_eq!(sign["jdk"], Value::Null);
+    assert_eq!(sign["docker"]["image"], own_tag().as_str());
+    assert_eq!(sign["docker"]["present"], true);
+    assert_eq!(sign["passwordHeld"], true);
+    assert_eq!(containers(&home), ["cat"]);
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(home.system.gets(), 0);
+    assert!(!project.join(".droidless").exists());
+}
+
+#[test]
+fn run_docker_is_exit_2_naming_wsl_before_reading_anything_when_the_platform_is_windows() {
+    // Arrange
+    let home = docker_home();
+    // Not YAML: a run that read droidless.yml would fail in the config stage.
+    let project = project(&home, "package: [\n");
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Windows,
+        arch: Arch::X86_64,
+    };
+    let path = shown(&project);
+    // Act
+    let ran = home.run_seams(&["run", "--docker", "--project", &path], false, "", seams);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[run] --docker runs on Linux and macOS — run droidless in WSL, or leave out --docker"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn run_docker_builds_when_the_platform_is_linux_arm64() {
+    // Arrange
+    let home = docker_home().with_play().with_runner(docker_run(42));
+    let project = project(&home, "package: com.example.app\nbuild: 42\n");
+    script_upload(&home, &sha256_hex(&signed(42)));
+    let path = shown(&project);
+    // Act
+    let ran = home.run_seams(
+        &["run", "--docker", "--project", &path],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(containers(&home), ["cat", "./gradlew", "sh"]);
+}

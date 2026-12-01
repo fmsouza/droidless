@@ -72,3 +72,36 @@ fn session_command_is_everything_after_the_separator_when_it_has_options_of_its_
     };
     assert_eq!(args.command, ["sh", "-c", "true"]);
 }
+
+#[test]
+fn docker_conflicts_with_jdk_when_both_are_given() {
+    // Arrange
+    let lines: [&[&str]; 7] = [
+        &["droidless", "build", "--docker", "--jdk", "/jdk"],
+        &["droidless", "sign", "--docker", "--jdk", "/jdk"],
+        &["droidless", "run", "--docker", "--jdk", "/jdk"],
+        &["droidless", "setup", "--docker", "--jdk", "/jdk"],
+        &["droidless", "build", "--docker", "--sdk", "/sdk"],
+        &["droidless", "sign", "--docker", "--sdk", "/sdk"],
+        &["droidless", "run", "--docker", "--sdk", "/sdk"],
+    ];
+    // Act
+    let refused: Vec<bool> = lines
+        .iter()
+        .map(|line| {
+            <Cli as clap::Parser>::try_parse_from(*line)
+                .is_err_and(|error| error.kind() == clap::error::ErrorKind::ArgumentConflict)
+        })
+        .collect();
+    // Assert
+    assert_eq!(refused, [true; 7]);
+    for line in [
+        &["droidless", "sign", "--docker"][..],
+        &["droidless", "run", "--docker"],
+    ] {
+        assert!(
+            <Cli as clap::Parser>::try_parse_from(line).is_ok(),
+            "{line:?}"
+        );
+    }
+}

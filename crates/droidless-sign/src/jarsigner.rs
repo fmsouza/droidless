@@ -143,6 +143,26 @@ fn sign_and_check(
         &passwords,
         "report this as a bug, with jarsigner's message",
     )?;
+    check_signed(output, certificate)
+}
+
+/// Reads the signed bundle `output` back and checks that its signer is `certificate` (D21): the
+/// half of signing that needs no JDK, so a bundle signed elsewhere, in the sign container, is
+/// checked as one `jarsigner` signed here. `output` is deleted when the check fails.
+///
+/// # Errors
+///
+/// `[sign]` when `output` is not a readable bundle or its signer is not `certificate`.
+pub fn check_signed(output: &Path, certificate: &Certificate) -> Result<Signed> {
+    let checked = read_signer(output, certificate);
+    if checked.is_err() {
+        // The error says what went wrong; a file that will not go is the lesser problem.
+        let _ = fs::remove(output);
+    }
+    checked
+}
+
+fn read_signer(output: &Path, certificate: &Certificate) -> Result<Signed> {
     let signed = read_bundle(output).map_err(|e| e.restaged(Stage::Check, Stage::Sign))?;
     let signer = signed
         .signer

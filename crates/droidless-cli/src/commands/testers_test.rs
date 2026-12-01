@@ -19,12 +19,22 @@ fn testing(groups: &[&str]) -> Home {
     home
 }
 
-/// The JSON bodies of the `PATCH`es sent.
-fn patched(home: &Home) -> Vec<Value> {
+/// The calls of a run that reads the testers of `beta` and sends nothing: the edit's own insert,
+/// the read and the edit's delete.
+fn read_only() -> Vec<String> {
+    vec![
+        format!("POST {EDITS}"),
+        format!("GET {EDITS}/e1/testers/beta"),
+        format!("DELETE {EDITS}/e1"),
+    ]
+}
+
+/// The JSON bodies of the `PUT`s sent.
+fn replaced(home: &Home) -> Vec<Value> {
     home.transport
         .sent()
         .iter()
-        .filter(|request| request.method == Method::Patch)
+        .filter(|request| request.method == Method::Put)
         .map(|request| match &request.body {
             Body::Json(value) => value.clone(),
             other => panic!("not a JSON body: {other:?}"),
@@ -72,7 +82,7 @@ fn testers_list_reads_the_groups_and_says_email_lists_are_not_checked_when_asked
 }
 
 #[test]
-fn testers_add_patches_the_union_and_commits_when_a_group_is_new() {
+fn testers_add_replaces_the_groups_with_the_union_and_commits_when_a_group_is_new() {
     // Arrange
     let home = testing(&["a@x.example"]);
     home.answer(200, json!({}));
@@ -97,7 +107,7 @@ fn testers_add_patches_the_union_and_commits_when_a_group_is_new() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(
-        patched(&home),
+        replaced(&home),
         [json!({"googleGroups": ["a@x.example", "c@x.example", "d@x.example"]})]
     );
     assert_eq!(
@@ -105,7 +115,7 @@ fn testers_add_patches_the_union_and_commits_when_a_group_is_new() {
         [
             format!("POST {EDITS}"),
             format!("GET {EDITS}/e1/testers/beta"),
-            format!("PATCH {EDITS}/e1/testers/beta"),
+            format!("PUT {EDITS}/e1/testers/beta"),
             format!("POST {EDITS}/{COMMIT}"),
         ]
     );
@@ -143,11 +153,8 @@ fn testers_add_commits_nothing_when_every_group_is_already_there() {
     );
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    assert!(patched(&home).is_empty());
-    assert_eq!(
-        home.calls().last().map(String::as_str),
-        Some(format!("DELETE {EDITS}/e1").as_str())
-    );
+    assert!(replaced(&home).is_empty());
+    assert_eq!(home.calls(), read_only());
     assert_eq!(ran.json()["added"], json!([]));
     assert_eq!(ran.json()["committed"], json!(false));
 }
@@ -200,7 +207,7 @@ fn testers_add_is_a_usage_error_when_a_group_is_not_an_address() {
 }
 
 #[test]
-fn testers_remove_asks_then_patches_without_the_group_when_confirmed() {
+fn testers_remove_asks_then_replaces_the_groups_without_the_group_when_confirmed() {
     // Arrange
     let home = testing(&["a@x.example", "b@x.example", "c@x.example"]);
     home.answer(200, json!({}));
@@ -224,7 +231,7 @@ fn testers_remove_asks_then_patches_without_the_group_when_confirmed() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(
-        patched(&home),
+        replaced(&home),
         [json!({"googleGroups": ["a@x.example", "c@x.example"]})]
     );
     assert!(
@@ -246,7 +253,7 @@ fn testers_remove_asks_then_patches_without_the_group_when_confirmed() {
 }
 
 #[test]
-fn testers_remove_is_exit_23_and_patches_nothing_when_it_would_ask_under_no_input() {
+fn testers_remove_is_exit_23_and_sends_no_put_when_it_would_ask_under_no_input() {
     // Arrange
     let home = testing(&["a@x.example"]);
     home.empty(204);
@@ -272,15 +279,21 @@ fn testers_remove_is_exit_23_and_patches_nothing_when_it_would_ask_under_no_inpu
         "{}",
         ran.messages
     );
-    assert!(patched(&home).is_empty());
+    assert!(replaced(&home).is_empty());
     assert_eq!(
-        home.calls().last().map(String::as_str),
-        Some(format!("DELETE {EDITS}/e1").as_str())
+        home.calls(),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDITS}/e1/testers/beta"),
+            format!("GET {EDITS}/e1"),
+            format!("DELETE {EDITS}/e1"),
+        ],
+        "the failed edit is read back, then deleted"
     );
 }
 
 #[test]
-fn testers_remove_sends_no_patch_when_dry_run() {
+fn testers_remove_sends_no_put_when_dry_run() {
     // Arrange
     let home = testing(&["a@x.example", "b@x.example"]);
     home.empty(204);
@@ -302,7 +315,7 @@ fn testers_remove_sends_no_patch_when_dry_run() {
     );
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    assert!(patched(&home).is_empty());
+    assert_eq!(home.calls(), read_only());
     assert_eq!(
         ran.json(),
         json!({
@@ -317,7 +330,7 @@ fn testers_remove_sends_no_patch_when_dry_run() {
 }
 
 #[test]
-fn testers_remove_sends_no_patch_and_exits_0_when_the_user_declines() {
+fn testers_remove_sends_no_put_and_exits_0_when_the_user_declines() {
     // Arrange
     let home = testing(&["a@x.example"]);
     home.empty(204);
@@ -338,7 +351,41 @@ fn testers_remove_sends_no_patch_and_exits_0_when_the_user_declines() {
     );
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    assert!(patched(&home).is_empty());
+    assert_eq!(home.calls(), read_only());
     assert_eq!(ran.json()["committed"], json!(false));
     assert_eq!(ran.json()["removed"], json!(["a@x.example"]));
+}
+
+#[test]
+fn testers_remove_replaces_the_groups_with_none_when_removing_the_last_one() {
+    // Arrange
+    let home = testing(&["a@x.example"]);
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "--yes",
+            "testers",
+            "remove",
+            "--track",
+            "beta",
+            "a@x.example",
+            "--app",
+            APP,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(replaced(&home), [json!({"googleGroups": []})]);
+    assert_eq!(
+        home.calls(),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDITS}/e1/testers/beta"),
+            format!("PUT {EDITS}/e1/testers/beta"),
+            format!("POST {EDITS}/{COMMIT}"),
+        ]
+    );
 }

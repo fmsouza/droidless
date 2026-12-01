@@ -134,7 +134,7 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
                 google_groups: Some(planned.groups.clone()),
                 ..Testers::default()
             };
-            edit.call(testers::patch(edit.package(), edit.id(), track, &body)?)?;
+            edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
             Ok(Change::Commit(planned))
         })?;
     let committed = changed.committed.is_some();
@@ -213,7 +213,7 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<
             google_groups: Some(planned.groups.clone()),
             ..Testers::default()
         };
-        edit.call(testers::patch(edit.package(), edit.id(), track, &body)?)?;
+        edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
         Ok(Change::Commit(planned))
     })?;
     let committed = changed.committed.is_some();

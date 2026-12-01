@@ -105,3 +105,8 @@ Task 11: fix round 1 re-review: I1 and I2 fixed, no new Critical/Important; a to
 Task 11: complete (commits 0b870ac..79869b1, review clean after 1 round)
 Task 12: dispatched (BASE 2480c76, opus), with Task 10's carry-overs (remove the dead_code expects; quoted refusals) and Task 11's dry-run check.
 Task 12: implementer DONE (e71ba72..b9e3a4d; just check 1088 passed): Task 10's carry-overs done; dry-run sends only the edit insert, a details GET and the delete. Reviewer dispatched (sonnet).
+Task 12: review round 0: spec ✅, quality approved, 0 Critical/Important, 5 Minor, 3 ⚠️.
+Task 12: ⚠️ resolved: the edit is deleted when the closure errors (Task 11's review checked every path); `committed` is `None` on `Discard` (tested); `displayName: null` follows Task 10's generated types (the list test pins the shape).
+Ruling: `Ui` makes human text safe for a terminal — `result`'s human text, `message` and `line` replace C0 and C1 control characters other than newline and tab (ESC included) with U+FFFD; `--json` is unchanged (serde escapes them) — Google's text (names, reviews, error messages) reaches the terminal from Task 12 on, and reviews (Task 19) are written by strangers — a control character in a name shows as a replacement mark. Done in Task 13 as its own commit (`fix(core): keep control characters out of the terminal`), with tests in output_test.rs.
+Task 12: minor (deferred): no test of a two-field PATCH or of clap refusing a bad --if-in-review; per-site MAX_SHOWN/MAX_CONTENT_TYPE constants.
+Task 12: complete (commits e71ba72..b9e3a4d, review clean)

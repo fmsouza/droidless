@@ -86,3 +86,8 @@ Task 9: complete (commits 23234db..b28e617, review clean)
 Task 10: implementer dispatched (sonnet).
 Task 10: implementer DONE_WITH_CONCERNS (b89af56; pull 10, just check green). No red run recorded — implementer resumed to show the tests fail against a stub and to strengthen any that pass. `Target` holds more than the brief (unasked-part files, each image's dir/kind/position) for Task 11; an empty detail from Play counts as absent.
 Task 10: red after the fact — all 10 pull_plan tests fail against an empty-plan stub; none strengthened. Reviewer dispatched (sonnet).
+Task 10: review — spec ❌, needs fixes, 0 C / 2 I / 7 M (task-10-review.md): package written into an old app.yml without one; Target and Task 11 both copy unasked-part files (create_file twice fails).
+Task 10: Ruling: `Target` stays complete (it carries unasked-part files, needed for the restricted-locale case); Task 11 copies only old files with `owner == None` — one writer per path — cost: Task 11's brief text changes in one line.
+Task 10: → Task 11 dispatch: a skipped image leaves a gap in positions, so files are named by `position`, not by index.
+Task 10: fix round 1 dispatched (resume): package only without an old app.yml; an all-skipped group with no local files is an Update (brief), not a Create.
+Task 10: minor (deferred): no tests for Delete items (text, group, old-only locale), equal group carried without a lock, equal app.yml carried, unasked text/app carried, the restricted-locale carry, an empty detail dropping its key; lock retention scans all old images (O(n²) — record the hash in ImageSource::Carry); `file_name` returns "" for a path without one; `Part::Media.as_str().to_string()` repeated.

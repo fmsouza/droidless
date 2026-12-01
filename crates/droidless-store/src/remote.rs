@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use droidless_core::{Error, Result, Stage};
-use droidless_manifest::{ImageKind, Part, Parts};
+use droidless_core::{Error, Result, Stage, quoted};
+use droidless_manifest::{ImageKind, Part, Parts, is_locale_code};
 use droidless_play::Edit;
 use droidless_play::generated::edits::{details, images, listings};
 use droidless_play::types::{AppDetails, Image, Listing};
@@ -25,7 +25,8 @@ pub struct Remote {
 ///
 /// # Errors
 ///
-/// Fails in the `account` stage when Google refuses a read or lists a listing without a language.
+/// Fails in the `account` stage when Google refuses a read or lists a listing without a language or with one that is not a language code (a directory name
+/// in a pull).
 pub fn read_remote(
     edit: &Edit<'_>,
     parts: &Parts,
@@ -42,6 +43,17 @@ pub fn read_remote(
                     .with_fix("run droidless live-check, and report it"),
             );
         };
+        // The language becomes a directory name in a pull, so Play's word is not trusted as one.
+        if !is_locale_code(&language) {
+            return Err(Error::new(
+                Stage::Account,
+                format!(
+                    "Play listed the language {:?}, which droidless cannot name a directory after",
+                    quoted(&language, 40)
+                ),
+            )
+            .with_fix("run droidless live-check, and report it"));
+        }
         by_language.insert(language, listing);
     }
     let mut remote = Remote {

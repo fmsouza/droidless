@@ -149,7 +149,10 @@ pub fn errors(findings: &[Finding]) -> usize {
         .count()
 }
 
-fn is_locale_code(name: &str) -> bool {
+/// Whether `name` has the shape of a language code Play uses (`en`, `en-US`, `es-419`), which is
+/// also what a `listings/` directory may be called.
+#[must_use]
+pub fn is_locale_code(name: &str) -> bool {
     let (language, region) = match name.split_once('-') {
         Some((language, region)) => (language, Some(region)),
         None => (name, None),
@@ -178,8 +181,9 @@ fn is_youtube(address: &str) -> bool {
 fn locale_findings(dir: &PlayDir, locale: &LocaleDir, found: &mut Findings) {
     let name = &locale.locale;
     if !is_locale_code(name) {
+        // No part owns a directory name, so every `--only` sees it.
         found.error(
-            Some(Part::Text),
+            None,
             &format!("play/listings/{name}"),
             format!("{name} is not a language code Play uses, such as en-US or es-419"),
         );

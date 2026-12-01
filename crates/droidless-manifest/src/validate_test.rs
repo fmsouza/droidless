@@ -304,7 +304,7 @@ fn validate_is_an_error_when_a_listing_directory_is_not_a_language() {
     // Assert
     let finding = one(&findings);
     assert_eq!(finding.severity, Severity::Error);
-    assert_eq!(finding.part, Some(Part::Text));
+    assert_eq!(finding.part, None);
     assert_eq!(finding.path, "play/listings/english");
     assert_eq!(
         finding.message,
@@ -519,4 +519,17 @@ fn validate_sorts_findings_by_path_when_several_files_have_findings() {
             "play/listings/en-US/title.txt",
         ]
     );
+}
+
+#[test]
+fn validate_keeps_the_language_error_when_only_media_is_asked() {
+    // Arrange
+    let (_dir, root) = tree();
+    put(&root, "listings/english/title.txt", b"Hi\n");
+    let media = Parts::only(&["media".to_string()]).unwrap();
+    // Act
+    let findings = validate(&load_dir(&root), None, &media);
+    // Assert
+    let finding = one(&findings);
+    assert_eq!(finding.path, "play/listings/english");
 }

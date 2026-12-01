@@ -128,3 +128,38 @@ fn read_remote_lowercases_plays_image_hash_when_it_comes_in_capitals() {
     let phone = &remote.images[&("en-US".to_string(), ImageKind::PhoneScreenshots)];
     assert_eq!(phone[0].sha256.as_deref(), Some("abcdef0123"));
 }
+
+fn read_language(language: &str) -> Error {
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    script_remote(
+        &transport,
+        json!({}),
+        json!({"listings": [{"language": language, "title": "T"}]}),
+        &[],
+    );
+    let parts = Parts::only(&["text".to_string()]).unwrap();
+    read(&play, &parts).unwrap_err()
+}
+
+#[test]
+fn read_remote_is_an_account_error_when_a_language_is_not_a_safe_folder_name() {
+    // Arrange
+    let languages = ["../evil", "en/US", "en\\US", "..", ""];
+    // Act
+    let errors: Vec<Error> = languages
+        .iter()
+        .map(|language| read_language(language))
+        .collect();
+    // Assert
+    for (language, error) in languages.iter().zip(&errors) {
+        assert_eq!(error.exit_code(), 20, "{language:?}");
+        assert_eq!(
+            error.cause(),
+            format!(
+                "Play listed the language {language:?}, which droidless cannot name a directory after"
+            )
+        );
+        assert_eq!(error.fix(), Some("run droidless live-check, and report it"));
+    }
+}

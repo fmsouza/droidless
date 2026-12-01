@@ -296,6 +296,112 @@ fn read_manifest_skips_unknown_fields_when_the_manifest_has_them() {
     assert_eq!(manifest.package, "com.example.app");
 }
 
+/// The fields the decoder reads, by the message (or enum) that holds them.
+const RESOURCES_PINS: &[(&str, &[&str])] = &[
+    (
+        "message XmlNode",
+        &["XmlElement element = 1;", "string text = 2;"],
+    ),
+    (
+        "message XmlElement",
+        &[
+            "string name = 3;",
+            "repeated XmlAttribute attribute = 4;",
+            "repeated XmlNode child = 5;",
+        ],
+    ),
+    (
+        "message XmlAttribute",
+        &[
+            "string namespace_uri = 1;",
+            "string name = 2;",
+            "string value = 3;",
+            "uint32 resource_id = 5;",
+            "Item compiled_item = 6;",
+        ],
+    ),
+    (
+        "message Item",
+        &[
+            "Reference ref = 1;",
+            "String str = 2;",
+            "RawString raw_str = 3;",
+            "Primitive prim = 7;",
+        ],
+    ),
+    (
+        "message Primitive",
+        &[
+            "int32 int_decimal_value = 6;",
+            "uint32 int_hexadecimal_value = 7;",
+            "bool boolean_value = 8;",
+        ],
+    ),
+    ("message Reference", &["uint32 id = 2;", "string name = 3;"]),
+    ("message String", &["string value = 1;"]),
+    ("message RawString", &["string value = 1;"]),
+];
+
+const CONFIG_PINS: &[(&str, &[&str])] = &[
+    (
+        "message BundleConfig",
+        &["Optimizations optimizations = 2;"],
+    ),
+    (
+        "message Optimizations",
+        &["UncompressNativeLibraries uncompress_native_libraries = 2;"],
+    ),
+    (
+        "message UncompressNativeLibraries",
+        &["bool enabled = 1;", "PageAlignment alignment = 2;"],
+    ),
+    (
+        "enum PageAlignment",
+        &[
+            "PAGE_ALIGNMENT_UNSPECIFIED = 0;",
+            "PAGE_ALIGNMENT_4K = 1;",
+            "PAGE_ALIGNMENT_16K = 2;",
+            "PAGE_ALIGNMENT_64K = 3;",
+        ],
+    ),
+];
+
+/// The text of the block that `header` opens, from its `{` to the matching `}`.
+fn block<'a>(text: &'a str, header: &str) -> Option<&'a str> {
+    let open = text.find(&format!("{header} {{"))? + header.len() + 1;
+    let mut depth = 0usize;
+    for (index, byte) in text.bytes().enumerate().skip(open) {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return text.get(open..=index);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The pinned lines `text` lacks, each looked for inside the block of the message that holds it.
+fn missing(text: &str, pins: &[(&str, &[&str])]) -> Vec<String> {
+    let mut lacking = Vec::new();
+    for (header, lines) in pins {
+        let Some(body) = block(text, header) else {
+            lacking.push(format!("{header}: the block is not there"));
+            continue;
+        };
+        for line in *lines {
+            if !body.contains(line) {
+                lacking.push(format!("{header}: {line}"));
+            }
+        }
+    }
+    lacking
+}
+
 #[test]
 fn vendored_protos_hold_every_field_number_when_the_decoder_reads_them() {
     // Arrange
@@ -303,45 +409,55 @@ fn vendored_protos_hold_every_field_number_when_the_decoder_reads_them() {
     let config = include_str!("../proto/config.proto");
 
     // Act
-    let wanted_resources = [
-        "XmlElement element = 1;",
-        "string text = 2;",
-        "string namespace_uri = 2;",
-        "string name = 3;",
-        "repeated XmlAttribute attribute = 4;",
-        "repeated XmlNode child = 5;",
-        "string namespace_uri = 1;",
-        "string name = 2;",
-        "string value = 3;",
-        "uint32 resource_id = 5;",
-        "Item compiled_item = 6;",
-        "Reference ref = 1;",
-        "String str = 2;",
-        "RawString raw_str = 3;",
-        "Primitive prim = 7;",
-        "int32 int_decimal_value = 6;",
-        "uint32 int_hexadecimal_value = 7;",
-        "bool boolean_value = 8;",
-        "uint32 id = 2;",
-        "string name = 3;",
-        "string value = 1;",
-    ];
-    let wanted_config = [
-        "Optimizations optimizations = 2;",
-        "UncompressNativeLibraries uncompress_native_libraries = 2;",
-        "bool enabled = 1;",
-        "PageAlignment alignment = 2;",
-        "PAGE_ALIGNMENT_UNSPECIFIED = 0;",
-        "PAGE_ALIGNMENT_4K = 1;",
-        "PAGE_ALIGNMENT_16K = 2;",
-        "PAGE_ALIGNMENT_64K = 3;",
-    ];
+    let lacking_resources = missing(resources, RESOURCES_PINS);
+    let lacking_config = missing(config, CONFIG_PINS);
 
     // Assert
-    for text in wanted_resources {
-        assert!(resources.contains(text), "Resources.proto lacks {text}");
-    }
-    for text in wanted_config {
-        assert!(config.contains(text), "config.proto lacks {text}");
-    }
+    assert_eq!(lacking_resources, Vec::<String>::new());
+    assert_eq!(lacking_config, Vec::<String>::new());
+}
+
+#[test]
+fn vendored_pins_name_the_field_when_its_number_changes_inside_its_message() {
+    // Arrange
+    let resources = include_str!("../proto/Resources.proto");
+    let config = include_str!("../proto/config.proto");
+    // Two other messages keep their own `string name = 2;`: only XmlAttribute's changes.
+    let (before, attribute) = resources.split_once("message XmlAttribute {").unwrap();
+    let renumbered_name = format!(
+        "{before}message XmlAttribute {{{}",
+        attribute.replacen("string name = 2;", "string name = 9;", 1)
+    );
+    let renumbered_enabled = config.replace("bool enabled = 1;", "bool enabled = 7;");
+
+    // Act
+    let lacking_resources = missing(&renumbered_name, RESOURCES_PINS);
+    let lacking_config = missing(&renumbered_enabled, CONFIG_PINS);
+
+    // Assert
+    assert_eq!(
+        lacking_resources,
+        vec!["message XmlAttribute: string name = 2;".to_owned()]
+    );
+    assert_eq!(
+        lacking_config,
+        vec!["message UncompressNativeLibraries: bool enabled = 1;".to_owned()]
+    );
+}
+
+#[test]
+fn vendored_pins_name_the_field_when_it_moves_to_another_message() {
+    // Arrange
+    let resources = include_str!("../proto/Resources.proto");
+    // `String.value = 1` is renumbered, while `RawString.value = 1` and the text stay.
+    let renumbered = resources.replacen("string value = 1;", "string value = 4;", 1);
+
+    // Act
+    let lacking = missing(&renumbered, RESOURCES_PINS);
+
+    // Assert
+    assert_eq!(
+        lacking,
+        vec!["message String: string value = 1;".to_owned()]
+    );
 }

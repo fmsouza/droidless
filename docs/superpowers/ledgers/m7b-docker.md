@@ -45,3 +45,13 @@ Ruling: a command may keep a child module under commands/<name>/ when its file p
 Task 2: fix round 1/5 (1 addressed, 0 open; commits 944c297..54da27d). New minors: read containers lack --network none; exit 11 prints no "Installed" line for what landed.
 Task 2: complete (commits 253d3b9..54da27d, review clean)
 Task 3: dispatched (opus implementer), BASE 54da27d.
+Task 2: minor (deferred): M2-1 exit 23 with a full pack (docs, Task 5); M2-4 fill failure always blamed on sdkmanager; M2-5 pack.rs:415-424 failed can put a second ' — ' in an error (rule 8 — final wave must fix); M2-7 no stdin-terminal/stdout-not test; M2-8 only --yes of the exit-23 triggers tested; M2-9 fill_pack relies on its caller for half of pre-flight 31; plus read containers lack --network none, and no Installed line on exit 11.
+Task 3: implementer DONE_WITH_CONCERNS (778e977): image_for/ImageChoice, require_pack_volume, Docker::runner public; pack read with --pull never fails for an unpulled project image; exec-format detection by a probe container after a failed build on non-x86 hosts; 125 → [run] 2, 126 unmapped; native build JSON gains docker: null. Review dispatched (opus).
+Ruling: the pack read may pull a project `image:` (no --pull never for the project's image; droidless's own image stays --pull never, as it is built locally) — the build would pull it anyway a moment later — cost: the pull happens during the pack check, not the build.
+Task 3: review ❌ spec, 1 Important (the pack read still uses --pull never for a project image: exit 125 before the build could pull it), 7 Minor; the probe and 125 mapping judged sound; 126 should carry the chmod hint.
+Task 3: fix round 1 dispatched (resumed implementer), FIX_BASE 778e977.
+Task 3: fix round 1 returned (52c2b1a): pulling pack read for a project image, dry run falls back to require_pack_volume; 126 → [build] 12 with chmod hint; probe Linux non-x86 only; the pulling read has no time limit; ensure_image logic repeated inline in build.rs. Re-review dispatched (sonnet).
+Task 3: fix round 1/5 (1 Important + 2 Minor addressed, 0 open; commits 778e977..52c2b1a). New minors: the pulling pack read has no time limit (silent on a stalled registry; Ctrl-C ends it); has_image treats any non-zero inspect as absent.
+Task 3: complete (commits 911f743..52c2b1a, review clean)
+Task 3: minor (deferred): M3-2 Docker's stderr quoted unsanitised (pack.rs failed, with M2-5); M3-5 container tests not run red first; M3-6 docker version runs before cheap local refusals; M3-7 the Gradle cache volume can be unwritable with a project image.
+Task 4: dispatched (opus implementer), BASE 52c2b1a.

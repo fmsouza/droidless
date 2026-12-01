@@ -135,3 +135,6 @@ Task 16: fix round 1/5 (6 addressed, 0 open — the three leftover cases; users.
 Task 16: minor (deferred): send_data_safety's non-UTF-8 [config] branch (push.rs:280) cannot be reached from the CLI — validate catches it first; listing.md:205-207 has one overlong line.
 Task 16: complete (commits a9a686b..285e1c9, review clean)
 Final review: dispatched (opus), whole branch 639d0e0..HEAD, writing ledgers/m4-listing-final-review.md.
+Final review (opus): ready with fixes — 0 C / 0 I / 11 M ([review](m4-listing-final-review.md)); M1–M9 and M11 in one fix wave, M10 (sequential image reads, 8 per locale) deferred to M5; deferred minors: 8 fix now, 5 later milestone, 21 fine.
+Final review: Ruling: M10 waits for M5 — reads are correct, only slow, and M5's release commands are the next to read images — cost: a push on an app with many languages waits on hundreds of sequential reads until then.
+Fix wave: dispatched (sonnet), all ten findings in one dispatch.

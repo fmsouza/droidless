@@ -4,7 +4,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::testing::ScriptedTransport;
-use crate::{Body, Method, Transport, Url};
+use crate::{Body, Failure, Method, Transport, Url};
 
 const SIZE: usize = 614_400;
 const SMALL_CHUNK: usize = 262_144;
@@ -264,7 +264,9 @@ fn upload_sends_nothing_to_a_session_on_another_host_when_google_names_one() {
     assert_eq!(error.stage(), Stage::Account);
     assert_eq!(
         error.to_string(),
-        "[account] Google gave an upload address droidless does not use (evil.example) — run it again, and report it if it happens again"
+        format!(
+            "[account] POST {PATH} answered with an upload address droidless does not use (evil.example) — run it again, and report it if it happens again"
+        )
     );
     assert_eq!(transport.sent().len(), 1);
 }
@@ -294,9 +296,9 @@ fn upload_sends_nothing_to_a_session_when_its_address_is_not_https_under_upload(
     for ((error, sent), location) in outcomes.iter().zip(locations) {
         assert_eq!(error.stage(), Stage::Account, "{location}");
         assert!(
-            error
-                .to_string()
-                .starts_with("[account] Google gave an upload address droidless does not use ("),
+            error.to_string().starts_with(&format!(
+                "[account] POST {PATH} answered with an upload address droidless does not use ("
+            )),
             "{error}"
         );
         assert!(!error.to_string().contains("U1secret"), "{error}");
@@ -317,7 +319,9 @@ fn upload_hides_the_upload_id_when_the_session_has_ended() {
     assert_eq!(error.exit_code(), 20);
     assert_eq!(
         error.to_string(),
-        "[account] the upload session ended before the file was sent — run it again"
+        format!(
+            "[account] PUT {PATH} answered 404: the upload session ended before the file was sent — run it again"
+        )
     );
     assert!(!error.to_string().contains("U1secret"));
     assert_eq!(transport.sent().len(), 2);
@@ -511,7 +515,7 @@ fn upload_is_an_account_error_when_a_308_says_google_holds_more_than_the_file() 
 }
 
 #[test]
-fn upload_is_a_config_error_when_the_file_gets_shorter_after_it_is_opened() {
+fn upload_is_an_upload_error_when_the_file_gets_shorter_after_it_is_opened() {
     // Arrange
     let (_dir, mut file) = scratch(&content(SIZE));
     std::fs::File::options()
@@ -529,7 +533,7 @@ fn upload_is_a_config_error_when_the_file_gets_shorter_after_it_is_opened() {
     assert_eq!(
         error.to_string(),
         format!(
-            "[config] {path} got shorter while it was uploaded — leave the file unchanged until the upload ends"
+            "[upload] {path} got shorter while it was uploaded — leave the file unchanged until the upload ends"
         )
     );
     assert!(transport.sent().is_empty());
@@ -559,4 +563,110 @@ fn upload_returns_googles_error_when_a_chunk_keeps_failing_at_the_same_byte() {
     let sent = transport.sent();
     assert_eq!(sent.len(), 8);
     assert!(sent[2..].iter().step_by(2).all(is_status_query));
+}
+
+#[test]
+fn upload_asks_google_where_it_stopped_when_sending_a_chunk_fails() {
+    // Arrange
+    let bytes = content(SIZE);
+    let (_dir, mut file) = scratch(&bytes);
+    let transport = ScriptedTransport::new();
+    session_opened(&transport);
+    resume_incomplete(&transport, "bytes=0-262143");
+    transport.then_failure(Failure::Network(Error::new(
+        Stage::Account,
+        "the connection dropped",
+    )));
+    resume_incomplete(&transport, "bytes=0-399999");
+    transport.then_json(200, json!({"versionCode": 7}));
+    // Act
+    let response = run(&transport, &target(), media(&mut file, Protocol::Resumable)).unwrap();
+    // Assert
+    assert_eq!(response.json().unwrap(), json!({"versionCode": 7}));
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 5);
+    assert!(is_status_query(&sent[3]));
+    assert_eq!(
+        header(&sent[4], "Content-Range"),
+        Some("bytes 400000-614399/614400")
+    );
+    assert_eq!(bytes_of(&sent[4]).1, &bytes[400_000..]);
+}
+
+#[test]
+fn upload_returns_the_chunks_error_when_the_status_query_after_it_fails() {
+    // Arrange
+    let (_dir, mut file) = scratch(&content(SIZE));
+    let transport = ScriptedTransport::new();
+    session_opened(&transport);
+    transport.then_failure(Failure::Network(
+        Error::new(Stage::Account, "the connection dropped").with_fix("check the network"),
+    ));
+    transport.then_json(503, json!({"error": {"status": "UNAVAILABLE"}}));
+    transport.then_json(200, json!({}));
+    // Act
+    let error = run(&transport, &target(), media(&mut file, Protocol::Resumable)).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[account] the connection dropped — check the network"
+    );
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 3);
+    assert!(is_status_query(&sent[2]));
+}
+
+#[test]
+fn upload_fails_when_308s_move_the_offset_back_and_forth() {
+    // Arrange
+    let (_dir, mut file) = scratch(&content(SIZE));
+    let transport = ScriptedTransport::new();
+    session_opened(&transport);
+    for _ in 0..3 {
+        resume_incomplete(&transport, "bytes=0-99");
+        transport.then(answer(308, &[]));
+    }
+    transport.then_json(200, json!({}));
+    // Act
+    let error = run(&transport, &target(), media(&mut file, Protocol::Resumable)).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[account] {PATH} stopped taking the file at byte 0 of 614400 — run it again, and report it if it happens again"
+        )
+    );
+    assert_eq!(transport.sent().len(), 5);
+}
+
+#[test]
+fn upload_is_a_usage_error_when_the_content_type_holds_a_line_break() {
+    // Arrange
+    let (_dir, mut file) = scratch(&content(SIZE));
+    let transport = ScriptedTransport::new();
+    transport.then_json(200, json!({}));
+    let types = [
+        "text/plain\r\nX-Evil: 1",
+        "text/plain\nX-Evil: 1",
+        "text/plain\r",
+    ];
+    // Act
+    let errors: Vec<Error> = types
+        .iter()
+        .map(|content_type| {
+            let media = Media {
+                content_type,
+                ..media(&mut file, Protocol::Auto)
+            };
+            run(&transport, &target(), media).unwrap_err()
+        })
+        .collect();
+    // Assert
+    for error in &errors {
+        assert_eq!(
+            error.to_string(),
+            "[usage] the upload's content type holds a line break — give a media type such as application/octet-stream"
+        );
+    }
+    assert!(transport.sent().is_empty());
 }

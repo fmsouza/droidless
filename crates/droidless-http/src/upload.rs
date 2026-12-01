@@ -14,7 +14,8 @@ pub const CHUNK: usize = 8 * 1024 * 1024;
 
 /// Google takes a resumable session's chunks in multiples of this.
 const QUANTUM: usize = 256 * 1024;
-/// How many 308s in a row, with no failure between them, may leave the offset where it was.
+/// How many 308s in a row, with no failure between them, may end short of the furthest offset
+/// one reached.
 const MAX_STALLS: u32 = 3;
 /// How many times one upload asks where Google stopped after a failed request.
 const MAX_QUERIES: u32 = 3;
@@ -82,6 +83,12 @@ fn check(target: &Request, media: &Media<'_>) -> Result<()> {
             "give the metadata as JSON, or no body",
         ));
     }
+    if media.content_type.contains(['\r', '\n']) {
+        return Err(usage(
+            "the upload's content type holds a line break",
+            "give a media type such as application/octet-stream",
+        ));
+    }
     if media.chunk == 0 || !media.chunk.is_multiple_of(QUANTUM) {
         return Err(usage(
             "the upload chunk size is not a positive multiple of 262144",
@@ -114,7 +121,7 @@ fn read(file: &mut OpenFile, offset: u64, max: usize) -> Result<Vec<u8>> {
     let bytes = file.read_at(offset, max)?;
     if wide(bytes.len()) != file.len().saturating_sub(offset).min(wide(max)) {
         return Err(Error::new(
-            Stage::Config,
+            Stage::Upload,
             format!(
                 "{} got shorter while it was uploaded",
                 file.path().display()
@@ -247,7 +254,11 @@ fn session_address(target: &Request, response: &Response) -> Result<Url> {
             .unwrap_or_else(|| "no host".to_string());
         Error::new(
             Stage::Account,
-            format!("Google gave an upload address droidless does not use ({host})"),
+            format!(
+                "{} {} answered with an upload address droidless does not use ({host})",
+                target.method.as_str(),
+                shown_path(target.url.path())
+            ),
         )
         .with_fix(AGAIN)
     };
@@ -266,14 +277,20 @@ fn send_chunks(
     bearer: Option<&Secret>,
     media: Media<'_>,
 ) -> Result<Response> {
+    let path = shown_path(address.path());
     let total = media.file.len();
     let mut offset = 0;
+    // The furthest offset any 308 reached: a 308 that does not pass it is a stall.
+    let mut furthest = 0;
     let mut stalls = 0;
     let mut queries = 0;
     let mut failed = false;
+    // A chunk's own error while the status query after it is out; it is returned if that fails.
+    let mut held: Option<Error> = None;
     loop {
+        let query = failed || offset >= total;
         let mut request = Request::new(Method::Put, address.clone());
-        request = if failed || offset >= total {
+        request = if query {
             request.header("Content-Range", &format!("bytes */{total}"))
         } else {
             let bytes = read(media.file, offset, media.chunk)?;
@@ -286,31 +303,43 @@ fn send_chunks(
                 })
         };
         request.bearer = bearer.cloned();
-        let response = send(request)?;
+        let response = match send(request) {
+            Ok(response) => response,
+            Err(error) => {
+                if let Some(chunk_error) = held {
+                    return Err(chunk_error);
+                }
+                // The chunk may have failed on its way; ask where Google stopped.
+                if !query && queries < MAX_QUERIES {
+                    queries += 1;
+                    stalls = 0;
+                    failed = true;
+                    held = Some(error);
+                    continue;
+                }
+                return Err(error);
+            }
+        };
+        let chunk_error = held.take();
         match response.status {
             200..=299 => return Ok(response),
             308 => {
                 let next = received(&response, total).ok_or_else(|| {
                     Error::new(
                         Stage::Account,
-                        format!(
-                            "PUT {} answered 308 with a Range droidless cannot read",
-                            shown_path(address.path())
-                        ),
+                        format!("PUT {path} answered 308 with a Range droidless cannot read"),
                     )
                     .with_fix(AGAIN)
                 })?;
-                if next > offset {
+                if next > furthest {
+                    furthest = next;
                     stalls = 0;
                 } else {
                     stalls += 1;
                     if stalls == MAX_STALLS {
                         return Err(Error::new(
                             Stage::Account,
-                            format!(
-                                "{} stopped taking the file at byte {next} of {total}",
-                                shown_path(address.path())
-                            ),
+                            format!("{path} stopped taking the file at byte {next} of {total}"),
                         )
                         .with_fix(AGAIN));
                     }
@@ -321,21 +350,28 @@ fn send_chunks(
             404 | 410 => {
                 return Err(Error::new(
                     Stage::Account,
-                    "the upload session ended before the file was sent",
+                    format!(
+                        "PUT {path} answered {}: the upload session ended before the file was sent",
+                        response.status
+                    ),
                 )
                 .with_fix("run it again"));
             }
-            // A failure ends a row of 308s; the queries bound the failures.
-            _ if queries < MAX_QUERIES => {
-                queries += 1;
-                stalls = 0;
-                failed = true;
-            }
             _ => {
-                return Err(api_error(
-                    &Request::new(Method::Put, address.clone()),
-                    &response,
-                ));
+                if let Some(chunk_error) = chunk_error {
+                    return Err(chunk_error);
+                }
+                // A failure ends a row of 308s; the queries bound the failures.
+                if queries < MAX_QUERIES {
+                    queries += 1;
+                    stalls = 0;
+                    failed = true;
+                } else {
+                    return Err(api_error(
+                        &Request::new(Method::Put, address.clone()),
+                        &response,
+                    ));
+                }
             }
         }
     }

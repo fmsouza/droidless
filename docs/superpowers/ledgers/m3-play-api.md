@@ -48,3 +48,8 @@ Task 4: fix round 1 re-review: all 5 fixed, no new Critical/Important.
 Task 4: complete (commits ce58e15..51b4fd1, review clean after 1 round)
 Task 5: dispatched (BASE ac9c50b, sonnet).
 Task 5: implementer DONE_WITH_CONCERNS (03459af; just check 944 passed): `wire_enum!` is #[macro_export] #[doc(hidden)] (generated code calls crate::wire_enum!); cargo warns the workspace dependency droidless-play unused until Task 10; Windows clippy blocked by ring (CI checks); architecture.md and AGENTS.md rows added. Reviewer dispatched (sonnet).
+Task 5: review round 0: spec ✅, quality approved, 0 Critical/Important, 4 Minor, 3 ⚠️.
+Task 5: ⚠️ resolved: the Decisions table (plan line 105) lists what `wire_enum!` makes; the query-value conversions are Task 7's (carried in its dispatch); the Windows build is PR #4's Windows leg on this push.
+Carry-over to Task 6: `reveal`/`reveal_all` write `null` for `None`, so every generated `Option` field needs `skip_serializing_if` (plan line 103 says so); generated code calls `crate::wire_enum!` (`#[macro_export]`).
+Task 5: minor (deferred): `Call<R>`'s derived `Debug` bound; `on_root` trims every leading slash and `new`/`upload` document the slash differently; duplicate `wire_enum!` literals only warn.
+Task 5: complete (commits 03459af, review clean)

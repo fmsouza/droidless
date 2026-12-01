@@ -121,3 +121,10 @@ Task 13: fix round 1 re-review: all 3 fixed, no new Critical/Important.
 Task 13: complete (commits 37e0bca..defbc4a, review clean after 1 round)
 Task 14: dispatched (BASE fe49401, sonnet), with an explicit red-first instruction and the quoted rule for echoed values.
 Task 14: implementer DONE_WITH_CONCERNS (6a1f5f1; just check 1118 passed; red on stubs, 7 assertion failures): address with elided lifetimes (clippy); an extra decline test. Reviewer dispatched (sonnet).
+Task 14: review — spec ✅, quality approved, 0 C / 0 I / 4 M, 2 ⚠️.
+Task 14: ⚠️ testers.patch with `{"googleGroups": []}` may not clear the last group (proto3 reads an empty list as unset under PATCH) — confirmed as a real gap; the pin has `testers.update` (PUT), which replaces the whole resource. Enters fix round 1.
+Task 14: ⚠️ raw `--track` in the confirm question — not a gap: `testers::get(…)?` checks the segment before any send, and `Messages::prompt` strips controls.
+Task 14: minor (deferred): remove dry-run and decline tests assert only "no PATCH", not the full call list.
+Task 14: minor (deferred): no test for `add --dry-run`, for `remove` with nothing to remove, or for an invalid `--track`.
+Task 14: minor (deferred): on decline/dry run, `googleGroups` in remove's JSON is the would-be list (`committed: false`) — document in Task 22.
+Task 14: minor (dropped): skipped-group messages inside the closure print twice on a retry — edit.rs never retries the closure.

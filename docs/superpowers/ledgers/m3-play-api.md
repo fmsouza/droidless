@@ -111,3 +111,4 @@ Ruling: `Ui` makes human text safe for a terminal — `result`'s human text, `me
 Task 12: minor (deferred): no test of a two-field PATCH or of clap refusing a bad --if-in-review; per-site MAX_SHOWN/MAX_CONTENT_TYPE constants.
 Task 12: complete (commits e71ba72..b9e3a4d, review clean)
 Task 13: dispatched (BASE 747cbdf, sonnet), with the Ui control-character ruling as its first commit.
+Task 13: implementer DONE_WITH_CONCERNS (37e0bca, 2e62d39; just check 1106 passed): tracks tests and code written together (no red run; the control-character fix has one); an unknown prefix (phone:) refused [usage]; Messages::line strips control characters for message and error too; prompt/text/bytes unchanged. Reviewer dispatched (sonnet).

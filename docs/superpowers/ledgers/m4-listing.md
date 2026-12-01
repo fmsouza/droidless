@@ -10,3 +10,9 @@ Plan amendment dispatched (sonnet).
 Plan amended with every pre-flight ruling (d74ab8a).
 Draft PR #5 opened. Task 0: implementer dispatched (sonnet; BASE 8c8bbec).
 Task 0: implementer DONE (78d6c1c..0729d67, 5 commits; just check 1211 passed; red shown for 0.1/0.3/0.4). Reviewer dispatched (sonnet).
+Task 0: review — spec ✅, approved, 0 C / 0 I / 5 M (task-0-review.md), 2 ⚠️ (messages and questions go to stderr in every mode, so stripping there is right; just check from the report).
+Task 0: minor (deferred → Task 16 docs): `users remove`'s doc comment and docs/users.md say nothing is sent under --dry-run/decline, but the list GET is; its `# Errors` misses a failed list read.
+Task 0: minor (deferred): no test for the no-access human message, no-access under --dry-run, or --no-input with a found user; `users::delete(..)?` used only to validate the address.
+Task 0: minor (deferred): a hand-written comment on the drift issue makes the next run post a duplicate (by design).
+Task 0: complete (commits cc302c2..0729d67, review clean)
+Task 1: implementer dispatched (sonnet).

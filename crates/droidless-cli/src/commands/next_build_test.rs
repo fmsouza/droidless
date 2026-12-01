@@ -131,3 +131,19 @@ fn next_build_has_a_null_highest_when_play_holds_nothing() {
     assert_eq!(document["versionCode"], 1);
     assert_eq!(document["highestOnPlay"], Value::Null);
 }
+
+#[test]
+fn next_build_is_exit_64_when_a_config_overlay_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    // Act
+    let ran = home.run(&["--config", "x.yml", "--app", APP, "next-build"], false);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("[usage] overlays are not read yet"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}

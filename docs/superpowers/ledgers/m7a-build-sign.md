@@ -44,3 +44,18 @@ CI on 9f54901 (Tasks 0–3): every test job green on all four OSes (windows-2025
 Ruling: from Task 5 on, every implementer also runs `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps` before committing — CI's lint runs it and the local checks did not — cost: about 20 s per task.
 Task 5: implementer DONE_WITH_CONCERNS (fcee3c0): signer order v3>v2>v1; misaligned_libraries 64-bit only (same set as the bundle rule); Certificate errors Stage::Sign (14). Review dispatched (opus); CI doc fix dispatched (haiku) in parallel (reviewer writes no code).
 CI doc fix: 3dcb1a9 (cargo doc -D warnings passes locally).
+Task 5: review ✅ spec, 1 Important (string pool decodes aliased offsets unbounded → OOM from a 1 MiB manifest), 7 Minor. ⚠️ checked: M5 tests green in the implementer's workspace run (1974); AGENTS.md's artifact row not updated for APKs → folded into fix round 1.
+Ruling: signer order v3 > v2 > v1, 16 KB alignment for 64-bit libraries only, a ZIP with `base/manifest/AndroidManifest.xml` read as a bundle, `Certificate` errors in `[sign]` (14) — v3 > v2 > v1 is the platform's own order and the 64-bit set is the bundle rule's (D30 is silent); Task 12 maps the stage for `enroll --certificate` if it needs another — cost: one mapping.
+Ruling: `read_artifact` tells a bundle from an APK by its entries, while D28 says `inspect` decides "by the file's first bytes and name" — the entries are the stronger test and `inspect` (Task 17) may still refuse by name first; D28 holds at the command — cost: none.
+Task 5: minor (deferred): M5-1 unchecked sum `ext + start + index * size` (axml.rs:355); M5-2 a too-small signing block's error says the opposite; M5-3 `Certificate` error text not `quoted`; M5-4 `rfc3339` accepts impossible dates; M5-5 several failure paths untested; M5-6 a test compares the function with itself; M5-7 an unaligned APK's 16 KB problem described in bundle terms (no caller yet — Task 17's `inspect` must not print it).
+Task 5: fix round 1 dispatched (resumed implementer), FIX_BASE fcee3c0.
+Task 5: fix round 1/5 (2 addressed, 0 open — string-pool decode budget counted in source bytes; AGENTS.md row; commits b61c045..93e8d7f)
+Task 5: complete (commits ee51b15..93e8d7f, review clean)
+Task 6: dispatched (sonnet), BASE 93e8d7f.
+CI on b61c045 (Tasks 0–5 before the Task 5 fix, with the doc fix): all green.
+Task 6: implementer DONE_WITH_CONCERNS (5bc1984): added '[sdk] <path> (from <source>) is not a JDK — fix <source>, or pass --jdk <path>' (D10 silent); cargo warns unused workspace dep until the cli uses the crate. Review dispatched (sonnet).
+Task 6: review ✅ spec, 1 Important (symlink test not gated `cfg(unix)` → panics on windows-2025), 5 Minor. Fix round 1 also takes Minor 1 (multi-part `join("a/b")` in tests — the repo rule exists because it broke Windows CI).
+Task 6: minor (deferred): M6-2 `World`/`world()`/`set()` duplicated across sdk_test and jdk_test; M6-3 `java_on_path` reads the OS from both `env.os()` and `platform.os`; M6-4 `resolved` swallows every canonicalize error (a permission error reads as "names another SDK"); M6-5 cargo's unused-workspace-dependency warning until the cli depends on droidless-sdk (transient).
+Ruling: the added `[sdk] <path> (from <source>) is not a JDK — fix <source>, or pass --jdk <path>` (11) for a home with no `release` or `bin/java` — D10 names no text for it and this follows D7's form — cost: wording.
+Task 6: fix round 1 dispatched (resumed implementer), FIX_BASE 5bc1984.
+Task 6: fix round 1 committed (8586476); re-review dispatched; pushed for the Windows leg.

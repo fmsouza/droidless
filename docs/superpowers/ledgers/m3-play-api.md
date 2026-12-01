@@ -82,3 +82,5 @@ Ruling: fix round 1 takes the Important and three Minors (a `concurrency` group 
 Ruling (TDD deviation): the round-0 code stands without a recorded red run; the fix round's tests are each shown red, by the fix or by a reverted mutation — rewriting working code to stage a red proves nothing — one task's history lacks a red step.
 Task 9: minor (deferred): a nightly comment on an unchanged open issue; no detail for drift outside methods and schemas. ⚠️ the unexecuted workflow → the acceptance item A1 (run it by hand on main after the merge).
 Task 9: fix round 1 dispatched (resume implementer, sonnet).
+Task 9: fix round 1 re-review: all 6 items fixed, no new Critical/Important.
+Task 9: complete (commits de9635b..8bab2e3, review clean after 1 round)

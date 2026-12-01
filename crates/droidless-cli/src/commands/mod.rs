@@ -3,12 +3,14 @@
 use droidless_core::Result;
 
 use crate::cli::{
-    AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand, ServiceAccountCommand,
+    AppsCommand, AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand,
+    ServiceAccountCommand,
 };
 use crate::context::Context;
 
 mod agent;
 mod api;
+mod apps;
 mod auth;
 mod cloud;
 mod developer;
@@ -54,6 +56,11 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             CloudCommand::Bootstrap(args) => cloud::bootstrap(context, args),
         },
         Commands::Api(args) => api::api(context, args),
+        Commands::Apps(apps) => match &apps.command {
+            AppsCommand::List => apps::list(context),
+            AppsCommand::Show => apps::show(context),
+            AppsCommand::Update(args) => apps::update(context, args),
+        },
         Commands::Agent(args) => agent(args),
     }
 }

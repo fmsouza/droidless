@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use droidless_play::{CommitOptions, IfInReview};
+
 #[derive(Debug, clap::Parser)]
 #[command(
     name = "droidless",
@@ -36,6 +38,8 @@ pub(crate) enum Commands {
     Cloud(CloudArgs),
     /// Call the Google Play API with the service account
     Api(ApiArgs),
+    /// The apps of the developer account, and their contact details
+    Apps(AppsArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
@@ -199,6 +203,74 @@ pub(crate) struct ApiArgs {
     pub(crate) input: Option<String>,
     #[command(flatten)]
     pub(crate) dry: DryRun,
+}
+
+/// `droidless apps …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsArgs {
+    #[command(subcommand)]
+    pub(crate) command: AppsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum AppsCommand {
+    /// The apps the account can see
+    List,
+    /// An app's contact details and default language
+    Show,
+    /// Change an app's contact details or default language
+    Update(AppsUpdateArgs),
+}
+
+/// `droidless apps update`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsUpdateArgs {
+    /// The support email shown on the store listing
+    #[arg(long)]
+    pub(crate) email: Option<String>,
+    /// The website shown on the store listing
+    #[arg(long)]
+    pub(crate) website: Option<String>,
+    /// The support phone number shown on the store listing
+    #[arg(long)]
+    pub(crate) phone: Option<String>,
+    /// The listing's default language, such as en-US
+    #[arg(long, value_name = "LOCALE")]
+    pub(crate) default_language: Option<String>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// How a command that changes an app commits its edit.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CommitArgs {
+    /// Keep the changes out of review until you send them from Play Console
+    #[arg(long)]
+    pub(crate) hold_review: bool,
+    /// When earlier changes are in review: error, or cancel that review
+    #[arg(
+        long,
+        value_name = "WHAT",
+        default_value = "error",
+        value_parser = ["error", "cancel"]
+    )]
+    pub(crate) if_in_review: String,
+}
+
+impl CommitArgs {
+    /// The commit options these arguments ask for.
+    pub(crate) fn options(&self) -> CommitOptions {
+        CommitOptions {
+            hold_review: self.hold_review,
+            if_in_review: if self.if_in_review == "cancel" {
+                IfInReview::Cancel
+            } else {
+                IfInReview::Error
+            },
+        }
+    }
 }
 
 /// `--dry-run`, for a command that changes something.

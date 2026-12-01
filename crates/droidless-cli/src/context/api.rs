@@ -102,10 +102,6 @@ impl Context<'_> {
     /// # Errors
     ///
     /// Fails as `credential` does.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the app commands of Tasks 12 to 21 call it")
-    )]
     pub(crate) fn play(&self) -> Result<Play> {
         Ok(Play::new(self.api()?, Arc::clone(&self.seams.sleeper)))
     }
@@ -115,10 +111,6 @@ impl Context<'_> {
     /// # Errors
     ///
     /// Fails in the `usage` stage when no app is given, or the one given is not a package name.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the app commands of Tasks 12 to 21 call it")
-    )]
     pub(crate) fn require_app(&self) -> Result<&str> {
         let app = self.global.app.as_deref().ok_or_else(|| {
             Error::new(Stage::Usage, "which app is this for?").with_fix("pass --app <package>")

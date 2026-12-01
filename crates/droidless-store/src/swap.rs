@@ -56,6 +56,36 @@ pub(crate) fn leftovers(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+/// The error when neither the new tree nor the undo could take `root`'s place.
+fn listing_in_old(root: &Path, old: &Path, renamed: &Error) -> Error {
+    Error::new(
+        Stage::Config,
+        format!("{}; your listing is in {}", renamed.cause(), old.display()),
+    )
+    .with_fix(format!(
+        "rename {} back to {}",
+        old.display(),
+        root.display()
+    ))
+}
+
+/// The error when the swap is done but the old tree stays beside `root`.
+fn old_left_behind(root: &Path, old: &Path, removed: &Error) -> Error {
+    Error::new(
+        Stage::Config,
+        format!(
+            "{} now holds Play's listing, but the old copy {} could not be removed: {}",
+            root.display(),
+            old.display(),
+            removed.cause()
+        ),
+    )
+    .with_fix(format!(
+        "delete {}, then run droidless store pull again",
+        old.display()
+    ))
+}
+
 /// Puts `partial` in `root`'s place: when `root` exists it is renamed to a `.old` sibling first and
 /// removed after; when the second rename fails it is renamed back.
 pub(crate) fn swap_in(root: &Path, partial: &Path, random: &dyn Random) -> Result<()> {
@@ -65,11 +95,13 @@ pub(crate) fn swap_in(root: &Path, partial: &Path, random: &dyn Random) -> Resul
     let old = sibling(root, &suffix(random)?, OLD);
     fs::rename(root, &old)?;
     if let Err(error) = fs::rename(partial, root) {
-        // Best effort: the error that matters is the failed rename, not the undo.
-        drop(fs::rename(&old, root));
-        return Err(error);
+        // When the undo fails too, the listing is only in `old`, and the error says so.
+        return Err(match fs::rename(&old, root) {
+            Ok(()) => error,
+            Err(_) => listing_in_old(root, &old, &error),
+        });
     }
-    fs::remove_tree(&old)?;
+    fs::remove_tree(&old).map_err(|error| old_left_behind(root, &old, &error))?;
     Ok(())
 }
 
@@ -88,11 +120,6 @@ fn content(content: &Content) -> Result<Vec<u8>> {
         Content::Bytes(bytes) => Ok(bytes.clone()),
         Content::Carry(path) => fs::read(path),
     }
-}
-
-/// The locale of a group directory (`listings/<locale>/…`).
-fn locale_of(dir: &str) -> &str {
-    dir.split('/').nth(1).unwrap_or_default()
 }
 
 /// Writes one image of the target into `partial`; `Ok(None)` when it was skipped, with the
@@ -124,10 +151,12 @@ fn write_image(
 }
 
 fn not_read(dir: &str, kind: ImageKind, position: usize) -> String {
+    let path = kind.single_stem().map_or_else(
+        || format!("play/{dir}"),
+        |stem| format!("play/{dir}/{stem}"),
+    );
     format!(
-        "Play sent listings/{}/{} position {position} in a format droidless does not read; it was not pulled",
-        locale_of(dir),
-        kind.wire()
+        "Play sent an image for {path} (position {position}) in a format droidless does not read; it was not pulled"
     )
 }
 

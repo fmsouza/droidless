@@ -640,7 +640,7 @@ fn pull_skips_a_download_and_warns_when_the_format_is_not_png_or_jpeg() {
     let result = pulled(&play, &root, &options(&[], false), &mut yes).unwrap();
     // Assert
     assert!(result.changed);
-    assert!(result.plan.warnings.contains(&"Play sent listings/en-US/phoneScreenshots position 1 in a format droidless does not read; it was not pulled".to_string()));
+    assert!(result.plan.warnings.contains(&"Play sent an image for play/listings/en-US/screenshots/phoneScreenshots (position 1) in a format droidless does not read; it was not pulled".to_string()));
     assert!(!root.join("listings/en-US/screenshots").exists());
     assert_eq!(get(&root, "listings/en-US/title.txt"), b"Title\n");
 }

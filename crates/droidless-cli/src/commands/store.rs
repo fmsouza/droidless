@@ -2,12 +2,14 @@
 
 use droidless_core::{Error, Result, Stage};
 use droidless_manifest::{
-    Finding, Parts, PlayDir, Severity, errors, load, load_project, validate as check,
+    Finding, Parts, PlayDir, Severity, errors, load, load_app, load_project, validate as check,
 };
-use droidless_store::{PushOptions, RenderOptions, StorePlan, render};
+use droidless_store::{
+    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, render,
+};
 use serde_json::json;
 
-use crate::cli::{StorePushArgs, StoreValidateArgs};
+use crate::cli::{StorePullArgs, StorePushArgs, StoreValidateArgs};
 use crate::context::Context;
 
 /// `droidless store validate`: checks `play/` against Play's limits. It sends no request and
@@ -170,6 +172,97 @@ fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -
         return "Nothing to send.".to_owned();
     }
     parts.join(" ")
+}
+
+/// `droidless store pull`: writes Play's listing into `play/`, asking before it replaces or
+/// removes a local file that differs. Files `play/` holds that the listing does not own stay.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config`, a part that is not one, no app or an `--app` other
+/// than the one `play/app.yml` is for; in the `config` stage when an earlier pull left a directory
+/// that needs a person or a file cannot be read or written; in the `input` stage when a
+/// replacement needs an answer that cannot be asked; and in the `account` stage when Google or an
+/// image host refuses a request.
+pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let play_dir = context.play_dir();
+    let app = context.listing_app(load_app(&play_dir)?.as_ref())?;
+    let options = PullOptions {
+        parts: Parts::only(&args.parts.only)?,
+        dry_run: args.dry.dry_run,
+    };
+    let play = context.play()?;
+    let random = std::sync::Arc::clone(&context.seams.random);
+    let mut approve = |lost: &[&PullItem]| -> Result<bool> {
+        for item in lost {
+            let mark = if item.action == Action::Delete {
+                '-'
+            } else {
+                '~'
+            };
+            context.ui.message(&format!("  {mark} {}", item.path));
+        }
+        context.confirm(&format!(
+            "Replace or remove {} local file(s) that differ from Play?",
+            lost.len()
+        ))
+    };
+    let pulled = droidless_store::pull(&play, &app, &play_dir, &options, &mut approve, &*random)?;
+    for name in &pulled.removed {
+        context
+            .ui
+            .message(&format!("Removed the unfinished pull {name}."));
+    }
+    for item in &pulled.plan.not_checked {
+        context.ui.message(&format!(
+            "Not checked: {}: {} ({})",
+            item.part, item.reason, item.console
+        ));
+    }
+    for warning in &pulled.plan.warnings {
+        context.ui.message(warning);
+    }
+    context.ui.result(
+        &pulled_text(&pulled, options.dry_run),
+        &json!({
+            "packageName": app,
+            "items": pulled.plan.items,
+            "notChecked": pulled.plan.not_checked,
+            "warnings": pulled.plan.warnings,
+            "removed": pulled.removed,
+            "dryRun": options.dry_run,
+            "changed": pulled.changed,
+        }),
+    )
+}
+
+/// What a pull did or would do: a line per item, then a sentence.
+fn pulled_text(pulled: &Pulled, dry_run: bool) -> String {
+    let mut lines: Vec<String> = pulled
+        .plan
+        .items
+        .iter()
+        .map(|item| {
+            let mark = match item.action {
+                Action::Create => '+',
+                Action::Update => '~',
+                Action::Delete => '-',
+            };
+            format!("{mark} {}", item.path)
+        })
+        .collect();
+    let count = pulled.plan.items.len();
+    lines.push(if count == 0 {
+        "play/ already matches Play.".to_owned()
+    } else if pulled.declined {
+        "Changed nothing.".to_owned()
+    } else if dry_run {
+        format!("Would pull {count} change(s) into play/.")
+    } else {
+        format!("Pulled {count} change(s) into play/.")
+    });
+    lines.join("\n")
 }
 
 /// One finding as a line: its severity, its path and its message.

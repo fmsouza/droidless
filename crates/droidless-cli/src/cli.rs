@@ -75,6 +75,8 @@ pub(crate) enum ListingCommand {
     Validate(StoreValidateArgs),
     /// Send play/ to Play, showing the diff first
     Push(StorePushArgs),
+    /// Write Play's listing into play/, asking before it replaces local files
+    Pull(StorePullArgs),
 }
 
 /// The parts of the listing a store command works on.
@@ -103,6 +105,15 @@ pub(crate) struct StorePushArgs {
     pub(crate) prune: bool,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless store pull`
+#[derive(Debug, clap::Args)]
+pub(crate) struct StorePullArgs {
+    #[command(flatten)]
+    pub(crate) parts: PartsArg,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

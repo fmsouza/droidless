@@ -138,6 +138,15 @@ impl Home {
         });
     }
 
+    /// Scripts the next answer: `status` with `body` as it is, as an image host answers.
+    pub(crate) fn bytes(&self, status: u16, body: &[u8]) {
+        self.transport.then(Response {
+            status,
+            headers: Vec::new(),
+            body: body.to_vec(),
+        });
+    }
+
     /// `<METHOD> <path>[?<query>]` of every request sent so far, but the token requests.
     pub(crate) fn calls(&self) -> Vec<String> {
         self.transport

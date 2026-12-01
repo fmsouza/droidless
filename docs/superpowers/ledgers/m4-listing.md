@@ -108,3 +108,9 @@ Task 12: minor (deferred): the `--only nothing` test checks an error prefix and 
 Task 12: complete (commits fa9dce0..2a846d3, review clean)
 Task 13: implementer dispatched (sonnet).
 Task 13: implementer DONE (a8a930d; store_ 65, just check green; red 10/10 on an unknown subcommand). Reviewer dispatched (opus — the approval of deletions on the real account).
+Task 13: review (opus) — spec ✅, approved, 0 C / 0 I / 6 M (task-13-review.md); no deletion without approval, no write under dry run (checked against push.rs).
+Task 13: ⚠️ checked: a dry run opens an edit, reads and deletes it — intended, the plan is made inside an edit (D-plan in Task 9's brief); nothing is written.
+Task 13: minor (deferred → final review): with nothing to change, the human output prints only "Nothing to send." and hides remoteOnly and notChecked (render the plan instead); validation warnings are messages only, not in the JSON `warnings`.
+Task 13: minor (deferred): no tests for the data-safety-only result (`--only data-safety`), a "n" answer's "Sent nothing.", a warning letting the push go on, or the dry run's human text; long lines and rebuilt PNG files in store_test.rs:560.
+Task 13: complete (commits c763559..a8a930d, review clean)
+Task 14: implementer dispatched (sonnet).

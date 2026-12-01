@@ -431,3 +431,150 @@ fn store_push_lists_web_parts_as_not_checked_when_app_yml_has_them() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(ran.json()["notChecked"][0]["part"], "settings");
 }
+
+const ICON_ADDRESS: &str = "https://play-lh.googleusercontent.com/abc";
+
+fn pull(home: &Home, project: &std::path::Path, extra: &[&str]) -> Ran {
+    let project = project.display().to_string();
+    let mut args = vec!["store", "pull", "--project", &project];
+    args.extend(extra);
+    home.run(&args, false)
+}
+
+/// The answers of a read edit: details, listings with `title`, then one image answer per entry
+/// of `images`, then the edit's deletion.
+fn script_pull(home: &Home, title: &str, images: &[serde_json::Value]) {
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.answer(
+        200,
+        json!({"listings": [{"language": "en-US", "title": title}]}),
+    );
+    for answer in images {
+        home.answer(200, answer.clone());
+    }
+    home.empty(204);
+}
+
+/// The eight image lists of `en-US`, `icon` being the sixth.
+fn icon_lists(icon: &serde_json::Value) -> Vec<serde_json::Value> {
+    let mut lists: Vec<serde_json::Value> = (0..5).map(|_| json!({})).collect();
+    lists.push(json!({"images": [icon]}));
+    lists.extend((0..2).map(|_| json!({})));
+    lists
+}
+
+#[test]
+fn store_pull_writes_play_and_lists_the_files_when_play_dir_is_new() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_pull(&home, "Droidless", &[]);
+    let project = home.project(&[]);
+    // Act
+    let ran = pull(&home, &project, &["--app", APP, "--only", "text"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let title = project.join("play/listings/en-US/title.txt");
+    assert_eq!(std::fs::read(title).unwrap(), b"Droidless\n");
+    assert!(
+        ran.out.contains("+ play/listings/en-US/title.txt\n"),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.ends_with("into play/.\n"), "{}", ran.out);
+}
+
+#[test]
+fn store_pull_then_push_sends_nothing_when_play_is_unchanged() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let icon = png(512, 512, false, 1);
+    let listed =
+        json!({"id": "i", "sha256": droidless_testkit::sha256_hex(&icon), "url": ICON_ADDRESS});
+    script_pull(&home, "Droidless", &icon_lists(&listed));
+    home.bytes(200, &icon);
+    home.transport.then_json(
+        200,
+        json!({"access_token": "ya29.play", "expires_in": 3599}),
+    );
+    script_pull(&home, "Droidless", &icon_lists(&listed));
+    let project = home.project(&[]);
+    let only = ["--app", APP, "--only", "text,media"];
+    // Act
+    let pulled = pull(&home, &project, &only);
+    let pushed = push(&home, &project, &[&only[..], &["--json"]].concat());
+    // Assert
+    assert_eq!(pulled.code, 0, "{}", pulled.messages);
+    assert!(project.join("play/listings/en-US/icon.png").is_file());
+    assert_eq!(pushed.code, 0, "{}", pushed.messages);
+    assert_eq!(pushed.json()["changes"], json!([]));
+    assert_eq!(pushed.json()["committed"], false);
+    let calls = home.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.starts_with("GET /androidpublisher"))
+    );
+    assert!(calls.iter().all(|call| {
+        !call.starts_with("PUT") && !call.contains("upload") && !call.contains(":commit")
+    }));
+}
+
+#[test]
+fn store_pull_is_exit_23_writing_nothing_when_a_local_change_meets_no_input() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_pull(&home, "New", &[]);
+    let project = home.project(&[("play/listings/en-US/title.txt", b"Old\n")]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--app", APP, "--only", "text", "--no-input"],
+    );
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    let title = project.join("play/listings/en-US/title.txt");
+    assert_eq!(std::fs::read(title).unwrap(), b"Old\n");
+    assert!(ran.messages.contains("  ~ play/listings/en-US/title.txt"));
+    assert!(
+        ran.messages
+            .contains("Replace or remove 1 local file(s) that differ from Play?")
+    );
+}
+
+#[test]
+fn store_pull_writes_nothing_when_dry_run() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_pull(&home, "New", &[]);
+    let project = home.project(&[("play/listings/en-US/title.txt", b"Old\n")]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--app", APP, "--only", "text", "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["changed"], false);
+    assert_eq!(json["items"][0]["path"], "play/listings/en-US/title.txt");
+    assert_eq!(json["items"][0]["action"], "update");
+    let title = project.join("play/listings/en-US/title.txt");
+    assert_eq!(std::fs::read(title).unwrap(), b"Old\n");
+}
+
+#[test]
+fn store_pull_needs_an_app_when_there_is_no_app_yml() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[]);
+    // Act
+    let ran = pull(&home, &project, &["--only", "text"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[usage]"), "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+}

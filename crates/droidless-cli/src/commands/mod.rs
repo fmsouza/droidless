@@ -122,6 +122,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Listing(listing) => match &listing.command {
             ListingCommand::Validate(args) => store::validate(context, args),
             ListingCommand::Push(args) => store::push(context, args),
+            ListingCommand::Pull(args) => store::pull(context, args),
         },
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),

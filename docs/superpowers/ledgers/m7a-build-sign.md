@@ -91,3 +91,13 @@ Task 9: minor (deferred): M9-9 an unreadable `local.properties` (not a mismatch)
 Task 9: complete (commits 1758256..3babf7b, review clean)
 CI on fd58c7c (Tasks 0–9 before Task 9's fix round, with Task 6 round 2): all green on four OSes.
 Task 10: dispatched (opus — secrets and signing), BASE 3babf7b.
+Task 10: implementer DONE_WITH_CONCERNS (2e97dc2): failure output quotes stdout+stderr (keytool/jarsigner print errors on stdout), passwords redacted first; added Resolver::resolve_outside_store; own error texts where D17–D22 give none; real-JDK tests passed on Temurin 21. Review dispatched (opus).
+Task 10: review ✅ spec, 1 Important (`keystore_dir` accepts an existing `<state>/sign` that is shared, foreign-owned or a symlink — the only shield for keytool's 0644 files), 7 Minor. Beyond-brief choices accepted by the reviewer and the controller: stdout+stderr quoted with passwords redacted; `Resolver::resolve_outside_store`; own `[sign]` error texts.
+Ruling: D21's "Failures are [sign] (14)" covers the unreadable input bundle (was 13) and the temp-keystore write (was 10) inside signing — folded into fix round 1 — cost: two mappings.
+Task 10: ⚠️ carried: the `real-jdk` CI job is Task 18's (the real-JDK tests ran once on macOS/Temurin 21); the stale-keystore sweep at the start of `sign`, `signing …`, `clean` is Task 11's and later callers'.
+Task 10: minor (deferred): M10-2 the alias lookup counts trusted-certificate entries as keys; M10-3 redacting every occurrence of a short password reveals it (redact only whole-token matches, or skip quoting for passwords under 8 chars); M10-4 long stderr can push the stdout cause out of the 20 lines; M10-5 paths in errors not `quoted`; M10-6 untested error paths; M10-7 the unused-workspace-dependency warning (clears in Task 11).
+Task 10: fix round 1 dispatched (resumed implementer), FIX_BASE 2e97dc2.
+Task 10: fix round 1 committed (6c0c8cd: keystore_dir via fs::check_private, 0700; Windows refuses a reparse point only; signing failures mapped to 14). Re-review dispatched.
+Task 10: fix round 1/5 (2 addressed, 0 open — private keystore dir via fs::check_private; signing failures exit 14; commits 2e97dc2..6c0c8cd)
+Task 10: complete (commits 20e50a0..6c0c8cd, review clean)
+Task 11: dispatched (sonnet), BASE 6c0c8cd.

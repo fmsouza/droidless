@@ -91,3 +91,6 @@ Task 10: Ruling: `Target` stays complete (it carries unasked-part files, needed 
 Task 10: → Task 11 dispatch: a skipped image leaves a gap in positions, so files are named by `position`, not by index.
 Task 10: fix round 1 dispatched (resume): package only without an old app.yml; an all-skipped group with no local files is an Update (brief), not a Create.
 Task 10: minor (deferred): no tests for Delete items (text, group, old-only locale), equal group carried without a lock, equal app.yml carried, unasked text/app carried, the restricted-locale carry, an empty detail dropping its key; lock retention scans all old images (O(n²) — record the hash in ImageSource::Carry); `file_name` returns "" for a path without one; `Part::Media.as_str().to_string()` repeated.
+Task 10: fix round 1/5 (2 addressed, 0 open — package only without an old app.yml; an all-skipped group (no fetchable address) with no local files is an Update; commits b89af56..2b0be46).
+Task 10: complete (commits a4fd060..2b0be46, review clean)
+Task 11: implementer dispatched (sonnet), with the owner == None copy ruling and position naming.

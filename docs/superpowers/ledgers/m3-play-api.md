@@ -133,3 +133,6 @@ Task 14: Ruling: the tests renamed from the brief's "patches" names to "replaces
 Task 14: minor (deferred): PUT replaces the whole Testers resource, so a field Play adds later would be dropped; only `googleGroups` exists in the pin.
 Task 14: complete (commits cd833b0..9fa96fc, review clean)
 Task 15: implementer dispatched (sonnet; BASE 356975d).
+Task 15: implementer DONE_WITH_CONCERNS (15118e6; 8 builds tests + 2 refused_status tests, just check 1129 passed; red shown twice). Added public `refused_status` in droidless-play edit.rs.
+Task 15: Ruling: `show` reads a 404 from generatedapks.list as no generated APKs when the bundle or APK exists — a build still processing, or an APK-only build, must still show — if wrong, `show` hides a real refusal as an empty list.
+Task 15: reviewer dispatched (sonnet).

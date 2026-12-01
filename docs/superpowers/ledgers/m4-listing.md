@@ -107,3 +107,4 @@ Task 12: review — spec ✅, approved, 0 C / 0 I / 6 M (task-12-review.md); `gl
 Task 12: minor (deferred): the `--only nothing` test checks an error prefix and not empty stdout; `project_global` duplicates Home::project's writer; a bad `--only` reports a missing play/ first (brief's order); no test for a malformed app.yml when droidless.yml names the package.
 Task 12: complete (commits fa9dce0..2a846d3, review clean)
 Task 13: implementer dispatched (sonnet).
+Task 13: implementer DONE (a8a930d; store_ 65, just check green; red 10/10 on an unknown subcommand). Reviewer dispatched (opus — the approval of deletions on the real account).

@@ -114,12 +114,12 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
     let edit_checks = play.read(&app, |edit| {
         let mut found = Vec::new();
         let send = Sender::Edit(edit);
-        let (check, app_details): (_, Option<AppDetails>) = read(
+        let (details_check, app_details): (_, Option<AppDetails>) = read(
             "edits.details.get",
             details::get(edit.package(), edit.id()),
             send,
         );
-        found.push(check);
+        found.push(details_check);
         found.push(
             read(
                 "edits.listings.list",
@@ -128,6 +128,11 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
             )
             .0,
         );
+        let skipped = if app_details.is_some() {
+            "skipped: the app has no default language"
+        } else {
+            "skipped: edits.details.get failed"
+        };
         found.push(
             match app_details.and_then(|details| details.default_language) {
                 Some(language) => {
@@ -143,11 +148,7 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
                     )
                     .0
                 }
-                None => Check::new(
-                    "edits.images.list",
-                    true,
-                    "skipped: the app has no default language",
-                ),
+                None => Check::new("edits.images.list", true, skipped),
             },
         );
         found.push(

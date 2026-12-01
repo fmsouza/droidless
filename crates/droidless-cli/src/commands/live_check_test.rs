@@ -218,7 +218,7 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
     assert_eq!(found[3], ("edits.images.list".to_owned(), true));
     assert_eq!(
         ran.json()["checks"][3]["message"],
-        json!("skipped: the app has no default language")
+        json!("skipped: edits.details.get failed")
     );
     assert_eq!(found[4], ("edits.tracks.list".to_owned(), true));
     assert_eq!(found[8], ("generatedapks.list".to_owned(), true));
@@ -232,6 +232,28 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
     assert!(
         ran.messages
             .contains("live-check found 1 problem(s) — see the checks above"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn live_check_says_the_app_has_no_default_language_when_details_hold_none() {
+    // Arrange
+    let home = opened();
+    home.answer(200, json!({"contactEmail": "a@x.example"}));
+    home.answer(200, json!({"listings": []}));
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    rest(&home);
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(
+        ran.json()["checks"][3]["message"],
+        json!("skipped: the app has no default language"),
         "{}",
         ran.messages
     );

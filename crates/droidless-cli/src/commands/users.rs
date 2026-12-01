@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use droidless_core::{Error, Result, Stage, parse_date, quoted, rfc3339};
+use droidless_core::{Error, Result, Stage, parse_date, parse_rfc3339, quoted, rfc3339};
 use droidless_play::generated::grants;
 use droidless_play::generated::users;
 use droidless_play::generated::users::PatchParams;
@@ -125,6 +125,16 @@ fn name(developer: &str, email: &str) -> String {
 /// returned, as Google may compare the path's address with case.
 fn found_name(developer: &str, user: &User, typed: &str) -> String {
     name(developer, user.email.as_deref().unwrap_or(typed))
+}
+
+/// Whether Google's `current` expiry and `until` name the same instant; as text when Google's value
+/// does not parse (Google may write `…00.000Z` for `…00Z`).
+fn same_expiry(current: Option<&str>, until: &str) -> bool {
+    match (current, parse_rfc3339(until)) {
+        (Some(current), Some(until_time)) => parse_rfc3339(current)
+            .map_or(current == until, |current_time| current_time == until_time),
+        _ => false,
+    }
 }
 
 /// Every user of the developer account.
@@ -302,7 +312,7 @@ pub(crate) fn update(context: &mut Context<'_>, args: &UsersUpdateArgs) -> Resul
     let set_permissions = !wanted.is_empty() && !same_set(&wanted, &has);
     let set_expiry = until
         .as_ref()
-        .is_some_and(|until| current.expiration_time.as_ref() != Some(until));
+        .is_some_and(|until| !same_expiry(current.expiration_time.as_deref(), until));
     let mut mask = Vec::new();
     if set_permissions {
         mask.push("developerAccountPermissions");

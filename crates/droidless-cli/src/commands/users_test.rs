@@ -266,6 +266,30 @@ fn users_update_sends_nothing_when_nothing_differs() {
 }
 
 #[test]
+fn users_update_sends_nothing_when_google_writes_the_same_expiry_another_way() {
+    // Arrange
+    let mut held = user(&["CAN_SEE_ALL_APPS"]);
+    held["expirationTime"] = json!("2027-01-31T00:00:00.000Z");
+    let home = listing(json!([held]));
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "users",
+            "update",
+            "a@b.example",
+            "--expires",
+            "2027-01-31",
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["changed"], json!(false));
+    assert_eq!(home.calls(), [format!("GET {USERS}")]);
+}
+
+#[test]
 fn users_update_is_a_usage_error_when_it_changes_nothing() {
     // Arrange
     let home = Home::new(&[]).with_play();

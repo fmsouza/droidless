@@ -46,3 +46,4 @@ Task 4: minor (deferred): the quadratic boundary search on a crafted file; the u
 Task 4: fix round 1 dispatched (resume implementer, opus).
 Task 4: fix round 1 re-review: all 5 fixed, no new Critical/Important.
 Task 4: complete (commits ce58e15..51b4fd1, review clean after 1 round)
+Task 5: dispatched (BASE ac9c50b, sonnet).

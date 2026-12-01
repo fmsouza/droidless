@@ -63,7 +63,8 @@ sent, and the exit code is 0. `--dry-run` reads the review and sends nothing. It
 
 Under `--json` every outcome has the same keys. `changed` is `true` only when the reply was sent,
 `dryRun` says whether it was a dry run, and `result` is Google's answer (`null` when nothing was
-sent):
+sent). It is the inner `result` of Google's reply, so a top-level key Google adds to its answer
+is not shown:
 
 ```json
 {

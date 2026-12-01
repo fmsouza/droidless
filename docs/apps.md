@@ -9,7 +9,9 @@ droidless apps show --app com.example.app
 droidless apps update --app com.example.app --email support@example.com
 ```
 
-`--app` is the package name. `list` does not need it. `--developer` picks the stored account
+`--app` is the package name. `list` does not need it. Without `--app`, droidless takes the package
+from `droidless.yml` in the project, then from `package` in `play/app.yml`; two files that name
+different packages are an error. The same holds for every command that takes `--app`. `--developer` picks the stored account
 when there are several ([the order](credentials.md#the-order-a-credential-is-found-in)). Every
 command also takes `--json`, which prints one JSON document on stdout, with Google's field names.
 

@@ -217,7 +217,10 @@ droidless talks to Google over HTTPS, and to nothing else.
     `iamcredentials.googleapis.com`, `iam.googleapis.com`, `cloudresourcemanager.googleapis.com`,
     `serviceusage.googleapis.com`;
   - GitHub's identity token host, `*.actions.githubusercontent.com`, in a GitHub Actions job. A
-    Google token is never sent there.
+    Google token is never sent there;
+  - the image hosts, `*.googleusercontent.com`: `store pull` fetches a listing's images from
+    there, from an address Play gave, over `https`, **with no token**, and at most 15 MiB per
+    image ([the listing](listing.md#store-pull)).
 - **No redirect is followed.** A 3xx answer is an error that names the host it pointed to. A
   redirect cannot carry your token to another host.
 - **No proxy.** `HTTPS_PROXY` and its kind are ignored.

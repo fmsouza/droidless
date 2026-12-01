@@ -391,14 +391,14 @@ fn same_set(a: &[String], b: &[String]) -> bool {
     a.len() == b.len() && a.iter().all(|value| b.contains(value))
 }
 
-/// `droidless users remove`: takes away the user's access, after a question; nothing is sent
-/// under `--dry-run` or when the user declines.
+/// `droidless users remove`: takes away the user's access, after a question. The user list is
+/// read first, also under `--dry-run` or when the user declines; nothing is deleted then.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid developer or with something other than an address,
 /// in the `input` stage when the question cannot be asked, and in the `account` stage when Google
-/// refuses the removal.
+/// refuses the read of the user list or the removal.
 pub(crate) fn remove(context: &mut Context<'_>, args: &UsersRemoveArgs) -> Result<()> {
     let developer = developer_id(context)?.to_owned();
     let address = email(&args.email)?.to_owned();

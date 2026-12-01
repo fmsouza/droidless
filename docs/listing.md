@@ -1,0 +1,498 @@
+# The listing as files (`droidless store`)
+
+`store` keeps your app's Play listing as files in a `play/` directory of your project: the texts,
+the images, the contact details and the data safety form. You edit them like code, review them in
+git, and send them to Play.
+
+```bash
+droidless store validate
+droidless store pull --app com.example.app
+droidless store push --dry-run
+droidless store push
+droidless store data-safety pull --from export.csv
+droidless store data-safety push
+```
+
+Every command also takes `--json`, which prints one JSON document on stdout. Texts that come from
+Google are shown there as Google sent them; only the human output is cleaned of control and
+direction characters.
+
+`--config` is refused until a later milestone reads overlays:
+`[usage] overlays are not read yet — run the command in the app's project, or pass --project`
+(exit 64).
+
+## The `play/` directory
+
+```text
+play/
+  app.yml
+  media.lock
+  data-safety.csv
+  data-safety.lock
+  release-notes/
+    en-US.txt
+  listings/
+    en-US/
+      title.txt
+      short_description.txt
+      full_description.txt
+      video_url.txt
+      icon.png
+      feature_graphic.png
+      tv_banner.png
+      screenshots/
+        phoneScreenshots/
+          01-home.png
+          02-settings.png
+        tenInchScreenshots/
+          01-home.png
+    fr-FR/
+      title.txt
+```
+
+- **`listings/<language>/`** is one language of the store listing. The name is a Play language
+  code: two or three lower-case letters, then an optional region of two capitals or three digits
+  (`en-US`, `es-419`, `fil`). Any other name is a validate error.
+- **The texts** are `title.txt`, `short_description.txt`, `full_description.txt` and
+  `video_url.txt`. A file you leave out is not managed: push does not change that field on Play.
+- **The images** are `icon`, `feature_graphic` and `tv_banner` (one file each, with the extension
+  `png`, `jpg` or `jpeg`), and the screenshots in `screenshots/<type>/`. The types are
+  `phoneScreenshots`, `sevenInchScreenshots`, `tenInchScreenshots`, `tvScreenshots` and
+  `wearScreenshots`. A directory under `screenshots/` with another name is a validate error.
+- **`release-notes/<language>.txt`** holds the notes of a release. `store` checks their length,
+  and does not send them: the release commands do.
+- **`app.yml`** is the app's own settings ([below](#appyml)).
+- **`data-safety.csv`** is the data safety form, as Play Console exports it.
+- **`media.lock`** and **`data-safety.lock`** are bookkeeping ([below](#the-two-lock-files)).
+- Anything else is kept as it is. A file inside `listings/<language>/` that droidless does not
+  read is a validate warning, and pull never removes it. A name that starts with a dot is
+  ignored. A symlink anywhere in `play/` is refused.
+
+`products/` and `subscriptions/` are not managed yet: they arrive with the commands for in-app
+products.
+
+### Which app
+
+`--app` wins. Without it, the package comes from `droidless.yml` in the project, then from
+`package` in `play/app.yml`. When the two files name different packages, that is an error
+(`droidless.yml is for … but play/app.yml is for …`). `store push` and `store pull` also refuse an
+`--app` that differs from `play/app.yml`'s `package`: a listing sent to the wrong app is the worst
+mistake here. If you keep one listing for two packages, leave `package` out of `app.yml`.
+
+### Order is display order
+
+Screenshots are shown on Play in the order they were uploaded, and droidless uploads them in file
+order. Name them `NN-name.png` (`01-home.png`, `02-settings.png`). Files sort by their bytes, not
+by number: `9-a.png` sorts after `10-b.png`, so keep two digits.
+
+### Text rules
+
+Before droidless compares or counts a text, it normalises it: a UTF-8 byte order mark is dropped,
+Windows line breaks (`\r\n`) become `\n`, and line breaks at the end are dropped. The same is done
+to Play's value. So an editor's final newline, or a Windows checkout, never makes a difference.
+Pull writes the value plus one `\n`.
+
+The limits count characters (Unicode scalar values), after that:
+
+| File | Limit | Over it |
+|---|---|---|
+| `title.txt` | 30 | error; an empty title is an error too |
+| `short_description.txt` | 80 | error |
+| `full_description.txt` | 4000 | error |
+| `release-notes/<language>.txt` | 500 | error |
+
+A file that is not UTF-8 is an error. A `video_url.txt` that is not an `https` YouTube address
+(`youtube.com`, `www.youtube.com`, `m.youtube.com` or `youtu.be`) is a warning.
+
+### Image rules
+
+Only PNG and JPEG files are sent. droidless reads the format and the size from the file's first
+bytes, not from its name.
+
+- **Errors:** the file is not a PNG or JPEG image; it is over 15 728 640 bytes; there are two
+  `icon` files (or two of another single image) in one language.
+- **Warnings** (from Google's help pages; Google's answer to a push is the final word):
+  - icon: not 512×512, not a PNG, over 1 MiB;
+  - feature graphic: not 1024×500, or with transparency;
+  - TV banner: not 1280×720;
+  - screenshots: with transparency; a side outside 320 to 3840 pixels; a long side more than twice
+    the short side; over 8 MiB; more than 8 in one type; for `wearScreenshots`, not square.
+
+## `app.yml`
+
+```yaml
+package: com.example.app
+defaultLanguage: en-US
+contact:
+  email: support@example.com
+  website: https://example.com
+  phone: "+15555550100"
+```
+
+`defaultLanguage` and `contact` are the app's details. Push sends the ones you wrote that differ
+from Play's. A key you leave out is not managed. A `defaultLanguage` with no `listings/<language>/`
+directory is a warning.
+
+`type`, `category`, `tags`, `managedPublishing`, `pricing`, `availability` and `declarations` are
+the keys the Play Console holds alone ([the `[web]` parts](#the-web-parts)). The file may hold
+them; droidless does not send them.
+
+Pull writes `package` on its first pull, and `defaultLanguage` and `contact` from Play. It
+rewrites `app.yml` only when one of those values changed; otherwise the file's bytes stay. A
+rewrite **loses the comments** in the file.
+
+## `store validate`
+
+```bash
+droidless store validate
+droidless store validate --only text,media
+```
+
+Checks `play/` against the rules above. It reads files only: it sends no request and needs no
+credential. `--only` limits the check to some [parts](#--only).
+
+```text
+warning  play/listings/en-US/screenshots/phoneScreenshots/02-settings.png  is 1080×3000; Play asks for a long side of at most twice the short side
+error  play/listings/en-US/title.txt  title is 34 characters; Play allows 30
+```
+
+```json
+{
+  "ok": false,
+  "findings": [
+    {
+      "severity": "error",
+      "part": "text",
+      "path": "play/listings/en-US/title.txt",
+      "message": "title is 34 characters; Play allows 30"
+    }
+  ]
+}
+```
+
+`part` is `null` for a finding that belongs to no part. A finding is an `error` or a `warning`.
+
+**Valid means no errors.** With warnings only, validate lists them, still ends with
+`play/ is valid.`, and exits 0. Exit 20 is for errors: the findings are printed, and the command
+ends with `[listing] play/ has 1 problem(s) — fix them, then run droidless store validate again`.
+`store push` runs the same check first and prints the warnings.
+
+## `store pull`
+
+```bash
+droidless store pull --app com.example.app
+droidless store pull --dry-run
+```
+
+Writes Play's listing into `play/`: every language's texts, every image, and `app.yml`. Use it to
+start from what Play has, and to take back a change someone made in Play Console.
+
+```text
+~ play/listings/en-US/full_description.txt
++ play/listings/fr-FR/title.txt
+- play/listings/de-DE/icon
+Pulled 3 change(s) into play/.
+```
+
+Each line is a change to a local file or group of files: `+` made, `~` replaced, `-` removed.
+`play/ already matches Play.` means nothing differs.
+
+- **It asks before it loses local work.** When pull would replace or remove a file that differs
+  from Play, it lists them and asks `Replace or remove 2 local file(s) that differ from Play?
+  [y/N]`. `--yes` answers it. Without a terminal, or under `--no-input`, it is exit 23 and nothing
+  is written. Say no and nothing is written, the exit code is 0 and the answer is `Changed
+  nothing.`. A file pull would make new needs no question.
+- **It keeps what it does not own.** Files that are not texts, images, `app.yml` or the locks
+  (your notes, `data-safety.csv`, a `release-notes/` directory) stay. A language that is not on
+  Play is removed, after the question.
+- **`--dry-run`** reads Play and writes nothing.
+- **Images** come from the address Play gives, which is on `*.googleusercontent.com`, with `=s0`
+  added to ask for the original size. droidless sends no token there and takes at most 15 MiB per
+  image ([security](security.md#network)). The file is named `NN-<8 hex of its hash>.png` (or `.jpg`)
+  for a screenshot, `icon.png` and so on for a single image. A file you already have that is the
+  same image keeps its name after the number. An image in another format than PNG or JPEG is not pulled, with a warning.
+  Play lists an image's address as a preview, so a copy may be re-encoded: see
+  [`media.lock`](#the-two-lock-files).
+- **Images without a hash.** When Play lists an image of a group with no SHA-256, droidless leaves
+  that group alone, on pull and on push, and says so under `notChecked`.
+- **Data safety.** Pull cannot read the form: the Play API has no read for it. It lists
+  `data-safety` under `notChecked` (unless `--only` leaves it out). See [`data-safety pull`](#store-data-safety-pull---from).
+
+The new tree is written beside `play/` as `play.<8 hex>.partial`. Then `play/` is renamed to
+`play.<8 hex>.old`, the partial tree is renamed to `play/`, and the old tree is removed. A failure
+while writing removes the partial tree and leaves `play/` as it was.
+
+If a pull is stopped, it leaves something behind:
+
+- **`play.<hex>.partial` while `play/` exists:** the tree was never put in place. The next pull
+  removes it itself and says `Removed the unfinished pull play.<hex>.partial.`
+- **`play.<hex>.old`, or a `.partial` with no `play/`:** the pull stopped between its two
+  renames. The next pull refuses, with `[config] a pull that stopped half-way left play.<hex>.old
+  — check what it holds, move it away, then run droidless store pull again` (exit 10). Look at
+  what it holds. If `play/` is missing, the `.old` directory is your listing: rename it back to
+  `play`. Then run pull again.
+
+Pull copies files one by one. It does **not carry empty directories or file modes** into the new
+`play/`: a directory with no files in it, and an executable bit, are lost on the first pull.
+
+```json
+{
+  "packageName": "com.example.app",
+  "items": [
+    { "path": "play/listings/en-US/full_description.txt", "action": "update", "part": "text" }
+  ],
+  "notChecked": [
+    {
+      "part": "data-safety",
+      "reason": "the Play API cannot read the data safety form",
+      "console": "Play Console › Policy and programs › App content › Data safety"
+    }
+  ],
+  "warnings": [],
+  "removed": [],
+  "dryRun": false,
+  "changed": true
+}
+```
+
+`action` is `create`, `update` or `delete`. A group of images is its directory
+(`play/listings/en-US/screenshots/phoneScreenshots`), a single image its name without the
+extension (`play/listings/en-US/icon`), as the extension is known only after the download.
+`removed` names the unfinished pulls this run deleted. `changed` is `true` when `play/` was
+replaced.
+
+## `store push`
+
+```bash
+droidless store push --dry-run
+droidless store push
+```
+
+Sends what differs between `play/` and Play. In this order, it:
+
+1. validates `play/` (errors stop it before anything is read from Google);
+2. opens an [edit](edits.md) and reads Play's side;
+3. works out the plan and shows it as a diff;
+4. with `--dry-run`, deletes the edit and stops. `--dry-run` only reads;
+5. asks, only when the plan deletes something;
+6. sends the changes, **in one edit and one commit** ([edits](edits.md)), in this order: the
+   listings' texts, the details, the images, the deletions;
+7. then sends `data-safety.csv` when it changed.
+
+droidless sends only what differs, so a pull followed by a push sends nothing:
+`Nothing to send.`
+
+### The diff
+
+```text
+Changes to com.example.app:
+~ details app.yml
+    contactEmail: "old@example.com" -> "support@example.com"
+~ text listings/en-US
+    fullDescription:
+        …
+      - Track your habits with a friend.
+      + Track your habits, alone or with a friend.
+        …
++ text listings/fr-FR
+    title: (none) -> "Mon app"
+~ media listings/en-US/screenshots/phoneScreenshots
+    2: sha256 3f2a9c81d0e4 -> 02-settings.png
+~ data-safety data-safety.csv (compared with play/data-safety.lock; the API cannot read the form)
+    sha256: sha256 3f2a9c81d0e4 -> sha256 77b1e0a4c9d2
+On Play only (kept; --prune deletes them):
+  text listings/ja-JP
+Not checked:
+  settings: needs a Play Console session, which droidless does not have yet (Play Console › Grow users › Store presence › Store settings, and Publishing overview)
+Dry run: nothing was sent.
+```
+
+- `+` is new on Play, `~` is a change, `-` is a deletion.
+- A text that has several lines, or more than 80 characters, is shown as a line diff: the lines
+  that differ, with `-` and `+`, and each run of equal lines as `…`.
+- An image group lists each position that differs: `2: <what Play has> -> <your file>`.
+- The last line says `Dry run: nothing was sent.`, or that the commit sends the changes to review
+  (or, with `--hold-review`, that it keeps them out of review).
+
+### Changes that go to review
+
+The commit sends the changes to review, as in Play Console. `--hold-review` commits them without
+sending them to review. `--if-in-review error|cancel` says what to do when changes are already
+in review. Both are explained in [edits](edits.md).
+
+### What it deletes, and `--prune`
+
+Without `--prune`, nothing that exists only on Play is deleted: a language Play has and `play/`
+lacks, or a group of images you have no file for, is listed under `On Play only` and kept.
+`--prune` deletes them, and asks first.
+
+A group of images that you shrink (Play has an image at a position your files lack) asks too,
+without `--prune`: the directory owns the group.
+
+The question is `Delete 3 item(s) that exist only on Play? [y/N]`. `--yes` answers it. Without a
+terminal, or under `--no-input`, it is exit 23 and nothing is sent. Say no and nothing is sent,
+the exit code is 0 and the answer is `Sent nothing.`
+
+`--prune` never deletes the listing of the app's default language. It is a
+`[listing]` error that says so (exit 20), because Google refuses it. To drop that language,
+change `defaultLanguage` in `app.yml` first: push sends the details before it deletes anything, so
+one push does both.
+
+The edit is open while droidless asks. Google throws away an edit that sits idle, so a question
+left unanswered for hours can end in an error about the edit, with nothing sent. Run the push
+again.
+
+### Images
+
+A group of images (one language, one type) is replaced whole when any position differs: droidless
+deletes Play's images of the group, then uploads yours in file order. One group uploads its images
+one by one, because Play shows them in upload order; **four groups upload at a time**. So a group
+of eight screenshots is eight uploads in a row, and the unchanged images of a changed group are
+sent again. (A flag such as `aiGeneratedState` that you set on an image in Play Console is not
+sent again with it.)
+
+droidless compares each file's SHA-256 with the one Play reports. There is no rate limiter: if
+Google answers `429`, the transport retries the request and obeys `Retry-After`; that is the
+only protection, and four groups at a time is the most it sends at once.
+
+### `--only`
+
+`--only text,media` works on some parts. A part is:
+
+| Part | What | Where it lives |
+|---|---|---|
+| `text` | the listings' texts | the Play API |
+| `media` | the images | the Play API |
+| `details` | `app.yml`'s language and contact | the Play API |
+| `data-safety` | `data-safety.csv` | the Play API |
+| `settings`, `availability`, `pricing`, `declarations`, `custom-listings` | | the Play Console only: [`[web]`](#the-web-parts) |
+
+`--only products` and `--only subscriptions` are `[usage] products is not managed yet — use
+text, media, details, data-safety, settings, availability, pricing, declarations or
+custom-listings`.
+
+### The two lock files
+
+`play/media.lock` and `play/data-safety.lock` are written by droidless. **Commit both.**
+
+- **`media.lock`** lines are `<your file's SHA-256> <Play's SHA-256>`. Play may store an image
+  differently from the file you sent (it re-encodes it). Then its hash is not your file's, and
+  droidless would send the image on every push. The lock remembers which hash Play gave for
+  which file, so the next push sends nothing. The file exists only when such a pair exists; a
+  push or a pull removes the lines of files you no longer have, and the file when it is empty.
+- **`data-safety.lock`** holds the SHA-256 of the CSV last sent or imported. Push compares
+  `data-safety.csv` with it, **not with Play**: the API cannot read the form. **A change made to
+  the form in Play Console is not seen.** Push sends the CSV when it differs from the lock.
+
+### After the commit
+
+The data safety form is not part of an edit. It is sent after the commit. If Google refuses it,
+the listing is already committed, and the error says so: `[account] the listing was committed,
+but … — fix play/data-safety.csv, then run droidless store data-safety push`. That is a push
+half applied; run the fix.
+
+```json
+{
+  "packageName": "com.example.app",
+  "changes": [
+    {
+      "action": "update",
+      "part": "text",
+      "subject": "listings/en-US",
+      "fields": [{ "name": "title", "from": "Old", "to": "New" }]
+    }
+  ],
+  "remoteOnly": [{ "part": "text", "subject": "listings/ja-JP" }],
+  "notChecked": [
+    {
+      "part": "settings",
+      "reason": "needs a Play Console session, which droidless does not have yet",
+      "console": "Play Console › Grow users › Store presence › Store settings, and Publishing overview"
+    }
+  ],
+  "warnings": [],
+  "uploaded": 0,
+  "dryRun": false,
+  "committed": true,
+  "sentForReview": true,
+  "dataSafetySent": false
+}
+```
+
+`subject` is a name under `play/`, without `play/` itself. `from` and `to` are `null` for "not
+there"; an image position's `from` is `sha256:<hash>` and its `to` is your file's path.
+`uploaded` counts the images sent. `committed` is `false` for `--dry-run`, for a plan with
+nothing in an edit, and when you said no. `sentForReview` is `true` when it committed without
+`--hold-review`. `warnings` holds what the uploads noticed.
+
+## The `[web]` parts
+
+The Play Console holds some of a listing that the Play API does not offer: the store settings
+(type, category, tags, managed publishing), the countries, the price, the declarations of App
+content, and custom store listings. droidless knows them as `settings`, `availability`, `pricing`,
+`declarations` and `custom-listings`, and the keys of `app.yml` that belong to them. It does not
+send or read them yet. When `app.yml` holds one of their keys, or you name the part with
+`--only`, push and pull list it under `Not checked`, with the Console page that has it.
+
+## `store data-safety pull --from`
+
+```bash
+droidless store data-safety pull --from export.csv
+```
+
+Play Console exports the data safety form as a CSV (Policy and programs › App content › Data
+safety). The API cannot read it, so pull cannot ask Play. `--from <file>` copies your export into
+`play/data-safety.csv`, records its hash in `play/data-safety.lock`, and **replaces an existing
+`data-safety.csv` without a question**: you named the replacement. When it replaces one, it says
+`Replaced play/data-safety.csv.`
+
+Without `--from`, the command sends nothing and exits 24:
+`[web] the Play API cannot read the data safety form — export it in Play Console (Policy and
+programs › App content › Data safety), then run droidless store data-safety pull --from <file>`.
+This is a `[web]` step until a later milestone reads the Console.
+
+The file must be UTF-8 text, at most 1 MiB, not empty, with every quote closed and every row the
+same number of fields as the first. Otherwise it is a `[listing]` error (exit 20). `--dry-run`
+copies nothing.
+
+```json
+{
+  "file": "play/data-safety.csv",
+  "sha256": "3f2a9c81d0e4…",
+  "bytes": 2210,
+  "dryRun": false,
+  "changed": true
+}
+```
+
+## `store data-safety push`
+
+```bash
+droidless store data-safety push --dry-run
+droidless store data-safety push
+```
+
+Sends `play/data-safety.csv` to Play as it is (a byte order mark included), always, and records
+its hash in `play/data-safety.lock`. It uses no edit, so it commits nothing and asks nothing.
+`--dry-run` sends nothing.
+
+```json
+{
+  "packageName": "com.example.app",
+  "file": "play/data-safety.csv",
+  "sha256": "3f2a9c81d0e4…",
+  "sent": true,
+  "dryRun": false
+}
+```
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| 0 | Done, nothing to do, valid (with or without warnings), or you declined the question. |
+| 10 | `config`: `play/` does not exist (`validate`, `push`), a file of it cannot be read or parsed, a lock is not a hash, or a pull left a directory that needs a person. |
+| 20 | `listing`: validate found errors, `--prune` would delete the default language, `data-safety.csv` has an error. `account`: no credential, or Google refused (a push is then deleted, nothing is half sent, except the data safety form). |
+| 23 | `input`: push or pull would ask under `--no-input` or without a terminal. Pass `--yes`. |
+| 24 | `web`: `data-safety pull` without `--from`. |
+| 64 | `usage`: `--config`; a part that does not exist or that is not managed yet; an `--app` that differs from `play/app.yml`'s package; no app; a data safety export over 1 MiB. |

@@ -19,7 +19,7 @@ for Android. The [design](specs/2026-11-30-droidless-design.md) says what it doe
 - Each milestone is a pull request on [fmsouza/droidless](https://github.com/fmsouza/droidless),
   squash-merged into `main` once `ci` and `title` pass.
 - Never sign in, type credentials or click in the Play Console or Google Cloud for the owner; never
-  accept a licence or terms of service for him; never touch the real macOS Keychain from a test.
+  accept a licence or terms of service for them; never touch the real macOS Keychain from a test.
 - Never commit the spike's captures or browser profile (`spikes/console/{captures,profile}`).
 - No attribution lines in commits or pull requests; Conventional Commits.
 
@@ -141,6 +141,38 @@ Collected here and sent as one message at the very end:
     record whether Google finds the user (`remove` sends the address as typed).
   - A11. `reviews list` (expected empty). Not checked: `reviews reply` (no reviews), the in-review
     refusal of a commit (the test app is never in review), Windows against the real account (M10).
+- The milestone 4 acceptance run (M4 plan, Task 16), recorded by the owner in `docs/acceptance-m4.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. On the test app only, in a scratch checkout:
+  - B1. CI green on the four runners. `live-check --app <test app> --developer <id>`: every check
+    ok, including the listings and the icon (D29).
+  - B2. `store pull --app <test app>` into an empty project: record the files, an image address's
+    host, whether `play/media.lock` was written (settle question 1), and the host's answer to `=s0`
+    (format, re-encoding, any redirect; if WebP, add `Accept: image/png, image/jpeg` to the fetch).
+  - B3. `store push --dry-run`, then `store push`: nothing to send (the roadmap's "pull, then push
+    sends nothing").
+  - B4. In a second language: change the full description and two screenshots (new PNG files).
+    `push --dry-run` shows exactly those (one text field, two positions); `push` sends them;
+    `pull` gives them back with no diff in git. Record whether `play/media.lock` gained entries
+    (settle question 1), the pixel size of a pulled screenshot against the uploaded one (D4) and the
+    host's format again (pre-flight N1).
+  - B5. Text limits (settle question 4): a 30-character title with a character outside the BMP
+    through `push`; a 31-character title through `droidless api PUT …/listings/<lang>` in an edit
+    (then delete the edit); record Google's answers.
+  - B6. Image rules: one screenshot breaking a warning rule (a 3:1 ratio) through `push`; record
+    Google's answer (whether D8's warnings should be errors).
+  - B7. Data safety (settle question 3): export the form in Play Console,
+    `store data-safety pull --from <export>`, then `store data-safety push`; record Google's answer
+    and whether the export starts with a BOM.
+  - B8. `push --prune --dry-run` against a locale that exists only on Play, if the test app has
+    one; otherwise not checked.
+  - B9. From M3's A10, only with a scratch address the owner gives: `users update --expires` twice
+    (the second sends nothing, D26); `users remove` with the address in other capitals (D25).
+  - B10. Any `429` seen during B2–B4 (D10); one reopens the rate limiter.
+  - Not checked: the `[web]` parts (M6); a push that sends changes to review (the test app is never
+    in review); the api-drift single comment (needs a real drift); Windows against the real account
+    (M10), and `fs::rename`, `remove_tree` of directories and pull's swap on Windows until the first
+    push runs GitHub's Windows leg.
 - Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
   numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
   the same name does not inherit it. It needs either a new option where the ID is pasted, or

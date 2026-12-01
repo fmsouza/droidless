@@ -42,6 +42,8 @@ pub(crate) enum Commands {
     Apps(AppsArgs),
     /// The release tracks of an app
     Tracks(TracksArgs),
+    /// The Google Groups that test a track
+    Testers(TestersArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
@@ -276,6 +278,45 @@ pub(crate) struct TracksCreateArgs {
     /// The new track's name; a wear: or automotive: prefix picks the form factor
     #[arg(value_name = "TRACK")]
     pub(crate) track: String,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless testers …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersArgs {
+    #[command(subcommand)]
+    pub(crate) command: TestersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TestersCommand {
+    /// The Google Groups that test a track
+    List(TestersTrack),
+    /// Add Google Groups to the testers of a track
+    Add(TestersChange),
+    /// Remove Google Groups from the testers of a track
+    Remove(TestersChange),
+}
+
+/// The track whose testers a command reads.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersTrack {
+    /// The testing track, such as internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: String,
+}
+
+/// `droidless testers add` and `remove`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersChange {
+    #[command(flatten)]
+    pub(crate) track: TestersTrack,
+    /// The Google Groups, by their email addresses
+    #[arg(value_name = "GROUP", required = true)]
+    pub(crate) groups: Vec<String>,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]

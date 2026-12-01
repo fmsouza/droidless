@@ -1,10 +1,10 @@
 //! The command handlers.
 
-use droidless_core::Result;
+use droidless_core::{Error, Result};
 
 use crate::cli::{
     AppsCommand, AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand,
-    ServiceAccountCommand, TracksCommand,
+    ServiceAccountCommand, TestersCommand, TracksCommand,
 };
 use crate::context::Context;
 
@@ -16,10 +16,26 @@ mod cloud;
 mod developer;
 mod secrets;
 mod session;
+mod testers;
 mod tracks;
 mod unlock;
 
 pub(crate) use agent::agent;
+
+/// `text` when it is one email address: one `@`, no whitespace, no `/`; otherwise the caller's
+/// own refusal, worded for what it asked for.
+///
+/// # Errors
+///
+/// Fails with `refusal`'s error when `text` is not an address.
+pub(super) fn address(text: &str, refusal: impl FnOnce() -> Error) -> Result<&str> {
+    let one_at = text.matches('@').count() == 1;
+    if one_at && !text.contains('/') && !text.chars().any(char::is_whitespace) {
+        Ok(text)
+    } else {
+        Err(refusal())
+    }
+}
 
 /// Run a parsed command.
 ///
@@ -66,6 +82,11 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             TracksCommand::List => tracks::list(context),
             TracksCommand::Show(args) => tracks::show(context, args),
             TracksCommand::Create(args) => tracks::create(context, args),
+        },
+        Commands::Testers(testers) => match &testers.command {
+            TestersCommand::List(args) => testers::list(context, args),
+            TestersCommand::Add(args) => testers::add(context, args),
+            TestersCommand::Remove(args) => testers::remove(context, args),
         },
         Commands::Agent(args) => agent(args),
     }

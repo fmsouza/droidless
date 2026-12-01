@@ -93,3 +93,11 @@ Task 10: minor (deferred): a page decode error locates the re-serialized page, n
 Task 10: complete (commits e526683..c05e0b3, review clean)
 Task 11: dispatched (BASE f1db1d9, opus).
 Task 11: implementer DONE_WITH_CONCERNS (0b870ac; just check 1067 passed): any non-2xx read-back (5xx/429 too) reports 'closed by another change'; fixes read Google's text from api_error's message; Play::read does not read back. Reviewer dispatched (opus).
+Task 11: review round 0: spec ✅, quality needs fixes, 2 Important (both plan-mandated), 6 Minor, 2 ⚠️.
+Ruling (I1): the read-back counts the edit as closed only on 400, 404 or 410; any other failure of the read-back returns the original error unchanged; the plan's Decisions row is amended from "non-2xx" — a quota or outage answer must not be reported as another change — if Google answers a closed edit with another status, the user sees the original error (no worse than before), and the acceptance run records the real status.
+Ruling (I2): a commit that failed without a status from Google (network failure after sending, or a 2xx that does not decode) is not read back; it fails `[account]` exit 20 with "the commit's outcome is unknown — check the app in Play Console before running the command again" — POST is not retried, so the edit may well be committed, and "run it again" invites a duplicate — one more message variant.
+Ruling: `Play::read` does not read back (the brief names `change` only) — a read changes nothing, so "closed by another change" adds nothing there — none.
+Task 11: minor (deferred): the 6 Minors of task-11-review.md (the Google-text parser could live beside `api_error`).
+Carry-over to Tasks 12–21 reviews: each command's recorded calls show no write inside its closure under --dry-run.
+Carry-over to Task 22 (acceptance): the status Google answers `edits.get` for a closed or expired edit; the wording the two commit fixes match.
+Task 11: fix round 1 dispatched (resume implementer, opus).

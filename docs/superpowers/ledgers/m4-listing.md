@@ -8,3 +8,4 @@ Ruling: adopt every ruling the pre-flight proposes (F1–F24, D1–D5, S1–S12,
 Ruling: the spec narrowings (F15 data-safety pull as a [web] step with a lock file, F16 groups four at a time, F17 no rate limiter, F18 products/subscriptions in M9, F19 `--config` refused by store commands until M8, F20 pull removes a leftover `.partial` itself) are recorded in the plan's Decisions and in docs at Task 16 — each is forced by the API or a later milestone — cost: the spec reads wider than M4 until those milestones.
 Plan amendment dispatched (sonnet).
 Plan amended with every pre-flight ruling (d74ab8a).
+Draft PR #5 opened. Task 0: implementer dispatched (sonnet; BASE 8c8bbec).

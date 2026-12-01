@@ -77,18 +77,22 @@ impl StorePlan {
     }
 
     /// What a push drops from Play: deleted subjects, and each media position Play has and the
-    /// local group lacks (D9).
+    /// local group lacks (D9). A deleted media group holds one field per position it drops.
     #[must_use]
     pub fn deletions(&self) -> usize {
         self.changes
             .iter()
             .map(|change| match change.action {
+                // A dropped media position is a field with no `to`, whether the group shrinks or
+                // goes whole.
+                Action::Create | Action::Update | Action::Delete if change.part == Part::Media => {
+                    change
+                        .fields
+                        .iter()
+                        .filter(|field| field.to.is_none())
+                        .count()
+                }
                 Action::Delete => 1,
-                Action::Create | Action::Update if change.part == Part::Media => change
-                    .fields
-                    .iter()
-                    .filter(|field| field.to.is_none())
-                    .count(),
                 Action::Create | Action::Update => 0,
             })
             .sum()
@@ -106,7 +110,7 @@ impl StorePlan {
 
 /// One request a push sends, in the order of D20.
 #[derive(Debug, Clone)]
-#[expect(dead_code, reason = "sent by Task 9")]
+#[cfg_attr(not(test), expect(dead_code, reason = "sent by Task 9"))]
 pub(crate) enum Step {
     PutListing {
         locale: String,

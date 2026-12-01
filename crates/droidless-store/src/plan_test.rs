@@ -42,6 +42,29 @@ fn deletions_counts_each_dropped_image_when_a_media_group_shrinks() {
 }
 
 #[test]
+fn deletions_counts_each_position_when_a_whole_media_group_is_deleted() {
+    // Arrange
+    let mut plan = StorePlan::new("com.example.app");
+    plan.changes.push(change(
+        Action::Delete,
+        Part::Media,
+        "listings/en-US/screenshots/phoneScreenshots",
+        vec![
+            field("1", Some("sha256:aa"), None),
+            field("2", Some("sha256:bb"), None),
+            field("3", Some("sha256:cc"), None),
+        ],
+    ));
+    plan.changes
+        .push(change(Action::Delete, Part::Text, "listings/fr-FR", vec![]));
+    // Act
+    let deletions = plan.deletions();
+    // Assert
+    assert_eq!(deletions, 4);
+    assert_eq!(plan.in_edit(), 2);
+}
+
+#[test]
 fn in_edit_skips_data_safety_when_the_plan_also_changes_details() {
     // Arrange
     let mut plan = StorePlan::new("com.example.app");

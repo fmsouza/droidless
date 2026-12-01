@@ -1,11 +1,21 @@
 use std::path::{Path, PathBuf};
 
-use droidless_core::{Output, child_env, fs};
-use droidless_testkit::{BundleFixture, ManifestFixture, ScriptedProcessRunner, sha256_hex};
-use serde_json::{Value, json};
+use droidless_core::Output;
+#[cfg(unix)]
+use droidless_core::{child_env, fs};
+#[cfg(unix)]
+use droidless_testkit::sha256_hex;
+use droidless_testkit::{BundleFixture, ManifestFixture, ScriptedProcessRunner};
+#[cfg(unix)]
+use serde_json::Value;
+use serde_json::json;
 
 use crate::home::{Home, Ran};
 
+// The tests that run Gradle, and what only they use, are `#[cfg(unix)]`: droidless builds on
+// Linux and macOS only (D11), and on Windows the wrapper would be `gradlew.bat`.
+
+#[cfg(unix)]
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
 /// Where Gradle writes the release bundle of the `app` module.
@@ -81,15 +91,18 @@ fn build(home: &Home, project: &Path, extra: &[&str]) -> Ran {
     home.run(&args, false)
 }
 
+#[cfg(unix)]
 fn stage_dir(project: &Path, stage: &str) -> PathBuf {
     project.join(".droidless").join("build").join(stage)
 }
 
+#[cfg(unix)]
 fn read_json(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
 #[test]
+#[cfg(unix)]
 fn build_runs_gradle_with_the_init_script_and_keeps_the_bundle_when_gradle_succeeds() {
     // Arrange
     let home = home_building(43);
@@ -145,6 +158,7 @@ fn build_runs_gradle_with_the_init_script_and_keeps_the_bundle_when_gradle_succe
 }
 
 #[test]
+#[cfg(unix)]
 fn build_reads_next_from_play_and_deletes_the_edit_when_build_is_next() {
     // Arrange
     let home = home_building(43).with_play();
@@ -176,6 +190,7 @@ fn build_reads_next_from_play_and_deletes_the_edit_when_build_is_next() {
 }
 
 #[test]
+#[cfg(unix)]
 fn build_takes_the_flag_code_without_reading_play_when_version_code_is_given() {
     // Arrange
     let home = home_building(50).with_play();
@@ -191,6 +206,7 @@ fn build_takes_the_flag_code_without_reading_play_when_version_code_is_given() {
 }
 
 #[test]
+#[cfg(unix)]
 fn build_is_exit_12_when_gradle_fails() {
     // Arrange
     let home = Home::new(&[])
@@ -215,6 +231,7 @@ fn build_is_exit_12_when_gradle_fails() {
 }
 
 #[test]
+#[cfg(unix)]
 fn build_is_exit_12_when_the_code_gradle_wrote_differs() {
     // Arrange
     let home = home_building(41);
@@ -262,6 +279,7 @@ fn build_is_exit_11_when_local_properties_names_another_sdk() {
 }
 
 #[test]
+#[cfg(unix)]
 fn build_passes_no_credential_or_upload_key_to_gradle_when_both_are_in_the_environment() {
     // Arrange
     let home = home_building(43)
@@ -313,6 +331,7 @@ fn build_passes_no_credential_or_upload_key_to_gradle_when_both_are_in_the_envir
 }
 
 #[test]
+#[cfg(unix)]
 fn build_runs_gradle_again_when_the_build_stage_finished_before() {
     // Arrange
     let runner = gradle_writing(gradle_writing(ScriptedProcessRunner::new(), 43), 44);
@@ -331,6 +350,7 @@ fn build_runs_gradle_again_when_the_build_stage_finished_before() {
 }
 
 #[test]
+#[cfg(unix)]
 fn build_removes_the_old_sign_stage_when_it_starts() {
     // Arrange
     let home = home_building(43);

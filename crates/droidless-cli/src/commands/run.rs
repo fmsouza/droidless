@@ -34,10 +34,14 @@ const BUILT: &str = ".droidless/build/build/app.aab";
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with `--config`; in the `run` stage when `--from` comes after
+/// Fails in the `sdk` stage, before reading anything, on a system droidless does not build on
+/// (D11); in the `usage` stage with `--config`; in the `run` stage when `--from` comes after
 /// `--to`, or `--bundle` is given without `--from check`; and as the first stage that fails,
 /// with its own exit code and a fix that names `droidless run --from <stage>`.
 pub(crate) fn pipeline(context: &mut Context<'_>, args: &RunArgs) -> Result<()> {
+    // D11: `run` builds, so it is refused where droidless does not build, whatever the range;
+    // `check`, `sign` and `upload` alone still work there.
+    require_native_build_host(context.seams.platform)?;
     context.require_no_overlay()?;
     let stages = chosen(args)?;
     let dry_run = args.dry.dry_run;

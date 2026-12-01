@@ -565,11 +565,14 @@ fn upload_sends_the_signed_bundle_and_writes_upload_json_when_no_file_is_given()
     assert_eq!(written["userFraction"], Value::Null);
     assert_eq!(written["reused"], false);
     assert_eq!(written["committed"], true);
+    let kept = std::path::Path::new(".droidless")
+        .join("build")
+        .join("sign")
+        .join("app.aab");
     assert!(
+        std::path::Path::new(written["file"].as_str().unwrap()).ends_with(&kept),
+        "{}",
         written["file"]
-            .as_str()
-            .unwrap()
-            .ends_with(".droidless/build/sign/app.aab")
     );
     assert!(written["uploadedAt"].as_str().unwrap().ends_with('Z'));
     assert!(project.join(".droidless/build/upload/stage.json").exists());

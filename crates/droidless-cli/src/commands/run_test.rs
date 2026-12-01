@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
-use droidless_core::{Command, Os, Output};
+use droidless_core::{Arch, Command, Os, Output, Platform};
 use droidless_secrets::system_adapter;
 use droidless_testkit::{
     BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, sha256_hex,
@@ -13,10 +13,16 @@ use serde_json::{Value, json};
 
 use crate::home::{Home, Ran};
 
+// The tests that run Gradle, and what only they use, are `#[cfg(unix)]`: droidless builds on
+// Linux and macOS only (D11), and on Windows the wrapper would be `gradlew.bat`.
+
+#[cfg(unix)]
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
+#[cfg(unix)]
 const UPLOAD: &str = "/upload/androidpublisher/v3/applications/com.example.app/edits/e1/bundles";
 const COMMIT: &str = "e1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW";
 /// Where Gradle writes the release bundle of the `app` module.
+#[cfg(unix)]
 const OUTPUT: &str = "app/build/outputs/bundle/release/app-release.aab";
 const GRADLEW: &[u8] = b"#!/bin/sh\n";
 const BUILD_FILE: &[u8] = b"android {\n    compileSdk = 36\n}\n";
@@ -73,6 +79,7 @@ fn after(command: &Command, flag: &str) -> String {
 }
 
 /// `runner`, with a Gradle run queued that writes an unsigned bundle with version code `code`.
+#[cfg(unix)]
 fn gradle(runner: ScriptedProcessRunner, code: u32) -> ScriptedProcessRunner {
     runner.then_doing(
         exit(0, b""),
@@ -154,6 +161,7 @@ fn script_upload(home: &Home, sha: &str) {
 }
 
 /// Scripts the read of the codes Play holds: an edit `e1` holding bundle 42, then its deletion.
+#[cfg(unix)]
 fn holding_42(home: &Home) {
     home.edit("e1");
     home.answer(200, json!({"bundles": [{"versionCode": 42}]}));
@@ -173,14 +181,14 @@ fn run(home: &Home, project: &Path, extra: &[&str]) -> Ran {
     home.run(&args, false)
 }
 
-/// The programs that ran, by file name.
+/// The programs that ran, by file name without its extension (`.exe` on Windows).
 fn programs(home: &Home) -> Vec<String> {
     home.runner
         .ran()
         .iter()
         .map(|command| {
             Path::new(&command.program)
-                .file_name()
+                .file_stem()
                 .unwrap()
                 .to_string_lossy()
                 .into_owned()
@@ -198,6 +206,7 @@ fn stages(document: &Value) -> Vec<String> {
 }
 
 #[test]
+#[cfg(unix)]
 fn run_goes_from_prepare_to_upload_when_given_no_range() {
     // Arrange
     let runner = signing(gradle(ScriptedProcessRunner::new(), 42), 42);
@@ -244,6 +253,7 @@ fn run_goes_from_prepare_to_upload_when_given_no_range() {
 }
 
 #[test]
+#[cfg(unix)]
 fn run_stops_after_check_when_to_is_check() {
     // Arrange
     let home = home()
@@ -312,6 +322,46 @@ fn run_checks_the_given_bundle_when_from_is_check_and_bundle_is_given() {
     assert_eq!(stages(&ran.json()), ["check"]);
     let kept = std::fs::read(project.join(".droidless/build/check/app.aab")).unwrap();
     assert_eq!(kept, unsigned(42).bytes());
+}
+
+#[test]
+fn run_is_exit_11_before_reading_anything_when_the_platform_is_windows() {
+    // Arrange
+    let home = home().with_play();
+    // Not YAML: a run that read droidless.yml would fail in the config stage.
+    let project = project(&home, "package: [\n");
+    checked(&project);
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Windows,
+        arch: Arch::X86_64,
+    };
+    let path = shown(&project);
+    // Act
+    let ran = home.run_seams(
+        &["run", "--project", &path, "--from", "sign"],
+        false,
+        "",
+        seams,
+    );
+    // Assert
+    assert_eq!(ran.code, 11, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[sdk] droidless builds on Linux and macOS — run the build in WSL or on a Mac"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+    assert!(home.transport.sent().is_empty());
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("sign")
+            .exists()
+    );
 }
 
 #[test]
@@ -428,6 +478,7 @@ fn run_stops_with_the_stages_exit_and_names_from_when_sign_fails() {
 }
 
 #[test]
+#[cfg(unix)]
 fn run_keeps_the_stages_fix_when_it_names_run_already() {
     // Arrange
     let runner = ScriptedProcessRunner::new().then(exit(1, b""));

@@ -42,3 +42,8 @@ Task 2: fix round 1/5 (4 addressed, 0 open — field pins checked per message; d
 Task 2: minor (deferred → final review): no red test pins the bounded memory — the 5,000-element test passes on the old decoder; a structural test on node(…, Level::Root) would catch a regression.
 Task 2: complete (commits 09bdcc2..8384974, review clean)
 Task 3: implementer dispatched (sonnet).
+Task 3: BASE 2ecfd3c. Implementer DONE_WITH_CONCERNS (c0f6bb6; artifact 86, just check green; red 35/86 on a stub, one signer test green on the stub). 16 MiB cap pinned before read_manifest. ZipAlignment serializes aligned16K (the brief's camelCase). CMS blocks with certificates outside [0] refused. Reviewer dispatched (opus — ELF and DER parsers of untrusted input).
+Task 3: review (opus) — spec ✅, approved, 0 C / 0 I / 5 M (task-3-review.md); the four concerns ruled acceptable.
+Task 3: minor (deferred → final review): the 4096 program-header cap is unreachable behind the 64 KiB prefix (its test passes without it); the "runs past" ELF and DER tests match loose text; an unknown alignment value in BundleConfig.pb fails all of read_bundle; entries sharing data can inflate ≈6.4 GB from a small file (memory bounded); any signer parse failure fails all of read_bundle (the brief's rule; upload needs the signer for two checks only).
+Task 3: → Task 15 docs: name ZipAlignment's JSON strings exactly (compressed, aligned16K, aligned64K, aligned4K, unspecified).
+Task 3: complete (commits 2ecfd3c..c0f6bb6, review clean)

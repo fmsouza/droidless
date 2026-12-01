@@ -4,8 +4,8 @@ use droidless_core::{Error, Result};
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DeveloperCommand, GrantsCommand, SecretsCommand, ServiceAccountCommand, TestersCommand,
-    TracksCommand, UsersCommand,
+    DeveloperCommand, GrantsCommand, ReviewsCommand, SecretsCommand, ServiceAccountCommand,
+    TestersCommand, TracksCommand, UsersCommand,
 };
 use crate::context::Context;
 
@@ -16,6 +16,7 @@ mod auth;
 mod builds;
 mod cloud;
 mod developer;
+mod reviews;
 mod secrets;
 mod session;
 mod testers;
@@ -110,6 +111,11 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             BuildsCommand::Symbols(symbols) => match &symbols.command {
                 BuildsSymbolsCommand::Upload(args) => builds::upload_symbols(context, args),
             },
+        },
+        Commands::Reviews(reviews) => match &reviews.command {
+            ReviewsCommand::List(args) => reviews::list(context, args),
+            ReviewsCommand::Show(args) => reviews::show(context, args),
+            ReviewsCommand::Reply(args) => reviews::reply(context, args),
         },
         Commands::Agent(args) => agent(args),
     }

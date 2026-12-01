@@ -48,6 +48,8 @@ pub(crate) enum Commands {
     Users(UsersArgs),
     /// The builds Play has: bundles, APKs and what Play generated from them
     Builds(BuildsArgs),
+    /// The reviews of an app, and your replies to them
+    Reviews(ReviewsArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
@@ -459,6 +461,58 @@ pub(crate) struct UsersRemoveArgs {
     /// The user's email address
     #[arg(value_name = "EMAIL")]
     pub(crate) email: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless reviews …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReviewsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReviewsCommand {
+    /// The app's reviews from the last week, the only ones Google returns
+    List(ReviewsListArgs),
+    /// One review
+    Show(ReviewShowArgs),
+    /// Reply to a review, or replace your reply
+    Reply(ReviewReplyArgs),
+}
+
+/// `droidless reviews list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewsListArgs {
+    /// Have Google translate the reviews into this language, such as en_US
+    #[arg(long, value_name = "LANGUAGE")]
+    pub(crate) translate: Option<String>,
+}
+
+/// `droidless reviews show`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewShowArgs {
+    /// The review's ID
+    #[arg(value_name = "REVIEW_ID")]
+    pub(crate) review_id: String,
+    /// Have Google translate the review into this language, such as en_US
+    #[arg(long, value_name = "LANGUAGE")]
+    pub(crate) translate: Option<String>,
+}
+
+/// `droidless reviews reply`: the reply is `--text` or the content of `--file`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewReplyArgs {
+    /// The review's ID
+    #[arg(value_name = "REVIEW_ID")]
+    pub(crate) review_id: String,
+    /// The reply, up to 350 characters
+    #[arg(long, conflicts_with = "file")]
+    pub(crate) text: Option<String>,
+    /// A file with the reply
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: Option<PathBuf>,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

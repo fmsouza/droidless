@@ -586,6 +586,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-sign"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "droidless-artifact",
+ "droidless-core",
+ "droidless-secrets",
+ "droidless-sys",
+ "droidless-testkit",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "droidless-store"
 version = "0.0.0"
 dependencies = [

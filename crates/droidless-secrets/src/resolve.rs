@@ -59,6 +59,18 @@ impl<'a> Resolver<'a> {
     }
 
     pub fn resolve(&self, base: &str, developer: Option<&str>) -> Result<Option<Resolved>> {
+        if let Some(resolved) = self.resolve_outside_store(base)? {
+            return Ok(Some(resolved));
+        }
+        if self.env.no_secret_store() {
+            return Ok(None);
+        }
+        self.in_store(base, developer)
+    }
+
+    /// As [`resolve`](Self::resolve) without the store: the variable `base`, then the file its
+    /// `_FILE` twin names. For a secret droidless never stores, so asking for it opens no store.
+    pub fn resolve_outside_store(&self, base: &str) -> Result<Option<Resolved>> {
         if let Some(value) = self.env.get(base).filter(|v| !v.is_empty()) {
             return Ok(Some(Resolved {
                 secret: Secret::new(value.as_bytes().to_vec()),
@@ -67,13 +79,10 @@ impl<'a> Resolver<'a> {
             }));
         }
         let file_variable = format!("{base}_FILE");
-        if let Some(path) = self.env.get(&file_variable).filter(|v| !v.is_empty()) {
-            return read_file(&file_variable, PathBuf::from(path)).map(Some);
+        match self.env.get(&file_variable).filter(|v| !v.is_empty()) {
+            Some(path) => read_file(&file_variable, PathBuf::from(path)).map(Some),
+            None => Ok(None),
         }
-        if self.env.no_secret_store() {
-            return Ok(None);
-        }
-        self.in_store(base, developer)
     }
 
     fn in_store(&self, base: &str, developer: Option<&str>) -> Result<Option<Resolved>> {

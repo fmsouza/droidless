@@ -46,6 +46,7 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | The generator | `crates/droidless-play-gen/src/` |
 | Reading an `.aab` or `.apk`: ZIP, binary manifest, ELF, signer, certificate | `crates/droidless-artifact/src/` |
 | Finding the Android SDK and the JDK, and `local.properties` against the SDK | `crates/droidless-sdk/src/` |
+| The upload key, its short-lived keystore file, `keytool` and `jarsigner` | `crates/droidless-sign/src/` |
 | A version code, release notes, a rollout change, the pre-flight, provision | `crates/droidless-store/src/` |
 | A Play floor or a pinned version | `versions.env`, read by `crates/droidless-core/src/versions.rs` |
 | A vendored definition | `crates/droidless-artifact/proto/`, with its line in `SOURCES.txt` |

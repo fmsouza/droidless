@@ -86,6 +86,8 @@ droidless-store = { version = "0.0.0", path = "crates/droidless-store" }
 droidless-artifact = { version = "0.0.0", path = "crates/droidless-artifact" }
 # Finds the Android SDK and the JDK a build uses, and checks them against the project.
 droidless-sdk = { version = "0.0.0", path = "crates/droidless-sdk" }
+# Signs a bundle with the upload key through keytool and jarsigner, passwords by environment only.
+droidless-sign = { version = "0.0.0", path = "crates/droidless-sign" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

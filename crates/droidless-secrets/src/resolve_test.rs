@@ -241,3 +241,26 @@ fn resolve_is_a_config_error_when_the_file_is_over_the_stores_limit() {
     assert!(text.contains(&path.display().to_string()), "{text}");
     assert!(text.contains("is larger than 1048576 bytes"), "{text}");
 }
+
+#[test]
+fn resolve_outside_store_reads_the_file_and_never_opens_the_store_when_no_variable_is_set() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("key");
+    fs::write(&path, "from file\n").unwrap();
+    let with_file = env(&[("K_FILE", path.to_str().unwrap())]);
+    let empty = env(&[]);
+    let open = || -> Result<Arc<dyn SecretStore>> { panic!("the store must stay closed") };
+    // Act
+    let from_file = Resolver::new(&with_file, open)
+        .resolve_outside_store("K")
+        .unwrap()
+        .unwrap();
+    let absent = Resolver::new(&empty, open)
+        .resolve_outside_store("K")
+        .unwrap();
+    // Assert
+    assert_eq!(from_file.as_password().expose(), b"from file");
+    assert_eq!(from_file.source, Source::File(path));
+    assert!(absent.is_none());
+}

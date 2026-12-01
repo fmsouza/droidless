@@ -12,6 +12,7 @@ mod release;
 mod remote;
 mod render;
 mod swap;
+mod upload;
 mod web;
 
 #[cfg(test)]
@@ -30,4 +31,8 @@ pub use release::{
 };
 pub use remote::{Remote, read_remote};
 pub use render::{RenderOptions, line_diff, render};
+pub use upload::{
+    OnPlay, SentBundle, bundle_on_play, check_bundle, refuse_other_app, send_bundle, version_code,
+    would_send,
+};
 pub use web::{ConsolePage, WebStep, console_url};

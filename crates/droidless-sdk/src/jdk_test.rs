@@ -63,7 +63,18 @@ impl World {
         minimum: u32,
         runner: &ScriptedProcessRunner,
     ) -> droidless_core::Result<Jdk> {
-        let env = Env::for_os(platform.os, self.pairs.clone());
+        self.require_with_env_os(platform.os, platform, flag, minimum, runner)
+    }
+
+    fn require_with_env_os(
+        &self,
+        env_os: Os,
+        platform: Platform,
+        flag: Option<&Path>,
+        minimum: u32,
+        runner: &ScriptedProcessRunner,
+    ) -> droidless_core::Result<Jdk> {
+        let env = Env::for_os(env_os, self.pairs.clone());
         require_jdk(
             &Places {
                 env: &env,
@@ -353,4 +364,22 @@ fn require_jdk_never_runs_a_process_when_a_place_before_path_has_one() {
 
     // Assert
     assert_eq!(runner.ran(), Vec::<Command>::new());
+}
+
+#[test]
+fn require_jdk_asks_java_home_when_the_platform_is_macos_whatever_the_env_reports() {
+    // Arrange
+    let mut world = world();
+    let home = world.jdk("installed", "21.0.4");
+    world.set("PATH", Path::new("/usr/bin"));
+    let runner = ScriptedProcessRunner::new().then(answer(0, &format!("{}\n", home.display())));
+
+    // Act
+    let jdk = world
+        .require_with_env_os(Os::Windows, MACOS, None, 17, &runner)
+        .unwrap();
+
+    // Assert
+    assert_eq!(jdk.home, home);
+    assert_eq!(runner.ran().len(), 1);
 }

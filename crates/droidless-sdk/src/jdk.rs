@@ -100,15 +100,16 @@ fn java_on_path(
     minimum: u32,
     runner: &dyn ProcessRunner,
 ) -> Result<Option<PathBuf>> {
-    let os = places.env.os();
-    let separator = if os == Os::Windows { ';' } else { ':' };
+    let os = places.platform.os;
+    let (separator, slash, exe) = if os == Os::Windows {
+        (';', '\\', ".exe")
+    } else {
+        (':', '/', "")
+    };
     let path = places.env.get("PATH").unwrap_or("");
     for dir in path.split(separator).filter(|dir| !dir.is_empty()) {
-        let candidate = PathBuf::from(format!(
-            "{dir}{}java{EXE}",
-            if os == Os::Windows { '\\' } else { '/' }
-        ));
-        if places.platform.os == Os::Macos && candidate == Path::new(APPLE_STUB) {
+        let candidate = PathBuf::from(format!("{dir}{slash}java{exe}"));
+        if os == Os::Macos && candidate == Path::new(APPLE_STUB) {
             return ask_java_home(minimum, runner);
         }
         if fs::is_executable_file(&candidate) {

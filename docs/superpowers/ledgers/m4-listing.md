@@ -115,3 +115,8 @@ Task 13: minor (deferred): no tests for the data-safety-only result (`--only dat
 Task 13: complete (commits c763559..a8a930d, review clean)
 Task 14: implementer dispatched (sonnet).
 Task 14: implementer DONE (aa86cf3; 5 store_pull tests, just check green; red 4/5 on an unknown subcommand, the no-app test green first — it guards the app lookup only). Reviewer dispatched (sonnet).
+Task 14: review — spec ✅, approved, 0 C / 0 I / 6 M (task-14-review.md); no local file replaced without approval (pull.rs:511-520), a dry run returns before any write.
+Task 14: minor (deferred → final review): `--yes` replacing a differing title.txt and an "n" answer ("Changed nothing.") are tested nowhere, in pull or push; `declined` is not in pull's JSON.
+Task 14: minor (deferred): the no-app test checks no message (any usage error passes); the dry-run test checks only title.txt and runs without --no-input; the round trip's negative check misses PATCH and DELETE; the dry-run text does not say lost files would be asked about.
+Task 14: complete (commits ae7fa10..aa86cf3, review clean)
+Task 15: implementer dispatched (sonnet).

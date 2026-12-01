@@ -20,3 +20,7 @@ Task 1: implementer DONE (00020a4; core 149 passed, just check green; red = comp
 Task 1: review — spec ✅, approved, 0 C / 1 I / 6 M, 2 ⚠️. I1: `create_file` duplicates `write_new_private`'s create-new path. ⚠️ confirmed as a gap: `walk` follows a symlinked root (`play/` itself). Both enter fix round 1.
 Task 1: minor (deferred): `rename` checks then renames — a target appearing in between is replaced on unix (fixing needs renameat2/`unsafe`, droidless-sys).
 Task 1: minor (deferred, acceptance/M10): Windows junctions under `is_symlink`, and rename onto an existing directory, are reasoned from std, not run.
+Task 1: fix round 1/5 (2 addressed, 0 open — one create-new path for create_file and write_new_private; walk refuses a linked root; commits 00020a4..e948fdf).
+Task 1: minor (deferred): two tests in fs_test.rs still named `write_new_with_*` after the helper was removed.
+Task 1: complete (commits 3fd80ff..e948fdf, review clean)
+Task 2: implementer dispatched (sonnet).

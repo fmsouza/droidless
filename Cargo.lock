@@ -516,6 +516,7 @@ dependencies = [
  "droidless-core",
  "droidless-http",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

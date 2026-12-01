@@ -39,7 +39,7 @@ pub(crate) fn shapes_rs(doc: &Document) -> Result<String> {
         let mut fields = Vec::new();
         for (wire, property) in &schema.properties {
             let place = Place {
-                schema: name,
+                owner: name,
                 property: wire,
             };
             fields.push(format!("({wire:?}, {})", shape(&place, property)?));
@@ -67,19 +67,20 @@ fn shape(place: &Place<'_>, property: &Property) -> Result<String> {
     }
 }
 
-/// Where a property is, for errors and for the name of its enum.
-struct Place<'a> {
-    schema: &'a str,
-    property: &'a str,
+/// Where a property or a parameter is, for errors and for the name of its enum: `owner` is its
+/// schema, or the id of its method.
+pub(crate) struct Place<'a> {
+    pub(crate) owner: &'a str,
+    pub(crate) property: &'a str,
 }
 
 impl Place<'_> {
-    fn label(&self) -> String {
-        format!("{}.{}", self.schema, self.property)
+    pub(crate) fn label(&self) -> String {
+        format!("{}.{}", self.owner, self.property)
     }
 
     fn enum_name(&self) -> String {
-        format!("{}{}", pascal(self.schema), pascal(self.property))
+        format!("{}{}", pascal(self.owner), pascal(self.property))
     }
 }
 
@@ -123,7 +124,7 @@ fn structure(
     out.push_str(&format!("pub struct {} {{\n", pascal(name)));
     for (wire, property) in &schema.properties {
         let place = Place {
-            schema: name,
+            owner: name,
             property: wire,
         };
         let field = ident(&snake(wire));
@@ -160,7 +161,13 @@ fn structure(
 }
 
 /// The first paragraph of `description` on one line, then the notes; never a line without text.
-fn doc_lines(out: &mut String, indent: &str, description: &str, deprecated: bool, read_only: bool) {
+pub(crate) fn doc_lines(
+    out: &mut String,
+    indent: &str,
+    description: &str,
+    deprecated: bool,
+    read_only: bool,
+) {
     let mut words: Vec<&str> = Vec::new();
     for line in description.lines() {
         if line.trim().is_empty() {
@@ -291,7 +298,11 @@ fn value_type(
 }
 
 /// The Rust type of a JSON type and format that is neither a reference, an array nor a map.
-fn scalar(place: &Place<'_>, json_type: &str, format: Option<&str>) -> Result<&'static str> {
+pub(crate) fn scalar(
+    place: &Place<'_>,
+    json_type: &str,
+    format: Option<&str>,
+) -> Result<&'static str> {
     match (json_type, format) {
         ("string", None) => Ok("String"),
         ("string", Some(format)) if STRING_FORMATS.contains(&format) => Ok("String"),
@@ -317,7 +328,7 @@ fn scalar(place: &Place<'_>, json_type: &str, format: Option<&str>) -> Result<&'
 }
 
 /// `crate::wire_enum!(Name { Variant = "value", … });`, the values in the document's order.
-fn wire_enum(place: &Place<'_>, name: &str, values: &[String]) -> Result<String> {
+pub(crate) fn wire_enum(place: &Place<'_>, name: &str, values: &[String]) -> Result<String> {
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
     let mut variants = Vec::new();
     for value in values {
@@ -388,7 +399,7 @@ fn walk<'a>(
 }
 
 /// A document the generator cannot turn into Rust.
-fn refused(cause: String) -> Error {
+pub(crate) fn refused(cause: String) -> Error {
     Error::new(Stage::Run, cause)
         .with_fix("teach droidless-play-gen to generate it, or pin a document it can generate")
 }

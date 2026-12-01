@@ -18,3 +18,6 @@ workspace = true
 droidless-core.workspace = true
 droidless-http.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

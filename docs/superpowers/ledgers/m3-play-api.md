@@ -60,3 +60,4 @@ Task 6: ⚠️ routed: the `// @generated` header on types_rs/shapes_rs output �
 Task 6: minor (deferred): secret-named enum strings become plain `Secret`; `shapes_rs` skips the `$ref`/secret checks; name collisions left to the compiler; the secret-refusal test covers only `$ref`; out-of-brief docs rows (kept).
 Task 6: complete (commits 53c7946, review clean)
 Task 7: dispatched (BASE b53a927, opus), with Task 6's carry-overs (emit adds the @generated header to every file; secret-named parameters and parameter enums).
+Task 7: implementer DONE_WITH_CONCERNS (55c5ab1; just check 1002 passed; 149 functions for 149 methods on the real document, deterministic, clippy and lanekeep clean): repeated optional parameters as Option<Vec<T>>; a parameter enum shared within one module only; rustfmt leaves one long line; write creates a 0700 dir; Task 6's types.rs helpers made pub(crate). Reviewer dispatched (opus).

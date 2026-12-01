@@ -86,3 +86,8 @@ Task 9: fix round 1 re-review: all 6 items fixed, no new Critical/Important.
 Task 9: complete (commits de9635b..8bab2e3, review clean after 1 round)
 CI on 9824ed8 (Tasks 0–8, the generated surface included): green on every leg. Task 10: dispatched (BASE fdb0c2d, opus), with Task 8's previouspagetoken carry-over and the context.rs split.
 Task 10: implementer DONE_WITH_CONCERNS (e526683..c05e0b3; just check 1052 passed): Context::play and require_app carry expect(dead_code) until Task 12; base64/tempfile dev-dependencies (approved crates); a page decode error locates the re-serialized page; --app and content type echoed as typed; the account store stays in context.rs. Reviewer dispatched (opus).
+Task 10: review round 0: spec ✅, quality approved, 0 Critical/Important, 4 Minor, 2 ⚠️.
+Carry-over to Task 12: remove the `expect(dead_code)` on `Context::play` and `require_app` (context/api.rs) once a command calls them; and the refusals of `--app` and of a content type (context/api.rs:126 and the octet-stream path) quote the typed value through `droidless_core::quoted`, so a " — " or a line break cannot break the error's one-dash, one-line shape (review Minor 1) — a test for each.
+Carry-over to Task 20: `api --upload`'s content type is user-typed; `droidless_http::upload` already refuses CR/LF (upload.rs:86) before any send.
+Task 10: minor (deferred): a page decode error locates the re-serialized page, not Google's bytes; the 2 other Minors of task-10-review.md.
+Task 10: complete (commits e526683..c05e0b3, review clean)

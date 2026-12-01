@@ -25,3 +25,7 @@ Task 1: minor (deferred): two tests in fs_test.rs still named `write_new_with_*`
 Task 1: complete (commits 3fd80ff..e948fdf, review clean)
 Task 2: implementer dispatched (sonnet).
 Task 2: implementer DONE_WITH_CONCERNS (06b5a0a; just check green; red shown). Token refused in ApiClient::exchange for image hosts; Play.client pub(crate). Reviewer dispatched (opus — token safety).
+Task 2: review (opus) — spec ❌ (Minor: two transport errors quote the image path), quality approved; no Google token can reach an image host. 0 C / 0 I / 4 M, 3 ⚠️.
+Task 2: Ruling: M1 (no bearer guard at the transport; the GitHub request token could reach `*.bc.googleusercontent.com`, third-party servers; stale comment at external_account.rs:244) enters fix round 1 with the spec item and M3 (live-check skip text when details failed) — a token leak path is worth closing now though its holder already has the token — cost: one round.
+Task 2: minor (deferred): `live_check_reads_the_listings_and_the_default_icon_when_asked` repeats an existing test's assertions.
+Task 2: ⚠️ → Task 16 docs: docs/security.md:207-220 (host list) and docs/credentials.md:298-299 are out of date with image hosts. D4 `=s0` and sha256 equality stay with acceptance B3/B4.

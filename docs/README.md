@@ -19,5 +19,6 @@ droidless is not released yet, so these pages are for people who work on it.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:
   [M0, the Console spike](superpowers/plans/2026-11-30-m0-console-spike.md),
   [M1, the foundation](superpowers/plans/2026-11-30-m1-foundation.md),
-  [M2a, secrets](superpowers/plans/2026-11-30-m2a-secrets.md) and
-  [M2b, credentials](superpowers/plans/2026-11-30-m2b-credentials.md).
+  [M2a, secrets](superpowers/plans/2026-11-30-m2a-secrets.md),
+  [M2b, credentials](superpowers/plans/2026-11-30-m2b-credentials.md) and
+  [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md).

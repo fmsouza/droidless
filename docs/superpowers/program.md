@@ -59,16 +59,18 @@ GitHub's Windows runner after that.
 | M0, the Console spike | `spike/console` (worktree `.worktrees/spike`, never pushed) | [plan](plans/2026-11-30-m0-console-spike.md) | none | Tasks 1–2 done; 3–7 need the owner's sign-in |
 | M1, the foundation | `build/foundation` | [plan](plans/2026-11-30-m1-foundation.md) | [ledger](ledgers/m1-foundation.md) | merged into `main` ([#1](https://github.com/fmsouza/droidless/pull/1)) |
 | M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | merged into `main` ([#2](https://github.com/fmsouza/droidless/pull/2)) |
-| M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | in progress; its ledger names the task; [pull request #3](https://github.com/fmsouza/droidless/pull/3) (draft) |
-| M3, M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | merged into `main` ([#3](https://github.com/fmsouza/droidless/pull/3)) |
+| M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | in progress; its ledger names the task |
+| M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
 say what was dispatched last: a `dispatched` line with no `complete` line after it is the task to
 resume. Look at `git log` on its branch for commits made after that line.
 
-M2a's whole-branch review and its re-review: [review](ledgers/m2a-secrets-final-review.md),
-[re-review](ledgers/m2a-secrets-final-rereview.md). The pre-flight scans:
+The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-final-review.md),
+[re-review](ledgers/m2a-secrets-final-rereview.md); M2b [review](ledgers/m2b-credentials-final-review.md),
+[re-review](ledgers/m2b-credentials-final-rereview.md). The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md).
@@ -99,7 +101,12 @@ Collected here and sent as one message at the very end:
   `docs/acceptance-m2.md`: import a real key; `api` POST/GET/DELETE of an edit on the test app;
   `session` asking once; `cloud bootstrap --dry-run` against a scratch project, with and without
   `x-goog-user-project`, and whether Resource Manager answers 403 for a project that does not exist;
-  one workload identity run from a scratch GitHub repository.
+  one workload identity run from a scratch GitHub repository, with the repository typed in other
+  capitals than GitHub's to see whether STS accepts it.
+- Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
+  numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
+  the same name does not inherit it. It needs either a new option where the ID is pasted, or
+  `api.github.com` on the allowed hosts. Settle before M10 (M2b final review, D2).
 - The real Keychain contract run; `xss-lock` on a Linux desktop; the Keychain re-asking after an
   upgrade.
 - Windows: installing an MSVC SDK locally would need Microsoft's licence, so Windows is checked by

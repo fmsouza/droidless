@@ -157,6 +157,45 @@ fn page_size_fails_when_uncompressed_libraries_have_no_stated_alignment() {
 }
 
 #[test]
+fn read_bundle_reads_an_unknown_page_alignment_as_failing_when_config_has_7() {
+    // Arrange
+    let fixture = lib(base(), "arm64-v8a", &[16384]).config(true, 7);
+
+    // Act
+    let (_dir, info) = read(&fixture);
+
+    // Assert
+    let page = info.unwrap().page_size;
+    assert_eq!(page.zip, ZipAlignment::Unknown(7));
+    assert!(!page.passes());
+}
+
+#[test]
+fn problems_names_the_unknown_alignment_when_it_is_unknown() {
+    // Arrange
+    let page = PageSize {
+        libraries: vec![LibraryAlignment {
+            path: "base/lib/arm64-v8a/libapp.so".to_owned(),
+            smallest_align: 16384,
+            ok: true,
+        }],
+        zip: ZipAlignment::Unknown(7),
+    };
+
+    // Act
+    let problems = page.problems();
+
+    // Assert
+    assert_eq!(problems.len(), 1);
+    assert!(
+        problems[0].contains(
+            "page alignment 7, which droidless does not know — update droidless, or build with PAGE_ALIGNMENT_16K"
+        ),
+        "{problems:?}"
+    );
+}
+
+#[test]
 fn page_size_passes_when_uncompressed_libraries_are_16k_aligned() {
     // Arrange
     let fixture = lib(base(), "arm64-v8a", &[16384, 65536]).config(true, 2);

@@ -219,6 +219,7 @@ fn in_edit(
         bundle: options.bundle,
         version_code: code,
         bundle_on_play: bundle_state == Some(OnPlay::Held),
+        bundle_taken: bundle_state == Some(OnPlay::Taken),
         codes_on_play: &on_play,
         production_codes: &production_codes,
         floors: &floors,

@@ -159,3 +159,46 @@ fn fields_is_empty_when_there_are_no_bytes() {
     // Assert
     assert!(read.is_empty());
 }
+
+#[test]
+fn fields_returns_slices_of_its_input_when_decoding() {
+    // Arrange
+    let mut bytes = vec![0x0a, 0x03, 1, 2, 3, 0x08, 0x01, 0x12, 0x02, 4, 5];
+    bytes.extend([0x1a, 0x00]);
+    let range = bytes.as_ptr_range();
+
+    // Act
+    let read = all(&bytes);
+
+    // Assert
+    let slices: Vec<&[u8]> = read
+        .iter()
+        .filter_map(|field| match field {
+            Ok((_, Value::Bytes(slice))) => Some(*slice),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(slices.len(), 3);
+    for slice in slices {
+        let inside = slice.as_ptr_range();
+        assert!(
+            range.start <= inside.start && inside.end <= range.end,
+            "{slice:?} lies outside the input"
+        );
+    }
+}
+
+#[test]
+fn fields_is_an_error_without_reading_when_a_length_claims_4_gib() {
+    // Arrange: field 1, wire type 2, a length of 2^32, then 11 more bytes: 16 in all.
+    let mut bytes = vec![0x0a, 0x80, 0x80, 0x80, 0x80, 0x10];
+    bytes.extend([0xaa; 10]);
+    assert_eq!(bytes.len(), 16);
+
+    // Act
+    let read = all(&bytes);
+
+    // Assert
+    assert_eq!(read.len(), 1);
+    assert!(read[0].as_ref().is_err_and(|e| e.contains("runs past")));
+}

@@ -40,9 +40,7 @@ pub(crate) fn read_alignment(bytes: &[u8]) -> Result<ZipAlignment, String> {
         1 => Ok(ZipAlignment::Aligned4K),
         2 => Ok(ZipAlignment::Aligned16K),
         3 => Ok(ZipAlignment::Aligned64K),
-        other => Err(format!(
-            "uncompress_native_libraries asks for page alignment {other}, which droidless does not know"
-        )),
+        other => Ok(ZipAlignment::Unknown(other)),
     }
 }
 

@@ -30,6 +30,7 @@ struct World {
     default_language: Option<String>,
     version_code: u32,
     bundle_on_play: bool,
+    bundle_taken: bool,
     codes_on_play: BTreeSet<u32>,
     production_codes: BTreeSet<u32>,
     floors: PlayFloors,
@@ -115,6 +116,7 @@ impl World {
             default_language: Some(String::from("en-US")),
             version_code: 42,
             bundle_on_play: false,
+            bundle_taken: false,
             codes_on_play: BTreeSet::from([10, 41]),
             production_codes: BTreeSet::from([10]),
             floors: play_floors().unwrap(),
@@ -135,6 +137,7 @@ impl World {
             bundle: Some(&self.bundle),
             version_code: self.version_code,
             bundle_on_play: self.bundle_on_play,
+            bundle_taken: self.bundle_taken,
             codes_on_play: &self.codes_on_play,
             production_codes: &self.production_codes,
             floors: &self.floors,
@@ -594,6 +597,25 @@ fn check_bundle_version_code_fails_when_a_bundle_on_play_is_not_above_production
     // Assert
     assert_eq!(check.ok, Some(false));
     assert!(check.message.contains("production"), "{}", check.message);
+}
+
+#[test]
+fn check_bundle_version_code_fails_when_play_holds_the_code_with_other_contents() {
+    // Arrange
+    let mut world = World::new();
+    world.bundle_taken = true;
+    // Act
+    let check = world.check("bundle-version-code");
+    // Assert
+    assert_eq!(check.ok, Some(false));
+    assert_eq!(
+        check.message,
+        "version code 42 is on Play with other contents"
+    );
+    assert_eq!(
+        check.fix.as_deref(),
+        Some("build it with droidless next-build's code")
+    );
 }
 
 #[test]

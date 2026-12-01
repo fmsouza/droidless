@@ -388,3 +388,53 @@ fn would_send_is_exit_13_when_a_release_holds_the_code_and_play_lacks_the_bundle
         "version code 42 is on Play in another build or release"
     );
 }
+
+#[test]
+fn would_send_is_a_check_error_when_play_holds_the_code_with_other_contents() {
+    // Arrange
+    let (_dir, info) = bundle();
+    let (transport, play) = world();
+    script(
+        &transport,
+        json!({"bundles": [{"versionCode": 42, "sha256": sha256_hex(b"other")}]}),
+        &[],
+    );
+    // Act
+    let error = play
+        .change(PACKAGE, droidless_play::CommitOptions::default(), |edit| {
+            would_send(edit, &info).map(Change::Discard)
+        })
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Check);
+    assert_eq!(error.exit_code(), 13);
+    assert_eq!(
+        error.cause(),
+        "version code 42 is on Play with other contents"
+    );
+    assert_eq!(
+        error.fix(),
+        Some("build it with droidless next-build's code")
+    );
+}
+
+#[test]
+fn bundle_on_play_is_taken_when_play_holds_the_code_with_other_contents() {
+    // Arrange
+    let (_dir, info) = bundle();
+    let (transport, play) = world();
+    script(
+        &transport,
+        json!({"bundles": [{"versionCode": 42, "sha256": sha256_hex(b"other")}]}),
+        &[],
+    );
+    // Act
+    let found = play
+        .change(PACKAGE, droidless_play::CommitOptions::default(), |edit| {
+            bundle_on_play(edit, &info).map(Change::Discard)
+        })
+        .unwrap()
+        .value;
+    // Assert
+    assert_eq!(found, OnPlay::Taken);
+}

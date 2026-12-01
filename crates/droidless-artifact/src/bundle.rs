@@ -51,6 +51,8 @@ pub enum ZipAlignment {
     Aligned64K,
     Aligned4K,
     Unspecified,
+    /// A `PageAlignment` value this droidless does not know; it counts as failing.
+    Unknown(u64),
 }
 
 /// The smallest `p_align` that 16 KB pages allow.
@@ -100,8 +102,16 @@ impl PageSize {
             })
             .collect();
         let stated = match self.zip {
-            ZipAlignment::Aligned4K => Some("PAGE_ALIGNMENT_4K"),
-            ZipAlignment::Unspecified => Some("PAGE_ALIGNMENT_UNSPECIFIED"),
+            ZipAlignment::Aligned4K => Some("PAGE_ALIGNMENT_4K".to_owned()),
+            ZipAlignment::Unspecified => Some("PAGE_ALIGNMENT_UNSPECIFIED".to_owned()),
+            ZipAlignment::Unknown(value) => {
+                problems.push(format!(
+                    "BundleConfig.pb stores native libraries uncompressed with page alignment \
+                     {value}, which droidless does not know — update droidless, or build with \
+                     PAGE_ALIGNMENT_16K"
+                ));
+                None
+            }
             ZipAlignment::Compressed | ZipAlignment::Aligned16K | ZipAlignment::Aligned64K => None,
         };
         if let Some(stated) = stated {

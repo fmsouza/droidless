@@ -1431,6 +1431,40 @@ fn submit_lists_every_failing_check_and_sends_nothing_when_three_fail() {
 }
 
 #[test]
+fn submit_lists_a_taken_version_code_with_the_other_failures_when_play_holds_it() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, _) = aab(&home);
+    let project = passing_project(&home);
+    // Play holds version code 42, with other contents than the file's.
+    Held {
+        bundles: vec![json!({"versionCode": 42, "sha256": sha256_hex(b"other")})],
+        ..Held::new()
+    }
+    .script(&home);
+    home.empty(200);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &[]);
+    // Assert
+    assert_eq!(ran.code, 21, "{}", ran.messages);
+    let found = checks(&ran);
+    let taken = check(&found, "bundle-version-code");
+    assert_eq!(taken["ok"], false);
+    assert_eq!(
+        taken["message"],
+        "version code 42 is on Play with other contents"
+    );
+    assert!(found.len() > 1, "{found:?}");
+    assert!(found.iter().any(|check| check["id"] == "bundle-package"));
+    assert_eq!(ran.json()["outcome"], "preflightFailed");
+    let calls = home.calls();
+    assert!(
+        !calls.iter().any(|call| call.contains("upload")),
+        "{calls:?}"
+    );
+}
+
+#[test]
 fn submit_dry_run_reads_and_sends_nothing_when_every_check_passes() {
     // Arrange
     let home = Home::new(&[]).with_play();

@@ -153,9 +153,100 @@ jobs:
       # crates/droidless-play/src/generated is what the pin gives, never edited by hand.
       - run: ./scripts/gen-api-check.sh
 
+  # The `#[ignore]` tests of droidless-sign against the real keytool and jarsigner on each system.
+  # They read only DROIDLESS_TEST_REAL_JDK and JAVA_HOME, which actions/setup-java sets to the
+  # Temurin 17 it installs.
+  real-jdk:
+    name: real-jdk (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    env:
+      DROIDLESS_TEST_REAL_JDK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.140
+      - run: cargo nextest run -p droidless-sign --locked --all-features --run-ignored only
+
+  # samples/hello-gradle built, checked and signed by droidless, as a user would; nothing uploads.
+  # D33: it runs only once the owner sets the repository variable DROIDLESS_CI_ANDROID_SDK to
+  # `accepted`. ubuntu-24.04 ships an Android SDK at ANDROID_HOME (/usr/local/lib/android/sdk)
+  # whose licences the image's maintainers accepted, and using it accepts them in the owner's
+  # name. The image's software list (https://github.com/actions/runner-images,
+  # images/ubuntu/Ubuntu2404-Readme.md, image 20261122.23.1) names the Android SDK Platforms
+  # android-36 (rev 2), android-36.1, android-36-ext18 and android-36-ext19, and the Build-tools
+  # 36.0.0 among 34.0.0 to 37.0.0: the sample's compileSdk 36 and AGP 9.5's build tools are there.
+  # droidless's CI never runs sdkmanager and accepts nothing.
+  # The sample uses AGP 9.5.3, the latest 9.5.x, with Gradle 9.6.0, the version AGP 9.5's
+  # compatibility table names (https://developer.android.com/build/releases/gradle-plugin). The
+  # wrapper's distributionSha256Sum and the wrapper jar are the SHA-256s that
+  # https://gradle.org/release-checksums/ lists for 9.6.0; wrapper-validation checks the jar.
+  # Not in `ci`'s needs: a skipped job would fail the aggregator.
+  sample:
+    if: vars.DROIDLESS_CI_ANDROID_SDK == 'accepted'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DROIDLESS_NO_SECRET_STORE: "1"
+      SAMPLE: samples/hello-gradle
+      SIGNED: samples/hello-gradle/.droidless/build/sign/app.aab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build -p droidless-cli --locked
+      - name: setup reports the SDK and the JDK ready
+        run: |
+          target/debug/droidless setup --project "$SAMPLE" --json | tee "$RUNNER_TEMP/setup.json"
+          jq -e '.ready == true' "$RUNNER_TEMP/setup.json"
+      - run: target/debug/droidless build --project "$SAMPLE" --version-code 1
+      - run: target/debug/droidless check --project "$SAMPLE" --app io.github.fmsouza.droidless.sample
+      # A throwaway upload key: its password is generated here, held only in DROIDLESS_CI_STOREPASS
+      # (keytool reads it with -storepass:env), handed to droidless as the upload key's environment,
+      # and gone with the step, as is the keystore.
+      - name: Sign with a throwaway upload key
+        run: |
+          keystore="$RUNNER_TEMP/droidless-ci-upload.p12"
+          trap 'rm -f "$keystore"' EXIT
+          DROIDLESS_CI_STOREPASS="$(openssl rand -base64 32)"
+          echo "::add-mask::$DROIDLESS_CI_STOREPASS"
+          export DROIDLESS_CI_STOREPASS
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$keystore" -storetype PKCS12 \
+            -storepass:env DROIDLESS_CI_STOREPASS -alias upload -keyalg RSA -keysize 4096 \
+            -validity 10000 -dname "CN=io.github.fmsouza.droidless.sample"
+          DROIDLESS_UPLOAD_KEYSTORE_FILE="$keystore" \
+            DROIDLESS_UPLOAD_KEYSTORE_PASSWORD="$DROIDLESS_CI_STOREPASS" \
+            target/debug/droidless sign --project "$SAMPLE"
+      - run: '"$JAVA_HOME/bin/jarsigner" -verify "$SIGNED"'
+      - run: target/debug/droidless inspect "$SIGNED"
+
   ci:
     if: always()
-    needs: [lint, test, system-store, lanekeep, hygiene]
+    needs: [lint, test, system-store, lanekeep, hygiene, real-jdk]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

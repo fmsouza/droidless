@@ -85,3 +85,4 @@ Task 9: fix round 1 dispatched (resume implementer, sonnet).
 Task 9: fix round 1 re-review: all 6 items fixed, no new Critical/Important.
 Task 9: complete (commits de9635b..8bab2e3, review clean after 1 round)
 CI on 9824ed8 (Tasks 0–8, the generated surface included): green on every leg. Task 10: dispatched (BASE fdb0c2d, opus), with Task 8's previouspagetoken carry-over and the context.rs split.
+Task 10: implementer DONE_WITH_CONCERNS (e526683..c05e0b3; just check 1052 passed): Context::play and require_app carry expect(dead_code) until Task 12; base64/tempfile dev-dependencies (approved crates); a page decode error locates the re-serialized page; --app and content type echoed as typed; the account store stays in context.rs. Reviewer dispatched (opus).

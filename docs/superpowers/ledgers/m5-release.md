@@ -80,3 +80,11 @@ Task 8: implementer DONE (25b6b58; 8 new tests red first; just check green). The
 Task 8: review (sonnet) — spec ✅, approved, 0 C / 0 I / 4 M (task-8-review.md); "share it again" agreed (no edit to discard).
 Task 8: minor (deferred → final review): the mismatch test does not assert the fix text; a missing downloadUrl prints an empty line and exits 0; no test of the APK sha256 mismatch or the APK dry run; the doc comment's `config` stage for an unreadable APK is unverified.
 Task 8: complete (commits 913e73b..25b6b58, review clean)
+Task 9: BASE f66ed2d. Implementer dispatched (sonnet).
+Task 9: implementer DONE_WITH_CONCERNS (080f07c; 16 new tests, 14 red; just check green). release notes allowed on production (D11 names only upload/create/promote); upload's track default and notes loading moved to shared helpers; promote --name overrides the source's name. Reviewer dispatched (opus — writes releases to tracks).
+Task 9: review (opus) — spec ✅ (⚠️ D8's warning absent from create/promote), needs fixes, 0 C / 2 I / 7 M (task-9-review.md): promote --from T --to T rewrites the source and can complete a staged rollout without D13's question; release notes skips require_no_overlay and writes the current directory's play/ under --config.
+Task 9: Ruling: create and promote give no D8 target-API warning — they name codes already on Play and read no bundle (Play's bundle list carries no targetSdk); upload warned when the bundle was sent, and submit's pre-flight is the gate — cost: a release built from an old upload says nothing about the floor until submit.
+Task 9: minor (deferred → final review): the purpose text composes oddly ("internal holds 2 …"); `send` is a one-line wrapper; shared helpers split across upload.rs and release.rs; new_release(&[], …) then overwriting version_codes; promote/notes --version-code lack create's 1..=MAX range; repeated --version-code values are sent twice; untested — promote --name override, promote from a source with no notes and others.
+Task 9: fix round 1 dispatched (resume).
+Task 9: fix round 1/5 (2 addressed, 0 open — promote refuses --from equal to --to before any token; release notes calls require_no_overlay first; commits 080f07c..b1f4a05). Re-review (sonnet) clean (task-9-rereview-1.md).
+Task 9: complete (commits f66ed2d..b1f4a05, review clean)

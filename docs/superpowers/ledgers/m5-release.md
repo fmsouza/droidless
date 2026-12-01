@@ -70,3 +70,8 @@ Task 6: Ruling: upload keeps a 16 KB failure a warning on every date, as the bri
 Task 6: minor (deferred → final review): D19's restage also turns a service-account token refusal or a 403 opening the edit into [upload] 15 instead of account 20 (owner ruling); the dry run refuses a code held only by an APK or release while the real run uploads and lets Google refuse; the dry run lists bundles twice; bundle_on_play could be pub(crate); a skipped (null) target-API or 16 KB check says nothing in upload; a preview target becomes only a warning in upload though Play refuses it outright; the unsigned test does not assert the message; no test pins an upload answer without sha256 being accepted.
 Task 6: → Task 7 dispatch: D17's fix text names `droidless next-build`; Task 7 must add that command under that name.
 Task 6: complete (commits ca0039f..9f8a4dc, 1 plan-mandated finding ruled)
+Task 7: BASE fa716b1. Implementer dispatched (sonnet).
+Task 7: implementer DONE_WITH_CONCERNS (8676d62; 6 tests, just check green). Process: tests and code written before any run; red recreated by stubbing the handler (6/6 failed). Reviewer dispatched (sonnet).
+Task 7: review (sonnet) — spec ✅, approved, 0 C / 0 I / 4 M (task-7-review.md).
+Task 7: minor (deferred → final review): `today` falls back silently to (0,0,0) on an unparsable stamp (unreachable; should be an error); no unit test of `today` or a UTC midnight edge; JSON scheme asserted only for "next"; red recreated by a stub (process).
+Task 7: complete (commits fa716b1..8676d62, review clean)

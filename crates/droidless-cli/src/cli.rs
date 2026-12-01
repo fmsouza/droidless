@@ -1088,6 +1088,12 @@ pub(crate) struct SetupArgs {
     /// Accept Google's SDK licences, which are still shown, without being asked
     #[arg(long, requires = "download")]
     pub(crate) accept_licenses: bool,
+    /// Set up building in Docker: droidless's build image and the SDK pack, not this system
+    #[arg(long, conflicts_with = "jdk")]
+    pub(crate) docker: bool,
+    /// Only build droidless's build image when it is not there, then stop
+    #[arg(long, requires = "docker", conflicts_with_all = ["download", "sdk"])]
+    pub(crate) image_only: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

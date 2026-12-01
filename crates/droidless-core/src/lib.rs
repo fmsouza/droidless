@@ -32,4 +32,4 @@ pub use random::{OsRandom, Random};
 pub use secret::Secret;
 pub use text::{parse_date, parse_duration, parse_rfc3339, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};
-pub use versions::{PlayFloors, SdkPins, play_floors, sdk_pins};
+pub use versions::{IMAGE_JDK_DEFAULT, PlayFloors, SdkPins, image_base, play_floors, sdk_pins};

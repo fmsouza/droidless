@@ -1,17 +1,20 @@
 //! `droidless setup`: the Android SDK and the JDK a build uses. Alone it reports and changes
 //! nothing (D40); `--sdk` and `--jdk` record a place (D39); `--download` fills an SDK from Google,
-//! only once the user has accepted Google's licences (D3, D11).
+//! only once the user has accepted Google's licences (D3, D11). `--docker --image-only` builds
+//! droidless's build image and nothing else (M7b D10).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_core::{
-    Dirs, Error, OutputMode, Random, Result, SdkPins, UserConfig, fs, licence_needed,
+    Dirs, Error, IMAGE_JDK_DEFAULT, OutputMode, Random, Result, SdkPins, Stage, UserConfig, fs,
+    licence_needed,
 };
 use droidless_sdk::{
-    Installed, Jdk, Licences, Needs, Places as SdkPlaces, Sdk, SdkSource, check_local_properties,
-    fetch, find_sdk, install_tools, installed, missing, project_needs, require_jdk,
-    require_native_build_host, require_sdk, run_sdkmanager, sdkmanager, tools_download,
+    Docker, Installed, Jdk, Licences, Needs, Places as SdkPlaces, Sdk, SdkSource,
+    check_local_properties, fetch, find_sdk, install_tools, installed, missing, project_needs,
+    require_jdk, require_native_build_host, require_sdk, run_sdkmanager, sdkmanager,
+    tools_download,
 };
 use serde_json::{Value, json};
 
@@ -30,13 +33,59 @@ const BUILD_FILES: [&str; 2] = ["build.gradle.kts", "build.gradle"];
 /// Fails in the `sdk` stage when a place given is not an SDK or a JDK, when `local.properties`
 /// names another SDK (D8), when the system cannot build (D11), or when the download or
 /// `sdkmanager` fails; in the `input` stage when the licence is not accepted (D3); in the `config`
-/// stage when `droidless.yml` or the project's build file cannot be read.
+/// stage when `droidless.yml` or the project's build file cannot be read; under `--docker`, in the
+/// `run` stage when Docker is not running or cannot build the image.
 pub(crate) fn setup(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
+    // Before `report`, which would look for a JDK and list this system's SDK (M7b pre-flight 5).
+    if args.docker {
+        return docker(context, args);
+    }
     if args.download {
         download(context, args)
     } else {
         report(context, args)
     }
+}
+
+/// `setup --docker --image-only`: droidless's build image for the project's `jdk:`, built when it
+/// is not there, and nothing else; under `--dry-run` only the line that says it would be built.
+fn docker(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
+    if !args.image_only {
+        return Err(Error::new(
+            Stage::Usage,
+            "setup --docker reads the SDK pack, which this droidless cannot do yet",
+        )
+        .with_fix("pass --image-only to build droidless's image alone"));
+    }
+    let runner = Arc::clone(&context.seams.runner);
+    let docker = Docker::require(&*runner, context.seams.platform)?;
+    let major = context
+        .project_file()?
+        .and_then(|file| file.jdk)
+        .unwrap_or(IMAGE_JDK_DEFAULT);
+    let image = docker.own_image(major)?;
+    let dry = args.dry.dry_run;
+    let built = !image.present && !dry;
+    if built {
+        docker.build_image(&image, &context.ui)?;
+    }
+    let line = if image.present {
+        format!("The droidless image {} is built.", image.tag)
+    } else if dry {
+        format!(
+            "Would build the droidless image {} (JDK {major}).",
+            image.tag
+        )
+    } else {
+        format!("Built the droidless image {}.", image.tag)
+    };
+    let value = json!({
+        "image": image.tag,
+        "jdk": major,
+        "built": built,
+        "dryRun": dry,
+    });
+    context.ui.result(&line, &value)
 }
 
 /// D40's report; with `--sdk` or `--jdk`, the place is checked and recorded first (D39). It exits 0

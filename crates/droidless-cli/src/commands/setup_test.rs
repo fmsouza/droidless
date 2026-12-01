@@ -935,3 +935,202 @@ fn setup_download_records_the_jdk_path_when_given_jdk() {
     assert_eq!(ran.json()["jdk"]["major"], 21);
     assert_eq!(config(&home).jdk_path, Some(jdk));
 }
+
+/// The tag of droidless's own image for `major`, as `setup --docker --image-only` names it.
+fn own_tag(major: u32) -> String {
+    let base = droidless_core::image_base(Some(major)).unwrap();
+    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), major, &base)
+}
+
+fn answered(status: i32, stdout: &str) -> Output {
+    Output {
+        status,
+        stdout: stdout.as_bytes().to_vec().into(),
+        stderr: Default::default(),
+    }
+}
+
+#[test]
+fn setup_docker_image_only_builds_the_image_and_stops_when_none_exists() {
+    // Arrange
+    let (home, project) = home();
+    let android = sdk(&home, "android", &["platform-tools"]);
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(0, ""));
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(runner);
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--docker",
+            "--image-only",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["image"], own_tag(17));
+    assert_eq!(json["jdk"], 17);
+    assert_eq!(json["built"], true);
+    assert_eq!(json["dryRun"], false);
+    assert!(json.get("sdk").is_none(), "{json}");
+    let ran = home.runner.ran();
+    let commands: Vec<(&str, &str)> = ran
+        .iter()
+        .map(|command| (command.program.as_str(), command.args[0].as_str()))
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            ("docker", "version"),
+            ("docker", "image"),
+            ("docker", "build")
+        ]
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn setup_docker_image_only_builds_the_jdk_21_image_when_droidless_yml_says_jdk_21() {
+    // Arrange
+    let (home, project) = home();
+    std::fs::write(project.join("droidless.yml"), "jdk: 21\n").unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(0, ""));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--docker",
+            "--image-only",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["image"], own_tag(21));
+    let ran = home.runner.ran();
+    assert!(
+        ran[2].args.contains(&format!(
+            "BASE={}",
+            droidless_core::image_base(Some(21)).unwrap()
+        )),
+        "{ran:?}"
+    );
+}
+
+#[test]
+fn setup_docker_image_only_builds_nothing_when_the_image_exists() {
+    // Arrange
+    let (home, project) = home();
+    let recipe = own_tag(17).rsplit('-').next().unwrap().to_owned();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(0, &format!("{recipe}\n")));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--docker",
+            "--image-only",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        format!("The droidless image {} is built.\n", own_tag(17))
+    );
+    assert_eq!(home.runner.ran().len(), 2);
+}
+
+#[test]
+fn setup_docker_image_only_dry_run_only_inspects_when_the_image_is_absent() {
+    // Arrange
+    let (home, project) = home();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--docker",
+            "--image-only",
+            "--dry-run",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["image"], own_tag(17));
+    assert_eq!(json["built"], false);
+    assert_eq!(json["dryRun"], true);
+    let ran = home.runner.ran();
+    assert_eq!(ran.len(), 2, "{ran:?}");
+    assert_eq!(ran[1].args[..2], ["image", "inspect"]);
+}
+
+#[test]
+fn setup_image_only_is_a_usage_error_when_given_without_docker_or_with_download_or_sdk() {
+    // Arrange
+    let (home, project) = home();
+    let project = shown(&project);
+    let lines: [&[&str]; 4] = [
+        &["setup", "--image-only"],
+        &["setup", "--docker", "--image-only", "--download"],
+        &["setup", "--docker", "--image-only", "--sdk", "/sdk"],
+        &["setup", "--docker", "--image-only", "--jdk", "/jdk"],
+    ];
+    // Act
+    let codes: Vec<u8> = lines
+        .iter()
+        .map(|line| {
+            home.run(&[*line, &["--project", &project]].concat(), false)
+                .code
+        })
+        .collect();
+    // Assert
+    assert_eq!(codes, [64, 64, 64, 64]);
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn setup_docker_is_a_usage_error_naming_image_only_when_given_alone() {
+    // Arrange
+    let (home, project) = home();
+    // Act
+    let ran = home.run(&["setup", "--docker", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("— pass --image-only to build droidless's image alone"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}

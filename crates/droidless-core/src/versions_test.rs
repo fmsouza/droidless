@@ -136,6 +136,51 @@ fn parse_names_the_line_when_it_is_not_a_key_and_a_value() {
     assert_eq!(error, "line 8: expected KEY=value");
 }
 
+const BASE_17: &str = "eclipse-temurin:17-jdk-noble@sha256:\
+                       d7e6597b5e806602671f5b29a00360b248b09580e148583cc52506a892c9fd5d";
+const BASE_21: &str = "eclipse-temurin:21-jdk-noble@sha256:\
+                       73e4d7a361df7eef4997dda5ee4cde2d1d1fbbb78d2b83d38a8902886666b585";
+
+#[test]
+fn image_base_is_the_jdk_17_pin_when_no_jdk_is_named() {
+    // Arrange
+    let majors = [None, Some(17), Some(21)];
+    // Act
+    let bases: Vec<String> = majors
+        .into_iter()
+        .map(|major| image_base(major).unwrap())
+        .collect();
+    // Assert
+    assert_eq!(bases, [BASE_17, BASE_17, BASE_21]);
+}
+
+#[test]
+fn image_base_is_a_config_error_when_jdk_is_11() {
+    // Arrange
+    let major = Some(11);
+    // Act
+    let error = image_base(major).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] jdk: 11 has no droidless image — use 17 or 21, or name your own image:"
+    );
+}
+
+#[test]
+fn parse_images_names_the_line_when_a_base_is_not_pinned_by_digest() {
+    // Arrange
+    let text = format!("IMAGE_BASE_17=eclipse-temurin:17-jdk-noble\nIMAGE_BASE_21={BASE_21}\n");
+    // Act
+    let error = parse_images(&text).unwrap_err();
+    // Assert
+    assert_eq!(
+        error,
+        "line 1: IMAGE_BASE_17 is not an image pinned by @sha256:<digest>"
+    );
+}
+
 #[test]
 fn versions_error_is_a_run_error_with_one_dash_when_the_file_cannot_be_read() {
     // Arrange

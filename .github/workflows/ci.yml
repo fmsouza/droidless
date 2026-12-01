@@ -244,9 +244,45 @@ jobs:
       - run: '"$JAVA_HOME/bin/jarsigner" -verify "$SIGNED"'
       - run: target/debug/droidless inspect "$SIGNED"
 
+  # M7b D3(b), (c): droidless's build image holds nothing of Google's Android SDK. The image is
+  # made exactly as droidless makes it, by `setup --docker --image-only`, which returns before
+  # setup's report and so never reads the runner's preinstalled SDK; the scan's self-test runs
+  # first, then the scan, for each base: the default (JDK 17, a project with no droidless.yml) and
+  # JDK 21 (a scratch project whose droidless.yml says `jdk: 21`). The bases are eclipse-temurin,
+  # pulled from Docker Hub without signing in, which accepts no terms; nothing is pushed.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DROIDLESS_NO_SECRET_STORE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build -p droidless-cli --locked
+      - name: Build and scan the JDK 17 image
+        run: |
+          project="$RUNNER_TEMP/jdk17"
+          mkdir -p "$project"
+          target/debug/droidless setup --docker --image-only --project "$project" --json > "$RUNNER_TEMP/image17.json"
+          image="$(jq -er .image "$RUNNER_TEMP/image17.json")"
+          scripts/check-image-sdk-free.sh "$image"
+      - name: Build and scan the JDK 21 image
+        run: |
+          project="$RUNNER_TEMP/jdk21"
+          mkdir -p "$project"
+          printf 'jdk: 21\n' > "$project/droidless.yml"
+          target/debug/droidless setup --docker --image-only --project "$project" --json > "$RUNNER_TEMP/image21.json"
+          image="$(jq -er .image "$RUNNER_TEMP/image21.json")"
+          scripts/check-image-sdk-free.sh "$image"
+
   ci:
     if: always()
-    needs: [lint, test, system-store, lanekeep, hygiene, real-jdk]
+    needs: [lint, test, system-store, lanekeep, hygiene, real-jdk, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

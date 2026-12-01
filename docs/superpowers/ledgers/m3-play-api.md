@@ -55,3 +55,7 @@ Task 5: minor (deferred): `Call<R>`'s derived `Debug` bound; `on_root` trims eve
 Task 5: complete (commits 03459af, review clean)
 Task 6: dispatched (BASE bbba557, opus), with Task 5's carry-over (skip_serializing_if; crate::wire_enum!) and the scratchpad copy of the discovery document for reference only.
 Task 6: implementer DONE_WITH_CONCERNS (53c7946; just check 978 passed; ran on the real document: 102 enums, 11 Secret fields, clippy clean; 24 bare_urls + 3 broken_intra_doc_links for Task 8 to allow): unguarded secret-named enums, colliding field names and prelude-named schemas (none in the pin); architecture.md and AGENTS.md rows. Reviewer dispatched (opus).
+Task 6: review round 0: spec ✅, quality approved, 0 Critical/Important, 5 Minor, 3 ⚠️.
+Task 6: ⚠️ routed: the `// @generated` header on types_rs/shapes_rs output → Task 7's `emit` (carried in its dispatch and review); the generated code compiling under clippy, rustdoc (by-name allows) and lanekeep `secret-fields` → Task 8's `just gen-api` + `just check`; secret-named parameters and parameter enums → Task 7.
+Task 6: minor (deferred): secret-named enum strings become plain `Secret`; `shapes_rs` skips the `$ref`/secret checks; name collisions left to the compiler; the secret-refusal test covers only `$ref`; out-of-brief docs rows (kept).
+Task 6: complete (commits 53c7946, review clean)

@@ -3,14 +3,19 @@
 use std::time::SystemTime;
 
 use droidless_core::{Error, Result, Stage, parse_date, quoted, rfc3339};
+use droidless_play::generated::grants;
 use droidless_play::generated::users;
 use droidless_play::generated::users::PatchParams;
-use droidless_play::types::{User, UserDeveloperAccountPermissions};
+use droidless_play::types::{
+    Grant, GrantAppLevelPermissions, User, UserDeveloperAccountPermissions,
+};
 use droidless_play::{PAGE_LIMIT, Play};
 use serde_json::json;
 
 use super::address;
-use crate::cli::{UserEmail, UsersInviteArgs, UsersRemoveArgs, UsersUpdateArgs};
+use crate::cli::{
+    GrantsRemoveArgs, GrantsSetArgs, UserEmail, UsersInviteArgs, UsersRemoveArgs, UsersUpdateArgs,
+};
 use crate::context::Context;
 
 /// How much of a typed value an error or a question shows.
@@ -45,8 +50,9 @@ pub(super) fn developer_id<'a>(context: &'a Context<'_>) -> Result<&'a str> {
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage naming the first permission that is not in `values`.
-pub(super) fn permissions(given: &[String], values: &[&str]) -> Result<Vec<String>> {
+/// Fails in the `usage` stage naming the first permission that is not in `values`; its fix points
+/// at `help`, the command whose help lists them.
+pub(super) fn permissions(given: &[String], values: &[&str], help: &str) -> Result<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
     for permission in given {
         let known = values
@@ -61,7 +67,7 @@ pub(super) fn permissions(given: &[String], values: &[&str]) -> Result<Vec<Strin
                         quoted(permission, MAX_SHOWN)
                     ),
                 )
-                .with_fix("see droidless users --help")
+                .with_fix(format!("see {help}"))
             })?;
         if !found.iter().any(|have| have == known) {
             found.push((*known).to_owned());
@@ -72,7 +78,11 @@ pub(super) fn permissions(given: &[String], values: &[&str]) -> Result<Vec<Strin
 
 /// The permissions Google lists for a user of the developer account.
 fn known(given: &[String]) -> Result<Vec<String>> {
-    permissions(given, UserDeveloperAccountPermissions::VALUES)
+    permissions(
+        given,
+        UserDeveloperAccountPermissions::VALUES,
+        "droidless users --help",
+    )
 }
 
 /// The address a user typed, or the usage error that says what an address is.
@@ -384,6 +394,191 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &UsersRemoveArgs) -> Resul
         &json!({
             "developer": developer,
             "email": address,
+            "changed": removed,
+            "dryRun": dry_run,
+        }),
+    )
+}
+
+/// The grant of `user` for `package`, if it has one.
+fn grant_for<'a>(user: &'a User, package: &str) -> Option<&'a Grant> {
+    user.grants
+        .iter()
+        .flatten()
+        .find(|grant| grant.package_name.as_deref() == Some(package))
+}
+
+/// The app-level permissions of `grant`, as Google names them.
+fn held_for_app(grant: &Grant) -> Vec<String> {
+    grant
+        .app_level_permissions
+        .iter()
+        .flatten()
+        .map(|permission| permission.as_str().to_owned())
+        .collect()
+}
+
+/// `droidless users grants set`: sets the permissions a user has for the app, creating the grant
+/// when there is none and sending nothing when it already matches. It asks before it drops a
+/// permission; nothing is sent under `--dry-run`.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid developer or app, with something other than an
+/// address or a permission Google does not know; in the `input` stage when the question cannot be
+/// asked; and in the `account` stage when Google refuses the list or the change, or the user has
+/// no access to the developer.
+pub(crate) fn grants_set(context: &mut Context<'_>, args: &GrantsSetArgs) -> Result<()> {
+    let developer = developer_id(context)?.to_owned();
+    let package = context.require_app()?.to_owned();
+    let address = email(&args.email)?.to_owned();
+    let wanted = permissions(
+        &args.permissions,
+        GrantAppLevelPermissions::VALUES,
+        "droidless users grants --help",
+    )?;
+    let dry_run = args.dry.dry_run;
+    let play = context.play()?;
+    let user = find(&play, &developer, &address)?;
+    let current = grant_for(&user, &package).map(held_for_app);
+    let report = |context: &mut Context<'_>, human: &str, changed: bool, shown: &[String]| {
+        context.ui.result(
+            human,
+            &json!({
+                "developer": developer,
+                "email": address,
+                "packageName": package,
+                "appLevelPermissions": shown,
+                "changed": changed,
+                "dryRun": dry_run,
+            }),
+        )
+    };
+    if let Some(has) = &current
+        && same_set(&wanted, has)
+    {
+        return report(
+            context,
+            &format!("{address} already has what you asked for on {package}."),
+            false,
+            has,
+        );
+    }
+    if dry_run {
+        return report(
+            context,
+            &format!("Would set the permissions of {address} on {package}."),
+            false,
+            &wanted,
+        );
+    }
+    let user_name = name(&developer, &address);
+    let wire: Vec<GrantAppLevelPermissions> = wanted
+        .iter()
+        .map(|permission| GrantAppLevelPermissions::parse(permission))
+        .collect();
+    let Some(has) = current else {
+        let body = Grant {
+            package_name: Some(package.clone()),
+            app_level_permissions: Some(wire),
+            ..Grant::default()
+        };
+        play.call(grants::create(&user_name, &body)?)?;
+        return report(
+            context,
+            &format!("Gave {address} access to {package}."),
+            true,
+            &wanted,
+        );
+    };
+    let dropped: Vec<&str> = has
+        .iter()
+        .filter(|permission| !wanted.contains(permission))
+        .map(String::as_str)
+        .collect();
+    if !dropped.is_empty() {
+        let question = format!(
+            "Remove {} from {} for {}?",
+            dropped.join(", "),
+            quoted(&address, MAX_SHOWN),
+            quoted(&package, MAX_SHOWN)
+        );
+        if !context.confirm(&question)? {
+            return report(
+                context,
+                &format!("Kept the access of {address} to {package}."),
+                false,
+                &has,
+            );
+        }
+    }
+    let body = Grant {
+        app_level_permissions: Some(wire),
+        ..Grant::default()
+    };
+    let params = grants::PatchParams {
+        update_mask: Some("appLevelPermissions".to_owned()),
+    };
+    play.call(grants::patch(
+        &format!("{user_name}/grants/{package}"),
+        &body,
+        &params,
+    )?)?;
+    report(
+        context,
+        &format!("Updated the access of {address} to {package}."),
+        true,
+        &wanted,
+    )
+}
+
+/// `droidless users grants remove`: takes away a user's access to the app, after a question;
+/// nothing is sent under `--dry-run`, when the user declines or has no grant for the app.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid developer or app or with something other than an
+/// address, in the `input` stage when the question cannot be asked, and in the `account` stage
+/// when Google refuses the list or the removal, or the user has no access to the developer.
+pub(crate) fn grants_remove(context: &mut Context<'_>, args: &GrantsRemoveArgs) -> Result<()> {
+    let developer = developer_id(context)?.to_owned();
+    let package = context.require_app()?.to_owned();
+    let address = email(&args.email)?.to_owned();
+    let dry_run = args.dry.dry_run;
+    let play = context.play()?;
+    let user = find(&play, &developer, &address)?;
+    let has_grant = grant_for(&user, &package).is_some();
+    let call = grants::delete(&format!("{}/grants/{package}", name(&developer, &address)))?;
+    let removed = if has_grant && !dry_run {
+        let question = format!(
+            "Remove {}'s access to {}?",
+            quoted(&address, MAX_SHOWN),
+            quoted(&package, MAX_SHOWN)
+        );
+        if context.confirm(&question)? {
+            play.call(call)?;
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    let human = if removed {
+        format!("Removed the access of {address} to {package}.")
+    } else if !has_grant {
+        format!("{address} has no access to {package}.")
+    } else if dry_run {
+        format!("Would remove the access of {address} to {package}.")
+    } else {
+        format!("Kept the access of {address} to {package}.")
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "developer": developer,
+            "email": address,
+            "packageName": package,
             "changed": removed,
             "dryRun": dry_run,
         }),

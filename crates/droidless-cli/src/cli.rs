@@ -347,12 +347,64 @@ pub(crate) enum UsersCommand {
     Update(UsersUpdateArgs),
     /// Take away a user's access to the developer account
     Remove(UsersRemoveArgs),
+    /// A user's permissions for one app, chosen with the global --app
+    Grants(GrantsArgs),
+}
+
+/// `droidless users grants …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct GrantsArgs {
+    #[command(subcommand)]
+    pub(crate) command: GrantsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+#[command(after_help = app_permissions_help())]
+pub(crate) enum GrantsCommand {
+    /// Set the permissions a user has for the app
+    Set(GrantsSetArgs),
+    /// Take away a user's access to the app
+    Remove(GrantsRemoveArgs),
+}
+
+/// `droidless users grants set`.
+#[derive(Debug, clap::Args)]
+#[command(after_help = app_permissions_help())]
+pub(crate) struct GrantsSetArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    /// A permission for the app; repeat it for several
+    #[arg(long = "permission", value_name = "PERMISSION", required = true)]
+    pub(crate) permissions: Vec<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users grants remove`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct GrantsRemoveArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The permissions `--permission` takes, one per line, for the help of `users`.
 fn permissions_help() -> String {
+    help_of(droidless_play::types::UserDeveloperAccountPermissions::VALUES)
+}
+
+/// The app-level permissions `--permission` takes, for the help of `users grants`.
+fn app_permissions_help() -> String {
+    help_of(droidless_play::types::GrantAppLevelPermissions::VALUES)
+}
+
+/// `values` as the lines of a help text, without the ones Google does not take.
+fn help_of(values: &[&str]) -> String {
     let mut help = String::from("Permissions for --permission:");
-    for value in droidless_play::types::UserDeveloperAccountPermissions::VALUES {
+    for value in values {
         if !value.ends_with("_UNSPECIFIED") {
             help.push_str("\n  ");
             help.push_str(value);

@@ -70,6 +70,8 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "users show" | "users invite" | "users update" | "users remove" => {
                     vec!["a@x.example"]
                 }
+                "users grants set" => vec!["a@x.example", "--permission", "p"],
+                "users grants remove" => vec!["a@x.example"],
                 "api" => vec!["GET", "/androidpublisher/v3/x"],
                 "__agent" => vec!["--endpoint", "e", "--maximum", "1"],
                 _ => Vec::new(),

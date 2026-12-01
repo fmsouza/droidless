@@ -3,8 +3,8 @@
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DeveloperCommand, SecretsCommand, ServiceAccountCommand, TestersCommand, TracksCommand,
-    UsersCommand,
+    DeveloperCommand, GrantsCommand, SecretsCommand, ServiceAccountCommand, TestersCommand,
+    TracksCommand, UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("users invite", Prompts::Never),
     ("users update", Prompts::MayAsk),
     ("users remove", Prompts::MayAsk),
+    ("users grants set", Prompts::MayAsk),
+    ("users grants remove", Prompts::MayAsk),
     ("builds list", Prompts::Never),
     ("builds show", Prompts::Never),
     ("builds wait", Prompts::Never),
@@ -106,12 +108,16 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             TestersCommand::Add(_) => "testers add",
             TestersCommand::Remove(_) => "testers remove",
         },
-        Commands::Users(users) => match users.command {
+        Commands::Users(users) => match &users.command {
             UsersCommand::List => "users list",
             UsersCommand::Show(_) => "users show",
             UsersCommand::Invite(_) => "users invite",
             UsersCommand::Update(_) => "users update",
             UsersCommand::Remove(_) => "users remove",
+            UsersCommand::Grants(grants) => match &grants.command {
+                GrantsCommand::Set(_) => "users grants set",
+                GrantsCommand::Remove(_) => "users grants remove",
+            },
         },
         Commands::Builds(builds) => match &builds.command {
             BuildsCommand::List => "builds list",

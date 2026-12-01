@@ -12,6 +12,7 @@ use std::time::Duration;
 use droidless_core::{
     Command, EnvPolicy, Error, Output, ProcessRunner, Result, Secret, Stage, Streams, quoted,
 };
+use zeroize::Zeroizing;
 
 mod jarsigner;
 mod key;
@@ -29,6 +30,9 @@ const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 const QUOTED_LINES: usize = 20;
 /// The longest a quoted line may be.
 const QUOTED_LINE_MAX: usize = 300;
+/// The shortest password a failed tool's output is quoted with: a shorter one could be a word of
+/// it by chance. droidless's own passwords are 43 characters.
+const QUOTED_PASSWORD_MIN: usize = 16;
 
 /// A `Command` for the JDK tool `name`: `<java_home>/bin/<name>` (`.exe` on Windows), with
 /// droidless's secrets kept from it, its output captured and a deadline.
@@ -65,17 +69,32 @@ pub(crate) fn run_tool(
 
 /// The error of a tool that exited with a failure: its last lines of output, stdout then stderr
 /// (`keytool` and `jarsigner` print their own errors on stdout), each made one line with no
-/// ` — `, with any of `passwords` replaced. Stdin is never quoted: nothing is sent on it.
+/// ` — `. Stdin is never quoted: nothing is sent on it.
+///
+/// When any of `passwords` could show through the output, none of it is quoted, and the cause
+/// names only the tool and its exit status: a password that appears in it, and one short enough
+/// to be an ordinary word of it, such as `password` in `keystore password was incorrect`.
+/// Replacing it with a placeholder would state it all the same.
 fn failed(name: &str, output: &Output, passwords: &[&Secret], fix: &str) -> Error {
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    text.push('\n');
-    text.push_str(&String::from_utf8_lossy(&output.stderr));
-    for password in passwords {
-        let shown = String::from_utf8_lossy(password.expose());
-        if !shown.is_empty() {
-            text = text.replace(shown.as_ref(), "<password>");
-        }
+    let mut printed = output.stdout.to_vec();
+    printed.push(b'\n');
+    printed.extend_from_slice(&output.stderr);
+    let printed = Zeroizing::new(printed);
+    if passwords
+        .iter()
+        .any(|password| could_show(password.expose(), &printed))
+    {
+        return Error::new(
+            Stage::Sign,
+            format!(
+                "{name} failed with exit {}; droidless withholds its output, which could show \
+                 the password",
+                output.status
+            ),
+        )
+        .with_fix(fix);
     }
+    let text = String::from_utf8_lossy(&printed);
     let lines: Vec<String> = text
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -97,6 +116,14 @@ fn failed(name: &str, output: &Output, passwords: &[&Secret], fix: &str) -> Erro
         )
     };
     Error::new(Stage::Sign, cause).with_fix(fix)
+}
+
+/// Whether quoting `printed` could show `password`: it is in it, or it is shorter than
+/// [`QUOTED_PASSWORD_MIN`] bytes. An empty password shows nothing.
+fn could_show(password: &[u8], printed: &[u8]) -> bool {
+    !password.is_empty()
+        && (password.len() < QUOTED_PASSWORD_MIN
+            || printed.windows(password.len()).any(|run| run == password))
 }
 
 #[cfg(test)]

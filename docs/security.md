@@ -247,6 +247,11 @@ them with a secret it can avoid giving.
   never in droidless's own. A process list shows the name of a variable, not its value; on
   Windows too, because the value is in the environment block that `CreateProcessW` takes, which
   other users cannot read.
+- **A failed tool's output is withheld when it could show a password.** When `keytool` or
+  `jarsigner` fails, the error quotes its last lines, unless a password it was given appears in
+  them, or is shorter than 16 characters and so could be a word of them (`password`, a directory
+  name). Then the error names only the tool and its exit status. A password replaced by a
+  placeholder would still be stated by the words around it, and CI logs can be public.
 - **Gradle never gets the key.** The build runs with the project's signing switched off, and with
   the upload key's names (and their `_FILE` twins) scrubbed from its environment, beside every
   `DROIDLESS_*` variable. `apksigner` is not used.

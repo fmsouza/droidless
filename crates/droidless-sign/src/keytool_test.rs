@@ -362,40 +362,92 @@ fn certificate_exports_the_pem_with_the_store_password_when_asked() {
     assert_secret_free(&ran, &[b"store-pass", b"key-pass", KEYSTORE]);
 }
 
-#[test]
-fn certificate_is_a_sign_error_with_no_password_in_it_when_keytool_fails() {
-    // Arrange
-    let dir = tempfile::tempdir().unwrap();
-    let key = crate::UploadKey {
+/// An upload key whose store password is `password`.
+fn key_with(password: &[u8]) -> crate::UploadKey {
+    crate::UploadKey {
         keystore: Secret::new(KEYSTORE.to_vec()),
-        password: Secret::new(b"store-pass".to_vec()),
+        password: Secret::new(password.to_vec()),
         key_password: None,
         alias: "upload".to_owned(),
         origin: "DROIDLESS_UPLOAD_KEYSTORE".to_owned(),
-    };
+    }
+}
+
+/// The error of `certificate` for a key with `password` when `keytool` prints `printed` and
+/// exits 1.
+fn certificate_failing(password: &[u8], printed: &str) -> droidless_core::Error {
+    let dir = tempfile::tempdir().unwrap();
+    let key = key_with(password);
     let keystore = write_keystore(dir.path(), &key.keystore, &SequenceRandom::new()).unwrap();
+    let runner = ScriptedProcessRunner::new().then(output(1, printed.as_bytes(), b""));
+    certificate(&runner, java_home(), &keystore, &key).unwrap_err()
+}
+
+const LONG_PASSWORD: &[u8] = b"Zq3-long-generated-store-password-0123456789";
+const WITHHELD: &str = "[sign] keytool failed with exit 1; droidless withholds its output, \
+                        which could show the password — check signing.alias";
+
+#[test]
+fn certificate_quotes_only_the_last_20_lines_when_a_long_password_is_not_in_them() {
+    // Arrange
     let mut noise = String::new();
     for n in 0..30 {
         noise.push_str(&format!("line {n}\n"));
     }
-    noise.push_str("keytool error: the password store-pass was incorrect — or so");
-    let runner = ScriptedProcessRunner::new().then(output(1, noise.as_bytes(), b""));
+    noise.push_str("keytool error: the store was incorrect — or so");
     // Act
-    let error = certificate(&runner, java_home(), &keystore, &key).unwrap_err();
+    let error = certificate_failing(LONG_PASSWORD, &noise);
     // Assert
     let shown = error.to_string();
     assert_eq!(error.stage(), Stage::Sign);
-    assert!(!shown.contains("store-pass"), "{shown}");
-    assert!(
-        shown.contains("the password <password> was incorrect; or so"),
-        "{shown}"
-    );
+    assert!(shown.contains("the store was incorrect; or so"), "{shown}");
     assert!(shown.contains("line 11"), "{shown}");
     assert!(
         !shown.contains("line 10;"),
         "only the last 20 lines: {shown}"
     );
     assert_eq!(shown.matches(" — ").count(), 1, "{shown}");
+}
+
+#[test]
+fn certificate_withholds_the_output_when_a_short_password_is_a_word_of_it() {
+    // Arrange
+    let printed = "keytool error: java.io.IOException: keystore password was incorrect";
+    // Act
+    let error = certificate_failing(b"password", printed);
+    // Assert
+    let shown = error.to_string();
+    assert!(shown.starts_with(WITHHELD), "{shown}");
+    assert!(!shown.contains("keystore"), "{shown}");
+    assert!(!shown.contains("<password>"), "{shown}");
+    assert_eq!(shown.matches(" — ").count(), 1, "{shown}");
+}
+
+#[test]
+fn certificate_withholds_the_output_when_a_short_password_is_not_in_it() {
+    // Arrange
+    let printed = "keytool error: java.lang.Exception: the disk is full";
+    // Act
+    let error = certificate_failing(b"android", printed);
+    // Assert
+    let shown = error.to_string();
+    assert!(shown.starts_with(WITHHELD), "{shown}");
+    assert!(!shown.contains("disk"), "{shown}");
+}
+
+#[test]
+fn certificate_withholds_the_output_when_a_long_password_is_in_it() {
+    // Arrange
+    let printed = format!(
+        "keytool error: bad password {}",
+        String::from_utf8_lossy(LONG_PASSWORD)
+    );
+    // Act
+    let error = certificate_failing(LONG_PASSWORD, &printed);
+    // Assert
+    let shown = error.to_string();
+    assert!(shown.starts_with(WITHHELD), "{shown}");
+    assert!(!shown.contains("bad password"), "{shown}");
 }
 
 #[test]

@@ -277,8 +277,11 @@ fn sign_bundle_is_exit_14_and_deletes_the_output_when_the_fingerprint_differs() 
 
 #[test]
 fn sign_bundle_deletes_the_output_when_jarsigner_verify_fails() {
-    // Arrange
-    let key = upload_key(None);
+    // Arrange: a password long enough that jarsigner's output is quoted.
+    let key = UploadKey {
+        password: Secret::new(b"a-long-generated-store-password-0123".to_vec()),
+        ..upload_key(None)
+    };
     let world = world(&key, &unsigned());
     let signer = der(droidless_testkit::KeyAlgorithm::Rsa, "2052-04-17T12:00:00Z");
     let cert = Certificate::parse(&signer).unwrap();

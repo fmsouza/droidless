@@ -67,3 +67,4 @@ Ruling (⚠️ 2): a method with `useMediaDownloadService: true` downloads from 
 Carry-over to Task 8: point `write` only at `crates/droidless-play/src/generated`; `write` deletes only `.rs` files that start with the `@generated` header (review Minor 5); `paging` requires `token` to be a query parameter, with the two negative cases tested (Minor 3); confirm clippy needs no allows and rustdoc needs only `bare_urls` and `broken_intra_doc_links` (⚠️ 3).
 Task 7: minor (deferred): the sorted-query test cannot fail on input order; `has_metadata: true` untested; a non-UTF-8 secret is revealed lossily.
 Task 7: complete (commits 55c5ab1, review clean)
+Task 8: dispatched (BASE 9ff336b, opus), with Task 7's carry-overs (header-only deletion in write, paging token as query, the allows check) and E1 (check the plan's claims against the pin).

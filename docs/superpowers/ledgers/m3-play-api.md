@@ -194,3 +194,4 @@ Task 21: minor (deferred): a failed edit delete marks all five edit checks faile
 Task 21: minor (deferred): no tests for a non-deserializing answer, `unknown_fields` on wrong JSON types, or missing `--app`/`--developer`.
 Task 21: complete (commits 3ba6ced..e398ee6, review clean)
 Task 22: implementer dispatched (sonnet), with the acceptance carry-overs.
+Task 22: implementer DONE_WITH_CONCERNS (5caac89; just check green, 153 links). Code-vs-brief differences recorded in task-22-report.md. Reviewer dispatched (sonnet).

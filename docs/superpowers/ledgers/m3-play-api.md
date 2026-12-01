@@ -188,3 +188,9 @@ Task 20: minor (deferred): the binary test checks `U1` in stderr only; no test r
 Task 20: complete (commits c414789..8d76fc2, review clean)
 Task 21: implementer dispatched (sonnet).
 Task 21: implementer DONE_WITH_CONCERNS (e398ee6; shape 6, live_check 5, just check green; red shown). generatedapks.list runs after the edit is deleted; Edit::call_value added; map paths a{}.b. Reviewer dispatched (sonnet).
+Task 21: review — spec ✅, quality approved, 0 C / 0 I / 5 M, 3 ⚠️ (controller checked: SHAPES keys are wire names, e.g. Track's `releases`; token skipping is Home's documented behaviour; `apps.search` through typed `search_apps` is as the brief asks).
+Task 21: minor (deferred): when the bundles read fails or the edit never opens, the generatedapks check reports ok with "no bundle" (the run still fails overall).
+Task 21: minor (deferred): a failed edit delete marks all five edit checks failed, losing their findings; a deserialization message is overwritten by the unknown-fields one.
+Task 21: minor (deferred): no tests for a non-deserializing answer, `unknown_fields` on wrong JSON types, or missing `--app`/`--developer`.
+Task 21: complete (commits 3ba6ced..e398ee6, review clean)
+Task 22: implementer dispatched (sonnet), with the acceptance carry-overs.

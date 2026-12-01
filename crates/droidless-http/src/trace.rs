@@ -216,12 +216,20 @@ fn shown_header(name: &str, value: &str) -> String {
 /// The path with the segment after a segment named `tokens` replaced.
 pub fn shown_path(path: &str) -> String {
     let mut after_tokens = false;
-    let segments: Vec<&str> = path
+    let segments: Vec<String> = path
         .split('/')
         .map(|segment| {
             let hide = after_tokens && !segment.is_empty();
             after_tokens = segment.eq_ignore_ascii_case("tokens");
-            if hide { REDACTED } else { segment }
+            if hide {
+                // `{token}:verb`: the verb is not secret.
+                match segment.split_once(':') {
+                    Some((_, verb)) => format!("{REDACTED}:{verb}"),
+                    None => REDACTED.to_string(),
+                }
+            } else {
+                segment.to_string()
+            }
         })
         .collect();
     segments.join("/")
@@ -234,6 +242,8 @@ pub(crate) fn hide_path_secrets(text: &str, path: &str) -> String {
     let mut after_tokens = false;
     for segment in path.split('/') {
         if after_tokens && !segment.is_empty() {
+            // The token is the part before the verb's colon.
+            let segment = segment.split_once(':').map_or(segment, |(token, _)| token);
             let decoded = url::form_urlencoded::parse(segment.as_bytes())
                 .next()
                 .map(|(name, _)| name.into_owned());

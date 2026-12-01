@@ -317,3 +317,25 @@ fn a_path_token_is_redacted_when_googles_answer_echoes_it() {
     assert!(!text.contains("PT0KEN"), "{text}");
     assert!(text.contains("token <redacted> is invalid"), "{text}");
 }
+
+#[test]
+fn a_path_token_is_redacted_when_the_path_ends_in_a_verb_and_the_answer_echoes_it() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then_json(
+        400,
+        serde_json::json!({"error": {"message": "token PT0KEN is invalid"}}),
+    );
+    let request = Request::new(
+        Method::Post,
+        url(
+            "https://androidpublisher.googleapis.com/p/purchases/products/app/tokens/PT0KEN:acknowledge",
+        ),
+    );
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    assert!(!text.contains("PT0KEN"), "{text}");
+    assert!(text.contains("tokens/<redacted>:acknowledge"), "{text}");
+}

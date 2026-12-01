@@ -96,7 +96,7 @@ fn show(context: &mut Context<'_>, response: &Response) -> Result<()> {
     match response.json() {
         Ok(document) => show_json(context, &document),
         Err(_) if context.ui.mode() == droidless_core::OutputMode::Human => {
-            context.ui.text(&String::from_utf8_lossy(&response.body))
+            context.ui.bytes(&response.body)
         }
         Err(_) => {
             Err(Error::new(Stage::Account, "the answer is not JSON").with_fix("leave out --json"))

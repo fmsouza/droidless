@@ -201,3 +201,25 @@ fn api_error_hides_the_purchase_token_when_googles_message_echoes_it() {
     assert!(!error.to_string().contains("SECRET"), "{error}");
     assert!(error.cause().contains("<redacted>"), "{error}");
 }
+
+#[test]
+fn api_error_hides_the_token_when_the_path_ends_in_a_verb() {
+    // Arrange
+    let request = request(
+        Method::Post,
+        "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/a/purchases/products/p/tokens/SECRET:acknowledge",
+    );
+    // Act
+    let error = api_error(
+        &request,
+        &google(
+            400,
+            "INVALID_ARGUMENT",
+            "token SECRET is invalid",
+            "invalid",
+        ),
+    );
+    // Assert
+    assert!(!error.to_string().contains("SECRET"), "{error}");
+    assert!(error.cause().contains("<redacted>:acknowledge"), "{error}");
+}

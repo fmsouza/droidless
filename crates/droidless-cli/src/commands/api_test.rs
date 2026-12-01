@@ -296,3 +296,20 @@ fn api_is_an_account_error_when_the_answer_is_not_json_under_json() {
     );
     assert!(ran.out.is_empty());
 }
+
+#[test]
+fn api_writes_the_bytes_exactly_when_the_answer_is_not_text() {
+    // Arrange
+    let home = home();
+    let raw = vec![0xff, 0x00, 0x89, b'P'];
+    home.transport.then(droidless_http::Response {
+        status: 200,
+        headers: Vec::new(),
+        body: raw.clone(),
+    });
+    // Act
+    let ran = run(&home, &["api", "GET", EDITS]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out_bytes, raw);
+}

@@ -48,6 +48,8 @@ pub(crate) struct Home {
 pub(crate) struct Ran {
     pub(crate) code: u8,
     pub(crate) out: String,
+    /// What stdout got, byte for byte; `out` is it as text, with bad bytes replaced.
+    pub(crate) out_bytes: Vec<u8>,
     pub(crate) messages: String,
 }
 
@@ -236,7 +238,8 @@ impl Home {
         );
         Ran {
             code,
-            out: String::from_utf8(out).unwrap(),
+            out: String::from_utf8_lossy(&out).into_owned(),
+            out_bytes: out,
             messages: captured.text(),
         }
     }

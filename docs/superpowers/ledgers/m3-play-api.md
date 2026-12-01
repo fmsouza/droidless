@@ -156,3 +156,12 @@ Task 16: minor (deferred): `--out` is checked then the download renames over it 
 Task 16: complete (commits c2d8998..911af1f, review clean)
 Task 17: implementer dispatched (sonnet).
 Task 17: implementer DONE (3743512; 14 users tests, red shown; just check green). Reviewer dispatched (sonnet).
+Task 17: review — spec ✅, quality approved, 0 C / 0 I / 6 M, 4 ⚠️ (controller checked: `users --help` lists the permissions; the rest are pinned by tests or go to acceptance).
+Task 17: minor (deferred): `update` compares expiry as strings — an equal time formatted differently by Google sends a no-op PATCH (acceptance: the format Google returns).
+Task 17: minor (deferred): missing `update` tests — `--yes`, decline, `--dry-run`, expiry-only mask, both fields.
+Task 17: minor (deferred): one test covers three usage errors, two asserting only the exit code.
+Task 17: minor (deferred): the permission list shows on `users --help` only, not on `invite`/`update`.
+Task 17: minor (deferred): `--permission` help should say it replaces the current set.
+Task 17: complete (commits 456757c..3743512, review clean)
+Task 18: Ruling: grants' permission refusal names `droidless users grants --help`, whose help lists the app-level values; `permissions` may take the help command as a parameter — the users list is the wrong list for grants — a changed Task 17 signature.
+Task 18: implementer dispatched (sonnet).

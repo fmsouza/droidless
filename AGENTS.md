@@ -44,7 +44,7 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | A command's test home (its config, store, transport and answers) | `Home` in `crates/droidless-cli/src/home_test.rs`; a Play command's: `with_play`, `edit`, `answer`, `empty`, `calls` |
 | A Play API call | A generated function sent by `Play` (`crates/droidless-play/src/`) |
 | The generator | `crates/droidless-play-gen/src/` |
-| Reading an `.aab`: ZIP, manifest, ELF, signer | `crates/droidless-artifact/src/` |
+| Reading an `.aab` or `.apk`: ZIP, binary manifest, ELF, signer, certificate | `crates/droidless-artifact/src/` |
 | A version code, release notes, a rollout change, the pre-flight, provision | `crates/droidless-store/src/` |
 | A Play floor or a pinned version | `versions.env`, read by `crates/droidless-core/src/versions.rs` |
 | A vendored definition | `crates/droidless-artifact/proto/`, with its line in `SOURCES.txt` |

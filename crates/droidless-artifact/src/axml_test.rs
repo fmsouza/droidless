@@ -215,3 +215,42 @@ fn read_binary_manifest_is_an_error_when_an_element_header_is_smaller_than_a_nod
     // Assert
     assert!(why.contains("under 16"), "{why}");
 }
+
+/// A UTF-8 pool of `count` offsets that all point at one string of `len` bytes.
+fn aliased_pool(len: usize, count: u32) -> Vec<u8> {
+    let mut data = vec![
+        0x80 | (len >> 8) as u8,
+        len as u8,
+        0x80 | (len >> 8) as u8,
+        len as u8,
+    ];
+    data.extend(std::iter::repeat_n(b'a', len));
+    data.push(0);
+    while data.len() % 4 != 0 {
+        data.push(0);
+    }
+    let offsets: Vec<u8> = (0..count).flat_map(|_| 0u32.to_le_bytes()).collect();
+    let header = [
+        count.to_le_bytes(),
+        0u32.to_le_bytes(),
+        0x100u32.to_le_bytes(),
+        (28 + 4 * count).to_le_bytes(),
+        0u32.to_le_bytes(),
+    ]
+    .concat();
+    chunk(0x0001, &header, &[offsets, data].concat())
+}
+
+#[test]
+fn read_binary_manifest_is_an_error_when_strings_alias_past_the_decode_budget() {
+    // Arrange
+    let bytes = xml(&[aliased_pool(30_000, 40), start(0), end(0)]);
+    assert!(bytes.len() < 64 * 1024);
+
+    // Act
+    let why = failure(&bytes);
+
+    // Assert
+    assert!(why.contains("1048576"), "{why}");
+    assert!(why.contains("strings"), "{why}");
+}

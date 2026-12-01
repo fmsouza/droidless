@@ -148,7 +148,9 @@ fn chunks(parent: &[u8], start: usize) -> impl Iterator<Item = Parsed<Chunk<'_>>
     })
 }
 
-/// Every string of a pool, each offset and length checked against the pool.
+/// Every string of a pool, each offset and length checked against the pool. Offsets may alias
+/// one another, so the encoded bytes decoded across all strings are bounded too: at most
+/// [`MAX_MANIFEST`], which a pool whose strings do not alias never reaches.
 fn pool(chunk: &Chunk<'_>) -> Parsed<Vec<String>> {
     let bytes = Bytes(chunk.bytes);
     let short = || "the string pool's header is cut short".to_owned();
@@ -176,6 +178,7 @@ fn pool(chunk: &Chunk<'_>) -> Parsed<Vec<String>> {
     }
     let utf8 = flags & UTF8_FLAG != 0;
     let mut strings = Vec::with_capacity(count);
+    let mut decoded = 0usize;
     for index in 0..count {
         let offset = bytes
             .u32(chunk.header + index * 4)
@@ -186,19 +189,39 @@ fn pool(chunk: &Chunk<'_>) -> Parsed<Vec<String>> {
             .checked_add(offset)
             .filter(|at| *at < size)
             .ok_or_else(past)?;
-        let text = if utf8 {
-            utf8_string(bytes, at)
+        let raw = if utf8 {
+            utf8_raw(bytes, at)
         } else {
-            utf16_string(bytes, at)
-        };
-        strings.push(text.ok_or_else(past)??);
+            utf16_raw(bytes, at)
+        }
+        .ok_or_else(past)?;
+        decoded = decoded.saturating_add(raw.len());
+        if decoded > MAX_MANIFEST {
+            return Err(format!(
+                "the string pool's strings come to more than {MAX_MANIFEST} bytes, \
+                 its offsets reusing the same bytes"
+            ));
+        }
+        strings.push(if utf8 {
+            String::from_utf8(raw.to_vec())
+                .map_err(|_| "the manifest holds a string that is not UTF-8".to_owned())?
+        } else {
+            let units: Vec<u16> = raw
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
+                .collect();
+            String::from_utf16(&units)
+                .map_err(|_| "the manifest holds a string that is not UTF-16".to_owned())?
+        });
     }
     Ok(strings)
 }
 
-/// A UTF-8 pool string at `at`: its length in UTF-16 units, its length in bytes, the bytes.
-/// `None` when it runs past the pool.
-fn utf8_string(bytes: Bytes<'_>, at: usize) -> Option<Parsed<String>> {
+/// The bytes of a UTF-8 pool string at `at`, after its length in UTF-16 units and its length in
+/// bytes. `None` when it runs past the pool.
+fn utf8_raw(bytes: Bytes<'_>, at: usize) -> Option<&[u8]> {
     let length = |at: usize| -> Option<(usize, usize)> {
         let first = *bytes.0.get(at)?;
         if first & 0x80 == 0 {
@@ -212,16 +235,12 @@ fn utf8_string(bytes: Bytes<'_>, at: usize) -> Option<Parsed<String>> {
     };
     let (_, at) = length(at)?;
     let (len, at) = length(at)?;
-    let text = bytes.slice(at, len)?;
-    Some(
-        String::from_utf8(text.to_vec())
-            .map_err(|_| "the manifest holds a string that is not UTF-8".to_owned()),
-    )
+    bytes.0.get(at..at.checked_add(len)?)
 }
 
-/// A UTF-16 pool string at `at`: its length in units (one, or two with the high bit set), the
-/// units. `None` when it runs past the pool.
-fn utf16_string(bytes: Bytes<'_>, at: usize) -> Option<Parsed<String>> {
+/// The units of a UTF-16 pool string at `at`, after its length in units (one, or two with the
+/// high bit set). `None` when it runs past the pool.
+fn utf16_raw(bytes: Bytes<'_>, at: usize) -> Option<&[u8]> {
     let first = bytes.u16(at)?;
     let (len, at) = if first & 0x8000 == 0 {
         (usize::from(first), at + 2)
@@ -232,17 +251,7 @@ fn utf16_string(bytes: Bytes<'_>, at: usize) -> Option<Parsed<String>> {
             at + 4,
         )
     };
-    let raw = bytes.slice(at, len.checked_mul(2)?)?;
-    let units: Vec<u16> = raw
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect();
-    Some(
-        String::from_utf16(&units)
-            .map_err(|_| "the manifest holds a string that is not UTF-16".to_owned()),
-    )
+    bytes.0.get(at..at.checked_add(len.checked_mul(2)?)?)
 }
 
 /// The resource ids of the strings at the start of the pool.

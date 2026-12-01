@@ -117,13 +117,14 @@ impl Play {
 
     /// Opens an edit of `package` and runs `work` in it, then commits it with `options` when
     /// `work` returns [`Change::Commit`], and deletes it when `work` returns [`Change::Discard`]
-    /// or anything fails. After a failure the edit is read back: when Google no longer has it,
-    /// another change closed it, and the error says so.
+    /// or anything fails. After a failure the edit is read back: when Google answers that it no
+    /// longer has it, another change closed it, and the error says so. A commit that got no
+    /// answer droidless could read is not read back, as Google may have committed it.
     ///
     /// # Errors
     ///
-    /// Fails in the `account` stage when the edit cannot be opened or committed, or was closed by
-    /// another change; otherwise with `work`'s error.
+    /// Fails in the `account` stage when the edit cannot be opened or committed, was closed by
+    /// another change, or the commit's outcome is unknown; otherwise with `work`'s error.
     pub fn change<T>(
         &self,
         package: &str,
@@ -131,11 +132,11 @@ impl Play {
         work: impl FnOnce(&Edit<'_>) -> Result<Change<T>>,
     ) -> Result<Changed<T>> {
         let edit = self.open(package)?;
-        let result = work(&edit).and_then(|change| match change {
-            Change::Commit(value) => self.commit(&edit, options).map(|committed| Changed {
-                value,
-                committed: Some(committed),
-            }),
+        let change = match work(&edit) {
+            Ok(change) => change,
+            Err(error) => return Err(self.fail(&edit, error)),
+        };
+        match change {
             Change::Discard(value) => {
                 self.close(&edit);
                 Ok(Changed {
@@ -143,12 +144,18 @@ impl Play {
                     committed: None,
                 })
             }
-        });
-        result.map_err(|error| {
-            let error = self.read_back(&edit, error);
-            self.close(&edit);
-            error
-        })
+            Change::Commit(value) => match self.commit(&edit, options) {
+                Ok(committed) => Ok(Changed {
+                    value,
+                    committed: Some(committed),
+                }),
+                Err(Commit::Refused(error)) => Err(self.fail(&edit, error)),
+                Err(Commit::Unknown(error)) => {
+                    self.close(&edit);
+                    Err(error)
+                }
+            },
+        }
     }
 
     fn open<'a>(&'a self, package: &'a str) -> Result<Edit<'a>> {
@@ -173,7 +180,11 @@ impl Play {
         })
     }
 
-    fn commit(&self, edit: &Edit<'_>, options: CommitOptions) -> Result<AppEdit> {
+    fn commit(
+        &self,
+        edit: &Edit<'_>,
+        options: CommitOptions,
+    ) -> core::result::Result<AppEdit, Commit> {
         let behavior = match options.if_in_review {
             IfInReview::Error => ChangesInReviewBehavior::ErrorIfInReview,
             IfInReview::Cancel => ChangesInReviewBehavior::CancelInReviewAndSubmit,
@@ -182,30 +193,58 @@ impl Play {
             changes_in_review_behavior: Some(behavior),
             changes_not_sent_for_review: options.hold_review.then_some(true),
         };
-        let call = edits::commit(edit.package, &edit.id, &params)?;
+        let call = edits::commit(edit.package, &edit.id, &params).map_err(Commit::Refused)?;
         let shown = named(&call.request);
-        self.call(call)
-            .map_err(|error| commit_fix(error, &shown, options))
+        self.call(call).map_err(|error| {
+            if answered(&error, &shown).is_some() {
+                return Commit::Refused(commit_fix(error, &shown, options));
+            }
+            // Sent, but no status came back that droidless could read: Google may have committed.
+            Commit::Unknown(
+                Error::new(
+                    Stage::Account,
+                    format!(
+                        "{} {} got no answer droidless could read, so the commit's outcome is \
+                         unknown",
+                        shown.method.as_str(),
+                        shown_path(shown.url.path())
+                    ),
+                )
+                .with_fix("check the app in Play Console before running the command again"),
+            )
+        })
     }
 
-    /// `error`, or the invalidated error when Google no longer has the edit.
+    /// The error of a failure inside the edit, after reading the edit back; then the edit is
+    /// deleted.
+    fn fail(&self, edit: &Edit<'_>, error: Error) -> Error {
+        let error = self.read_back(edit, error);
+        self.close(edit);
+        error
+    }
+
+    /// `error`, or the invalidated error when Google answers that it no longer has the edit (400,
+    /// 404 or 410); any other failure of the read-back, a quota or an outage, leaves `error`.
     fn read_back(&self, edit: &Edit<'_>, error: Error) -> Error {
         let Ok(call) = edits::get(edit.package, &edit.id) else {
             return error;
         };
         let shown = named(&call.request);
-        match self.call_value(call) {
-            Err(refused) if answered(&refused, &shown).is_some() => Error::new(
-                Stage::Account,
-                format!(
-                    "the edit of {} was closed by another change (Play Console, another tool or \
-                     another droidless run) before it was committed",
-                    edit.package
-                ),
-            )
-            .with_fix("run the command again"),
-            _ => error,
+        let Err(refused) = self.call_value(call) else {
+            return error;
+        };
+        if !matches!(answered(&refused, &shown), Some((400 | 404 | 410, _))) {
+            return error;
         }
+        Error::new(
+            Stage::Account,
+            format!(
+                "the edit of {} was closed by another change (Play Console, another tool or \
+                 another droidless run) before it was committed",
+                edit.package
+            ),
+        )
+        .with_fix("run the command again")
     }
 
     /// Deletes the edit; a failure is ignored, as Google expires edits on its own.
@@ -214,6 +253,14 @@ impl Play {
             let _ignored = self.call(call);
         }
     }
+}
+
+/// How a commit failed.
+enum Commit {
+    /// Google answered with a status, or the commit was never sent: the edit is not committed.
+    Refused(Error),
+    /// Sent, with no status droidless could read: the edit may be committed.
+    Unknown(Error),
 }
 
 /// `error` of the commit `shown`, with the fix for Google's refusal of `options` when its text

@@ -4,7 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use droidless_core::{OsRandom, Secret, Stage};
 use droidless_google_auth::{ApiClient, ServiceAccountKey, ServiceAccountSource};
 use droidless_http::testing::ScriptedTransport;
-use droidless_http::{Method, Response};
+use droidless_http::{Failure, Method, Response};
 use droidless_testkit::{FakeClock, RecordingSleeper, service_account_json};
 use serde_json::json;
 use tempfile::TempDir;
@@ -238,9 +238,9 @@ fn change_discards_quietly_when_the_delete_fails() {
     );
 }
 
-#[test]
-fn change_names_another_change_when_the_edit_is_gone_after_a_failure() {
-    // Arrange
+/// The error of a change whose work fails with a 400 on `bundles.list`, when `read_back` scripts
+/// the answer to `edits.get`; asserts the calls end with that `GET`, then the `DELETE`.
+fn failed_change(read_back: impl FnOnce(&ScriptedTransport)) -> Error {
     let transport = Arc::new(ScriptedTransport::new());
     let play = play(&transport);
     opened(&transport, "e1");
@@ -248,23 +248,15 @@ fn change_names_another_change_when_the_edit_is_gone_after_a_failure() {
         &transport,
         400,
         "INVALID_ARGUMENT",
-        "This Edit has been deleted.",
+        "Track name is invalid.",
     );
+    read_back(&transport);
     refused(&transport, 404, "NOT_FOUND", "This Edit has been deleted.");
-    refused(&transport, 404, "NOT_FOUND", "This Edit has been deleted.");
-    // Act
     let error = play
         .change(APP, CommitOptions::default(), |edit| {
             bundles(edit).map(Change::Commit)
         })
         .unwrap_err();
-    // Assert
-    assert_eq!(error.exit_code(), 20);
-    assert_eq!(
-        error.to_string(),
-        "[account] the edit of com.example.app was closed by another change (Play Console, \
-         another tool or another droidless run) before it was committed — run the command again"
-    );
     assert_eq!(
         calls(&transport),
         [
@@ -274,6 +266,122 @@ fn change_names_another_change_when_the_edit_is_gone_after_a_failure() {
             format!("DELETE {EDIT}"),
         ]
     );
+    error
+}
+
+const ORIGINAL: &str = "[account] GET /androidpublisher/v3/applications/com.example.app/edits/e1/\
+                        bundles answered 400 INVALID_ARGUMENT: Track name is invalid. — check \
+                        the request's name, parameters and body";
+
+#[test]
+fn change_names_another_change_when_the_edit_is_gone_after_a_failure() {
+    // Arrange
+    let statuses = [400, 404, 410];
+    // Act
+    let errors = statuses.map(|status| {
+        failed_change(|transport| {
+            refused(
+                transport,
+                status,
+                "NOT_FOUND",
+                "This Edit has been deleted.",
+            );
+        })
+    });
+    // Assert
+    for (status, error) in statuses.iter().zip(errors) {
+        assert_eq!(error.exit_code(), 20, "{status}");
+        assert_eq!(
+            error.to_string(),
+            "[account] the edit of com.example.app was closed by another change (Play Console, \
+             another tool or another droidless run) before it was committed — run the command \
+             again",
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn change_keeps_the_original_error_when_the_read_back_fails_for_another_reason() {
+    // Arrange
+    let statuses = [503, 429, 500, 403];
+    // Act
+    let errors = statuses.map(|status| {
+        failed_change(|transport| {
+            refused(transport, status, "UNAVAILABLE", "Try again later.");
+        })
+    });
+    // Assert
+    for (status, error) in statuses.iter().zip(errors) {
+        assert_eq!(error.to_string(), ORIGINAL, "{status}");
+    }
+}
+
+#[test]
+fn change_keeps_the_original_error_when_the_read_back_fails_on_the_network() {
+    // Arrange
+    let unreachable = |transport: &ScriptedTransport| {
+        transport.then_failure(Failure::Network(
+            Error::new(Stage::Account, "the connection was reset").with_fix("run it again"),
+        ));
+    };
+    // Act
+    let error = failed_change(unreachable);
+    // Assert
+    assert_eq!(error.to_string(), ORIGINAL);
+}
+
+/// The error of a commit whose answer `commit` scripts; asserts the commit is followed by the
+/// `DELETE` and no `edits.get`.
+fn unknown_commit(commit: impl FnOnce(&ScriptedTransport)) -> Error {
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    commit(&transport);
+    refused(&transport, 404, "NOT_FOUND", "This Edit has been deleted.");
+    let error = play
+        .change(APP, CommitOptions::default(), |_| Ok(Change::Commit(())))
+        .unwrap_err();
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!("POST {EDIT}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW"),
+            format!("DELETE {EDIT}"),
+        ]
+    );
+    error
+}
+
+const UNKNOWN: &str = "[account] POST /androidpublisher/v3/applications/com.example.app/edits/\
+                       e1:commit got no answer droidless could read, so the commit's outcome is \
+                       unknown — check the app in Play Console before running the command again";
+
+#[test]
+fn commit_says_its_outcome_is_unknown_when_the_network_fails_after_sending() {
+    // Arrange
+    let reset = |transport: &ScriptedTransport| {
+        transport.then_failure(Failure::Network(
+            Error::new(Stage::Account, "the connection was reset").with_fix("run it again"),
+        ));
+    };
+    // Act
+    let error = unknown_commit(reset);
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(error.to_string(), UNKNOWN);
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+}
+
+#[test]
+fn commit_says_its_outcome_is_unknown_when_the_answer_does_not_decode() {
+    // Arrange
+    let misfit = |transport: &ScriptedTransport| transport.then_json(200, json!({"id": 5}));
+    // Act
+    let error = unknown_commit(misfit);
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(error.to_string(), UNKNOWN);
 }
 
 #[test]

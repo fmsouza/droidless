@@ -103,3 +103,4 @@ Carry-over to Task 22 (acceptance): the status Google answers `edits.get` for a 
 Task 11: fix round 1 dispatched (resume implementer, opus).
 Task 11: fix round 1 re-review: I1 and I2 fixed, no new Critical/Important; a token failure before the commit is sent reads "outcome unknown" (cautious, accepted).
 Task 11: complete (commits 0b870ac..79869b1, review clean after 1 round)
+Task 12: dispatched (BASE 2480c76, opus), with Task 10's carry-overs (remove the dead_code expects; quoted refusals) and Task 11's dry-run check.

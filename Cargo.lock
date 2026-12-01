@@ -435,6 +435,7 @@ dependencies = [
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",
+ "droidless-play",
  "droidless-secrets",
  "droidless-sys",
  "droidless-testkit",
@@ -493,9 +494,35 @@ dependencies = [
  "droidless-core",
  "droidless-testkit",
  "serde_json",
+ "tempfile",
  "ureq",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "droidless-play"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "droidless-core",
+ "droidless-google-auth",
+ "droidless-http",
+ "droidless-testkit",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "droidless-play-gen"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-http",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

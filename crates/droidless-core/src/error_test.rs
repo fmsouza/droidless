@@ -93,3 +93,23 @@ fn restaged_changes_only_the_named_stage_when_asked() {
     assert_eq!(kept.stage(), Stage::Input);
     assert_eq!(kept.to_string(), "[input] the input is bad — fix the input");
 }
+
+#[test]
+fn quoted_folds_whitespace_and_dashes_when_googles_text_has_them() {
+    // Arrange
+    let cases = [
+        ("a\n\tb  c — d", 100, "a b c; d"),
+        ("  x \r\n", 100, "x"),
+        ("abc —def", 5, "abc"),
+        ("a — — b", 100, "a;; b"),
+    ];
+    let accents = "é".repeat(10);
+    // Act
+    let shown = cases.map(|(text, max, _)| quoted(text, max));
+    let cut = quoted(&accents, 3);
+    // Assert
+    for (shown, (_, _, expected)) in shown.iter().zip(cases) {
+        assert_eq!(shown, expected);
+    }
+    assert_eq!(cut, "ééé");
+}

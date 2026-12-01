@@ -243,3 +243,23 @@ fn api_error_hides_the_token_when_the_path_ends_in_a_verb() {
     assert!(!error.to_string().contains("SECRET"), "{error}");
     assert!(error.cause().contains("<redacted>:acknowledge"), "{error}");
 }
+
+#[test]
+fn api_error_puts_googles_message_on_one_line_with_one_dash_when_it_has_both() {
+    // Arrange
+    let response = google(
+        400,
+        "INVALID_ARGUMENT",
+        "Bad value.\nSee the docs — field x",
+        "badRequest",
+    );
+    // Act
+    let error = api_error(&publisher(Method::Get), &response);
+    // Assert
+    assert_eq!(
+        error.cause(),
+        "GET /androidpublisher/v3/applications/a/edits/1 answered 400 INVALID_ARGUMENT \
+         (badRequest): Bad value. See the docs; field x"
+    );
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+}

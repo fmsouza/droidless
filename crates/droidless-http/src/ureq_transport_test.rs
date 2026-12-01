@@ -3,12 +3,17 @@
 use super::*;
 use crate::{Body, Failure, Method, Request, Transport, Url};
 use droidless_core::{Command, Env, EnvPolicy, ProcessRunner, Secret, SystemProcessRunner};
-use droidless_testkit::LoopbackServer;
+use droidless_testkit::{ClosedPort, LoopbackServer};
+use std::time::Duration;
 
 const PUBLISHER: &str = "https://androidpublisher.googleapis.com/androidpublisher/v3/x?a=1";
 
 fn transport(server: &LoopbackServer) -> UreqTransport {
-    let env = Env::from_pairs([("DROIDLESS_TEST_ENDPOINT", server.endpoint())]);
+    transport_to(server.endpoint())
+}
+
+fn transport_to(endpoint: String) -> UreqTransport {
+    let env = Env::from_pairs([("DROIDLESS_TEST_ENDPOINT", endpoint)]);
     UreqTransport::new(Hosts::from_env(&env).unwrap(), "droidless/0.0.0")
 }
 
@@ -150,9 +155,8 @@ fn send_is_refused_when_the_caller_sets_authorization_itself() {
 #[test]
 fn send_is_a_network_failure_naming_the_host_when_nothing_listens() {
     // Arrange
-    let server = LoopbackServer::start().unwrap();
-    let transport = transport(&server);
-    drop(server);
+    let closed = ClosedPort::new().unwrap();
+    let transport = transport_to(closed.endpoint());
     // Act
     let failure = transport
         .send(&request(Method::Get, PUBLISHER))
@@ -235,7 +239,8 @@ fn send_ignores_proxy_variables_when_they_are_set() {
         ))
         .arg("--exact")
         .env_policy(EnvPolicy::Trusted)
-        .env(TARGET_MARKER, target.endpoint());
+        .env(TARGET_MARKER, target.endpoint())
+        .timeout(Duration::from_secs(60));
     for name in [
         "HTTP_PROXY",
         "HTTPS_PROXY",
@@ -291,4 +296,37 @@ fn send_hides_the_purchase_token_when_the_request_is_refused() {
     let text = refused(failure);
     assert!(text.contains("/tokens/"), "{text}");
     assert!(!text.contains("SECRET"), "{text}");
+}
+
+#[test]
+fn send_returns_a_resume_incomplete_answer_when_google_sends_308_without_a_location() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    server.then(308, &[("Range", "bytes=0-99")], b"");
+    let transport = transport(&server);
+    let put = request(
+        Method::Put,
+        "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/x?uploadType=resumable&upload_id=u1",
+    );
+    // Act
+    let response = transport.send(&put).unwrap();
+    // Assert
+    assert_eq!(response.status, 308);
+    assert_eq!(response.header("range"), Some("bytes=0-99"));
+}
+
+#[test]
+fn send_is_refused_when_a_308_names_a_location() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    server.then(308, &[("Location", "https://evil.example/steal")], b"");
+    let transport = transport(&server);
+    // Act
+    let failure = transport
+        .send(&request(Method::Put, PUBLISHER))
+        .unwrap_err();
+    // Assert
+    let text = refused(failure);
+    assert!(text.contains("redirect to evil.example"), "{text}");
+    assert!(text.contains("answered 308"), "{text}");
 }

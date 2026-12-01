@@ -104,3 +104,27 @@ fn pages_is_the_api_error_when_a_page_is_refused() {
         "{error}"
     );
 }
+
+#[test]
+fn pages_by_follows_the_nested_token_when_the_answer_uses_token_pagination() {
+    // Arrange
+    let transport = ScriptedTransport::new();
+    transport.then_json(
+        200,
+        json!({"n": 1, "tokenPagination": {"nextPageToken": "t2"}}),
+    );
+    transport.then_json(200, json!({"n": 2, "tokenPagination": {}}));
+    // Act
+    let pages = pages_by(
+        &mut |request| transport.send(request).map_err(Error::from),
+        &first(),
+        1000,
+        Paging::TokenPagination,
+    )
+    .unwrap();
+    // Assert
+    let numbers: Vec<_> = pages.iter().map(|page| page["n"].clone()).collect();
+    assert_eq!(numbers, vec![json!(1), json!(2)]);
+    let sent = transport.sent();
+    assert_eq!(sent[1].url.query(), Some("x=1&token=t2"));
+}

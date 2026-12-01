@@ -164,7 +164,7 @@ impl Cloud {
             result
         } else {
             Err(Error::new(
-                Stage::Usage,
+                Stage::Run,
                 format!(
                     "the plan has a step droidless does not know: {}",
                     step.subject

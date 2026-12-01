@@ -56,6 +56,21 @@ struct AuthorizedUser {
     quota_project_id: Option<String>,
 }
 
+impl AuthorizedUser {
+    /// The first of `client_id`, `client_secret` and `refresh_token` that is empty or only
+    /// whitespace.
+    fn empty_field(&self) -> Option<&'static str> {
+        [
+            ("client_id", self.client_id.as_bytes()),
+            ("client_secret", self.client_secret.expose()),
+            ("refresh_token", self.refresh_token.expose()),
+        ]
+        .into_iter()
+        .find(|(_, value)| value.trim_ascii().is_empty())
+        .map(|(field, _)| field)
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Kind {
     #[serde(rename = "type")]
@@ -98,6 +113,16 @@ impl TokenSource for UserSource {
             ]));
         let now = self.clock.now();
         let response = self.transport.send(&request)?;
+        if response.status >= 500 {
+            return Err(Error::new(
+                Stage::Account,
+                format!(
+                    "Google failed to refresh your Cloud login ({})",
+                    response.status
+                ),
+            )
+            .with_fix("run it again later"));
+        }
         if response.status != 200 {
             let mut cause = String::from("Google refused your Cloud login");
             let shown = oauth_refusal(&response);
@@ -196,6 +221,9 @@ fn from_file(
         "authorized_user" => {
             let login: AuthorizedUser = serde_json::from_slice(content.expose())
                 .map_err(|_| bad_file(path, "lacks a client_id, client_secret or refresh_token"))?;
+            if let Some(field) = login.empty_field() {
+                return Err(bad_file(path, &format!("has an empty {field}")));
+            }
             Ok(Box::new(UserSource {
                 login,
                 transport,

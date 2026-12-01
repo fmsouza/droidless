@@ -602,3 +602,18 @@ fn token_is_a_config_error_that_sends_nothing_when_the_token_file_is_not_a_regul
         assert!(transport.sent().is_empty());
     }
 }
+
+#[test]
+fn parse_quotes_no_query_value_when_the_files_url_is_refused() {
+    // Arrange
+    let file = file_json(|json| {
+        json["credential_source"] = serde_json::json!({"url": "http://run-1.actions.githubusercontent.com/t?access_token=T0K"});
+    });
+    // Act
+    let error = ExternalAccount::parse(&file).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] the workload identity file's credential_source.url: http://run-1.actions.githubusercontent.com/t is not an https URL droidless accepts: only https is accepted — use an https URL on port 443 with no user part and no fragment"
+    );
+}

@@ -286,3 +286,68 @@ fn person_is_a_config_error_that_names_the_file_when_it_lacks_a_field_or_has_ano
     }
     assert!(transport.sent().is_empty());
 }
+
+#[test]
+fn person_says_to_run_again_later_when_google_fails_to_refresh_the_login() {
+    // Arrange
+    let config = TempDir::new().unwrap();
+    user_file(config.path(), "application_default_credentials.json", "cid");
+    let env = Env::from_pairs([("CLOUDSDK_CONFIG", config.path().to_str().unwrap())]);
+    let transport = Arc::new(ScriptedTransport::new());
+    transport.then_json(503, serde_json::json!({"error": "internal_failure"}));
+    // Act
+    let error = find(&env, &transport)
+        .unwrap()
+        .unwrap()
+        .token(&["s"])
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.to_string(),
+        "[account] Google failed to refresh your Cloud login (503) — run it again later"
+    );
+}
+
+#[test]
+fn person_is_a_config_error_naming_the_field_when_the_login_has_an_empty_one() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let transport = Arc::new(ScriptedTransport::new());
+    let files = [
+        ("client_id", ""),
+        ("client_secret", "  "),
+        ("refresh_token", ""),
+    ]
+    .map(|(field, empty)| {
+        let mut login = serde_json::json!({
+            "type": "authorized_user",
+            "client_id": "LEAK-client_id",
+            "client_secret": "LEAK-client_secret",
+            "refresh_token": "LEAK-refresh_token",
+        });
+        login[field] = serde_json::Value::from(empty);
+        let path = dir.path().join(format!("{field}.json"));
+        std::fs::write(&path, login.to_string()).unwrap();
+        (path, field)
+    });
+    // Act
+    let results = files.map(|(path, field)| {
+        let env = Env::from_pairs([("GOOGLE_APPLICATION_CREDENTIALS", path.to_str().unwrap())]);
+        let error = find(&env, &transport).map(|_| ()).unwrap_err();
+        (path, field, error)
+    });
+    // Assert
+    for (path, field, error) in results {
+        assert_eq!(error.exit_code(), 10);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "[config] {} has an empty {field} — run gcloud auth application-default login again, or point GOOGLE_APPLICATION_CREDENTIALS at a service account or workload identity file",
+                path.display()
+            )
+        );
+        assert!(!error.to_string().contains("LEAK"));
+    }
+    assert!(transport.sent().is_empty());
+}

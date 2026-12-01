@@ -6,6 +6,7 @@ pub struct S {
     pub keystore_path: String,
     pub next_page_token: String,
     pub page_token: Option<String>,
+    pub previous_page_token: Option<String>,
     pub all: Option<Vec<Secret>>,
 }
 

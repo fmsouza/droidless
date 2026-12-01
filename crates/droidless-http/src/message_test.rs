@@ -27,7 +27,8 @@ fn parse_is_a_usage_error_when_the_url_is_not_one_droidless_accepts() {
     let codes: Vec<u8> = errors.iter().map(Error::exit_code).collect();
     assert_eq!(codes, vec![64; texts.len()]);
     for (text, error) in texts.iter().zip(&errors) {
-        let start = format!("{text} is not an https URL droidless accepts: ");
+        let cut = text.split(['?', '#']).next().unwrap_or(text);
+        let start = format!("{cut} is not an https URL droidless accepts: ");
         assert!(
             text.contains('@') || error.cause().starts_with(&start),
             "{error}"
@@ -47,9 +48,10 @@ fn parse_error_omits_the_user_and_password_when_the_url_carries_them() {
     assert!(!shown.contains("s3cret"), "{shown}");
     assert!(!shown.contains("alice"), "{shown}");
     assert!(
-        shown.contains("https://iam.googleapis.com/x?a=1"),
+        shown.contains("https://iam.googleapis.com/x is not"),
         "{shown}"
     );
+    assert!(!shown.contains("a=1"), "{shown}");
 }
 
 #[test]
@@ -234,4 +236,55 @@ fn debug_hides_the_purchase_token_when_a_url_path_holds_one() {
     // Assert
     assert!(!text.contains("SECRET"), "{text}");
     assert!(text.contains("/tokens/<redacted>?a"), "{text}");
+}
+
+#[test]
+fn append_query_keeps_earlier_values_when_the_name_repeats() {
+    // Arrange
+    let start = url("https://iam.googleapis.com/x?id=a");
+    // Act
+    let both = start.append_query("id", "b");
+    // Assert
+    assert_eq!(both.query(), Some("id=a&id=b"));
+}
+
+#[test]
+fn parse_error_quotes_no_query_or_fragment_when_the_url_carries_them() {
+    // Arrange
+    let texts = [
+        (
+            "http://iam.googleapis.com/x?key=K3Y&access_token=T0K",
+            "http://iam.googleapis.com/x is not",
+        ),
+        (
+            "https://iam.googleapis.com/x#access_token=T0K",
+            "https://iam.googleapis.com/x is not",
+        ),
+        (
+            "http://androidpublisher.googleapis.com/p/purchases/products/a/tokens/PT0KEN?x=1",
+            "http://androidpublisher.googleapis.com/p/purchases/products/a/tokens/<redacted> is not",
+        ),
+    ];
+    // Act
+    let errors: Vec<_> = texts
+        .iter()
+        .map(|(text, _)| Url::parse(text).unwrap_err())
+        .collect();
+    // Assert
+    for ((_, start), error) in texts.iter().zip(&errors) {
+        let shown = error.to_string();
+        assert!(
+            error.cause().starts_with(&format!("{start} ")) || error.cause().starts_with(start),
+            "{shown}"
+        );
+        for secret in ["K3Y", "T0K", "PT0KEN", "?"] {
+            assert!(!shown.contains(secret), "{secret} in {shown}");
+        }
+        assert_eq!(shown.matches(" — ").count(), 1, "{shown}");
+    }
+    assert!(
+        errors[0]
+            .cause()
+            .starts_with("http://iam.googleapis.com/x is not an https URL droidless accepts: ")
+    );
 }

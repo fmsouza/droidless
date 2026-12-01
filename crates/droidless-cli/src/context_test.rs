@@ -5,15 +5,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use droidless_core::{Env, Interaction, Messages, Secret, Stage, Ui, fs};
-use droidless_google_auth::Origin;
-use droidless_http::{Method, Request, Url};
 use droidless_secrets::{
     Adapter, Choice, Entry, EntryName, Kind, Metadata, remember, remembered, state_file,
     system_adapter,
 };
 use droidless_testkit::{
     FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
-    ScriptedTransport, SequenceRandom, service_account_json,
+    ScriptedTransport, SequenceRandom,
 };
 use droidless_vault::{
     Held, Hold, KdfParams, KeyCache, Place, VaultDeps, VaultLocation, VaultStore,
@@ -75,24 +73,24 @@ impl KeyCache for HeldKeys {
 }
 
 /// A scratch home: its directories, the passphrases the user will type, a system store that
-/// answers and an unlock agent.
-struct Home {
+/// answers and an unlock agent. The account half's tests (`context/api_test.rs`) share it.
+pub(super) struct Home {
     _dir: TempDir,
-    env: Env,
+    pub(super) env: Env,
     dirs: Dirs,
     user: u32,
     asker: Arc<ScriptedPassphrase>,
-    system: Arc<MemoryStore>,
+    pub(super) system: Arc<MemoryStore>,
     holder: Arc<HeldKeys>,
 }
 
 impl Home {
-    fn new(answers: &[&str]) -> Self {
+    pub(super) fn new(answers: &[&str]) -> Self {
         Self::with_vars(answers, &[])
     }
 
     /// A home whose environment also has `vars`.
-    fn with_vars(answers: &[&str], vars: &[(&str, &str)]) -> Self {
+    pub(super) fn with_vars(answers: &[&str], vars: &[(&str, &str)]) -> Self {
         let dir = TempDir::new().unwrap();
         let at = |name: &str| dir.path().join(name).display().to_string();
         let mut pairs = vec![
@@ -152,7 +150,7 @@ impl Home {
         }
     }
 
-    fn seams(&self) -> Seams {
+    pub(super) fn seams(&self) -> Seams {
         Seams {
             clock: Arc::new(FakeClock::at(now())),
             sleeper: Arc::new(RecordingSleeper::new()),
@@ -174,7 +172,7 @@ fn now() -> std::time::SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_700_000_000)
 }
 
-fn entry(name: &str) -> Entry {
+pub(super) fn entry(name: &str) -> Entry {
     Entry {
         name: EntryName::parse(name).unwrap(),
         metadata: Metadata {
@@ -191,7 +189,7 @@ fn value() -> Secret {
     Secret::from("s3cret".to_owned())
 }
 
-fn global() -> GlobalArgs {
+pub(super) fn global() -> GlobalArgs {
     GlobalArgs {
         developer: None,
         app: None,
@@ -205,7 +203,7 @@ fn global() -> GlobalArgs {
 }
 
 /// Runs `act` in the context of the command at `path`, on a terminal; its result and the messages.
-fn with_context<T>(
+pub(super) fn with_context<T>(
     home: &Home,
     global: &GlobalArgs,
     path: &'static str,
@@ -215,7 +213,7 @@ fn with_context<T>(
 }
 
 /// `with_context`, with the seams given.
-fn with_context_seams<T>(
+pub(super) fn with_context_seams<T>(
     home: &Home,
     global: &GlobalArgs,
     path: &'static str,
@@ -849,129 +847,4 @@ fn account_store_forwards_value_max_when_asked() {
     });
     // Assert
     assert_eq!(max, 64 * 1024);
-}
-
-#[test]
-fn credential_is_found_in_the_variable_when_the_secret_store_is_closed() {
-    // Arrange
-    let home = Home::with_vars(
-        &[],
-        &[
-            ("DROIDLESS_NO_SECRET_STORE", "1"),
-            (
-                "DROIDLESS_SERVICE_ACCOUNT",
-                &service_account_json("bot@p1.iam.gserviceaccount.com"),
-            ),
-        ],
-    );
-    // Act
-    let ((origin, opened), _) = with_context(&home, &global(), "secrets list", |context| {
-        let origin = context.credential().map(|chosen| chosen.origin);
-        (origin, context.opened.get().is_some())
-    });
-    // Assert
-    assert_eq!(origin.unwrap(), Origin::Environment);
-    assert!(!opened, "a store was opened");
-}
-
-#[test]
-fn credential_is_no_api_credential_when_the_secret_store_is_closed_and_no_variable_is_set() {
-    // Arrange
-    let home = Home::with_vars(&[], &[("DROIDLESS_NO_SECRET_STORE", "1")]);
-    let mut global = global();
-    global.developer = Some("123".to_owned());
-    // Act
-    let (chosen, _) = with_context(&home, &global, "secrets list", |context| {
-        context.credential().map(drop)
-    });
-    // Assert
-    let error = chosen.unwrap_err();
-    assert_eq!(error.exit_code(), 20);
-    assert!(
-        error
-            .cause()
-            .starts_with("there is no API credential for developer 123"),
-        "{error}"
-    );
-}
-
-#[test]
-fn credential_is_the_stored_service_account_of_the_developer_when_no_variable_is_set() {
-    // Arrange
-    let home = Home::new(&[]);
-    let json = Secret::from(service_account_json("bot@p1.iam.gserviceaccount.com"));
-    home.system
-        .put(&entry("DROIDLESS_SERVICE_ACCOUNT@123"), &json)
-        .unwrap();
-    let mut global = global();
-    global.developer = Some("123".to_owned());
-    // Act
-    let (chosen, _) = with_context(&home, &global, "secrets list", |context| {
-        context.api().map(|client| client.identity().identity)
-    });
-    // Assert
-    assert_eq!(chosen.unwrap(), "bot@p1.iam.gserviceaccount.com");
-}
-
-#[test]
-fn cloud_login_is_the_access_token_variable_when_it_is_set() {
-    // Arrange
-    let home = Home::with_vars(&[], &[("DROIDLESS_GCLOUD_ACCESS_TOKEN", "ya29.given")]);
-    // Act
-    let (login, _) = with_context(&home, &global(), "secrets list", |context| {
-        context
-            .cloud_login()
-            .map(|client| client.map(|client| client.identity().kind))
-    });
-    // Assert
-    assert_eq!(login.unwrap(), Some("access-token"));
-}
-
-#[test]
-fn cloud_login_is_none_when_there_is_no_login() {
-    // Arrange
-    let home = Home::new(&[]);
-    // Act
-    let (login, _) = with_context(&home, &global(), "secrets list", |context| {
-        context.cloud_login().map(|client| client.is_some())
-    });
-    // Assert
-    assert!(!login.unwrap());
-}
-
-/// One GET through the command's transport, whose base is the seams' scripted one.
-fn send_once(verbose: bool) -> (Vec<Request>, String) {
-    let home = Home::new(&[]);
-    let scripted = Arc::new(ScriptedTransport::new());
-    scripted.then_json(503, serde_json::json!({}));
-    let mut seams = home.seams();
-    seams.transport = Some(scripted.clone());
-    let mut global = global();
-    global.verbose = verbose;
-    let request = Request::new(
-        Method::Get,
-        Url::parse("https://androidpublisher.googleapis.com/androidpublisher/v3/x").unwrap(),
-    );
-    let (_, messages) = with_context_seams(&home, &global, "secrets list", seams, |context| {
-        context.transport().unwrap().send(&request).unwrap();
-    });
-    (scripted.sent(), messages)
-}
-
-#[test]
-fn transport_traces_to_the_messages_when_verbose() {
-    // Arrange / Act
-    let (_, verbose) = send_once(true);
-    let (_, quiet) = send_once(false);
-    // Assert
-    assert!(verbose.contains("> GET "), "{verbose}");
-    assert!(!quiet.contains("> GET "), "{quiet}");
-}
-
-#[test]
-fn transport_sends_once_when_the_seams_transport_answers_503() {
-    // Arrange / Act
-    let (sent, _) = send_once(false);
-    // Assert
-    assert_eq!(sent.len(), 1);
 }

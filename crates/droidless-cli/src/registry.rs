@@ -2,7 +2,9 @@
 //! runs as if `--no-input` were given.
 
 use crate::cli::{
-    AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand, ServiceAccountCommand,
+    AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
+    DeveloperCommand, GrantsCommand, ReviewsCommand, SecretsCommand, ServiceAccountCommand,
+    TestersCommand, TracksCommand, UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +37,31 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("developer use", Prompts::Never),
     ("cloud bootstrap", Prompts::MayAsk),
     ("api", Prompts::MayAsk),
+    ("apps list", Prompts::Never),
+    ("apps show", Prompts::Never),
+    ("apps update", Prompts::Never),
+    ("tracks list", Prompts::Never),
+    ("tracks show", Prompts::Never),
+    ("tracks create", Prompts::Never),
+    ("testers list", Prompts::Never),
+    ("testers add", Prompts::Never),
+    ("testers remove", Prompts::MayAsk),
+    ("users list", Prompts::Never),
+    ("users show", Prompts::Never),
+    ("users invite", Prompts::Never),
+    ("users update", Prompts::MayAsk),
+    ("users remove", Prompts::MayAsk),
+    ("users grants set", Prompts::MayAsk),
+    ("users grants remove", Prompts::MayAsk),
+    ("reviews list", Prompts::Never),
+    ("reviews show", Prompts::Never),
+    ("reviews reply", Prompts::MayAsk),
+    ("builds list", Prompts::Never),
+    ("builds show", Prompts::Never),
+    ("builds wait", Prompts::Never),
+    ("builds download", Prompts::Never),
+    ("builds symbols upload", Prompts::Never),
+    ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
 
@@ -70,6 +97,47 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             CloudCommand::Bootstrap(_) => "cloud bootstrap",
         },
         Commands::Api(_) => "api",
+        Commands::Apps(apps) => match apps.command {
+            AppsCommand::List => "apps list",
+            AppsCommand::Show => "apps show",
+            AppsCommand::Update(_) => "apps update",
+        },
+        Commands::Tracks(tracks) => match tracks.command {
+            TracksCommand::List => "tracks list",
+            TracksCommand::Show(_) => "tracks show",
+            TracksCommand::Create(_) => "tracks create",
+        },
+        Commands::Testers(testers) => match testers.command {
+            TestersCommand::List(_) => "testers list",
+            TestersCommand::Add(_) => "testers add",
+            TestersCommand::Remove(_) => "testers remove",
+        },
+        Commands::Users(users) => match &users.command {
+            UsersCommand::List => "users list",
+            UsersCommand::Show(_) => "users show",
+            UsersCommand::Invite(_) => "users invite",
+            UsersCommand::Update(_) => "users update",
+            UsersCommand::Remove(_) => "users remove",
+            UsersCommand::Grants(grants) => match &grants.command {
+                GrantsCommand::Set(_) => "users grants set",
+                GrantsCommand::Remove(_) => "users grants remove",
+            },
+        },
+        Commands::Builds(builds) => match &builds.command {
+            BuildsCommand::List => "builds list",
+            BuildsCommand::Show(_) => "builds show",
+            BuildsCommand::Wait(_) => "builds wait",
+            BuildsCommand::Download(_) => "builds download",
+            BuildsCommand::Symbols(symbols) => match &symbols.command {
+                BuildsSymbolsCommand::Upload(_) => "builds symbols upload",
+            },
+        },
+        Commands::Reviews(reviews) => match reviews.command {
+            ReviewsCommand::List(_) => "reviews list",
+            ReviewsCommand::Show(_) => "reviews show",
+            ReviewsCommand::Reply(_) => "reviews reply",
+        },
+        Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",
     }
 }

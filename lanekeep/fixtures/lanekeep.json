@@ -107,6 +107,7 @@
     { "rule": "./.lk-rules/unsafe-confined.rule.ts", "options": { "allow": ["**/droidless-sys/**"] } },
     "./.lk-rules/secret-fields.rule.ts",
     "./.lk-rules/actions-pinned.rule.ts",
-    "./.lk-rules/http-confined.rule.ts"
+    "./.lk-rules/http-confined.rule.ts",
+    "./.lk-rules/generated-header.rule.ts"
   ]
 }

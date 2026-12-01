@@ -342,8 +342,8 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<(
                 name.as_str()
             ),
             None if unnamed => format!(
-                "Would read the key stored as {}, delete it at Google and remove the entry from \
-                 the store.",
+                "Would read the entry stored as {}; if it holds a key, delete that key at Google; \
+                 remove the entry from the store.",
                 name.as_str()
             ),
             None => format!("Would remove {} from the store.", name.as_str()),

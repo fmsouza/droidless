@@ -35,7 +35,7 @@ const OTHER_HOSTS: &[&str] = &[
 ];
 
 /// GitHub's identity token host is any host under this suffix.
-const GITHUB_SUFFIX: &str = ".actions.githubusercontent.com";
+pub const GITHUB_SUFFIX: &str = ".actions.githubusercontent.com";
 
 const PUBLISHER_HOST: &str = "androidpublisher.googleapis.com";
 const PUBLISHER_PREFIXES: [&str; 2] = ["/androidpublisher/", "/upload/androidpublisher/"];
@@ -142,7 +142,9 @@ pub fn api_url(target: &str) -> Result<(Url, &'static str)> {
         )
         .with_fix("use a URL under https://androidpublisher.googleapis.com/androidpublisher/")
     };
-    let bare = target.starts_with("/androidpublisher/");
+    let bare = PUBLISHER_PREFIXES
+        .iter()
+        .any(|prefix| target.starts_with(prefix));
     let full = if bare {
         format!("https://{PUBLISHER_HOST}{target}")
     } else if target.contains("://") {

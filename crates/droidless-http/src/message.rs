@@ -54,7 +54,7 @@ impl Url {
                 Stage::Usage,
                 format!(
                     "{} is not an https URL droidless accepts: {why}",
-                    without_userinfo(text)
+                    refused_text(text)
                 ),
             )
             .with_fix("use an https URL on port 443 with no user part and no fragment")
@@ -102,6 +102,14 @@ impl Url {
         self.0.as_str()
     }
 
+    /// This URL with `name=value` added after the parameters it has, earlier values of `name` kept.
+    #[must_use]
+    pub fn append_query(&self, name: &str, value: &str) -> Self {
+        let mut changed = self.0.clone();
+        changed.query_pairs_mut().append_pair(name, value);
+        Self(changed)
+    }
+
     /// This URL with the parameter `name` set to `value`, replacing any that were there.
     #[must_use]
     pub fn with_query(&self, name: &str, value: &str) -> Self {
@@ -121,17 +129,19 @@ impl Url {
     }
 }
 
-/// `text` with the user and password of its authority removed, so an error never repeats them.
-fn without_userinfo(text: &str) -> String {
-    let Some((scheme, rest)) = text.split_once("://") else {
-        return text.to_string();
+/// `text` as an error may quote it: without the user and password of its authority, without its
+/// query and fragment, and with a purchase token in its path hidden.
+fn refused_text(text: &str) -> String {
+    let cut = text.find(['?', '#']).map_or(text, |end| &text[..end]);
+    let Some((scheme, rest)) = cut.split_once("://") else {
+        return cut.to_string();
     };
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, tail) = rest.split_at(end);
+    let end = rest.find('/').unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(end);
     let host = authority
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
-    format!("{scheme}://{host}{tail}")
+    format!("{scheme}://{host}{}", shown_path(path))
 }
 
 /// Shows the host and path and the names of the query's parameters, never their values.

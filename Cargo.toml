@@ -74,6 +74,8 @@ droidless-http = { version = "0.0.0", path = "crates/droidless-http" }
 droidless-google-auth = { version = "0.0.0", path = "crates/droidless-google-auth" }
 # The Google Cloud bootstrap: project, APIs, service account, key and the Play invitation.
 droidless-cloud = { version = "0.0.0", path = "crates/droidless-cloud" }
+# The Play Developer API: calls, path encoding and the wire helpers of the generated types.
+droidless-play = { version = "0.0.0", path = "crates/droidless-play" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

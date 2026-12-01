@@ -150,6 +150,109 @@ fn write_atomic_removes_the_temporary_when_the_rename_fails() {
 }
 
 #[test]
+fn read_at_returns_the_bytes_of_the_range_when_asked() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bundle.aab");
+    write_new_private(&path, b"0123456789").unwrap();
+    let mut file = open(&path).unwrap();
+    // Act
+    let middle = file.read_at(3, 4).unwrap();
+    let again = file.read_at(0, 2).unwrap();
+    // Assert
+    assert_eq!(middle, b"3456");
+    assert_eq!(again, b"01");
+    assert_eq!(file.len(), 10);
+    assert_eq!(file.path(), path);
+}
+
+#[test]
+fn read_at_returns_fewer_bytes_when_the_range_passes_the_end() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bundle.aab");
+    write_new_private(&path, b"0123456789").unwrap();
+    let mut file = open(&path).unwrap();
+    // Act
+    let tail = file.read_at(8, 100).unwrap();
+    let past = file.read_at(10, 4).unwrap();
+    let far = file.read_at(500, 4).unwrap();
+    // Assert
+    assert_eq!(tail, b"89");
+    assert!(past.is_empty());
+    assert!(far.is_empty());
+}
+
+#[test]
+fn open_is_a_config_error_when_the_path_is_a_directory() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    // Act
+    let error = open(dir.path()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[config] {} is not a file \u{2014} name a file, not a directory",
+            dir.path().display()
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn open_follows_a_symlink_when_the_path_is_one() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("real");
+    write_new_private(&target, b"abc").unwrap();
+    let link = dir.path().join("link");
+    symlink(&target, &link).unwrap();
+    // Act
+    let mut file = open(&link).unwrap();
+    // Assert
+    assert_eq!(file.len(), 3);
+    assert_eq!(file.read_at(1, 5).unwrap(), b"bc");
+}
+
+#[test]
+fn write_atomic_with_writes_the_streamed_bytes_when_the_fill_succeeds() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    write_new_private(&path, b"old").unwrap();
+    // Act
+    let result = write_atomic_with(&path, &Counter::default(), &mut |out| {
+        out.write_all(b"hello ").map_err(|e| failure(&path, &e))?;
+        out.write_all(b"world").map_err(|e| failure(&path, &e))
+    });
+    // Assert
+    assert!(result.is_ok());
+    assert_eq!(read(&path).unwrap(), b"hello world");
+    assert_eq!(list(dir.path()).unwrap(), vec![path.clone()]);
+    #[cfg(unix)]
+    assert_eq!(mode_of(&path), 0o600);
+}
+
+#[test]
+fn write_atomic_with_leaves_no_file_when_the_fill_fails() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    // Act
+    let error = write_atomic_with(&path, &Counter::default(), &mut |out| {
+        out.write_all(b"partial").map_err(|e| failure(&path, &e))?;
+        Err(Error::new(Stage::Config, "the stream broke").with_fix("try again"))
+    })
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.to_string().contains("the stream broke"));
+    assert!(list(dir.path()).unwrap().is_empty());
+}
+
+#[test]
 fn read_optional_is_none_when_the_file_is_missing() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

@@ -31,3 +31,5 @@ zeroize.workspace = true
 [dev-dependencies]
 # The loopback server the transport tests talk to.
 droidless-testkit.workspace = true
+# The files the upload tests send.
+tempfile.workspace = true

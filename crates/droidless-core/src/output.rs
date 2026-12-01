@@ -40,6 +40,20 @@ pub fn render_json<T: Serialize>(value: &T) -> Result<String> {
     Ok(text)
 }
 
+/// `text` with every C0 and C1 control character other than newline, tab and a carriage return
+/// that a line feed follows (ESC included) replaced by U+FFFD, so text from outside cannot drive
+/// the terminal. A lone carriage return can overwrite a line, so it is replaced.
+fn without_controls(text: &str) -> String {
+    let mut chars = text.chars().peekable();
+    let mut safe = String::with_capacity(text.len());
+    while let Some(c) = chars.next() {
+        let keep =
+            !c.is_control() || c == '\n' || c == '\t' || (c == '\r' && chars.peek() == Some(&'\n'));
+        safe.push(if keep { c } else { '\u{fffd}' });
+    }
+    safe
+}
+
 /// The error stream: messages, errors and questions. A handle that can be
 /// cloned and shared; every clone writes to the same stream.
 #[derive(Clone)]
@@ -64,16 +78,18 @@ impl Messages {
         (Self::new(Box::new(captured.clone())), captured)
     }
 
-    /// Write `text` and a newline. Write failures are ignored.
+    /// Write `text` and a newline, control characters other than newline and tab replaced by
+    /// U+FFFD. Write failures are ignored.
     pub fn line(&self, text: &str) {
-        let _ = writeln!(self.stream(), "{text}");
+        let _ = writeln!(self.stream(), "{}", without_controls(text));
     }
 
     /// Write `text` with no newline, then flush, so a question shows before the
-    /// answer is read. Write failures are ignored.
+    /// answer is read, control characters replaced as in [`Messages::line`]. Write failures are
+    /// ignored.
     pub fn prompt(&self, text: &str) {
         let mut stream = self.stream();
-        let _ = write!(stream, "{text}").and_then(|()| stream.flush());
+        let _ = write!(stream, "{}", without_controls(text)).and_then(|()| stream.flush());
     }
 
     /// A writer that panicked mid-line leaves at worst a partial line; keep writing.
@@ -153,7 +169,7 @@ impl<'a> Ui<'a> {
     /// cannot be written, except for a closed pipe, which is ignored.
     pub fn result<T: Serialize>(&mut self, human: &str, value: &T) -> Result<()> {
         let text = match self.mode {
-            OutputMode::Human => format!("{human}\n"),
+            OutputMode::Human => format!("{}\n", without_controls(human)),
             OutputMode::Json => render_json(value)?,
         };
         self.write_out(&text)

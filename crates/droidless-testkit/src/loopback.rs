@@ -120,6 +120,38 @@ impl Drop for LoopbackServer {
     }
 }
 
+/// An address on 127.0.0.1 where nothing listens, which no other test can take while it lives.
+///
+/// It holds both ends of a live connection and gives the client end's port: the OS never gives
+/// a port held by a live connection to another `bind(:0)`, and nothing listens there, so a
+/// connection to it is refused (on Windows after its SYN retries, about 2 s). A dropped
+/// [`LoopbackServer`]'s port, by contrast, is free for the next test that binds one.
+#[derive(Debug)]
+pub struct ClosedPort {
+    address: SocketAddr,
+    _held: (TcpStream, TcpStream),
+}
+
+impl ClosedPort {
+    /// Takes a port by connecting to a listener of its own, then drops the listener.
+    pub fn new() -> std::io::Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let client = TcpStream::connect(listener.local_addr()?)?;
+        let (server, _) = listener.accept()?;
+        drop(listener);
+        Ok(Self {
+            address: client.local_addr()?,
+            _held: (client, server),
+        })
+    }
+
+    /// `http://127.0.0.1:<port>`.
+    #[must_use]
+    pub fn endpoint(&self) -> String {
+        format!("http://{}", self.address)
+    }
+}
+
 fn serve(listener: &TcpListener, state: &Mutex<State>, stop: &AtomicBool) {
     for stream in listener.incoming() {
         if stop.load(Ordering::SeqCst) {

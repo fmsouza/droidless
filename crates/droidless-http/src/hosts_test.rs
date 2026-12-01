@@ -233,3 +233,17 @@ mod test_endpoint {
         assert_eq!(hosts, Hosts::google());
     }
 }
+
+#[test]
+fn api_url_puts_a_bare_upload_path_on_the_publisher_host_when_given_one() {
+    // Arrange
+    let upload = "/upload/androidpublisher/v3/applications/a/edits/1/bundles";
+    let escape = "/upload/androidpublisher/../../oauth2/x";
+    // Act
+    let (url, _scope) = api_url(upload).unwrap();
+    let error = api_url(escape).unwrap_err();
+    // Assert
+    assert_eq!(url.host(), "androidpublisher.googleapis.com");
+    assert_eq!(url.path(), upload);
+    assert_eq!(error.exit_code(), 64);
+}

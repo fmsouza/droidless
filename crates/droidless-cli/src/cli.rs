@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use droidless_play::{CommitOptions, IfInReview};
+
 #[derive(Debug, clap::Parser)]
 #[command(
     name = "droidless",
@@ -36,6 +38,21 @@ pub(crate) enum Commands {
     Cloud(CloudArgs),
     /// Call the Google Play API with the service account
     Api(ApiArgs),
+    /// The apps of the developer account, and their contact details
+    Apps(AppsArgs),
+    /// The release tracks of an app
+    Tracks(TracksArgs),
+    /// The Google Groups that test a track
+    Testers(TestersArgs),
+    /// The people who have access to the developer account
+    Users(UsersArgs),
+    /// The builds Play has: bundles, APKs and what Play generated from them
+    Builds(BuildsArgs),
+    /// The reviews of an app, and your replies to them
+    Reviews(ReviewsArgs),
+    /// Read from a real account and name what Google answers that droidless does not know
+    #[command(name = "live-check", hide = true)]
+    LiveCheck,
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
@@ -197,8 +214,349 @@ pub(crate) struct ApiArgs {
     /// The file whose content is the request body; `-` is standard input
     #[arg(long, value_name = "FILE")]
     pub(crate) input: Option<String>,
+    /// Upload this file to an /upload/ path; --input becomes its metadata
+    #[arg(long, value_name = "FILE")]
+    pub(crate) upload: Option<PathBuf>,
+    /// The media type of the uploaded file
+    #[arg(long, value_name = "TYPE", default_value = "application/octet-stream")]
+    pub(crate) content_type: String,
+    /// Send the upload through a resumable session whatever its size
+    #[arg(long, requires = "upload")]
+    pub(crate) resumable: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
+}
+
+/// `droidless apps …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsArgs {
+    #[command(subcommand)]
+    pub(crate) command: AppsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum AppsCommand {
+    /// The apps the account can see
+    List,
+    /// An app's contact details and default language
+    Show,
+    /// Change an app's contact details or default language
+    Update(AppsUpdateArgs),
+}
+
+/// `droidless apps update`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsUpdateArgs {
+    /// The support email shown on the store listing
+    #[arg(long)]
+    pub(crate) email: Option<String>,
+    /// The website shown on the store listing
+    #[arg(long)]
+    pub(crate) website: Option<String>,
+    /// The support phone number shown on the store listing
+    #[arg(long)]
+    pub(crate) phone: Option<String>,
+    /// The listing's default language, such as en-US
+    #[arg(long, value_name = "LOCALE")]
+    pub(crate) default_language: Option<String>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless tracks …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TracksArgs {
+    #[command(subcommand)]
+    pub(crate) command: TracksCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TracksCommand {
+    /// Every track of the app and its releases
+    List,
+    /// One track and its releases
+    Show(TrackName),
+    /// Create a closed testing track
+    Create(TracksCreateArgs),
+}
+
+/// The track a command names.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TrackName {
+    /// The track, such as internal, or wear:beta for a form factor track
+    #[arg(value_name = "TRACK")]
+    pub(crate) track: String,
+}
+
+/// `droidless tracks create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TracksCreateArgs {
+    /// The new track's name; a wear: or automotive: prefix picks the form factor
+    #[arg(value_name = "TRACK")]
+    pub(crate) track: String,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless testers …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersArgs {
+    #[command(subcommand)]
+    pub(crate) command: TestersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TestersCommand {
+    /// The Google Groups that test a track
+    List(TestersTrack),
+    /// Add Google Groups to the testers of a track
+    Add(TestersChange),
+    /// Remove Google Groups from the testers of a track
+    Remove(TestersChange),
+}
+
+/// The track whose testers a command reads.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersTrack {
+    /// The testing track, such as internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: String,
+}
+
+/// `droidless testers add` and `remove`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersChange {
+    #[command(flatten)]
+    pub(crate) track: TestersTrack,
+    /// The Google Groups, by their email addresses
+    #[arg(value_name = "GROUP", required = true)]
+    pub(crate) groups: Vec<String>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersArgs {
+    #[command(subcommand)]
+    pub(crate) command: UsersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+#[command(after_help = permissions_help())]
+pub(crate) enum UsersCommand {
+    /// The users with access to the developer account
+    List,
+    /// One user's access
+    Show(UserEmail),
+    /// Give someone access to the developer account
+    Invite(UsersInviteArgs),
+    /// Change a user's permissions or when their access ends
+    Update(UsersUpdateArgs),
+    /// Take away a user's access to the developer account
+    Remove(UsersRemoveArgs),
+    /// A user's permissions for one app, chosen with the global --app
+    Grants(GrantsArgs),
+}
+
+/// `droidless users grants …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct GrantsArgs {
+    #[command(subcommand)]
+    pub(crate) command: GrantsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+#[command(after_help = app_permissions_help())]
+pub(crate) enum GrantsCommand {
+    /// Set the permissions a user has for the app
+    Set(GrantsSetArgs),
+    /// Take away a user's access to the app
+    Remove(GrantsRemoveArgs),
+}
+
+/// `droidless users grants set`.
+#[derive(Debug, clap::Args)]
+#[command(after_help = app_permissions_help())]
+pub(crate) struct GrantsSetArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    /// A permission for the app; repeat it for several
+    #[arg(long = "permission", value_name = "PERMISSION", required = true)]
+    pub(crate) permissions: Vec<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users grants remove`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct GrantsRemoveArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// The permissions `--permission` takes, one per line, for the help of `users`.
+fn permissions_help() -> String {
+    help_of(droidless_play::types::UserDeveloperAccountPermissions::VALUES)
+}
+
+/// The app-level permissions `--permission` takes, for the help of `users grants`.
+fn app_permissions_help() -> String {
+    help_of(droidless_play::types::GrantAppLevelPermissions::VALUES)
+}
+
+/// `values` as the lines of a help text, without the ones Google does not take.
+fn help_of(values: &[&str]) -> String {
+    let mut help = String::from("Permissions for --permission:");
+    for value in values {
+        if !value.ends_with("_UNSPECIFIED") {
+            help.push_str("\n  ");
+            help.push_str(value);
+        }
+    }
+    help
+}
+
+/// The user a command is about.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UserEmail {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+}
+
+/// `droidless users invite`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersInviteArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    /// A permission for the whole account; repeat it for several
+    #[arg(long = "permission", value_name = "PERMISSION")]
+    pub(crate) permissions: Vec<String>,
+    /// The day the access ends
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) expires: Option<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users update`: the permissions, the expiry, or both.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersUpdateArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    /// The permissions the user has after the change; repeat it for several
+    #[arg(long = "permission", value_name = "PERMISSION")]
+    pub(crate) permissions: Vec<String>,
+    /// The day the access ends
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) expires: Option<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless users remove`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UsersRemoveArgs {
+    /// The user's email address
+    #[arg(value_name = "EMAIL")]
+    pub(crate) email: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless reviews …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReviewsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReviewsCommand {
+    /// The app's reviews from the last week, the only ones Google returns
+    List(ReviewsListArgs),
+    /// One review
+    Show(ReviewShowArgs),
+    /// Reply to a review, or replace your reply
+    Reply(ReviewReplyArgs),
+}
+
+/// `droidless reviews list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewsListArgs {
+    /// Have Google translate the reviews into this language, such as en_US
+    #[arg(long, value_name = "LANGUAGE")]
+    pub(crate) translate: Option<String>,
+}
+
+/// `droidless reviews show`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewShowArgs {
+    /// The review's ID
+    #[arg(value_name = "REVIEW_ID")]
+    pub(crate) review_id: String,
+    /// Have Google translate the review into this language, such as en_US
+    #[arg(long, value_name = "LANGUAGE")]
+    pub(crate) translate: Option<String>,
+}
+
+/// `droidless reviews reply`: the reply is `--text` or the content of `--file`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewReplyArgs {
+    /// The review's ID
+    #[arg(value_name = "REVIEW_ID")]
+    pub(crate) review_id: String,
+    /// The reply, up to 350 characters
+    #[arg(long, conflicts_with = "file")]
+    pub(crate) text: Option<String>,
+    /// A file with the reply
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// How a command that changes an app commits its edit.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CommitArgs {
+    /// Keep the changes out of review until you send them from Play Console
+    #[arg(long)]
+    pub(crate) hold_review: bool,
+    /// When earlier changes are in review: error, or cancel that review
+    #[arg(
+        long,
+        value_name = "WHAT",
+        default_value = "error",
+        value_parser = ["error", "cancel"]
+    )]
+    pub(crate) if_in_review: String,
+}
+
+impl CommitArgs {
+    /// The commit options these arguments ask for.
+    pub(crate) fn options(&self) -> CommitOptions {
+        CommitOptions {
+            hold_review: self.hold_review,
+            if_in_review: if self.if_in_review == "cancel" {
+                IfInReview::Cancel
+            } else {
+                IfInReview::Error
+            },
+        }
+    }
 }
 
 /// `--dry-run`, for a command that changes something.
@@ -339,3 +697,96 @@ pub(crate) struct GlobalArgs {
 #[cfg(test)]
 #[path = "cli_test.rs"]
 mod tests;
+
+/// `droidless builds …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsArgs {
+    #[command(subcommand)]
+    pub(crate) command: BuildsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum BuildsCommand {
+    /// The bundles and APKs on Play, newest version code first
+    List,
+    /// One build: its bundle, its APK and the APKs Play generated from it
+    Show(BuildArgs),
+    /// Wait until Play has processed a build
+    Wait(BuildsWaitArgs),
+    /// Download the universal APK Play generated from a bundle
+    Download(BuildsDownloadArgs),
+    /// The symbols of a build
+    Symbols(BuildsSymbolsArgs),
+}
+
+/// `droidless builds download`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsDownloadArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+    /// Where to write the APK; the file must not exist
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: PathBuf,
+    /// The APK to download, when Play generated them for several signing keys
+    #[arg(long, value_name = "ID")]
+    pub(crate) download_id: Option<String>,
+}
+
+/// `droidless builds symbols …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsSymbolsArgs {
+    #[command(subcommand)]
+    pub(crate) command: BuildsSymbolsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum BuildsSymbolsCommand {
+    /// Upload a deobfuscation file for a build
+    Upload(SymbolsUploadArgs),
+}
+
+/// `droidless builds symbols upload`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SymbolsUploadArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+    /// The mapping or symbols file
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: PathBuf,
+    /// What the file is: a ProGuard or R8 mapping, or native code symbols
+    #[arg(
+        long = "type",
+        value_name = "TYPE",
+        default_value = "proguard",
+        value_parser = ["proguard", "native-code"]
+    )]
+    pub(crate) kind: String,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// The build a command names.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+}
+
+/// `droidless builds wait`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildsWaitArgs {
+    /// The build's version code
+    #[arg(value_name = "VERSION_CODE", value_parser = clap::value_parser!(i32).range(1..))]
+    pub(crate) version_code: i32,
+    /// How long to wait before giving up, such as 30m
+    #[arg(long, default_value = "30m")]
+    pub(crate) timeout: String,
+    /// How long to wait between two checks, such as 30s
+    #[arg(long, default_value = "30s")]
+    pub(crate) every: String,
+}

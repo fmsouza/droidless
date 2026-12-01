@@ -516,3 +516,97 @@ fn bootstrap_plans_the_federation_when_the_store_is_closed_and_github_is_given()
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
 }
+
+/// Stores an entry for the developer whose metadata holds `fields`.
+fn entry_with(home: &Home, fields: &[(&str, &str)]) {
+    let entry = Entry {
+        name: EntryName::parse(NAME).unwrap(),
+        metadata: Metadata {
+            kind: Kind::ServiceAccount,
+            developer: Some("123".to_owned()),
+            created: 1_700_000_000,
+            expires: None,
+            fields: fields
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+        },
+    };
+    home.system
+        .put(&entry, &Secret::from("old".to_owned()))
+        .unwrap();
+}
+
+/// `auth service-account create --json --dry-run` for the developer, on a project that has all.
+fn create_dry_run(home: &Home) -> serde_json::Value {
+    project_there(home);
+    let ran = home.run(
+        &[
+            "--json",
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "create",
+            "--project-id",
+            "p1",
+            "--dry-run",
+        ],
+        false,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    ran.json()
+}
+
+#[test]
+fn create_json_names_the_key_it_replaces_when_the_store_holds_one() {
+    // Arrange
+    let home = home();
+    entry_with(&home, &[("type", "service_account"), ("keyId", "ab12")]);
+    // Act
+    let document = create_dry_run(&home);
+    // Assert
+    assert_eq!(
+        document["replaces"],
+        serde_json::json!({"keyId": "ab12", "type": "service_account"})
+    );
+}
+
+#[test]
+fn create_json_replaces_is_null_when_the_store_holds_no_entry() {
+    // Arrange
+    let home = home();
+    // Act
+    let document = create_dry_run(&home);
+    // Assert
+    assert!(document.as_object().unwrap().contains_key("replaces"));
+    assert_eq!(document["replaces"], serde_json::Value::Null);
+}
+
+#[test]
+fn create_json_replaces_a_workload_identity_file_when_the_store_holds_one() {
+    // Arrange
+    let home = home();
+    entry_with(&home, &[("type", "external_account")]);
+    // Act
+    let document = create_dry_run(&home);
+    // Assert
+    assert_eq!(
+        document["replaces"],
+        serde_json::json!({"keyId": null, "type": "external_account"})
+    );
+}
+
+#[test]
+fn create_json_replaces_an_entry_naming_nothing_when_the_store_holds_one() {
+    // Arrange
+    let home = home();
+    entry_with(&home, &[]);
+    // Act
+    let document = create_dry_run(&home);
+    // Assert
+    assert_eq!(
+        document["replaces"],
+        serde_json::json!({"keyId": null, "type": null})
+    );
+}

@@ -248,6 +248,28 @@ fn the_secret_words_match_when_the_secret_fields_rule_is_read() {
 }
 
 #[test]
+fn the_public_names_match_when_the_secret_fields_rule_is_read() {
+    // Arrange
+    let rule = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../lanekeep/rules/secret-fields.rule.ts"
+    ))
+    .unwrap();
+    let start = rule.find("PUBLIC_NAMES = new Set([").unwrap() + "PUBLIC_NAMES = new Set([".len();
+    let end = start + rule[start..].find("])").unwrap();
+    let mut from_rule: Vec<String> = rule[start..end]
+        .split(',')
+        .map(|name| name.trim().trim_matches('\'').replace('_', ""))
+        .collect();
+    from_rule.sort();
+    // Act
+    let mut ours: Vec<String> = PUBLIC_NAMES.iter().map(ToString::to_string).collect();
+    ours.sort();
+    // Assert
+    assert_eq!(ours, from_rule);
+}
+
+#[test]
 fn a_header_value_is_redacted_unless_it_is_allowed_when_headers_are_traced() {
     // Arrange
     let (traced, captured, scripted, _clock) = traced();
@@ -338,4 +360,66 @@ fn a_path_token_is_redacted_when_the_path_ends_in_a_verb_and_the_answer_echoes_i
     let text = captured.text();
     assert!(!text.contains("PT0KEN"), "{text}");
     assert!(text.contains("tokens/<redacted>:acknowledge"), "{text}");
+}
+
+#[test]
+fn upload_id_is_hidden_when_an_upload_url_is_traced() {
+    // Arrange
+    let (traced, captured, scripted, _clock) = traced();
+    scripted.then_json(200, serde_json::json!({}));
+    let target = url(
+        "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/x?uploadType=resumable&upload_id=UPL0AD",
+    );
+    let request = Request::new(Method::Put, target.clone());
+    // Act
+    traced.send(&request).unwrap();
+    // Assert
+    let text = captured.text();
+    let expected = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/x?uploadType=resumable&upload_id=<redacted>";
+    assert!(text.contains(&format!("> PUT {expected}")), "{text}");
+    assert!(!text.contains("UPL0AD"), "{text}");
+    assert_eq!(shown_url(&target), expected);
+}
+
+#[test]
+fn is_secret_field_matches_the_lanekeep_vocabulary_when_asked() {
+    // Arrange
+    let secret = ["purchaseToken", "client_secret", "api-key"];
+    let public = [
+        "pageToken",
+        "nextPageToken",
+        "previousPageToken",
+        "value",
+        "tokenPagination",
+        "packageName",
+    ];
+    // Act
+    let found: Vec<bool> = secret
+        .iter()
+        .chain(&public)
+        .map(|n| is_secret_field(n))
+        .collect();
+    // Assert
+    let mut expected = vec![true; secret.len()];
+    expected.extend(vec![false; public.len()]);
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn hide_path_secrets_hides_only_whole_occurrences_when_the_token_is_short() {
+    // Arrange
+    let one = "/androidpublisher/v3/applications/a/purchases/products/p/tokens/1:acknowledge";
+    let long = "/androidpublisher/v3/applications/a/purchases/products/p/tokens/PT0KEN";
+    // Act
+    let short = hide_path_secrets(
+        "token 1 is not in app 12 or v1 (tokens/1:acknowledge).",
+        one,
+    );
+    let ended = hide_path_secrets("token PT0KEN.", long);
+    // Assert
+    assert_eq!(
+        short,
+        "token <redacted> is not in app 12 or v1 (tokens/<redacted>:acknowledge)."
+    );
+    assert_eq!(ended, "token <redacted>.");
 }

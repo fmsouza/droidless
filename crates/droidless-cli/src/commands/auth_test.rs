@@ -933,12 +933,40 @@ fn revoke_reads_no_secret_when_an_entry_naming_no_key_is_revoked_in_a_dry_run() 
     assert_eq!(
         ran.out,
         format!(
-            "Would read the key stored as {NAME}, delete it at Google and remove the entry from \
-             the store.\n"
+            "Would read the entry stored as {NAME}; if it holds a key, delete that key at \
+             Google; remove the entry from the store.\n"
         )
     );
     assert!(home.transport.sent().is_empty());
     assert_eq!(stored(&home).len(), 1);
+}
+
+#[test]
+fn revoke_dry_run_says_if_it_holds_a_key_when_the_entry_names_no_key() {
+    // Arrange
+    let home = logged_in();
+    bare_entry(&home, &revoked_key());
+    // Act
+    let ran = home.run(
+        &[
+            "--developer",
+            "123",
+            "auth",
+            "service-account",
+            "revoke",
+            "--dry-run",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        format!(
+            "Would read the entry stored as {NAME}; if it holds a key, delete that key at \
+             Google; remove the entry from the store.\n"
+        )
+    );
 }
 
 #[test]

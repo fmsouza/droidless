@@ -30,6 +30,17 @@ droidless-cli → droidless-cloud → droidless-google-auth → droidless-http �
 `droidless-cli` also uses `droidless-google-auth` and `droidless-http` directly. Only
 `droidless-http` links a TLS or HTTP crate; every request in droidless goes through its `Transport`.
 
+The Play Developer API adds this one:
+
+```text
+droidless-cli → droidless-play → droidless-http → droidless-core
+```
+
+`droidless-play` also uses `droidless-google-auth` for its credential. `droidless-play-gen` is
+not on any line: it depends on `droidless-core` and `droidless-http` only, and nothing depends on
+it. It writes the files under `crates/droidless-play/src/generated/`
+([how](generated-api.md)); `droidless-play` never sees it.
+
 Two system stores go through a reviewed crate, not through `unsafe` of ours: the Linux kernel
 keyring through `linux-keyutils` (in `droidless-agent`), and the macOS Keychain through
 `security-framework` (in `droidless-secrets`). The Windows Credential Manager and the named pipes
@@ -44,9 +55,10 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 |---|---|---|
 | `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config |
 | `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, the process at the other end of a socket, children in their own session, the time the machine has been awake, the screen lock, the Windows Credential Manager and named pipes |
-| `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), the allowed hosts, tracing with redaction, retry, paging, Google's error bodies; planned: rate limit, resumable and multipart upload |
+| `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), the allowed hosts, tracing with redaction, retry, paging, Google's error bodies, multipart and resumable upload; planned: rate limit |
 | `droidless-google-auth` | yes | Service-account JWT to access token, workload identity federation, Application Default Credentials |
-| `droidless-play` | not yet | Play Developer API: generated types, the edit lifecycle, Reporting API, report buckets |
+| `droidless-play` | yes | Play Developer API: generated types and calls, the [edit lifecycle](edits.md), the Reporting API's `apps.search`; planned: report buckets |
+| `droidless-play-gen` | yes | A developer tool, never in the shipped binary (`publish = false`): turns the pinned androidpublisher discovery document into `droidless-play`'s generated code. Besides `droidless-cli` it alone opens the standard streams and reads its arguments; lanekeep's carve-outs name its `main.rs` only |
 | `droidless-cloud` | yes | Resource Manager, Service Usage, IAM: the bootstrap's plan and apply, and the Play invitation step |
 | `droidless-browser` | not yet | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
 | `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |

@@ -10,6 +10,11 @@ droidless is not released yet, so these pages are for people who work on it.
   CI with workload identity.
 - [The Cloud bootstrap](cloud.md): the project, the service account and the Play invitation.
 - [The `api` command](api.md): one request to a Google Play API host.
+- Changing an app on Play: [edits](edits.md) (every change is one edit and one commit),
+  [apps](apps.md), [tracks and testers](tracks.md), [builds](builds.md), [reviews](reviews.md).
+- [Users and grants](users.md): who has access to the developer account, and to which apps.
+- [The generated Play API](generated-api.md): the pin, `just gen-api`, the drift issue and
+  `live-check`, for maintainers.
 - [Security](security.md): who droidless defends against, and what each store and the unlock agent
   protect.
 - [The user config](config.md): every key of `config.yml`, and the environment variables.
@@ -19,5 +24,6 @@ droidless is not released yet, so these pages are for people who work on it.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:
   [M0, the Console spike](superpowers/plans/2026-11-30-m0-console-spike.md),
   [M1, the foundation](superpowers/plans/2026-11-30-m1-foundation.md),
-  [M2a, secrets](superpowers/plans/2026-11-30-m2a-secrets.md) and
-  [M2b, credentials](superpowers/plans/2026-11-30-m2b-credentials.md).
+  [M2a, secrets](superpowers/plans/2026-11-30-m2a-secrets.md),
+  [M2b, credentials](superpowers/plans/2026-11-30-m2b-credentials.md) and
+  [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md).

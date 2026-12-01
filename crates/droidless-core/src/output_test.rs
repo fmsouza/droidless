@@ -179,3 +179,92 @@ fn bytes_writes_the_bytes_unchanged_to_stdout_when_they_are_not_utf8() {
     // Assert
     assert_eq!(out, raw);
 }
+
+#[test]
+fn result_replaces_control_characters_when_the_human_text_holds_an_escape() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, _captured) = Messages::capture();
+    // Act
+    {
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+        ui.result("a\u{1b}[31mb\u{9b}c\u{7f}d", &"x").unwrap();
+    }
+    // Assert
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "a\u{fffd}[31mb\u{fffd}c\u{fffd}d\n"
+    );
+}
+
+#[test]
+fn result_keeps_newline_and_tab_when_the_human_text_holds_them() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, _captured) = Messages::capture();
+    // Act
+    {
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+        ui.result("a\tb\nc", &"x").unwrap();
+    }
+    // Assert
+    assert_eq!(String::from_utf8(out).unwrap(), "a\tb\nc\n");
+}
+
+#[test]
+fn result_keeps_the_escaped_control_character_when_in_json_mode() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, _captured) = Messages::capture();
+    // Act
+    {
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Json);
+        ui.result("human", &"a\u{1b}b").unwrap();
+    }
+    // Assert
+    assert_eq!(String::from_utf8(out).unwrap(), "\"a\\u001bb\"\n");
+}
+
+#[test]
+fn message_replaces_control_characters_when_the_text_holds_an_escape() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, captured) = Messages::capture();
+    // Act
+    {
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+        ui.message("a\u{1b}]0;title\u{7}b");
+    }
+    // Assert
+    assert_eq!(captured.text(), "a\u{fffd}]0;title\u{fffd}b\n");
+}
+
+#[test]
+fn prompt_replaces_control_characters_when_the_question_holds_an_escape() {
+    // Arrange
+    let (messages, captured) = Messages::capture();
+    // Act
+    messages.prompt("Delete a\u{1b}[2Jb? ");
+    // Assert
+    assert_eq!(captured.text(), "Delete a\u{fffd}[2Jb? ");
+}
+
+#[test]
+fn line_keeps_a_carriage_return_when_a_line_feed_follows_it() {
+    // Arrange
+    let (messages, captured) = Messages::capture();
+    // Act
+    messages.line("a\r\nb");
+    // Assert
+    assert_eq!(captured.text(), "a\r\nb\n");
+}
+
+#[test]
+fn line_replaces_a_carriage_return_when_no_line_feed_follows_it() {
+    // Arrange
+    let (messages, captured) = Messages::capture();
+    // Act
+    messages.line("a\rb\r");
+    // Assert
+    assert_eq!(captured.text(), "a\u{fffd}b\u{fffd}\n");
+}

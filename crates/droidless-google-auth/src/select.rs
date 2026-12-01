@@ -105,14 +105,21 @@ pub fn api_credential(
     })
 }
 
+/// The fix names the developer: an import without `--developer` goes to the default developer's
+/// entry, which the lookup for another developer does not read.
 fn nothing(developer: Option<&str>) -> Error {
-    let cause = match developer {
-        Some(id) => format!("there is no API credential for developer {id}"),
-        None => String::from("there is no API credential"),
+    let (cause, import) = match developer {
+        Some(id) => (
+            format!("there is no API credential for developer {id}"),
+            format!("droidless auth service-account import --developer {id}"),
+        ),
+        None => (
+            String::from("there is no API credential"),
+            String::from("droidless auth service-account import"),
+        ),
     };
-    Error::new(Stage::Account, cause).with_fix(format!(
-        "run droidless auth service-account import, or set {SERVICE_ACCOUNT_FILE}"
-    ))
+    Error::new(Stage::Account, cause)
+        .with_fix(format!("run {import}, or set {SERVICE_ACCOUNT_FILE}"))
 }
 
 fn source_of(

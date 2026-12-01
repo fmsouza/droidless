@@ -222,6 +222,12 @@ droidless talks to Google over HTTPS, and to nothing else.
   redirect cannot carry your token to another host.
 - **No proxy.** `HTTPS_PROXY` and its kind are ignored.
 - **A request carries its token as a bearer header only.** It is never in a URL.
+- **An upload session's address is checked.** To upload a big file, Google answers the first
+  request with an address to send it to, and that address carries the right to write into your
+  edit. droidless sends the file there only when the address is on the same host as the request
+  and under `/upload/`, and it hides the address's `upload_id` in `--verbose` and in errors.
+  Any other address is refused and nothing more is sent
+  ([how uploads work](api.md#uploading-a-file)).
 
 ### What `--verbose` shows
 
@@ -233,8 +239,10 @@ the time, the headers, and the JSON bodies. It hides:
   token is never printed at all;
 - the **JSON fields** whose names end in a word like secret, password, passphrase, token, cookie,
   API key, private key, signing key, keystore, credential, assertion or key data, and a field
-  named `value`. Google's paging tokens (`pageToken`, `nextPageToken`) are not secret and show;
-- the **query parameters** of such names, and `key`;
+  named `value`. Google's paging tokens (`pageToken`, `nextPageToken`, `previousPageToken`) are
+  not secret and show;
+- the **query parameters** of such names, and `key` and `upload_id` (the secret part of an upload
+  session's address);
 - the **purchase token** in a path, the segment after `tokens`, as in `…/tokens/{token}` and
   `…/tokens/{token}:verb`, in the URL, in an error, and wherever Google's message echoes it;
 - a form body's values (the names show), a body that is not JSON (its size shows), and a JSON body
@@ -244,11 +252,20 @@ A test fails the build when the list of secret words differs from the one the `s
 rule uses.
 
 Errors follow a narrower rule of their own. They name a host, or a method and a path with the
-purchase token hidden; never a header or a body, and a query only when they refuse a URL you gave
-(its user part is dropped, the rest is quoted as you wrote it). Of Google's answer they quote only the
+purchase token hidden; never a query, a header or a body (a URL you gave that is refused is
+quoted without its user part, query and fragment). Of Google's answer they quote only the
 `error` and `error_description` of a token endpoint (up to 200 characters) and the `message` of an
 API error or a failed operation (up to 300), with any purchase token in an API error's message
 hidden.
+
+### Secrets in Google's API types
+
+The Play API has fields that hold a secret, such as a purchase token. The generated types
+(see [the generated API](generated-api.md)) make each field named like a secret a `Secret`, so
+`Debug` prints a placeholder, never the value. A request must still send the real value, so those
+fields serialize it (`droidless_play::wire::reveal`). That makes `Serialize` of such a type print
+the secret. So a command that prints a generated type that holds one must print a redacted form
+of it, never the type as it is. No command prints one today.
 
 ### The `test-endpoint` feature
 

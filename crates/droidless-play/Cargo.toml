@@ -1,0 +1,30 @@
+[package]
+name = "droidless-play"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The Google Play Developer API: calls, path encoding and the helpers the generated types use."
+
+[lints]
+workspace = true
+
+[dependencies]
+droidless-core.workspace = true
+droidless-http.workspace = true
+droidless-google-auth.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The SHA-256 of an uploaded file, compared with the one Google reports.
+sha2.workspace = true
+
+[dev-dependencies]
+droidless-http = { workspace = true, features = ["testing"] }
+droidless-testkit.workspace = true
+# Reads the scope out of a token request's assertion.
+base64.workspace = true
+tempfile.workspace = true

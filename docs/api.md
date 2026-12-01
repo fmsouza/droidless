@@ -6,10 +6,11 @@ checking that an account works.
 
 ```bash
 droidless api METHOD PATH [--input FILE] [--paginate] [--dry-run]
+droidless api POST PATH --upload FILE [--content-type TYPE] [--resumable] [--input FILE] [--dry-run]
 ```
 
 `METHOD` is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`, in any case. `PATH` starts with
-`/androidpublisher/`, or is a whole `https://` URL.
+`/androidpublisher/` or `/upload/androidpublisher/`, or is a whole `https://` URL.
 
 The credential is the first one found ([the order](credentials.md#the-order-a-credential-is-found-in)).
 `--developer` picks the stored account when there are several. You need no developer ID when the
@@ -50,7 +51,7 @@ droidless sends your credential to four hosts, and refuses any other (exit 64, n
 | `playdeveloperreporting.googleapis.com` | the `playdeveloperreporting` scope | any path |
 | `storage.googleapis.com` | `devstorage.read_only` | any path: Play's bulk report buckets |
 
-A path that starts with `/androidpublisher/` means the first host. Anything else needs the whole
+A path that starts with `/androidpublisher/` or `/upload/androidpublisher/` means the first host. Anything else needs the whole
 URL (`https://playdeveloperreporting.googleapis.com/v1beta1/…`).
 
 The list is short on purpose. A token minted for the Play API opens what the account may do in
@@ -69,6 +70,9 @@ either. See [Network](security.md#network).
 | `--input FILE` | The file is the request body, one JSON document. `-` reads standard input. A file that is not JSON is `[usage] FILE is not JSON — give the request body as one JSON document` (exit 64). |
 | `--paginate` | For `GET`. Follows the answer's `nextPageToken` and prints every page, as one JSON array with one document for each page. It stops with an error after 1000 pages, or when a token comes back twice. With another method it is `[usage] --paginate is for GET only — leave out --paginate, or use GET`. |
 | `--dry-run` | Prints the request and sends nothing, not even for a token. It asks nothing, `DELETE` included. |
+| `--upload FILE` | Uploads the file to an `/upload/` path, with `--input` as its metadata. See [uploading a file](#uploading-a-file). |
+| `--content-type TYPE` | The media type of the uploaded file. The default is `application/octet-stream`. |
+| `--resumable` | Sends the upload through a resumable session whatever its size. Only with `--upload`. |
 
 ```bash
 droidless api POST /androidpublisher/v3/applications/com.example.app/edits --input body.json
@@ -84,6 +88,47 @@ Would send DELETE https://androidpublisher.googleapis.com/androidpublisher/v3/ap
 Under `--json` a dry run is `{"dryRun": true, "method": "DELETE", "url": "https://…"}`. A `DELETE`
 you decline is `{"dryRun": false, "sent": false}`. In `--dry-run`, a purchase token in a path is
 shown as `<redacted>`, as [everywhere else](security.md#network).
+
+## Uploading a file
+
+Some Play methods take a file: a bundle, an APK, a mapping file. Their paths start with
+`/upload/androidpublisher/`. `--upload` sends the file there.
+
+```bash
+droidless api POST /androidpublisher/v3/applications/com.example.app/edits
+droidless api POST /upload/androidpublisher/v3/applications/com.example.app/edits/09876543210123456789/bundles --upload app.aab --resumable
+droidless api PUT /androidpublisher/v3/applications/com.example.app/edits/09876543210123456789/tracks/internal --input release.json
+droidless api POST /androidpublisher/v3/applications/com.example.app/edits/09876543210123456789:commit
+```
+
+The four calls open an edit, upload a bundle to it, put the bundle in a draft release on the
+internal track, and commit. (`release.json` has `status: draft` and the new version code.)
+`--upload` needs `POST` and a path that starts with `/upload/`, and refuses `--paginate`
+(`[usage] --paginate does not go with --upload — leave out --paginate`).
+
+- **How the file goes.** A file up to 5 MiB goes in one request: as it is, or, with `--input`,
+  as a `multipart/related` body of the metadata and the file. A larger file, or any file with
+  `--resumable`, goes in a resumable session: droidless asks Google for a session, then sends the
+  file in chunks of 8 MiB, and after a failed chunk it asks where Google stopped.
+- **The session's address is checked.** Google answers the first request with an address to send
+  the file to. droidless sends the file there only when the address is on the host of the first
+  request and under `/upload/`. Anything else is
+  `[account] … answered with an upload address droidless does not use (<host>)` (exit 20), and
+  nothing more is sent. See [Network](security.md#network).
+- **The SHA-256 is checked.** When Google's answer has a `sha256`, droidless compares it with the
+  SHA-256 of your file. If they differ it is `[account] Google stored a file whose SHA-256 differs
+  from app.aab — discard the edit and upload it again` (exit 20).
+- **`--content-type`** must be one line. A line break in it is exit 64 and nothing is sent.
+
+Under `--dry-run` nothing is sent. The file is only opened to measure it, and the document says
+which way it would go (`protocol` is `media`, `multipart` or `resumable`):
+
+```json
+{"dryRun": true, "method": "POST", "upload": {"bytes": 4194304, "file": "app.aab", "protocol": "media"}, "url": "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/…"}
+```
+
+To download a file, use the command made for it, such as
+[`builds download`](builds.md#builds-download): `api` holds an answer in memory.
 
 ## What it prints
 
@@ -118,6 +163,6 @@ message echoes.
 |---|---|
 | 0 | Done, or you declined the `DELETE`. |
 | 10 | `config`: the credential found is not a service account key or a workload identity file, or `DROIDLESS_WIF_PROVIDER` is set without `DROIDLESS_WIF_SERVICE_ACCOUNT`. |
-| 20 | `account`: no credential, or Google refused, or a redirect, or a network failure (a timeout, TLS, a host that is not found), or the answer is not JSON under `--json`. |
+| 20 | `account`: no credential, or Google refused, or a redirect, or a network failure (a timeout, TLS, a host that is not found), or the answer is not JSON under `--json`, or an upload's session address or SHA-256 is not what droidless accepts. |
 | 23 | `input`: a `DELETE` would ask under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
-| 64 | `usage`: an unknown method, a host that is not Google Play's, a body that is not JSON, `--paginate` without `GET`, or several stored credentials fit and no `--developer` says which. |
+| 64 | `usage`: an unknown method, a host that is not Google Play's, a body that is not JSON, `--paginate` without `GET` or with `--upload`, `--upload` without `POST` and an `/upload/` path, a content type with a line break, or several stored credentials fit and no `--developer` says which. |

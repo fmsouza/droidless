@@ -51,3 +51,20 @@ fn refuses_connections_when_the_server_is_dropped() {
     // Assert
     assert!(TcpStream::connect(address).is_err());
 }
+
+#[test]
+fn closed_port_refuses_connections_when_servers_start_beside_it() {
+    // Arrange
+    let closed = ClosedPort::new().unwrap();
+    // Act
+    let servers: Vec<LoopbackServer> = (0..20).map(|_| LoopbackServer::start().unwrap()).collect();
+    let connected = TcpStream::connect(closed.address);
+    // Assert
+    assert!(connected.is_err());
+    assert!(
+        servers
+            .iter()
+            .all(|server| server.address != closed.address)
+    );
+    assert_eq!(closed.endpoint(), format!("http://{}", closed.address));
+}

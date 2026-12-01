@@ -59,17 +59,22 @@ GitHub's Windows runner after that.
 | M0, the Console spike | `spike/console` (worktree `.worktrees/spike`, never pushed) | [plan](plans/2026-11-30-m0-console-spike.md) | none | Tasks 1–2 done; 3–7 need the owner's sign-in |
 | M1, the foundation | `build/foundation` | [plan](plans/2026-11-30-m1-foundation.md) | [ledger](ledgers/m1-foundation.md) | merged into `main` ([#1](https://github.com/fmsouza/droidless/pull/1)) |
 | M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | merged into `main` ([#2](https://github.com/fmsouza/droidless/pull/2)) |
-| M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | in progress; its ledger names the task; [pull request #3](https://github.com/fmsouza/droidless/pull/3) (draft) |
-| M3, M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | merged into `main` ([#3](https://github.com/fmsouza/droidless/pull/3)) |
+| M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | the build is done; the whole-branch review and the merge of [pull request #4](https://github.com/fmsouza/droidless/pull/4) are next |
+| M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
 say what was dispatched last: a `dispatched` line with no `complete` line after it is the task to
 resume. Look at `git log` on its branch for commits made after that line.
 
-M2a's whole-branch review and its re-review: [review](ledgers/m2a-secrets-final-review.md),
-[re-review](ledgers/m2a-secrets-final-rereview.md). The pre-flight scans:
-[M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md).
+The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-final-review.md),
+[re-review](ledgers/m2a-secrets-final-rereview.md); M2b [review](ledgers/m2b-credentials-final-review.md),
+[re-review](ledgers/m2b-credentials-final-rereview.md); M3 [review](ledgers/m3-play-api-final-review.md),
+[re-review](ledgers/m3-play-api-final-rereview.md).
+The pre-flight scans:
+[M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
+[M3](ledgers/m3-play-api-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md).
 
@@ -99,7 +104,46 @@ Collected here and sent as one message at the very end:
   `docs/acceptance-m2.md`: import a real key; `api` POST/GET/DELETE of an edit on the test app;
   `session` asking once; `cloud bootstrap --dry-run` against a scratch project, with and without
   `x-goog-user-project`, and whether Resource Manager answers 403 for a project that does not exist;
-  one workload identity run from a scratch GitHub repository.
+  one workload identity run from a scratch GitHub repository, with the repository typed in other
+  capitals than GitHub's to see whether STS accepts it.
+- The milestone 3 acceptance run (M3 plan, Task 22), recorded by the owner in `docs/acceptance-m3.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. On the test app only:
+  - A1. CI green on the four runners, `gen-api-check` in `hygiene`, and `api-drift.yml` run once by
+    hand (`workflow_dispatch`): no issue when nothing changed.
+  - A2. `droidless apps list`: does it list the test app? (roadmap question 3; record what it lists.)
+  - A3. `apps show`; `apps update --email <other>` then back; `--dry-run` first.
+  - A4. `tracks list`, `tracks show internal`.
+  - A5. `live-check --app <test app> --developer <id>`: every check ok, no `changed` field.
+  - A6. Only with the owner's yes (a track cannot be deleted through the API):
+    `tracks create <name> --dry-run`, then for real; confirm in Play Console that it is a closed
+    testing track (roadmap question 1).
+  - A7. `testers list --track internal`; `testers add --track internal <a Google Group>`, then
+    `testers remove`; confirm in the Console; try one personal address and record Google's answer
+    (roadmap question 2).
+  - A8. A second bundle in a draft release on the internal track, with `droidless api`: open an
+    edit; `api POST /upload/androidpublisher/v3/applications/<app>/edits/<id>/bundles --upload app.aab --resumable`;
+    `api PUT …/edits/<id>/tracks/internal --input release.json` (`status: draft`); `api POST …:commit`.
+    Record whether Google's session address was on `androidpublisher.googleapis.com` (Task 4's rule).
+    Then `builds list`, `builds wait <code>`, `builds show <code>`, `builds download <code> --out x.apk`,
+    `builds symbols upload <code> --file mapping.txt`. Record whether `builds download` through the
+    `/download/` path returned the APK's bytes (not a JSON document), and whether `builds wait` saw
+    `generatedapks.list` answer 404 while the bundle was processing.
+  - A9. Edit closed by another change: open an edit with `api POST …/edits`, run
+    `apps update --email …` (which commits), then `api POST …/edits/<first>:commit`; record Google's
+    commit status, reason and message text (the commit-fix rule of Task 11 matches on it), and which
+    status `edits.get` of the first edit answers (Task 11 counts 400, 404 and 410 as closed).
+  - A10. `users list`; `users show <the service account>`; record the format Google returns for a
+    user's `expirationTime` (`users update` compares it as text). Not run unless the owner gives a
+    scratch address: `users invite`, `update`, `remove`, `grants set`, `grants remove` (an invitation
+    emails a real person); with it, also run `users remove` with the address in other capitals and
+    record whether Google finds the user (`remove` sends the address as typed).
+  - A11. `reviews list` (expected empty). Not checked: `reviews reply` (no reviews), the in-review
+    refusal of a commit (the test app is never in review), Windows against the real account (M10).
+- Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
+  numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
+  the same name does not inherit it. It needs either a new option where the ID is pasted, or
+  `api.github.com` on the allowed hosts. Settle before M10 (M2b final review, D2).
 - The real Keychain contract run; `xss-lock` on a Linux desktop; the Keychain re-asking after an
   upgrade.
 - Windows: installing an MSVC SDK locally would need Microsoft's licence, so Windows is checked by

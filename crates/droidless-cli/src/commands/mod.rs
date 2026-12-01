@@ -1,22 +1,46 @@
 //! The command handlers.
 
-use droidless_core::Result;
+use droidless_core::{Error, Result};
 
 use crate::cli::{
-    AuthCommand, CloudCommand, Commands, DeveloperCommand, SecretsCommand, ServiceAccountCommand,
+    AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
+    DeveloperCommand, GrantsCommand, ReviewsCommand, SecretsCommand, ServiceAccountCommand,
+    TestersCommand, TracksCommand, UsersCommand,
 };
 use crate::context::Context;
 
 mod agent;
 mod api;
+mod apps;
 mod auth;
+mod builds;
 mod cloud;
 mod developer;
+mod live_check;
+mod reviews;
 mod secrets;
 mod session;
+mod testers;
+mod tracks;
 mod unlock;
+mod users;
 
 pub(crate) use agent::agent;
+
+/// `text` when it is one email address: one `@`, no whitespace, no `/`; otherwise the caller's
+/// own refusal, worded for what it asked for.
+///
+/// # Errors
+///
+/// Fails with `refusal`'s error when `text` is not an address.
+pub(super) fn address(text: &str, refusal: impl FnOnce() -> Error) -> Result<&str> {
+    let one_at = text.matches('@').count() == 1;
+    if one_at && !text.contains('/') && !text.chars().any(char::is_whitespace) {
+        Ok(text)
+    } else {
+        Err(refusal())
+    }
+}
 
 /// Run a parsed command.
 ///
@@ -54,6 +78,47 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             CloudCommand::Bootstrap(args) => cloud::bootstrap(context, args),
         },
         Commands::Api(args) => api::api(context, args),
+        Commands::Apps(apps) => match &apps.command {
+            AppsCommand::List => apps::list(context),
+            AppsCommand::Show => apps::show(context),
+            AppsCommand::Update(args) => apps::update(context, args),
+        },
+        Commands::Tracks(tracks) => match &tracks.command {
+            TracksCommand::List => tracks::list(context),
+            TracksCommand::Show(args) => tracks::show(context, args),
+            TracksCommand::Create(args) => tracks::create(context, args),
+        },
+        Commands::Testers(testers) => match &testers.command {
+            TestersCommand::List(args) => testers::list(context, args),
+            TestersCommand::Add(args) => testers::add(context, args),
+            TestersCommand::Remove(args) => testers::remove(context, args),
+        },
+        Commands::Users(users) => match &users.command {
+            UsersCommand::List => users::list(context),
+            UsersCommand::Show(args) => users::show(context, args),
+            UsersCommand::Invite(args) => users::invite(context, args),
+            UsersCommand::Update(args) => users::update(context, args),
+            UsersCommand::Remove(args) => users::remove(context, args),
+            UsersCommand::Grants(grants) => match &grants.command {
+                GrantsCommand::Set(args) => users::grants_set(context, args),
+                GrantsCommand::Remove(args) => users::grants_remove(context, args),
+            },
+        },
+        Commands::Builds(builds) => match &builds.command {
+            BuildsCommand::List => builds::list(context),
+            BuildsCommand::Show(args) => builds::show(context, args),
+            BuildsCommand::Wait(args) => builds::wait(context, args),
+            BuildsCommand::Download(args) => builds::download(context, args),
+            BuildsCommand::Symbols(symbols) => match &symbols.command {
+                BuildsSymbolsCommand::Upload(args) => builds::upload_symbols(context, args),
+            },
+        },
+        Commands::Reviews(reviews) => match &reviews.command {
+            ReviewsCommand::List(args) => reviews::list(context, args),
+            ReviewsCommand::Show(args) => reviews::show(context, args),
+            ReviewsCommand::Reply(args) => reviews::reply(context, args),
+        },
+        Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),
     }
 }

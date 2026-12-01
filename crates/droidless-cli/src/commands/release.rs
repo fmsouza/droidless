@@ -96,6 +96,14 @@ pub(crate) fn promote(context: &mut Context<'_>, args: &ReleasePromoteArgs) -> R
     segment("track", &args.to)?;
     form_factor(&args.to)?;
     refuse_production(&args.to, "release promote")?;
+    if args.from == args.to {
+        let track = quoted(&args.to, MAX_SHOWN);
+        return Err(
+            Error::new(Stage::Usage, format!("--from and --to are both {track}")).with_fix(
+                "promote to another track, or run droidless release rollout to change this one",
+            ),
+        );
+    }
     let wanted = args.release.wanted(context.project_file()?)?;
     let dry_run = args.dry.dry_run;
     let changed = context
@@ -160,6 +168,7 @@ pub(crate) fn promote(context: &mut Context<'_>, args: &ReleasePromoteArgs) -> R
 /// release or several that can be annotated; and in the `account` stage when Google refuses a
 /// request.
 pub(crate) fn notes(context: &mut Context<'_>, args: &ReleaseNotesArgs) -> Result<()> {
+    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     segment("track", &args.track)?;
     form_factor(&args.track)?;

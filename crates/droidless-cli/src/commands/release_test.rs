@@ -527,3 +527,58 @@ fn release_notes_is_exit_20_before_any_token_when_there_are_no_notes() {
     );
     assert!(home.transport.sent().is_empty());
 }
+
+#[test]
+fn release_promote_is_exit_64_before_any_token_when_from_and_to_are_the_same_track() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "release", "promote", "--from", "alpha", "--to", "alpha", "--app", APP,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[usage] --from and --to are both alpha \
+             — promote to another track, or run droidless release rollout to change this one"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn release_notes_is_exit_64_when_a_config_overlay_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[("play/release-notes/en-US.txt", b"Fixes\n")]);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "release",
+            "notes",
+            "--track",
+            "alpha",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--config",
+            "x.yml",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("[usage] overlays are not read yet"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}

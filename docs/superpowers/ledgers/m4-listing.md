@@ -75,3 +75,4 @@ Task 8: minor (deferred): enum Media doc says `None` for `Same`; build.rs module
 Task 8: ⚠️ → Task 9 dispatch: read images for every local locale and every locale Play has (remote-only media); Play's sha256 is compared to local lowercase hex by exact equality — lowercase it on read (acceptance B3/B4 confirms the format).
 Task 8: complete (commits c6aca19..29e992a, review clean)
 Task 9: implementer dispatched (sonnet).
+Task 9: implementer DONE (b28e617; store 64, just check green). Reviewer dispatched (opus — the write path to Play).

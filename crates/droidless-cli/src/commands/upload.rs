@@ -2,9 +2,10 @@
 
 use droidless_artifact::read_bundle;
 use droidless_core::{Result, Stage};
-use droidless_manifest::load;
+use droidless_manifest::{ProjectFile, load};
 use droidless_play::Change;
 use droidless_play::call::segment;
+use droidless_play::types::LocalizedText;
 use droidless_store::{
     OnPlay, check_bundle, form_factor, new_release, refuse_other_app, refuse_production,
     release_notes, send_bundle, version_code, would_send, write_release,
@@ -16,6 +17,40 @@ use crate::context::Context;
 
 /// The track a release goes to when neither the flag nor `droidless.yml` names one (D30).
 const DEFAULT_TRACK: &str = "internal";
+
+/// The track a release goes to: the flag, else `release.track` of `droidless.yml`, else
+/// `internal`; a name Play can take, with a form factor it knows.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage for a name that is not a path segment or has an unknown prefix.
+pub(super) fn release_track(project: Option<&ProjectFile>, flag: Option<&str>) -> Result<String> {
+    let track = flag
+        .map(str::to_owned)
+        .or_else(|| {
+            project
+                .and_then(|file| file.release.as_ref())
+                .and_then(|release| release.track.clone())
+        })
+        .unwrap_or_else(|| DEFAULT_TRACK.to_owned());
+    segment("track", &track)?;
+    form_factor(&track)?;
+    Ok(track)
+}
+
+/// The release notes of `play/release-notes/`, none when the project has no `play/` directory
+/// (D15).
+///
+/// # Errors
+///
+/// Fails in the `listing` stage when the directory cannot be read or `store validate` refuses
+/// a notes file.
+pub(super) fn local_notes(context: &Context<'_>) -> Result<Vec<LocalizedText>> {
+    match load(&context.play_dir())? {
+        Some(local) => release_notes(&local),
+        None => Ok(Vec::new()),
+    }
+}
 
 /// `droidless upload`: reads the bundle and refuses what Play would, before any token; then, in
 /// one edit, sends the bundle (or finds it on Play), writes the release and commits. Under
@@ -34,23 +69,10 @@ pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()>
     let app = context.require_app()?.to_owned();
     refuse_other_app(&bundle, &app)?;
     let project = context.project_file()?;
-    let track = args
-        .track
-        .clone()
-        .or_else(|| {
-            project
-                .and_then(|file| file.release.as_ref())
-                .and_then(|release| release.track.clone())
-        })
-        .unwrap_or_else(|| DEFAULT_TRACK.to_owned());
-    segment("track", &track)?;
-    form_factor(&track)?;
+    let track = release_track(project, args.track.as_deref())?;
     refuse_production(&track, "upload")?;
     let wanted = args.release.wanted(project)?;
-    let notes = match load(&context.play_dir())? {
-        Some(local) => release_notes(&local)?,
-        None => Vec::new(),
-    };
+    let notes = local_notes(context)?;
     for warning in check_bundle(&bundle, &app, &track, context.seams.clock.now())? {
         context.ui.message(&warning);
     }

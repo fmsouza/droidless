@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use droidless_core::Result;
-use droidless_manifest::ProjectFile;
+use droidless_manifest::{MAX_VERSION_CODE, ProjectFile};
 use droidless_play::{CommitOptions, IfInReview};
 use droidless_store::{Wanted, parse_status};
 
@@ -57,6 +57,8 @@ pub(crate) enum Commands {
     Upload(UploadArgs),
     /// Share builds with testers outside the tracks
     Testing(TestingArgs),
+    /// Release builds that are on Play: create, promote, annotate
+    Release(ReleaseArgs),
     /// The version code to build the next bundle with, from what Play holds
     #[command(name = "next-build")]
     NextBuild,
@@ -656,6 +658,81 @@ pub(crate) struct TestingShareArgs {
     /// The .aab or .apk to share
     #[arg(value_name = "FILE")]
     pub(crate) file: PathBuf,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReleaseCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReleaseCommand {
+    /// Release bundles that are on Play on a testing track
+    Create(ReleaseCreateArgs),
+    /// Copy a release of one track to another testing track
+    Promote(ReleasePromoteArgs),
+    /// Replace a release's notes with play/release-notes/
+    Notes(ReleaseNotesArgs),
+}
+
+/// `droidless release create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseCreateArgs {
+    /// The track to release on; else release.track of droidless.yml, else internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+    /// The version code of a bundle on Play; repeat it for several
+    #[arg(
+        long = "version-code",
+        value_name = "CODE",
+        required = true,
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_codes: Vec<u32>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release promote`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleasePromoteArgs {
+    /// The track whose release is copied
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) from: String,
+    /// The testing track that gets the copy
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) to: String,
+    /// The release of --from that holds this version code; else its only completed or
+    /// in-progress release
+    #[arg(long = "version-code", value_name = "CODE")]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release notes`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseNotesArgs {
+    /// The track of the release
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: String,
+    /// The release that holds this version code; else the track's only unfinished release
+    #[arg(long = "version-code", value_name = "CODE")]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

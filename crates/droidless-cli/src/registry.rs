@@ -3,9 +3,9 @@
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReviewsCommand,
-    SecretsCommand, ServiceAccountCommand, TestersCommand, TestingCommand, TracksCommand,
-    UsersCommand,
+    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReleaseCommand,
+    ReviewsCommand, SecretsCommand, ServiceAccountCommand, TestersCommand, TestingCommand,
+    TracksCommand, UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +69,9 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("store data-safety push", Prompts::Never),
     ("upload", Prompts::Never),
     ("testing share", Prompts::Never),
+    ("release create", Prompts::Never),
+    ("release promote", Prompts::Never),
+    ("release notes", Prompts::Never),
     ("next-build", Prompts::Never),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
@@ -158,6 +161,11 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         Commands::Upload(_) => "upload",
         Commands::Testing(testing) => match testing.command {
             TestingCommand::Share(_) => "testing share",
+        },
+        Commands::Release(release) => match release.command {
+            ReleaseCommand::Create(_) => "release create",
+            ReleaseCommand::Promote(_) => "release promote",
+            ReleaseCommand::Notes(_) => "release notes",
         },
         Commands::NextBuild => "next-build",
         Commands::LiveCheck => "live-check",

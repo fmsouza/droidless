@@ -18,9 +18,9 @@ pub use install::{
 pub use jdk::{Jdk, JdkSource, require_jdk};
 pub use needs::{Installed, Needs, installed, missing, project_needs};
 pub use pack::{
-    PACK_PATH, PACK_VOLUME, PackManifest, PackSource, PackState, check_linux_sdk, copy_into_pack,
-    fill_pack, is_linux_sdk, pack_exists, pack_state, read_pack, require_pack, unpack_tools,
-    write_pack_manifest,
+    PACK_DROIDLESS, PACK_PATH, PACK_TOOLS, PACK_VOLUME, PackManifest, PackSource, PackState,
+    check_linux_sdk, copy_into_pack, fill_pack, is_linux_sdk, pack_exists, pack_packages,
+    pack_state, read_pack, require_pack, unpack_tools, write_pack_manifest,
 };
 pub use places::Places;
 pub use sdk::{

@@ -1163,6 +1163,9 @@ fn stdin_json(command: &droidless_core::Command) -> serde_json::Value {
     serde_json::from_slice(command.stdin.as_ref().unwrap()).unwrap()
 }
 
+/// What the pack's directories list once a fill has installed [`NEEDED`] and the tools.
+const FILLED: &str = "platforms/android-36\nbuild-tools/36.0.0\ncmdline-tools/latest\n";
+
 fn pack_tools(home: &Home) -> PathBuf {
     home.dirs.cache.join("pack-tools")
 }
@@ -1199,7 +1202,13 @@ fn setup_docker_download_is_exit_23_and_runs_no_container_when_yes_without_termi
 fn setup_docker_download_asks_before_downloading_the_linux_tools_when_at_a_terminal() {
     // Arrange
     let (home, project) = home();
-    let home = home.with_runner(docker_answers(&[(0, &recipe()), (1, ""), (0, ""), (0, "")]));
+    let home = home.with_runner(docker_answers(&[
+        (0, &recipe()),
+        (1, ""),
+        (0, ""),
+        (0, FILLED),
+        (0, ""),
+    ]));
     home.bytes(200, &tools_zip());
     let download = tools_download(LINUX_X86_64, &tools_pins().unwrap()).unwrap();
     let mut seams = home.seams();
@@ -1235,7 +1244,7 @@ fn setup_docker_download_asks_before_downloading_the_linux_tools_when_at_a_termi
     assert!(pack_tools(&home).join("bin").join("sdkmanager").exists());
     assert_eq!(
         first_args(&home),
-        docker_steps(&["version", "image", "volume", "run", "run"])
+        docker_steps(&["version", "image", "volume", "run", "run", "run"])
     );
     let ran_commands = home.runner.ran();
     let fill = &ran_commands[3];
@@ -1249,10 +1258,10 @@ fn setup_docker_download_asks_before_downloading_the_linux_tools_when_at_a_termi
         "{fill:?}"
     );
     assert!(fill.args.ends_with(&names(&NEEDED)), "{fill:?}");
-    let written = stdin_json(&ran_commands[4]);
+    let written = stdin_json(&ran_commands[5]);
     assert_eq!(
         written["packages"],
-        serde_json::json!(["cmdline-tools;latest", NEEDED[0], NEEDED[1]])
+        serde_json::json!([NEEDED[0], NEEDED[1], "cmdline-tools;latest"])
     );
     assert_eq!(written["source"], "download");
     assert_eq!(written["createdAt"], "2023-11-14T22:13:20Z");
@@ -1268,6 +1277,7 @@ fn setup_docker_download_skips_the_gate_and_download_when_the_pack_has_the_tools
         (0, "[]"),
         (0, &manifest),
         (0, ""),
+        (0, FILLED),
         (0, ""),
     ]));
     // Act
@@ -1289,13 +1299,13 @@ fn setup_docker_download_skips_the_gate_and_download_when_the_pack_has_the_tools
     assert!(home.transport.sent().is_empty());
     assert!(!pack_tools(&home).exists());
     let ran_commands = home.runner.ran();
-    assert_eq!(ran_commands.len(), 6, "{ran_commands:?}");
+    assert_eq!(ran_commands.len(), 7, "{ran_commands:?}");
     let fill = &ran_commands[4];
     assert!(!fill.args.contains(&"--mount".to_owned()), "{fill:?}");
     assert!(fill.args.ends_with(&names(&NEEDED)), "{fill:?}");
     assert_eq!(
-        stdin_json(&ran_commands[5])["packages"],
-        serde_json::json!(["cmdline-tools;latest", NEEDED[0], NEEDED[1]])
+        stdin_json(&ran_commands[6])["packages"],
+        serde_json::json!([NEEDED[0], NEEDED[1], "cmdline-tools;latest"])
     );
     let json = ran.json();
     assert_eq!(json["downloaded"], false);
@@ -1314,6 +1324,7 @@ fn setup_docker_download_removes_the_old_pack_tools_when_it_fills_a_second_time(
         (0, "[]"),
         (1, ""),
         (0, ""),
+        (0, FILLED),
         (0, ""),
     ]));
     home.bytes(200, &tools_zip());
@@ -1338,6 +1349,50 @@ fn setup_docker_download_removes_the_old_pack_tools_when_it_fills_a_second_time(
     assert_eq!(fill.streams, Streams::Stderr);
     assert!(!fill.args.contains(&"-t".to_owned()), "{fill:?}");
     assert_eq!(fill.stdin.as_ref().unwrap().to_vec(), b"y\n".repeat(64));
+}
+
+#[test]
+fn setup_docker_download_is_exit_11_and_records_only_what_landed_when_sdkmanager_skips_one() {
+    // Arrange
+    let (home, project) = home();
+    let manifest = pack_manifest(&["cmdline-tools;latest"]);
+    // sdkmanager exits 0, but the platform never landed: a declined licence, say.
+    let home = home.with_runner(docker_answers(&[
+        (0, &recipe()),
+        (0, "[]"),
+        (0, &manifest),
+        (0, ""),
+        (0, "build-tools/36.0.0\ncmdline-tools/latest\n"),
+        (0, ""),
+    ]));
+    // Act
+    let ran = home.run(
+        &[
+            "setup",
+            "--docker",
+            "--download",
+            "--project",
+            &shown(&project),
+        ],
+        true,
+    );
+    // Assert
+    assert_eq!(ran.code, 11, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[sdk] sdkmanager did not install platforms;android-36 into the SDK pack \
+             droidless-sdk; a licence may have been declined or the package not found — run \
+             droidless setup --docker --download again"
+        ),
+        "{}",
+        ran.messages
+    );
+    let ran_commands = home.runner.ran();
+    assert_eq!(ran_commands.len(), 7, "{ran_commands:?}");
+    assert_eq!(
+        stdin_json(&ran_commands[6])["packages"],
+        serde_json::json!([NEEDED[1], "cmdline-tools;latest"])
+    );
 }
 
 #[test]

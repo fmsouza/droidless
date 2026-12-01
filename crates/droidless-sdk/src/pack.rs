@@ -22,9 +22,9 @@ pub const PACK_PATH: &str = "/opt/android-sdk";
 /// The manifest's name, at the pack's root.
 const MANIFEST: &str = "droidless-pack.json";
 /// The id the manifest gives the command-line tools.
-const TOOLS_ID: &str = "cmdline-tools;latest";
-/// The droidless that writes a manifest.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const PACK_TOOLS: &str = "cmdline-tools;latest";
+/// The droidless that writes a manifest, as its `droidless` says.
+pub const PACK_DROIDLESS: &str = env!("CARGO_PKG_VERSION");
 /// How long a short container (a read or a write of the manifest) may take, emulated.
 const SHORT_RUN: Duration = Duration::from_secs(120);
 
@@ -159,6 +159,45 @@ pub fn require_pack(docker: &Docker<'_>, image: &str, needs: &Needs) -> Result<P
         .with_fix("run droidless setup --docker --download"));
     }
     Ok(manifest)
+}
+
+/// What the pack's directories hold, as `sdkmanager` ids in [`Installed`]'s order: read from the
+/// volume itself, as D7 reads a copied SDK, so a package `sdkmanager` skipped is not claimed. The
+/// pack must exist and `image` be there; it is never pulled.
+///
+/// # Errors
+///
+/// Fails in the `run` stage when `docker` fails.
+pub fn pack_packages(docker: &Docker<'_>, image: &str) -> Result<Vec<String>> {
+    let list = docker
+        .command()
+        .arg("run")
+        .arg("--rm")
+        .arg("--pull")
+        .arg("never")
+        .arg("--platform")
+        .arg("linux/amd64")
+        .arg("-v")
+        .arg(format!("{PACK_VOLUME}:{PACK_PATH}:ro"))
+        .arg(image)
+        .arg("sh")
+        .arg("-c")
+        .arg(format!(
+            "cd {PACK_PATH} && for d in platforms/* build-tools/* ndk/*; do if [ -d \"$d\" ]; \
+             then echo \"$d\"; fi; done; if [ -e cmdline-tools/latest/bin/sdkmanager ]; then \
+             echo cmdline-tools/latest; fi"
+        ))
+        .timeout(SHORT_RUN);
+    let output = docker.runner().run(&list)?;
+    if output.status != 0 {
+        return Err(failed("list the SDK pack", output.status, &output));
+    }
+    let listed: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().split_once('/'))
+        .map(|(kind, name)| format!("{kind};{name}"))
+        .collect();
+    Ok(ids(&Installed::from_ids(&listed)))
 }
 
 /// Unpacks the Linux tools zip into `<cache>/pack-tools`, removing what an earlier fill left
@@ -323,7 +362,7 @@ pub fn copy_into_pack(
         packages: ids(&installed(&sdk)?),
         source: PackSource::Copy,
         created_at: created_at.to_owned(),
-        droidless: VERSION.to_owned(),
+        droidless: PACK_DROIDLESS.to_owned(),
     };
     write_pack_manifest(docker, image, &manifest)
 }
@@ -386,7 +425,7 @@ fn ids(have: &Installed) -> Vec<String> {
         .chain(have.ndk.iter().map(|v| format!("ndk;{v}")))
         .collect();
     if have.cmdline_tools {
-        ids.push(TOOLS_ID.to_owned());
+        ids.push(PACK_TOOLS.to_owned());
     }
     ids
 }

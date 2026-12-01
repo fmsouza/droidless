@@ -13,11 +13,12 @@ use droidless_core::{
     UserConfig, fs, licence_needed, rfc3339,
 };
 use droidless_sdk::{
-    Docker, Installed, Jdk, Licences, Needs, OwnImage, PACK_VOLUME, PackManifest, PackSource,
-    PackState, Places as SdkPlaces, Sdk, SdkSource, check_linux_sdk, check_local_properties,
-    copy_into_pack, fetch, fill_pack, find_sdk, install_tools, installed, missing, pack_exists,
-    pack_state, project_needs, require_jdk, require_native_build_host, require_sdk, run_sdkmanager,
-    sdkmanager, tools_download, unpack_tools, write_pack_manifest,
+    Docker, Installed, Jdk, Licences, Needs, OwnImage, PACK_DROIDLESS, PACK_TOOLS, PACK_VOLUME,
+    PackManifest, PackSource, PackState, Places as SdkPlaces, Sdk, SdkSource, check_linux_sdk,
+    check_local_properties, copy_into_pack, fetch, fill_pack, find_sdk, install_tools, installed,
+    missing, pack_exists, pack_packages, pack_state, project_needs, require_jdk,
+    require_native_build_host, require_sdk, run_sdkmanager, sdkmanager, tools_download,
+    unpack_tools, write_pack_manifest,
 };
 use serde_json::{Value, json};
 
@@ -33,10 +34,6 @@ const CONTAINER: Platform = Platform {
     os: Os::Linux,
     arch: Arch::X86_64,
 };
-/// The id the SDK pack's manifest gives the command-line tools.
-const TOOLS_ID: &str = "cmdline-tools;latest";
-/// The droidless that writes the SDK pack's manifest.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// `droidless setup [--sdk <path>] [--jdk <path>] [--download [--accept-licenses]] [--dry-run]`,
 /// and `droidless setup --docker [--image-only | --download [--accept-licenses] | --sdk <path>]
@@ -385,24 +382,37 @@ fn docker_download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         context.settings.stdout_terminal,
     )?;
     run_sdkmanager(&*runner, &fill)?;
-    if !absent.is_empty() {
-        lines.push(format!("Installed {} into {pack}.", absent.join(", ")));
-    }
-    let mut packages = previous
-        .map(|manifest| manifest.packages)
-        .unwrap_or_default();
-    for id in std::iter::once(TOOLS_ID.to_owned()).chain(absent.iter().cloned()) {
-        if !packages.contains(&id) {
-            packages.push(id);
-        }
-    }
+    // The manifest says what the volume holds, read back from its directories as D7 reads a copy:
+    // sdkmanager can end with 0 having skipped a package whose licence was declined.
+    let packages = pack_packages(&docker, &image.tag)?;
     let manifest = PackManifest {
         packages,
         source: PackSource::Download,
         created_at: rfc3339(context.seams.clock.now()),
-        droidless: VERSION.to_owned(),
+        droidless: PACK_DROIDLESS.to_owned(),
     };
     write_pack_manifest(&docker, &image.tag, &manifest)?;
+    let wanted = tools.then(|| PACK_TOOLS.to_owned());
+    let skipped: Vec<&String> = absent
+        .iter()
+        .chain(wanted.as_ref())
+        .filter(|id| !manifest.packages.contains(id))
+        .collect();
+    if !skipped.is_empty() {
+        let skipped: Vec<&str> = skipped.iter().map(|id| id.as_str()).collect();
+        return Err(Error::new(
+            Stage::Sdk,
+            format!(
+                "sdkmanager did not install {} into {pack}; a licence may have been declined or \
+                 the package not found",
+                skipped.join(", ")
+            ),
+        )
+        .with_fix("run droidless setup --docker --download again"));
+    }
+    if !absent.is_empty() {
+        lines.push(format!("Installed {} into {pack}.", absent.join(", ")));
+    }
     outcome.installed = &absent;
     outcome.ready = true;
     context.ui.result(&lines.join("\n"), &outcome.json())

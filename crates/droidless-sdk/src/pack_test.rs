@@ -526,3 +526,39 @@ fn unpack_tools_replaces_an_old_pack_tools_directory_when_unpacking_again() {
     assert!(!fs::exists(&old));
     assert!(fs::exists(&unpacked.join("bin").join("sdkmanager")));
 }
+
+#[test]
+fn pack_packages_lists_what_the_volume_holds_when_read() {
+    // Arrange
+    let listing = "build-tools/36.0.0\nplatforms/android-36\nplatforms/android-x\nndk/30.0.1\n\
+                   cmdline-tools/latest\n";
+    let runner = runner(&[(0, listing)]);
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let packages = pack_packages(&docker, IMAGE).unwrap();
+    // Assert
+    assert_eq!(
+        packages,
+        strings(&[
+            "platforms;android-36",
+            "build-tools;36.0.0",
+            "ndk;30.0.1",
+            "cmdline-tools;latest",
+        ])
+    );
+    let ran = runner.ran();
+    assert_eq!(
+        ran[1].args[..9],
+        strings(&[
+            "run",
+            "--rm",
+            "--pull",
+            "never",
+            "--platform",
+            "linux/amd64",
+            "-v",
+            "droidless-sdk:/opt/android-sdk:ro",
+            IMAGE,
+        ])
+    );
+}

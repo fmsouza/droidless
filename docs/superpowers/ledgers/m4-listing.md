@@ -40,3 +40,9 @@ Task 3: minor (deferred → Task 16 docs): architecture.md says droidless-manife
 Task 3: complete (commits bfd9b8e..936250b, review clean)
 Task 4: implementer dispatched (sonnet), with the empty-file tests.
 Task 4: implementer DONE_WITH_CONCERNS (505b1e7; manifest 49, just check green; red 29 on todo! stubs; carried empty-file tests green on first run). Reviewer dispatched (sonnet).
+Task 4: review — spec ✅, approved, 0 C / 0 I / 8 M (task-4-review.md); image_info never panics or loops (all get/checked arithmetic).
+Task 4: minor (deferred): `load` reads every screenshot file whole — a stray huge file is read and hashed in full (stream the hash, keep a header prefix).
+Task 4: minor (deferred): image_info tests miss DHT/C8/CC before SOF, a marker length below 2, tRNS after IDAT; lock files fail on a BOM; an empty directory where media.lock/data-safety.csv/a release-notes file is expected goes unnoticed.
+Task 4: Ruling: Task 5's validator also errors on two files for one single image (`icon.png` and `icon.jpg`), and says "is not a PNG or JPEG image this tool can read" without blaming the extension for a zero-dimension image — load keeps both, so validate is the only place to catch it — cost: one more rule and test in Task 5.
+Task 4: complete (commits 0bc3a81..505b1e7, review clean)
+Task 5: implementer dispatched (sonnet), with the duplicate-single-image rule.

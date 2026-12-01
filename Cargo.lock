@@ -558,10 +558,14 @@ dependencies = [
 name = "droidless-store"
 version = "0.0.0"
 dependencies = [
+ "droidless-core",
+ "droidless-http",
  "droidless-manifest",
  "droidless-play",
+ "droidless-testkit",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -54,7 +54,6 @@ pub struct StorePlan {
     pub remote_only: Vec<RemoteOnly>,
     pub not_checked: Vec<NotChecked>,
     #[serde(skip)]
-    #[cfg_attr(not(test), expect(dead_code, reason = "sent by Task 9"))]
     pub(crate) steps: Vec<Step>,
 }
 

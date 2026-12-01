@@ -14,6 +14,8 @@ description = "The listing as files: the plan of a change to Play and its render
 workspace = true
 
 [dependencies]
+# `Error`, `Result` and `Stage`: the plan's refusals and what reading Play can fail with.
+droidless-core.workspace = true
 droidless-manifest.workspace = true
 # `Step` holds the generated `Listing` and `AppDetails` it will send.
 droidless-play.workspace = true
@@ -21,5 +23,11 @@ droidless-play.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+# Scripts the answers of Play in a test.
+droidless-http = { workspace = true, features = ["testing"] }
+# A scripted client and the sleeper `Play` takes.
+droidless-testkit.workspace = true
+# The scratch `play/` a test reads back.
+tempfile.workspace = true
 # Reads the plan's JSON back in a test.
 serde_json.workspace = true

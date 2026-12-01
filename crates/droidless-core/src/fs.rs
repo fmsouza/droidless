@@ -171,22 +171,36 @@ fn private_options() -> OpenOptions {
     options
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_new_with(path, |file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    })
-}
-
 /// Creates the file, then fills it; a file this call created is removed again when filling fails.
-fn write_new_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    let mut file = private_options().write(true).create_new(true).open(path)?;
+fn create_new_with(
+    path: &Path,
+    mut options: OpenOptions,
+    fill: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut file = options.write(true).create_new(true).open(path)?;
     if let Err(e) = fill(&mut file) {
         drop(file);
         let _ = sys::remove_file(path);
         return Err(e);
     }
     Ok(())
+}
+
+/// Creates a synced file that must not exist, opened with `options`, then syncs its directory.
+fn create_new(path: &Path, bytes: &[u8], options: OpenOptions) -> Result<()> {
+    let written = create_new_with(path, options, |file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    match written {
+        Ok(()) => sync_dir(parent_of(path)),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(Error::new(
+            Stage::Config,
+            format!("{} exists", path.display()),
+        )
+        .with_fix("choose another path")),
+        Err(e) => Err(failure(path, &e)),
+    }
 }
 
 /// Makes a directory's entries durable: a created or renamed file survives a crash only once the
@@ -216,15 +230,74 @@ fn parent_of(path: &Path) -> &Path {
 /// Creates a file that must not exist yet, 0600 from the first instant, never through a symlink.
 /// The file and its directory entry are on disk when this returns.
 pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    match write_new(path, bytes) {
-        Ok(()) => sync_dir(parent_of(path)),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(Error::new(
-            Stage::Config,
-            format!("{} exists", path.display()),
-        )
-        .with_fix("choose another path")),
-        Err(e) => Err(failure(path, &e)),
+    create_new(path, bytes, private_options())
+}
+
+/// Creates `dir` and its missing parents with the system's default mode (a listing is shared files).
+pub fn create_dirs(dir: &Path) -> Result<()> {
+    sys::create_dir_all(dir).map_err(|e| failure(dir, &e))
+}
+
+/// Creates a file that must not exist, with the default mode, never through a symlink; synced.
+pub fn create_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    create_new(path, bytes, OpenOptions::new())
+}
+
+/// Renames `from` to `to`, which must not exist (checked without following a symlink).
+pub fn rename(from: &Path, to: &Path) -> Result<()> {
+    if exists(to) {
+        return Err(
+            Error::new(Stage::Config, format!("{} exists", to.display()))
+                .with_fix("move it away, then try again"),
+        );
     }
+    sys::rename(from, to).map_err(|e| failure(from, &e))?;
+    sync_dir(parent_of(to))
+}
+
+/// Removes a directory tree without following symlinks inside it; an absent one is `Ok(false)`.
+pub fn remove_tree(dir: &Path) -> Result<bool> {
+    match sys::remove_dir_all(dir) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(failure(dir, &e)),
+    }
+}
+
+fn linked(path: &Path) -> Error {
+    Error::new(Stage::Config, format!("{} is a symlink", path.display()))
+        .with_fix("replace it with the file itself; droidless does not follow links in play/")
+}
+
+/// Every regular file under `dir`, relative to it, sorted; empty when `dir` is absent. A symlink
+/// anywhere under it is a config error naming it.
+pub fn walk(dir: &Path) -> Result<Vec<PathBuf>> {
+    match sys::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() => return Err(linked(dir)),
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(failure(dir, &e)),
+    }
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        for path in list(&current)? {
+            let meta = sys::symlink_metadata(&path).map_err(|e| failure(&path, &e))?;
+            let kind = meta.file_type();
+            if kind.is_symlink() {
+                return Err(linked(&path));
+            }
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file()
+                && let Ok(relative) = path.strip_prefix(dir)
+            {
+                files.push(relative.to_path_buf());
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 /// Replaces a file in one step: a 0600 temporary beside it is written, synced and renamed over it,

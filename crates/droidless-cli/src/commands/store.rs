@@ -1,0 +1,442 @@
+//! `droidless store …`: the Play listing, kept as files under `play/`.
+
+use droidless_core::{Error, Result, Stage, fs};
+use droidless_manifest::{
+    DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, Severity, data_safety_findings, errors,
+    load, load_app, load_project, render_data_safety_lock, sha256_hex, validate as check,
+};
+use droidless_store::{
+    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, render,
+};
+use serde_json::json;
+
+use crate::cli::{DataSafetyPullArgs, DryRun, StorePullArgs, StorePushArgs, StoreValidateArgs};
+use crate::context::Context;
+
+/// `droidless store validate`: checks `play/` against Play's limits. It sends no request and
+/// reads no credential. With errors, the findings are printed and the command ends in the
+/// `listing` stage.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config` or a part that is not one, in the `config` stage
+/// when `play/` does not exist or a file of it cannot be read, and in the `listing` stage when
+/// the findings include an error.
+pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let dir = load_play(context)?;
+    let project = load_project(&context.project_dir())?;
+    let parts = Parts::only(&args.parts.only)?;
+    let findings = check(&dir, project.as_ref(), &parts);
+    let problems = errors(&findings);
+    let mut human: Vec<String> = findings.iter().map(line).collect();
+    if problems == 0 {
+        human.push("play/ is valid.".to_owned());
+    }
+    context.ui.result(
+        &human.join("\n"),
+        &json!({"ok": problems == 0, "findings": findings}),
+    )?;
+    if problems > 0 {
+        return Err(
+            Error::new(Stage::Listing, format!("play/ has {problems} problem(s)"))
+                .with_fix("fix them, then run droidless store validate again"),
+        );
+    }
+    Ok(())
+}
+
+/// `play/`, read; a project without one is a config error.
+fn load_play(context: &Context<'_>) -> Result<PlayDir> {
+    let play_dir = context.play_dir();
+    load(&play_dir)?.ok_or_else(|| {
+        Error::new(
+            Stage::Config,
+            format!("{} does not exist", play_dir.display()),
+        )
+        .with_fix("run droidless store pull to make it from Play")
+    })
+}
+
+/// `droidless store push`: shows what differs between `play/` and Play, asks before deleting
+/// anything, then sends the differences in one edit and commits it. Nothing is read from Google
+/// before `play/` has been checked.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config`, a part that is not one, or an `--app` other than
+/// the one `play/app.yml` is for; in the `config` stage when `play/` does not exist; in the
+/// `listing` stage when `play/` has an error or the plan would delete the default language; in
+/// the `input` stage when a deletion needs an answer that cannot be asked; and in the `account`
+/// stage when Google refuses a request.
+pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let dir = load_play(context)?;
+    let app = context.listing_app(dir.app.as_ref())?;
+    let project = load_project(&context.project_dir())?;
+    let parts = Parts::only(&args.parts.only)?;
+    let findings = check(&dir, project.as_ref(), &parts);
+    for finding in &findings {
+        context.ui.message(&line(finding));
+    }
+    let problems = errors(&findings);
+    if problems > 0 {
+        return Err(
+            Error::new(Stage::Listing, format!("play/ has {problems} problem(s)"))
+                .with_fix("fix them, then run droidless store push again"),
+        );
+    }
+    let commit = args.commit.options();
+    let options = PushOptions {
+        parts,
+        prune: args.prune,
+        dry_run: args.dry.dry_run,
+        commit,
+        workers: context.seams.media_workers,
+    };
+    let play = context.play()?;
+    let random = std::sync::Arc::clone(&context.seams.random);
+    let hold_review = commit.hold_review;
+    let mut approve = |plan: &StorePlan| -> Result<bool> {
+        let shown = render(
+            plan,
+            RenderOptions {
+                dry_run: false,
+                hold_review,
+            },
+        );
+        context.ui.message(&shown);
+        let deletions = plan.deletions();
+        if deletions == 0 {
+            return Ok(true);
+        }
+        context.confirm(&format!(
+            "Delete {deletions} item(s) that exist only on Play?"
+        ))
+    };
+    let pushed = droidless_store::push(&play, &app, &dir, &options, &mut approve, &*random)?;
+    for warning in &pushed.warnings {
+        context.ui.message(warning);
+    }
+    // The warnings of the validation come first, then those of the uploads.
+    let warnings: Vec<String> = findings
+        .iter()
+        .filter(|finding| finding.severity == Severity::Warning)
+        .map(line)
+        .chain(pushed.warnings.iter().cloned())
+        .collect();
+    let sent_for_review = pushed.committed && !hold_review;
+    let human = if options.dry_run {
+        render(
+            &pushed.plan,
+            RenderOptions {
+                dry_run: true,
+                hold_review,
+            },
+        )
+    } else {
+        pushed_text(&pushed, &app, hold_review)
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "packageName": pushed.plan.package_name,
+            "changes": pushed.plan.changes,
+            "remoteOnly": pushed.plan.remote_only,
+            "notChecked": pushed.plan.not_checked,
+            "warnings": warnings,
+            "findings": findings,
+            "uploaded": pushed.uploaded,
+            "dryRun": options.dry_run,
+            "committed": pushed.committed,
+            "sentForReview": sent_for_review,
+            "dataSafetySent": pushed.data_safety_sent,
+        }),
+    )
+}
+
+/// What a push that was not a dry run did, in a sentence or two.
+fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -> String {
+    if pushed.declined {
+        return "Sent nothing.".to_owned();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if pushed.committed {
+        let count = pushed.plan.in_edit();
+        parts.push(if hold_review {
+            format!(
+                "Committed {count} change(s) to {app}; they stay out of review until you send them in Play Console."
+            )
+        } else {
+            format!("Committed {count} change(s) to {app}; they go to review.")
+        });
+    }
+    if pushed.data_safety_sent {
+        parts.push("Sent the data safety form.".to_owned());
+    }
+    if pushed.uploaded > 0 {
+        parts.push(format!("Uploaded {} image(s).", pushed.uploaded));
+    }
+    if parts.is_empty() {
+        // Nothing changed, but Play may hold what `play/` lacks, or have gone unchecked.
+        return render(
+            &pushed.plan,
+            RenderOptions {
+                dry_run: false,
+                hold_review,
+            },
+        );
+    }
+    parts.join(" ")
+}
+
+/// `droidless store pull`: writes Play's listing into `play/`, asking before it replaces or
+/// removes a local file that differs. Files `play/` holds that the listing does not own stay.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config`, a part that is not one, no app or an `--app` other
+/// than the one `play/app.yml` is for; in the `config` stage when an earlier pull left a directory
+/// that needs a person or a file cannot be read or written; in the `input` stage when a
+/// replacement needs an answer that cannot be asked; and in the `account` stage when Google or an
+/// image host refuses a request.
+pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let play_dir = context.play_dir();
+    let app = context.listing_app(load_app(&play_dir)?.as_ref())?;
+    let options = PullOptions {
+        parts: Parts::only(&args.parts.only)?,
+        dry_run: args.dry.dry_run,
+    };
+    let play = context.play()?;
+    let random = std::sync::Arc::clone(&context.seams.random);
+    let mut approve = |lost: &[&PullItem]| -> Result<bool> {
+        for item in lost {
+            let mark = if item.action == Action::Delete {
+                '-'
+            } else {
+                '~'
+            };
+            context.ui.message(&format!("  {mark} {}", item.path));
+        }
+        context.confirm(&format!(
+            "Replace or remove {} local file(s) that differ from Play?",
+            lost.len()
+        ))
+    };
+    let pulled = droidless_store::pull(&play, &app, &play_dir, &options, &mut approve, &*random)?;
+    for name in &pulled.removed {
+        context
+            .ui
+            .message(&format!("Removed the unfinished pull {name}."));
+    }
+    for item in &pulled.plan.not_checked {
+        context.ui.message(&format!(
+            "Not checked: {}: {} ({})",
+            item.part, item.reason, item.console
+        ));
+    }
+    for warning in &pulled.plan.warnings {
+        context.ui.message(warning);
+    }
+    context.ui.result(
+        &pulled_text(&pulled, options.dry_run),
+        &json!({
+            "packageName": app,
+            "items": pulled.plan.items,
+            "notChecked": pulled.plan.not_checked,
+            "warnings": pulled.plan.warnings,
+            "removed": pulled.removed,
+            "dryRun": options.dry_run,
+            "changed": pulled.changed,
+        }),
+    )
+}
+
+/// What a pull did or would do: a line per item, then a sentence.
+fn pulled_text(pulled: &Pulled, dry_run: bool) -> String {
+    let mut lines: Vec<String> = pulled
+        .plan
+        .items
+        .iter()
+        .map(|item| {
+            let mark = match item.action {
+                Action::Create => '+',
+                Action::Update => '~',
+                Action::Delete => '-',
+            };
+            format!("{mark} {}", item.path)
+        })
+        .collect();
+    let count = pulled.plan.items.len();
+    lines.push(if count == 0 {
+        "play/ already matches Play.".to_owned()
+    } else if pulled.declined {
+        "Changed nothing.".to_owned()
+    } else if dry_run {
+        format!("Would pull {count} change(s) into play/.")
+    } else {
+        format!("Pulled {count} change(s) into play/.")
+    });
+    lines.join("\n")
+}
+
+/// The most a data safety export may hold.
+const EXPORT_LIMIT: u64 = 1024 * 1024;
+
+/// `droidless store data-safety pull --from <file>`: copies a CSV exported from Play Console into
+/// `play/data-safety.csv` and records its hash. The Play API cannot read the form, so without
+/// `--from` this only says where to export it. An existing CSV is replaced without a question.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config` or an export over 1 MiB, in the `web` stage without
+/// `--from`, in the `config` stage when a file cannot be read or written, and in the `listing`
+/// stage when the CSV has an error.
+pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let Some(from) = &args.from else {
+        return Err(Error::new(
+            Stage::WebSession,
+            "the Play API cannot read the data safety form",
+        )
+        .with_fix(
+            "export it in Play Console (Policy and programs › App content › Data safety), \
+             then run droidless store data-safety pull --from <file>",
+        ));
+    };
+    let mut export = fs::open(from)?;
+    if export.len() > EXPORT_LIMIT {
+        return Err(Error::new(
+            Stage::Usage,
+            format!("{} is larger than 1 MiB", from.display()),
+        )
+        .with_fix("pass the CSV Play Console exported"));
+    }
+    let bytes = export.read_at(0, usize::try_from(EXPORT_LIMIT).unwrap_or(usize::MAX))?;
+    let shown = format!("play/{DATA_SAFETY}");
+    refuse_findings(
+        context,
+        &data_safety_findings(&bytes, &shown),
+        "pull --from",
+    )?;
+    let play_dir = context.play_dir();
+    let target = play_dir.join(DATA_SAFETY);
+    let existing = fs::read_optional(&target)?;
+    let sha256 = sha256_hex(&bytes);
+    let changed = existing.as_deref() != Some(bytes.as_slice());
+    let dry_run = args.dry.dry_run;
+    if !dry_run {
+        let random = std::sync::Arc::clone(&context.seams.random);
+        fs::create_dirs(&play_dir)?;
+        fs::write_atomic(&target, &bytes, &*random)?;
+        fs::write_atomic(
+            &play_dir.join(DATA_SAFETY_LOCK),
+            render_data_safety_lock(&sha256).as_bytes(),
+            &*random,
+        )?;
+    }
+    if changed && existing.is_some() {
+        let verb = if dry_run { "Would replace" } else { "Replaced" };
+        context.ui.message(&format!("{verb} {shown}."));
+    }
+    let human = match (dry_run, changed) {
+        (true, true) => format!("Would copy {} byte(s) into {shown}.", bytes.len()),
+        (true, false) | (false, false) => format!("{shown} already matches the export."),
+        (false, true) => format!("Copied {} byte(s) into {shown}.", bytes.len()),
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "file": shown,
+            "sha256": sha256,
+            "bytes": bytes.len(),
+            "dryRun": dry_run,
+            "changed": changed,
+        }),
+    )
+}
+
+/// `droidless store data-safety push`: sends `play/data-safety.csv` as it is, always (it is the
+/// explicit form), and records its hash.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config` or an `--app` other than the one `play/app.yml` is
+/// for, in the `config` stage when the CSV does not exist or a file cannot be read or written,
+/// in the `listing` stage when the CSV has an error, in the `account` stage when Google refuses
+/// the form, and in the `config` stage when Google accepted it but its lock cannot be written.
+pub(crate) fn data_safety_push(context: &mut Context<'_>, dry: &DryRun) -> Result<()> {
+    context.require_no_overlay()?;
+    let play_dir = context.play_dir();
+    let dir = load(&play_dir)?;
+    // A missing `play/` and a missing CSV are the same answer: there is no form to send.
+    let (Some(dir), Some(file)) = (
+        dir.as_ref(),
+        dir.as_ref().and_then(|dir| dir.data_safety.as_ref()),
+    ) else {
+        return Err(Error::new(
+            Stage::Config,
+            format!("play/{DATA_SAFETY} does not exist"),
+        )
+        .with_fix(
+            "export the form from Play Console and run droidless store data-safety pull --from <file>",
+        ));
+    };
+    let project = load_project(&context.project_dir())?;
+    let parts = Parts::only(&["data-safety".to_owned()])?;
+    refuse_findings(context, &check(dir, project.as_ref(), &parts), "push")?;
+    let app = context.listing_app(dir.app.as_ref())?;
+    let sha256 = file.sha256.clone();
+    if !dry.dry_run {
+        let play = context.play()?;
+        let random = std::sync::Arc::clone(&context.seams.random);
+        droidless_store::send_data_safety(&play, &app, dir, &*random)?;
+    }
+    let human = if dry.dry_run {
+        format!("Would send play/{DATA_SAFETY} to {app}.")
+    } else {
+        format!("Sent the data safety form to {app}.")
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "packageName": app,
+            "file": format!("play/{DATA_SAFETY}"),
+            "sha256": sha256,
+            "sent": !dry.dry_run,
+            "dryRun": dry.dry_run,
+        }),
+    )
+}
+
+/// Prints `findings`; with an error among them, ends in the `listing` stage.
+fn refuse_findings(context: &mut Context<'_>, findings: &[Finding], command: &str) -> Result<()> {
+    for finding in findings {
+        context.ui.message(&line(finding));
+    }
+    let problems = errors(findings);
+    if problems > 0 {
+        return Err(Error::new(
+            Stage::Listing,
+            format!("play/{DATA_SAFETY} has {problems} problem(s)"),
+        )
+        .with_fix(format!(
+            "fix it, then run droidless store data-safety {command} again"
+        )));
+    }
+    Ok(())
+}
+
+/// One finding as a line: its severity, its path and its message.
+fn line(finding: &Finding) -> String {
+    let severity = match finding.severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+    };
+    format!("{severity}  {}  {}", finding.path, finding.message)
+}
+
+#[cfg(test)]
+#[path = "store_test.rs"]
+mod tests;

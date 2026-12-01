@@ -41,6 +41,17 @@ not on any line: it depends on `droidless-core` and `droidless-http` only, and n
 it. It writes the files under `crates/droidless-play/src/generated/`
 ([how](generated-api.md)); `droidless-play` never sees it.
 
+The listing as files adds this one ([the listing](listing.md)):
+
+```text
+droidless-cli → droidless-store → droidless-play → droidless-http → droidless-core
+                      └→ droidless-manifest → droidless-core
+```
+
+`droidless-manifest` reads and checks `droidless.yml` and `play/`, and never depends on
+`droidless-play`. `droidless-store` compares `play/` with what Play holds, and sends or pulls the
+difference. `droidless-cli` also uses `droidless-manifest` directly.
+
 Two system stores go through a reviewed crate, not through `unsafe` of ours: the Linux kernel
 keyring through `linux-keyutils` (in `droidless-agent`), and the macOS Keychain through
 `security-framework` (in `droidless-secrets`). The Windows Credential Manager and the named pipes
@@ -65,8 +76,8 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-secrets` | yes | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |
 | `droidless-vault` | yes | The encrypted file store: the adapter used where the system has no store |
 | `droidless-agent` | yes | The unlock agent of the vault, and its client |
-| `droidless-manifest` | not yet | `droidless.yml`, overlays, `play/`: model, reader, writer, validator |
-| `droidless-store` | not yet | `store pull`, `push`, the plan and its diff; `provision`; the release pre-flight |
+| `droidless-manifest` | yes | `droidless.yml`, `play/`: model, reader, validator; planned: overlays |
+| `droidless-store` | yes | `store pull`, `push`, the plan and its diff; planned: `provision`, the release pre-flight |
 | `droidless-artifact` | not yet | Reads `.aab` and `.apk`: manifest, version, SDK levels, permissions, ABIs, 16 KB alignment, signer certificates |
 | `droidless-sign` | not yet | Upload keys, keystores, `jarsigner`, fingerprints, key export |
 | `droidless-sdk` | not yet | JDK and Android SDK discovery, `setup`, SDK packs, the Docker image |

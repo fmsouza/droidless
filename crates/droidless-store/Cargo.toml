@@ -1,0 +1,35 @@
+[package]
+name = "droidless-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The listing as files: the plan of a change to Play and its rendering as a diff."
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Error`, `Result` and `Stage`: the plan's refusals and what reading Play can fail with.
+droidless-core.workspace = true
+droidless-manifest.workspace = true
+# `Url`: where a pulled image is fetched from.
+droidless-http.workspace = true
+# `Step` holds the generated `Listing` and `AppDetails` it will send.
+droidless-play.workspace = true
+# The plan serialises into the `--json` document.
+serde.workspace = true
+
+[dev-dependencies]
+# Scripts the answers of Play in a test.
+droidless-http = { workspace = true, features = ["testing"] }
+# A scripted client and the sleeper `Play` takes.
+droidless-testkit.workspace = true
+# The scratch `play/` a test reads back.
+tempfile.workspace = true
+# Reads the plan's JSON back in a test.
+serde_json.workspace = true

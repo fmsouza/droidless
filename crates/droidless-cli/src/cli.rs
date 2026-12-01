@@ -50,12 +50,93 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// The Play listing, kept as files under play/
+    // Named `Listing`: `Store` is `secrets`, and a variant named after secrets trips `secret-fields`.
+    #[command(name = "store")]
+    Listing(ListingArgs),
     /// Read from a real account and name what Google answers that droidless does not know
     #[command(name = "live-check", hide = true)]
     LiveCheck,
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
+}
+
+/// `droidless store …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ListingArgs {
+    #[command(subcommand)]
+    pub(crate) command: ListingCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ListingCommand {
+    /// Check play/ against Play's limits, sending nothing
+    Validate(StoreValidateArgs),
+    /// Send play/ to Play, showing the diff first
+    Push(StorePushArgs),
+    /// Write Play's listing into play/, asking before it replaces local files
+    Pull(StorePullArgs),
+    /// The data safety form, kept as the CSV Play Console exports
+    #[command(name = "data-safety", subcommand)]
+    DataSafety(DataSafetyCommand),
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum DataSafetyCommand {
+    /// Copy a CSV exported from Play Console into play/data-safety.csv
+    Pull(DataSafetyPullArgs),
+    /// Send play/data-safety.csv to Play
+    Push(DryRun),
+}
+
+/// `droidless store data-safety pull`
+#[derive(Debug, clap::Args)]
+pub(crate) struct DataSafetyPullArgs {
+    /// A CSV exported from Play Console
+    #[arg(long, value_name = "PATH")]
+    pub(crate) from: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// The parts of the listing a store command works on.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PartsArg {
+    /// Only these parts: text, media, details, data-safety, settings, availability, pricing,
+    /// declarations, custom-listings
+    #[arg(long, value_name = "PART", value_delimiter = ',')]
+    pub(crate) only: Vec<String>,
+}
+
+/// `droidless store validate`
+#[derive(Debug, clap::Args)]
+pub(crate) struct StoreValidateArgs {
+    #[command(flatten)]
+    pub(crate) parts: PartsArg,
+}
+
+/// `droidless store push`
+#[derive(Debug, clap::Args)]
+pub(crate) struct StorePushArgs {
+    #[command(flatten)]
+    pub(crate) parts: PartsArg,
+    /// Delete what exists only on Play
+    #[arg(long)]
+    pub(crate) prune: bool,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless store pull`
+#[derive(Debug, clap::Args)]
+pub(crate) struct StorePullArgs {
+    #[command(flatten)]
+    pub(crate) parts: PartsArg,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `droidless secrets …`

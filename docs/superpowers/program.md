@@ -19,7 +19,7 @@ for Android. The [design](specs/2026-11-30-droidless-design.md) says what it doe
 - Each milestone is a pull request on [fmsouza/droidless](https://github.com/fmsouza/droidless),
   squash-merged into `main` once `ci` and `title` pass.
 - Never sign in, type credentials or click in the Play Console or Google Cloud for the owner; never
-  accept a licence or terms of service for him; never touch the real macOS Keychain from a test.
+  accept a licence or terms of service for them; never touch the real macOS Keychain from a test.
 - Never commit the spike's captures or browser profile (`spikes/console/{captures,profile}`).
 - No attribution lines in commits or pull requests; Conventional Commits.
 
@@ -60,8 +60,9 @@ GitHub's Windows runner after that.
 | M1, the foundation | `build/foundation` | [plan](plans/2026-11-30-m1-foundation.md) | [ledger](ledgers/m1-foundation.md) | merged into `main` ([#1](https://github.com/fmsouza/droidless/pull/1)) |
 | M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | merged into `main` ([#2](https://github.com/fmsouza/droidless/pull/2)) |
 | M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | merged into `main` ([#3](https://github.com/fmsouza/droidless/pull/3)) |
-| M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | the build is done; the whole-branch review and the merge of [pull request #4](https://github.com/fmsouza/droidless/pull/4) are next |
-| M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
+| M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | in progress; its ledger names the task; [pull request #5](https://github.com/fmsouza/droidless/pull/5) (draft) |
+| M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
@@ -71,10 +72,10 @@ resume. Look at `git log` on its branch for commits made after that line.
 The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-final-review.md),
 [re-review](ledgers/m2a-secrets-final-rereview.md); M2b [review](ledgers/m2b-credentials-final-review.md),
 [re-review](ledgers/m2b-credentials-final-rereview.md); M3 [review](ledgers/m3-play-api-final-review.md),
-[re-review](ledgers/m3-play-api-final-rereview.md).
+[re-review](ledgers/m3-play-api-final-rereview.md); M4 [review](ledgers/m4-listing-final-review.md), [re-review](ledgers/m4-listing-final-rereview.md).
 The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
-[M3](ledgers/m3-play-api-preflight.md).
+[M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md).
 
@@ -140,6 +141,38 @@ Collected here and sent as one message at the very end:
     record whether Google finds the user (`remove` sends the address as typed).
   - A11. `reviews list` (expected empty). Not checked: `reviews reply` (no reviews), the in-review
     refusal of a commit (the test app is never in review), Windows against the real account (M10).
+- The milestone 4 acceptance run (M4 plan, Task 16), recorded by the owner in `docs/acceptance-m4.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. On the test app only, in a scratch checkout:
+  - B1. CI green on the four runners. `live-check --app <test app> --developer <id>`: every check
+    ok, including the listings and the icon (D29).
+  - B2. `store pull --app <test app>` into an empty project: record the files, an image address's
+    host, whether `play/media.lock` was written (settle question 1), and the host's answer to `=s0`
+    (format, re-encoding, any redirect; if WebP, add `Accept: image/png, image/jpeg` to the fetch).
+  - B3. `store push --dry-run`, then `store push`: nothing to send (the roadmap's "pull, then push
+    sends nothing").
+  - B4. In a second language: change the full description and two screenshots (new PNG files).
+    `push --dry-run` shows exactly those (one text field, two positions); `push` sends them;
+    `pull` gives them back with no diff in git. Record whether `play/media.lock` gained entries
+    (settle question 1), the pixel size of a pulled screenshot against the uploaded one (D4) and the
+    host's format again (pre-flight N1).
+  - B5. Text limits (settle question 4): a 30-character title with a character outside the BMP
+    through `push`; a 31-character title through `droidless api PUT …/listings/<lang>` in an edit
+    (then delete the edit); record Google's answers.
+  - B6. Image rules: one screenshot breaking a warning rule (a 3:1 ratio) through `push`; record
+    Google's answer (whether D8's warnings should be errors).
+  - B7. Data safety (settle question 3): export the form in Play Console,
+    `store data-safety pull --from <export>`, then `store data-safety push`; record Google's answer
+    and whether the export starts with a BOM.
+  - B8. `push --prune --dry-run` against a locale that exists only on Play, if the test app has
+    one; otherwise not checked.
+  - B9. From M3's A10, only with a scratch address the owner gives: `users update --expires` twice
+    (the second sends nothing, D26); `users remove` with the address in other capitals (D25).
+  - B10. Any `429` seen during B2–B4 (D10); one reopens the rate limiter.
+  - Not checked: the `[web]` parts (M6); a push that sends changes to review (the test app is never
+    in review); the api-drift single comment (needs a real drift); Windows against the real account
+    (M10), and `fs::rename`, `remove_tree` of directories and pull's swap on Windows until the first
+    push runs GitHub's Windows leg.
 - Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
   numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
   the same name does not inherit it. It needs either a new option where the ID is pasted, or

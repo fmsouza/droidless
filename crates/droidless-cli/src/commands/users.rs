@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use droidless_core::{Error, Result, Stage, parse_date, quoted, rfc3339};
+use droidless_core::{Error, Result, Stage, parse_date, parse_rfc3339, quoted, rfc3339};
 use droidless_play::generated::grants;
 use droidless_play::generated::users;
 use droidless_play::generated::users::PatchParams;
@@ -127,6 +127,16 @@ fn found_name(developer: &str, user: &User, typed: &str) -> String {
     name(developer, user.email.as_deref().unwrap_or(typed))
 }
 
+/// Whether Google's `current` expiry and `until` name the same instant; as text when Google's value
+/// does not parse (Google may write `…00.000Z` for `…00Z`).
+fn same_expiry(current: Option<&str>, until: &str) -> bool {
+    match (current, parse_rfc3339(until)) {
+        (Some(current), Some(until_time)) => parse_rfc3339(current)
+            .map_or(current == until, |current_time| current_time == until_time),
+        _ => false,
+    }
+}
+
 /// Every user of the developer account.
 fn all(play: &Play, developer: &str) -> Result<Vec<User>> {
     let call = users::list(
@@ -140,25 +150,27 @@ fn all(play: &Play, developer: &str) -> Result<Vec<User>> {
         .collect())
 }
 
+/// The user with `email`, compared without case, if there is one.
+fn find_user(play: &Play, developer: &str, email: &str) -> Result<Option<User>> {
+    Ok(all(play, developer)?.into_iter().find(|user| {
+        user.email
+            .as_deref()
+            .is_some_and(|found| found.eq_ignore_ascii_case(email))
+    }))
+}
+
 /// The user with `email`, compared without case.
 fn find(play: &Play, developer: &str, email: &str) -> Result<User> {
-    all(play, developer)?
-        .into_iter()
-        .find(|user| {
-            user.email
-                .as_deref()
-                .is_some_and(|found| found.eq_ignore_ascii_case(email))
-        })
-        .ok_or_else(|| {
-            Error::new(
-                Stage::Account,
-                format!(
-                    "{} has no access to developer {developer}",
-                    quoted(email, MAX_SHOWN)
-                ),
-            )
-            .with_fix("invite them with droidless users invite")
-        })
+    find_user(play, developer, email)?.ok_or_else(|| {
+        Error::new(
+            Stage::Account,
+            format!(
+                "{} has no access to developer {developer}",
+                quoted(email, MAX_SHOWN)
+            ),
+        )
+        .with_fix("invite them with droidless users invite")
+    })
 }
 
 /// The access state of `user`, as Google names it.
@@ -302,7 +314,7 @@ pub(crate) fn update(context: &mut Context<'_>, args: &UsersUpdateArgs) -> Resul
     let set_permissions = !wanted.is_empty() && !same_set(&wanted, &has);
     let set_expiry = until
         .as_ref()
-        .is_some_and(|until| current.expiration_time.as_ref() != Some(until));
+        .is_some_and(|until| !same_expiry(current.expiration_time.as_deref(), until));
     let mut mask = Vec::new();
     if set_permissions {
         mask.push("developerAccountPermissions");
@@ -379,19 +391,32 @@ fn same_set(a: &[String], b: &[String]) -> bool {
     a.len() == b.len() && a.iter().all(|value| b.contains(value))
 }
 
-/// `droidless users remove`: takes away the user's access, after a question; nothing is sent
-/// under `--dry-run` or when the user declines.
+/// `droidless users remove`: takes away the user's access, after a question. The user list is
+/// read first, also under `--dry-run` or when the user declines; nothing is deleted then.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid developer or with something other than an address,
 /// in the `input` stage when the question cannot be asked, and in the `account` stage when Google
-/// refuses the removal.
+/// refuses the read of the user list or the removal.
 pub(crate) fn remove(context: &mut Context<'_>, args: &UsersRemoveArgs) -> Result<()> {
     let developer = developer_id(context)?.to_owned();
     let address = email(&args.email)?.to_owned();
-    let call = users::delete(&name(&developer, &address))?;
+    // Validates the address as a path segment before anything is read.
+    users::delete(&name(&developer, &address))?;
     let dry_run = args.dry.dry_run;
+    let play = context.play()?;
+    let Some(user) = find_user(&play, &developer, &address)? else {
+        return context.ui.result(
+            &format!("{address} has no access to developer {developer}; nothing to remove."),
+            &json!({
+                "developer": developer,
+                "email": address,
+                "changed": false,
+                "dryRun": dry_run,
+            }),
+        );
+    };
     let removed = if dry_run {
         false
     } else {
@@ -400,7 +425,8 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &UsersRemoveArgs) -> Resul
             quoted(&address, MAX_SHOWN)
         );
         if context.confirm(&question)? {
-            context.play()?.call(call)?;
+            let call = users::delete(&found_name(&developer, &user, &address))?;
+            play.call(call)?;
             true
         } else {
             false

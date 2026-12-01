@@ -42,16 +42,29 @@ pub fn render_json<T: Serialize>(value: &T) -> Result<String> {
 
 /// `text` with every C0 and C1 control character other than newline, tab and a carriage return
 /// that a line feed follows (ESC included) replaced by U+FFFD, so text from outside cannot drive
-/// the terminal. A lone carriage return can overwrite a line, so it is replaced.
+/// the terminal. A lone carriage return can overwrite a line, so it is replaced. The bidi and
+/// direction marks that can reorder what a line shows are replaced too: U+061C, U+200E, U+200F,
+/// U+202A to U+202E and U+2066 to U+2069. U+200D, the emoji joiner, stays.
 fn without_controls(text: &str) -> String {
     let mut chars = text.chars().peekable();
     let mut safe = String::with_capacity(text.len());
     while let Some(c) = chars.next() {
-        let keep =
-            !c.is_control() || c == '\n' || c == '\t' || (c == '\r' && chars.peek() == Some(&'\n'));
+        let keep = if is_bidi_mark(c) {
+            false
+        } else {
+            !c.is_control() || c == '\n' || c == '\t' || (c == '\r' && chars.peek() == Some(&'\n'))
+        };
         safe.push(if keep { c } else { '\u{fffd}' });
     }
     safe
+}
+
+/// Whether `c` is a bidi or direction mark that can reorder the text around it.
+fn is_bidi_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 /// The error stream: messages, errors and questions. A handle that can be

@@ -169,6 +169,38 @@ fn token_uses_the_sts_token_itself_when_no_account_is_impersonated() {
 }
 
 #[test]
+fn github_is_a_config_error_when_the_request_url_is_not_githubs() {
+    // Arrange
+    let hosts = [
+        "https://lh3.googleusercontent.com/t",
+        "https://x.bc.googleusercontent.com/t",
+        "https://evil.example/t",
+        "https://actions.githubusercontent.com.evil.example/t",
+    ];
+    // Act
+    let errors: Vec<_> = hosts
+        .iter()
+        .map(|url| {
+            let env = Env::from_pairs([
+                ("ACTIONS_ID_TOKEN_REQUEST_URL", *url),
+                ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-secret"),
+            ]);
+            ExternalAccount::github(PROVIDER, EMAIL, &env).unwrap_err()
+        })
+        .collect();
+    // Assert
+    for error in errors {
+        assert_eq!(error.exit_code(), 10);
+        assert_eq!(
+            error.to_string(),
+            "[config] ACTIONS_ID_TOKEN_REQUEST_URL is not a GitHub Actions host — run droidless \
+             in a GitHub Actions job"
+        );
+    }
+    assert!(ExternalAccount::github(PROVIDER, EMAIL, &actions_env()).is_ok());
+}
+
+#[test]
 fn github_is_a_config_error_naming_the_permission_when_the_job_has_no_token() {
     // Arrange
     let without_token = Env::from_pairs([(

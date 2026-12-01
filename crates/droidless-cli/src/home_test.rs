@@ -138,6 +138,15 @@ impl Home {
         });
     }
 
+    /// Scripts the next answer: `status` with `body` as it is, as an image host answers.
+    pub(crate) fn bytes(&self, status: u16, body: &[u8]) {
+        self.transport.then(Response {
+            status,
+            headers: Vec::new(),
+            body: body.to_vec(),
+        });
+    }
+
     /// `<METHOD> <path>[?<query>]` of every request sent so far, but the token requests.
     pub(crate) fn calls(&self) -> Vec<String> {
         self.transport
@@ -162,6 +171,19 @@ impl Home {
         let path = self.dir.path().join(name);
         std::fs::write(&path, content).unwrap();
         path
+    }
+
+    /// The project directory `<home>/project`, with each of `files` written under it (their
+    /// directories made).
+    pub(crate) fn project(&self, files: &[(&str, &[u8])]) -> PathBuf {
+        let root = self.dir.path().join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        for (name, bytes) in files {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        root
     }
 
     /// The system store holding `s3cret` under each of `names`.
@@ -252,6 +274,7 @@ impl Home {
             pins_callers: || true,
             system_keyring: false,
             transport: Some(self.transport.clone()),
+            media_workers: 1,
         }
     }
 

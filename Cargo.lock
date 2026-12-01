@@ -435,8 +435,10 @@ dependencies = [
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",
+ "droidless-manifest",
  "droidless-play",
  "droidless-secrets",
+ "droidless-store",
  "droidless-sys",
  "droidless-testkit",
  "droidless-vault",
@@ -501,6 +503,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-manifest"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-testkit",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "droidless-play"
 version = "0.0.0"
 dependencies = [
@@ -542,6 +557,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-store"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-http",
+ "droidless-manifest",
+ "droidless-play",
+ "droidless-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "droidless-sys"
 version = "0.0.0"
 dependencies = [
@@ -560,6 +589,7 @@ dependencies = [
  "droidless-secrets",
  "rsa",
  "serde_json",
+ "sha2",
  "zeroize",
 ]
 
@@ -909,6 +939,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "nohash-hasher"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1236,11 +1272,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
+ "base64",
  "encoding_rs_io",
  "granit-parser",
+ "nohash-hasher",
  "num-traits",
  "serde_core",
  "smallvec",
+ "zmij",
 ]
 
 [[package]]

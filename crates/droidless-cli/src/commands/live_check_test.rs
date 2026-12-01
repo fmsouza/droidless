@@ -33,11 +33,20 @@ fn opened() -> Home {
     home
 }
 
-/// The answers of the five edit reads, in order, with `release` as the one track release.
+/// The answers of the seven edit reads, in order, with `release` as the one track release.
 fn edit_reads(home: &Home, release: Value) {
     home.answer(
         200,
         json!({"contactEmail": "a@x.example", "defaultLanguage": "en-US"}),
+    );
+    home.answer(
+        200,
+        json!({"kind": "androidpublisher#listingsListResponse",
+               "listings": [{"language": "en-US", "title": "A"}]}),
+    );
+    home.answer(
+        200,
+        json!({"images": [{"id": "i1", "sha256": "aa", "url": "https://lh3.googleusercontent.com/x"}]}),
     );
     home.answer(
         200,
@@ -95,6 +104,8 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
     let ids: Vec<&str> = [
         "apps.search",
         "edits.details.get",
+        "edits.listings.list",
+        "edits.images.list",
         "edits.tracks.list",
         "edits.testers.get",
         "edits.bundles.list",
@@ -110,13 +121,15 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
         ids
     );
     assert!(found.iter().all(|(_, ok)| *ok), "{found:?}");
-    assert_eq!(ran.json()["checks"][2]["changed"], json!([]));
+    assert_eq!(ran.json()["checks"][4]["changed"], json!([]));
     assert_eq!(
         home.calls(),
         [
             SEARCH.to_owned(),
             "POST /androidpublisher/v3/applications/com.example.app/edits".to_owned(),
             format!("GET {EDIT}/details"),
+            format!("GET {EDIT}/listings"),
+            format!("GET {EDIT}/listings/en-US/icon"),
             format!("GET {EDIT}/tracks"),
             format!("GET {EDIT}/testers/internal"),
             format!("GET {EDIT}/bundles"),
@@ -127,6 +140,27 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
             "GET /androidpublisher/v3/applications/com.example.app/reviews".to_owned(),
         ]
     );
+}
+
+#[test]
+fn live_check_reads_the_listings_and_the_default_icon_when_asked() {
+    // Arrange
+    let home = opened();
+    edit_reads(&home, release());
+    rest(&home);
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(calls.contains(&format!("GET {EDIT}/listings")), "{calls:?}");
+    assert!(
+        calls.contains(&format!("GET {EDIT}/listings/en-US/icon")),
+        "{calls:?}"
+    );
+    let found = ids_ok(&ran);
+    assert_eq!(found[2], ("edits.listings.list".to_owned(), true));
+    assert_eq!(found[3], ("edits.images.list".to_owned(), true));
 }
 
 #[test]
@@ -145,10 +179,10 @@ fn live_check_names_a_field_google_added_when_an_answer_has_one() {
     let document = ran.json();
     assert_eq!(document["ok"], json!(false));
     assert_eq!(
-        document["checks"][2]["changed"],
+        document["checks"][4]["changed"],
         json!(["tracks[].releases[].newThing"])
     );
-    assert_eq!(document["checks"][2]["ok"], json!(false));
+    assert_eq!(document["checks"][4]["ok"], json!(false));
     assert_eq!(document["checks"][1]["ok"], json!(true));
     assert!(
         ran.messages
@@ -166,6 +200,7 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
         404,
         json!({"error": {"code": 404, "status": "NOT_FOUND", "message": "gone"}}),
     );
+    home.answer(200, json!({"listings": []}));
     home.answer(200, json!({"tracks": []}));
     home.answer(200, json!({}));
     home.answer(200, json!({}));
@@ -179,10 +214,16 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
     assert_eq!(ran.code, 20, "{}", ran.messages);
     let found = ids_ok(&ran);
     assert_eq!(found[1], ("edits.details.get".to_owned(), false));
-    assert_eq!(found[2], ("edits.tracks.list".to_owned(), true));
-    assert_eq!(found[6], ("generatedapks.list".to_owned(), true));
+    assert_eq!(found[2], ("edits.listings.list".to_owned(), true));
+    assert_eq!(found[3], ("edits.images.list".to_owned(), true));
+    assert_eq!(
+        ran.json()["checks"][3]["message"],
+        json!("skipped: edits.details.get failed")
+    );
+    assert_eq!(found[4], ("edits.tracks.list".to_owned(), true));
+    assert_eq!(found[8], ("generatedapks.list".to_owned(), true));
     assert!(
-        ran.json()["checks"][6]["message"]
+        ran.json()["checks"][8]["message"]
             .as_str()
             .unwrap()
             .contains("no bundle")
@@ -191,6 +232,28 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
     assert!(
         ran.messages
             .contains("live-check found 1 problem(s) — see the checks above"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn live_check_says_the_app_has_no_default_language_when_details_hold_none() {
+    // Arrange
+    let home = opened();
+    home.answer(200, json!({"contactEmail": "a@x.example"}));
+    home.answer(200, json!({"listings": []}));
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    rest(&home);
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(
+        ran.json()["checks"][3]["message"],
+        json!("skipped: the app has no default language"),
         "{}",
         ran.messages
     );
@@ -215,9 +278,11 @@ fn live_check_fails_the_edit_checks_and_goes_on_when_the_edit_cannot_be_opened()
     let found = ids_ok(&ran);
     assert_eq!(
         found.iter().map(|(_, ok)| *ok).collect::<Vec<_>>(),
-        [false, false, false, false, false, false, true, true, true]
+        [
+            false, false, false, false, false, false, false, false, true, true, true
+        ]
     );
-    assert_eq!(found[8], ("reviews.list".to_owned(), true));
+    assert_eq!(found[10], ("reviews.list".to_owned(), true));
 }
 
 #[test]

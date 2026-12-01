@@ -1,4 +1,7 @@
+use droidless_core::Secret;
+
 use super::*;
+use crate::{Method, Request};
 
 const ANDROIDPUBLISHER_SCOPE: &str = "https://www.googleapis.com/auth/androidpublisher";
 
@@ -157,6 +160,50 @@ fn check_accepts_githubs_token_host_when_it_ends_in_the_actions_suffix() {
     assert!(results[0].is_ok());
     assert!(results[1].is_err());
     assert!(results[2].is_err());
+}
+
+#[test]
+fn check_accepts_an_image_host_when_it_ends_in_googleusercontent() {
+    // Arrange
+    let hosts = Hosts::google();
+    let image = url("https://lh3.googleusercontent.com/abc=s0");
+    let lookalike = url("https://evilgoogleusercontent.com/abc");
+    let bare = url("https://googleusercontent.com/abc");
+    // Act
+    let results = [
+        hosts.check(&image),
+        hosts.check(&lookalike),
+        hosts.check(&bare),
+    ];
+    // Assert
+    assert!(IMAGE_SUFFIX.starts_with('.'));
+    assert!(results[0].is_ok(), "{:?}", results[0]);
+    assert_eq!(results[1].as_ref().unwrap_err().exit_code(), 20);
+    assert_eq!(results[2].as_ref().unwrap_err().exit_code(), 20);
+}
+
+#[test]
+fn check_request_refuses_a_bearer_when_the_host_is_an_image_host() {
+    // Arrange
+    let hosts = Hosts::google();
+    let address = url("https://lh3.googleusercontent.com/abc=s0");
+    let with_token = Request::new(Method::Get, address.clone()).bearer(Secret::new(b"t".to_vec()));
+    let without = Request::new(Method::Get, address);
+    let api = Request::new(
+        Method::Get,
+        url("https://androidpublisher.googleapis.com/x"),
+    )
+    .bearer(Secret::new(b"t".to_vec()));
+    // Act
+    let refused = hosts.check_request(&with_token).unwrap_err();
+    // Assert
+    assert_eq!(refused.exit_code(), 2);
+    assert_eq!(
+        refused.to_string(),
+        "[run] droidless sends no token to lh3.googleusercontent.com — report this as a bug"
+    );
+    assert!(hosts.check_request(&without).is_ok());
+    assert!(hosts.check_request(&api).is_ok());
 }
 
 #[test]

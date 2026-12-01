@@ -296,7 +296,9 @@ jobs:
 - Setting `DROIDLESS_WIF_PROVIDER` without `DROIDLESS_WIF_SERVICE_ACCOUNT` is exit 10 and says so.
 - The job's own `DELETE` needs `--yes`: there is no terminal to ask.
 - GitHub Enterprise Server is not supported. droidless asks for the token only at
-  `*.actions.githubusercontent.com` and sends no Google token anywhere else.
+  `*.actions.githubusercontent.com` and sends no Google token anywhere else. The one other host
+  that is not Google's API is `*.googleusercontent.com`, where `store pull` fetches images with
+  no token at all, at most 15 MiB each ([security](security.md#network)).
 - Read the [known limit of the GitHub trust](cloud.md#what-the-github-trust-follows) before you
   rely on it.
 

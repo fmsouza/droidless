@@ -129,17 +129,11 @@ impl UserConfig {
 
     /// Reads the config text. Every refusal is a config error that starts with `shown_path`.
     pub fn parse(text: &str, shown_path: &str) -> Result<Self> {
-        // The default rendering quotes the source lines, which would echo the file's values and
-        // span several lines; keep only the one-line message with its position.
-        let raw: RawConfig = serde_saphyr::from_str(text).map_err(|e| {
-            let message = e.without_snippet().to_string();
-            let first = message.lines().next().unwrap_or_default();
-            refused(
-                shown_path,
-                first.strip_prefix("error: ").unwrap_or(first),
-                "fix the YAML and use only the documented keys and values",
-            )
-        })?;
+        let raw: RawConfig = parse_yaml(
+            text,
+            shown_path,
+            "fix the YAML and use only the documented keys and values",
+        )?;
         let fail = |cause: String, fix: &str| refused(shown_path, &cause, fix);
         if let Some(developer) = &raw.developer {
             let digits = developer.bytes().all(|b| b.is_ascii_digit());
@@ -298,6 +292,19 @@ fn span(text: &Option<String>, key: &str, default: Duration, shown: &str) -> Res
             &format!("unlock.{key} {text:?} is not a duration"),
             "write it like 90s, 30m, 8h or 2d",
         )
+    })
+}
+
+/// Reads YAML `text` into `T`. A refusal is a config error that starts with `shown`, holds
+/// serde-saphyr's one-line message and ends with `fix`.
+///
+/// The default rendering quotes the source lines, which would echo the file's values and span
+/// several lines; only the one-line message with its position is kept.
+pub fn parse_yaml<T: serde::de::DeserializeOwned>(text: &str, shown: &str, fix: &str) -> Result<T> {
+    serde_saphyr::from_str(text).map_err(|e| {
+        let message = e.without_snippet().to_string();
+        let first = message.lines().next().unwrap_or_default();
+        refused(shown, first.strip_prefix("error: ").unwrap_or(first), fix)
     })
 }
 

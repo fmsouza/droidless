@@ -22,6 +22,8 @@ droidless-secrets = { workspace = true, features = ["contract"] }
 # Makes the test RSA key.
 rsa.workspace = true
 serde_json.workspace = true
+# The SHA-256 of a fixture image.
+sha2.workspace = true
 
 [dev-dependencies]
 zeroize.workspace = true

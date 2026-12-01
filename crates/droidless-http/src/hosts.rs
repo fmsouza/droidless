@@ -2,7 +2,7 @@
 
 use droidless_core::{Env, Error, Result, Stage};
 
-use crate::message::Url;
+use crate::message::{Request, Url};
 
 /// The hosts `droidless api` accepts, each with the scope its token is minted for.
 pub const API_HOSTS: &[(&str, &str)] = &[
@@ -36,6 +36,9 @@ const OTHER_HOSTS: &[&str] = &[
 
 /// GitHub's identity token host is any host under this suffix.
 pub const GITHUB_SUFFIX: &str = ".actions.githubusercontent.com";
+
+/// Play's image host is any host under this suffix. Only a request with no token goes there.
+pub const IMAGE_SUFFIX: &str = ".googleusercontent.com";
 
 const PUBLISHER_HOST: &str = "androidpublisher.googleapis.com";
 const PUBLISHER_PREFIXES: [&str; 2] = ["/androidpublisher/", "/upload/androidpublisher/"];
@@ -77,15 +80,30 @@ impl Hosts {
         let host = url.host();
         let listed = API_HOSTS.iter().any(|(name, _)| *name == host)
             || OTHER_HOSTS.contains(&host)
-            || host.ends_with(GITHUB_SUFFIX);
+            || host.ends_with(GITHUB_SUFFIX)
+            || host.ends_with(IMAGE_SUFFIX);
         if listed {
             Ok(())
         } else {
             Err(
                 Error::new(Stage::Account, format!("droidless does not talk to {host}"))
-                    .with_fix("use a Google API host or GitHub's token host"),
+                    .with_fix("use a Google API host, GitHub's token host or Play's image host"),
             )
         }
+    }
+
+    /// Like [`check`](Self::check), and refuses a request that carries a token to an image host:
+    /// `check` admits those hosts for every request, and some of them are servers other people run.
+    pub fn check_request(&self, request: &Request) -> Result<()> {
+        self.check(&request.url)?;
+        let host = request.url.host();
+        if request.bearer.is_some() && host.ends_with(IMAGE_SUFFIX) {
+            return Err(
+                Error::new(Stage::Run, format!("droidless sends no token to {host}"))
+                    .with_fix("report this as a bug"),
+            );
+        }
+        Ok(())
     }
 
     /// The URL really asked for.

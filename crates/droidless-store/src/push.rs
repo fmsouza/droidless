@@ -1,0 +1,443 @@
+//! Sending a plan: the steps inside one edit, the commit, the data safety form and the locks.
+
+use std::collections::BTreeSet;
+
+use droidless_core::{Error, Random, Result, Stage, fs};
+use droidless_manifest::{
+    DATA_SAFETY, DATA_SAFETY_LOCK, ImageFile, ImageKind, MEDIA_LOCK, Parts, PlayDir,
+    render_data_safety_lock,
+};
+use droidless_play::generated::applications;
+use droidless_play::generated::edits::{details, images, listings};
+use droidless_play::types::SafetyLabelsUpdateRequest;
+use droidless_play::{Change, CommitOptions, Edit, Play};
+
+use crate::build::{PlanOptions, shown};
+use crate::plan::{Step, StorePlan};
+use crate::pool::each_group;
+use crate::remote::{Remote, read_remote};
+
+/// The media groups a real push sends at once (D9, D11).
+pub const MEDIA_WORKERS: usize = 4;
+
+/// What to push, and how.
+#[derive(Debug, Clone)]
+pub struct PushOptions {
+    pub parts: Parts,
+    pub prune: bool,
+    pub dry_run: bool,
+    pub commit: CommitOptions,
+    /// How many media groups upload at once.
+    pub workers: usize,
+}
+
+/// What a push did.
+#[derive(Debug)]
+pub struct Pushed {
+    pub plan: StorePlan,
+    /// Images uploaded.
+    pub uploaded: usize,
+    pub committed: bool,
+    /// The user refused the plan; nothing was sent.
+    pub declined: bool,
+    pub data_safety_sent: bool,
+    pub warnings: Vec<String>,
+}
+
+/// What the steps of an edit left behind.
+#[derive(Debug, Default)]
+struct Sends {
+    uploaded: usize,
+    /// `(local hash, Play's hash)` of the uploads Play stored differently.
+    entries: Vec<(String, String)>,
+    /// Local hashes whose upload Play stored byte for byte.
+    matched: BTreeSet<String>,
+    warnings: Vec<String>,
+}
+
+impl Sends {
+    fn absorb(&mut self, other: Self) {
+        self.uploaded = self.uploaded.saturating_add(other.uploaded);
+        self.entries.extend(other.entries);
+        self.matched.extend(other.matched);
+        self.warnings.extend(other.warnings);
+    }
+}
+
+/// One media group: the images of a locale and a type, sent in order by one worker.
+struct Group<'a> {
+    locale: &'a str,
+    kind: ImageKind,
+    files: &'a [ImageFile],
+    clear: bool,
+}
+
+fn not_an_image(local: &PlayDir, file: &ImageFile) -> Error {
+    Error::new(
+        Stage::Listing,
+        format!("{} is not a PNG or JPEG image", shown(local, file)),
+    )
+    .with_fix("replace the file with a PNG or JPEG, then push again")
+}
+
+fn upload_group(edit: &Edit<'_>, local: &PlayDir, group: &Group<'_>) -> Result<Sends> {
+    let package = edit.package();
+    let kind = images::ImageType::parse(group.kind.wire());
+    if group.clear {
+        edit.call(images::deleteall(package, edit.id(), group.locale, &kind)?)?;
+    }
+    let mut sends = Sends::default();
+    for file in group.files {
+        let Some(info) = file.info else {
+            return Err(not_an_image(local, file));
+        };
+        let call = images::upload(
+            package,
+            edit.id(),
+            group.locale,
+            &kind,
+            &images::UploadParams::default(),
+        )?;
+        let answer = edit.upload(call, &file.path, info.format.content_type())?;
+        sends.uploaded = sends.uploaded.saturating_add(1);
+        match answer.image.and_then(|image| image.sha256) {
+            Some(hash) => {
+                let hash = hash.to_ascii_lowercase();
+                if hash == file.sha256 {
+                    sends.matched.insert(file.sha256.clone());
+                } else {
+                    sends.entries.push((file.sha256.clone(), hash));
+                }
+            }
+            None => sends.warnings.push(format!(
+                "Play gave no SHA-256 for {}; the next push may send it again",
+                shown(local, file)
+            )),
+        }
+    }
+    Ok(sends)
+}
+
+fn upload_groups(
+    edit: &Edit<'_>,
+    local: &PlayDir,
+    workers: usize,
+    groups: Vec<Group<'_>>,
+    sends: &mut Sends,
+) -> Result<()> {
+    let work = |group: Group<'_>| upload_group(edit, local, &group);
+    for done in each_group(workers, groups, &work)? {
+        sends.absorb(done);
+    }
+    Ok(())
+}
+
+/// Sends `steps` in their order; the media groups that follow one another go through the pool.
+fn send_steps(edit: &Edit<'_>, local: &PlayDir, workers: usize, steps: &[Step]) -> Result<Sends> {
+    let package = edit.package();
+    let mut sends = Sends::default();
+    let mut groups: Vec<Group<'_>> = Vec::new();
+    for step in steps {
+        if !matches!(step, Step::ReplaceImages { .. }) && !groups.is_empty() {
+            upload_groups(
+                edit,
+                local,
+                workers,
+                std::mem::take(&mut groups),
+                &mut sends,
+            )?;
+        }
+        match step {
+            Step::PutListing { locale, body } => {
+                edit.call(listings::update(package, edit.id(), locale, body)?)?;
+            }
+            Step::PatchDetails { body } => {
+                edit.call(details::patch(package, edit.id(), body)?)?;
+            }
+            Step::ReplaceImages {
+                locale,
+                kind,
+                files,
+                clear,
+            } => groups.push(Group {
+                locale,
+                kind: *kind,
+                files,
+                clear: *clear,
+            }),
+            Step::DeleteListing { locale } => {
+                edit.call(listings::delete(package, edit.id(), locale)?)?;
+            }
+            Step::DeleteImages { locale, kind } => {
+                let kind = images::ImageType::parse(kind.wire());
+                edit.call(images::deleteall(package, edit.id(), locale, &kind)?)?;
+            }
+            Step::SendDataSafety => {}
+        }
+    }
+    if !groups.is_empty() {
+        upload_groups(edit, local, workers, groups, &mut sends)?;
+    }
+    Ok(sends)
+}
+
+/// What the work in the edit, or the plan alone, came to.
+#[derive(Debug)]
+struct Outcome {
+    plan: StorePlan,
+    sends: Sends,
+    declined: bool,
+}
+
+/// Asks `approve` about a plan that is not empty, unless nothing will be sent.
+fn declined(
+    plan: &StorePlan,
+    dry_run: bool,
+    approve: &mut dyn FnMut(&StorePlan) -> Result<bool>,
+) -> Result<bool> {
+    if dry_run || plan.is_empty() {
+        return Ok(false);
+    }
+    Ok(!approve(plan)?)
+}
+
+fn in_edit(
+    edit: &Edit<'_>,
+    local: &PlayDir,
+    options: &PushOptions,
+    plan_options: &PlanOptions,
+    approve: &mut dyn FnMut(&StorePlan) -> Result<bool>,
+) -> Result<Change<Outcome>> {
+    // Every locale Play has is read, so a local locale is never planned against images Play
+    // holds but this read left out; a local locale Play has no listing for has none.
+    let remote = read_remote(edit, &options.parts, None)?;
+    let plan = crate::build::plan(edit.package(), local, &remote, plan_options)?;
+    let mut outcome = Outcome {
+        plan,
+        sends: Sends::default(),
+        declined: false,
+    };
+    if options.dry_run {
+        return Ok(Change::Discard(outcome));
+    }
+    if declined(&outcome.plan, false, approve)? {
+        outcome.declined = true;
+        return Ok(Change::Discard(outcome));
+    }
+    if outcome.plan.in_edit() == 0 {
+        return Ok(Change::Discard(outcome));
+    }
+    outcome.sends = send_steps(edit, local, options.workers, &outcome.plan.steps)?;
+    Ok(Change::Commit(outcome))
+}
+
+/// `play/media.lock` after a commit: the new entries, and only the hashes `play/` still holds.
+fn write_media_lock(local: &PlayDir, sends: &Sends, random: &dyn Random) -> Result<()> {
+    let mut lock = local.media_lock.clone();
+    for (own, theirs) in &sends.entries {
+        lock.insert(own.clone(), theirs.clone());
+    }
+    let entered: BTreeSet<&String> = sends.entries.iter().map(|(own, _)| own).collect();
+    let held: BTreeSet<String> = local
+        .listings
+        .values()
+        .flat_map(|locale| locale.images.values().flatten())
+        .map(|file| file.sha256.clone())
+        // A file Play stores byte for byte needs no entry; one it re-encoded keeps its new one.
+        .filter(|hash| entered.contains(hash) || !sends.matched.contains(hash))
+        .collect();
+    lock.retain(&held);
+    if lock == local.media_lock {
+        return Ok(());
+    }
+    let path = local.root.join(MEDIA_LOCK);
+    if lock.is_empty() {
+        fs::remove(&path)?;
+    } else {
+        fs::write_atomic(&path, lock.render().as_bytes(), random)?;
+    }
+    Ok(())
+}
+
+/// Sends `play/data-safety.csv` as it is; returns its hash.
+fn send_form(play: &Play, package: &str, local: &PlayDir) -> Result<String> {
+    let Some(file) = &local.data_safety else {
+        return Err(
+            Error::new(Stage::Config, format!("play/{DATA_SAFETY} does not exist"))
+                .with_fix("export the form from Play Console into play/data-safety.csv"),
+        );
+    };
+    let text = String::from_utf8(file.bytes.clone()).map_err(|_| {
+        Error::new(
+            Stage::Config,
+            format!("play/{DATA_SAFETY} is not UTF-8 text"),
+        )
+        .with_fix("export the form from Play Console again, as a CSV")
+    })?;
+    let body = SafetyLabelsUpdateRequest {
+        safety_labels: Some(text),
+        ..SafetyLabelsUpdateRequest::default()
+    };
+    play.call(applications::data_safety(package, &body)?)?;
+    Ok(file.sha256.clone())
+}
+
+/// Records `sha256` as the hash of the form Google took; a failure says Google took it.
+fn write_form_lock(
+    local: &PlayDir,
+    sha256: &str,
+    random: &dyn Random,
+    committed: bool,
+) -> Result<()> {
+    fs::write_atomic(
+        &local.root.join(DATA_SAFETY_LOCK),
+        render_data_safety_lock(sha256).as_bytes(),
+        random,
+    )
+    .map_err(|error| {
+        let lead = if committed {
+            "the listing was committed and Google accepted the data safety form"
+        } else {
+            "Google accepted the data safety form"
+        };
+        Error::new(
+            Stage::Config,
+            format!(
+                "{lead}, but play/{DATA_SAFETY_LOCK} could not be written: {}",
+                error.cause()
+            ),
+        )
+        .with_fix("make play/ writable, then run droidless store data-safety push")
+    })
+}
+
+/// Sends `play/data-safety.csv` as it is and records its hash in `play/data-safety.lock`.
+///
+/// # Errors
+///
+/// Fails in the `config` stage when the file is absent or not UTF-8 or when the lock cannot be
+/// written (the error then says Google accepted the form), and in the `account` stage when
+/// Google refuses the form.
+pub fn send_data_safety(
+    play: &Play,
+    package: &str,
+    local: &PlayDir,
+    random: &dyn Random,
+) -> Result<()> {
+    let sha256 = send_form(play, package, local)?;
+    write_form_lock(local, &sha256, random, false)
+}
+
+/// Whether `error` carries Google's refusal of the request itself (a 400).
+fn was_refused_as_wrong(error: &Error) -> bool {
+    error.stage() == Stage::Account
+        && error.cause().split(" answered ").skip(1).any(|rest| {
+            rest.strip_prefix("400")
+                .is_some_and(|after| !after.starts_with(|c: char| c.is_ascii_digit()))
+        })
+}
+
+/// The error of a data safety form that failed after the commit, worded by its cause.
+fn form_failed_after_commit(error: &Error) -> Error {
+    let fix = if error.stage() == Stage::Config || was_refused_as_wrong(error) {
+        "fix play/data-safety.csv, then run droidless store data-safety push"
+    } else {
+        "run droidless store data-safety push to send the form"
+    };
+    Error::new(
+        Stage::Account,
+        format!("the listing was committed, but {}", error.cause()),
+    )
+    .with_fix(fix)
+}
+
+/// The error of `play/media.lock` failing to be written after the commit.
+fn media_lock_failed(error: &Error, form_waiting: bool) -> Error {
+    let tail = if form_waiting {
+        "; the data safety form was not sent"
+    } else {
+        ""
+    };
+    Error::new(
+        Stage::Config,
+        format!(
+            "the listing was committed, but play/{MEDIA_LOCK} could not be written: {}{tail}",
+            error.cause()
+        ),
+    )
+    .with_fix("make play/ writable, then run droidless store push again")
+}
+
+/// Plans inside an edit, asks `approve` (never under dry run, never for an empty plan), sends and
+/// commits; then writes `play/media.lock`; then sends the data safety form and writes its lock.
+/// A failure of the media lock after the commit skips the form, and says so.
+///
+/// # Errors
+///
+/// Fails when reading Play, planning or a request fails (the edit is then deleted and no lock is
+/// written), when `approve` fails, in the `config` stage when `play/media.lock` cannot be written
+/// after the commit, and in the `account` stage when the data safety form is refused after the
+/// commit, saying so.
+pub fn push(
+    play: &Play,
+    package: &str,
+    local: &PlayDir,
+    options: &PushOptions,
+    approve: &mut dyn FnMut(&StorePlan) -> Result<bool>,
+    random: &dyn Random,
+) -> Result<Pushed> {
+    let plan_options = PlanOptions {
+        parts: options.parts.clone(),
+        prune: options.prune,
+    };
+    let mut committed = false;
+    let outcome = if options.parts.edit() {
+        let changed = play.change(package, options.commit, |edit| {
+            in_edit(edit, local, options, &plan_options, approve)
+        })?;
+        committed = changed.committed.is_some();
+        changed.value
+    } else {
+        let plan = crate::build::plan(package, local, &Remote::default(), &plan_options)?;
+        let declined = declined(&plan, options.dry_run, approve)?;
+        Outcome {
+            plan,
+            sends: Sends::default(),
+            declined,
+        }
+    };
+    let asked = outcome
+        .plan
+        .steps
+        .iter()
+        .any(|step| matches!(step, Step::SendDataSafety));
+    let form_due = asked && !outcome.declined && !options.dry_run;
+    if committed && options.parts.has(droidless_manifest::Part::Media) {
+        write_media_lock(local, &outcome.sends, random)
+            .map_err(|error| media_lock_failed(&error, form_due))?;
+    }
+    let mut data_safety_sent = false;
+    if form_due {
+        let sha256 = send_form(play, package, local).map_err(|error| {
+            if committed {
+                form_failed_after_commit(&error)
+            } else {
+                error
+            }
+        })?;
+        write_form_lock(local, &sha256, random, committed)?;
+        data_safety_sent = true;
+    }
+    Ok(Pushed {
+        plan: outcome.plan,
+        uploaded: outcome.sends.uploaded,
+        committed,
+        declined: outcome.declined,
+        data_safety_sent,
+        warnings: outcome.sends.warnings,
+    })
+}
+
+#[cfg(test)]
+#[path = "push_test.rs"]
+mod tests;

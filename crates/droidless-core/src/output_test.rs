@@ -198,6 +198,24 @@ fn result_replaces_control_characters_when_the_human_text_holds_an_escape() {
 }
 
 #[test]
+fn result_replaces_bidi_and_direction_marks_when_text_holds_them() {
+    // Arrange
+    let mut out = Vec::new();
+    let (messages, _captured) = Messages::capture();
+    // Act
+    {
+        let mut ui = Ui::new(&mut out, messages, OutputMode::Human);
+        ui.result("a\u{202E}b\u{2066}c\u{200F}d\u{061C}e\u{200D}f", &"x")
+            .unwrap();
+    }
+    // Assert
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "a\u{FFFD}b\u{FFFD}c\u{FFFD}d\u{FFFD}e\u{200D}f\n"
+    );
+}
+
+#[test]
 fn result_keeps_newline_and_tab_when_the_human_text_holds_them() {
     // Arrange
     let mut out = Vec::new();

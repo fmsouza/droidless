@@ -8,6 +8,7 @@ use droidless_secrets::SecretStore;
 use droidless_testkit::{RecordingSleeper, ScriptedTransport, service_account_json};
 use serde_json::json;
 
+use crate::cli::GlobalArgs;
 use crate::context::tests::{Home, entry, global, with_context, with_context_seams};
 use crate::home;
 
@@ -138,12 +139,26 @@ fn transport_sends_once_when_the_seams_transport_answers_503() {
     assert_eq!(sent.len(), 1);
 }
 
+/// A project directory holding `files`, and the global options pointing at it.
+fn project_global(files: &[(&str, &str)]) -> (tempfile::TempDir, GlobalArgs) {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let mut global = global();
+    global.project = Some(dir.path().to_path_buf());
+    (dir, global)
+}
+
 #[test]
-fn require_app_is_a_usage_error_when_no_app_is_given() {
+fn require_app_is_a_usage_error_naming_both_files_when_none_names_an_app() {
     // Arrange
     let home = Home::new(&[]);
+    let (_dir, global) = project_global(&[]);
     // Act
-    let (app, _) = with_context(&home, &global(), "secrets list", |context| {
+    let (app, _) = with_context(&home, &global, "secrets list", |context| {
         context.require_app().map(str::to_owned)
     });
     // Assert
@@ -151,7 +166,133 @@ fn require_app_is_a_usage_error_when_no_app_is_given() {
     assert_eq!(error.exit_code(), 64);
     assert_eq!(
         error.to_string(),
-        "[usage] which app is this for? — pass --app <package>"
+        "[usage] which app is this for? — pass --app <package>, or set package in droidless.yml \
+         or play/app.yml"
+    );
+}
+
+#[test]
+fn require_app_reads_droidless_yml_when_no_app_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (_dir, global) = project_global(&[("droidless.yml", "package: com.example.app\n")]);
+    // Act
+    let (app, _) = with_context(&home, &global, "secrets list", |context| {
+        context.require_app().map(str::to_owned)
+    });
+    // Assert
+    assert_eq!(app.unwrap(), "com.example.app");
+}
+
+#[test]
+fn require_app_reads_play_app_yml_when_droidless_yml_names_no_package() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (_dir, global) = project_global(&[
+        ("droidless.yml", "jdk: 17\n"),
+        ("play/app.yml", "package: com.example.other\n"),
+    ]);
+    // Act
+    let (app, _) = with_context(&home, &global, "secrets list", |context| {
+        context.require_app().map(str::to_owned)
+    });
+    // Assert
+    assert_eq!(app.unwrap(), "com.example.other");
+}
+
+#[test]
+fn require_app_is_a_config_error_when_the_two_files_disagree() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (_dir, global) = project_global(&[
+        ("droidless.yml", "package: com.example.a\n"),
+        ("play/app.yml", "package: com.example.b\n"),
+    ]);
+    // Act
+    let (app, _) = with_context(&home, &global, "secrets list", |context| {
+        context.require_app().map(str::to_owned)
+    });
+    // Assert
+    let error = app.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] droidless.yml is for com.example.a but play/app.yml is for com.example.b — \
+         make both name the same package"
+    );
+}
+
+#[test]
+fn require_app_refuses_a_name_that_is_not_a_package_when_a_file_names_it() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (_dir, global) = project_global(&[("droidless.yml", "package: nope\n")]);
+    // Act
+    let (app, _) = with_context(&home, &global, "secrets list", |context| {
+        context.require_app().map(str::to_owned)
+    });
+    // Assert
+    assert_eq!(
+        app.unwrap_err().to_string(),
+        "[usage] nope is not a package name — pass the package name, such as com.example.app"
+    );
+}
+
+#[test]
+fn listing_app_is_a_usage_error_when_app_differs_from_play_app_yml() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (_dir, mut global) = project_global(&[("play/app.yml", "package: com.example.b\n")]);
+    global.app = Some("com.example.a".to_owned());
+    // Act
+    let (app, _) = with_context(&home, &global, "secrets list", |context| {
+        let file = droidless_manifest::load_app(&context.play_dir())
+            .unwrap()
+            .unwrap();
+        context.listing_app(Some(&file))
+    });
+    // Assert
+    let error = app.unwrap_err();
+    assert_eq!(error.exit_code(), 64);
+    assert_eq!(
+        error.to_string(),
+        "[usage] play/app.yml is for com.example.b, not com.example.a — pass --app \
+         com.example.b, or change package in play/app.yml"
+    );
+}
+
+#[test]
+fn listing_app_is_the_app_when_app_yml_names_the_same_package() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (_dir, mut global) = project_global(&[("play/app.yml", "package: com.example.a\n")]);
+    global.app = Some("com.example.a".to_owned());
+    // Act
+    let (app, _) = with_context(&home, &global, "secrets list", |context| {
+        let file = droidless_manifest::load_app(&context.play_dir())
+            .unwrap()
+            .unwrap();
+        context.listing_app(Some(&file))
+    });
+    // Assert
+    assert_eq!(app.unwrap(), "com.example.a");
+}
+
+#[test]
+fn require_no_overlay_is_a_usage_error_when_a_config_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut global = global();
+    global.config = Some("x.yml".into());
+    // Act
+    let (refused, _) = with_context(&home, &global, "secrets list", |context| {
+        context.require_no_overlay()
+    });
+    // Assert
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "[usage] overlays are not read yet — run the command in the app's project, or pass \
+         --project"
     );
 }
 

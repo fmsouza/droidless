@@ -235,16 +235,26 @@ impl ExternalAccount {
             )
             .with_fix("add \"permissions: id-token: write\" to it"));
         };
+        let url = credential_url(url, REQUEST_URL)?;
+        // The transport admits other hosts too (Play's image hosts), so the token is kept to
+        // GitHub's here, as `parse` does for a file's URL.
+        if !url.host().ends_with(GITHUB_SUFFIX) {
+            return Err(Error::new(
+                Stage::Config,
+                format!("{REQUEST_URL} is not a GitHub Actions host"),
+            )
+            .with_fix("run droidless in a GitHub Actions job"));
+        }
         Ok(Self {
             sts_audience: format!("//iam.googleapis.com/{provider}"),
             subject_audience: Some(format!("https://iam.googleapis.com/{provider}")),
             subject_token_type: JWT_TYPE.to_string(),
             impersonate: Some(service_account.to_string()),
             source: Source::Url {
-                // GitHub's runner sets this variable; the transport reaches it only under GITHUB_SUFFIX (GitHub
-                // Enterprise Server is not supported), and whoever can set it already holds the request token it
-                // is sent with.
-                url: credential_url(url, REQUEST_URL)?,
+                // GitHub's runner sets this variable; the check above keeps it under GITHUB_SUFFIX
+                // (GitHub Enterprise Server is not supported), and whoever can set it already holds
+                // the request token it is sent with.
+                url,
                 bearer: Some(Secret::from(token.to_string())),
                 field: Some(String::from("value")),
             },

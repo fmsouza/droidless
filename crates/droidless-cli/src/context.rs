@@ -50,6 +50,8 @@ pub(crate) struct Seams {
     pub(crate) system_keyring: bool,
     /// The transport every request goes to; `None` is the real one, made when first needed.
     pub(crate) transport: Option<Arc<dyn Transport>>,
+    /// How many media groups `store push` uploads at once.
+    pub(crate) media_workers: usize,
 }
 
 impl Seams {
@@ -77,6 +79,7 @@ impl Seams {
             pins_callers: droidless_agent::kernel_pins_callers,
             system_keyring: true,
             transport: None,
+            media_workers: droidless_store::MEDIA_WORKERS,
         }
     }
 }
@@ -103,6 +106,8 @@ pub(crate) struct Context<'a> {
     opened: OnceCell<Opened>,
     vault: OnceCell<Arc<VaultStore>>,
     transport: OnceCell<Arc<dyn Transport>>,
+    /// The app the command is for, found on the first call of `require_app`.
+    app: OnceCell<String>,
     /// The exit code of a command that runs another program and ends with its code.
     pub(crate) exit: u8,
 }
@@ -139,6 +144,7 @@ impl<'a> Context<'a> {
             opened: OnceCell::new(),
             vault: OnceCell::new(),
             transport: OnceCell::new(),
+            app: OnceCell::new(),
             exit: 0,
         })
     }

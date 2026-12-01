@@ -58,7 +58,14 @@ jobs:
         run: |
           open=$(gh issue list --label api-drift --state open --limit 1 --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then
-            gh issue comment "$open" --body-file "$RUNNER_TEMP/summary.md"
+            strip() { tr -d '\r' | grep -v '^- \(Pinned\|Live\) revision: ' || true; }
+            last=$(gh issue view "$open" --json body,comments --jq 'if (.comments | length) > 0 then .comments[-1].body else .body end' | strip)
+            current=$(strip < "$RUNNER_TEMP/summary.md")
+            if [ "$last" = "$current" ]; then
+              echo "No change since the last comment"
+            else
+              gh issue comment "$open" --body-file "$RUNNER_TEMP/summary.md"
+            fi
           else
             gh issue create --title "The Play API changed (revision $REVISION)" --label api-drift --body-file "$RUNNER_TEMP/summary.md"
           fi

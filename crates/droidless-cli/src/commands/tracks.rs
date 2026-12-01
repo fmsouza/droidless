@@ -2,6 +2,7 @@
 
 use droidless_core::{Error, Result, Stage, quoted};
 use droidless_play::Change;
+use droidless_play::call::segment;
 use droidless_play::generated::edits::tracks;
 use droidless_play::types::{Track, TrackConfig, TrackConfigFormFactor, TrackConfigType};
 use serde_json::json;
@@ -45,10 +46,11 @@ pub(crate) fn list(context: &mut Context<'_>) -> Result<()> {
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage without a valid `--app`, and in the `account` stage when Google
-/// refuses the edit or has no such track.
+/// Fails in the `usage` stage without a valid `--app` or with a track that is empty, `.` or `..`,
+/// and in the `account` stage when Google refuses the edit or has no such track.
 pub(crate) fn show(context: &mut Context<'_>, args: &TrackName) -> Result<()> {
     let app = context.require_app()?.to_owned();
+    segment("track", &args.track)?;
     let found = context.play()?.read(&app, |edit| {
         edit.call(tracks::get(edit.package(), edit.id(), &args.track)?)
     })?;

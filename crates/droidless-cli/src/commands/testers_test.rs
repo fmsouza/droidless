@@ -445,3 +445,35 @@ fn testers_add_and_remove_send_back_the_fields_the_pin_does_not_list_when_google
         [json!({"googleGroups": ["b@x.example"], "newThing": {"kept": true}})]
     );
 }
+
+#[test]
+fn testers_commands_are_a_usage_error_and_send_nothing_when_the_track_would_move_the_path() {
+    // Arrange
+    let commands: [&[&str]; 3] = [
+        &["testers", "list", "--track", ".."],
+        &["testers", "add", "--track", ".", "a@x.example"],
+        &["--yes", "testers", "remove", "--track", "", "a@x.example"],
+    ];
+    // Act
+    let ran: Vec<(u8, String, usize)> = commands
+        .iter()
+        .map(|command| {
+            let home = Home::new(&[]).with_play();
+            let mut args = command.to_vec();
+            args.extend(["--app", APP]);
+            let ran = run(&home, &args);
+            (
+                ran.code,
+                ran.messages.trim_end().to_owned(),
+                home.transport.sent().len(),
+            )
+        })
+        .collect();
+    // Assert
+    let refusal = (
+        64,
+        "[usage] the track given is empty, \".\" or \"..\" — give the real track".to_owned(),
+        0,
+    );
+    assert_eq!(ran, [refusal.clone(), refusal.clone(), refusal]);
+}

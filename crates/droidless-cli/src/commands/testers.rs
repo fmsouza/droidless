@@ -2,6 +2,7 @@
 
 use droidless_core::{Error, Result, Stage, quoted};
 use droidless_play::Change;
+use droidless_play::call::segment;
 use droidless_play::generated::edits::testers;
 use droidless_play::types::Testers;
 use serde_json::json;
@@ -25,10 +26,11 @@ const NO_GROUPS: &str = "No Google Groups test this track.";
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage without a valid `--app`, and in the `account` stage when Google
-/// refuses the edit or the read.
+/// Fails in the `usage` stage without a valid `--app` or with a track that is empty, `.` or `..`,
+/// and in the `account` stage when Google refuses the edit or the read.
 pub(crate) fn list(context: &mut Context<'_>, args: &TestersTrack) -> Result<()> {
     let app = context.require_app()?.to_owned();
+    segment("track", &args.track)?;
     let groups = current(context, &app, &args.track)?;
     let mut human = if groups.is_empty() {
         NO_GROUPS.to_owned()
@@ -115,10 +117,11 @@ fn replacement(found: Testers, planned: &Planned) -> Testers {
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage without a valid `--app` or with a group that is not an address, and
-/// in the `account` stage when Google refuses the edit, the testers or the commit.
+/// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`, or
+/// with a group that is not an address, and in the `account` stage when Google refuses the edit, the testers or the commit.
 pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()> {
     let app = context.require_app()?.to_owned();
+    segment("track", &args.track.track)?;
     let wanted = typed(args)?;
     let track = args.track.track.as_str();
     let dry_run = args.dry.dry_run;
@@ -180,11 +183,12 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage without a valid `--app` or with a group that is not an address, in
-/// the `input` stage when the question cannot be asked, and in the `account` stage when Google
+/// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`, or
+/// with a group that is not an address, in the `input` stage when the question cannot be asked, and in the `account` stage when Google
 /// refuses the edit, the testers or the commit.
 pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<()> {
     let app = context.require_app()?.to_owned();
+    segment("track", &args.track.track)?;
     let unwanted = typed(args)?;
     let track = args.track.track.as_str();
     let dry_run = args.dry.dry_run;

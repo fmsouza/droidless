@@ -361,3 +361,29 @@ fn tracks_create_keeps_one_dash_when_the_typed_prefix_holds_one() {
     assert_eq!(ran.messages.trim_end().matches(" — ").count(), 1);
     assert!(home.transport.sent().is_empty());
 }
+
+#[test]
+fn tracks_show_is_a_usage_error_and_sends_nothing_when_the_track_would_move_the_path() {
+    // Arrange
+    let typed = ["", ".", ".."];
+    // Act
+    let ran: Vec<(u8, String, usize)> = typed
+        .iter()
+        .map(|track| {
+            let home = Home::new(&[]).with_play();
+            let ran = run(&home, &["tracks", "show", track, "--app", APP]);
+            (
+                ran.code,
+                ran.messages.trim_end().to_owned(),
+                home.transport.sent().len(),
+            )
+        })
+        .collect();
+    // Assert
+    let refusal = (
+        64,
+        "[usage] the track given is empty, \".\" or \"..\" — give the real track".to_owned(),
+        0,
+    );
+    assert_eq!(ran, [refusal.clone(), refusal.clone(), refusal]);
+}

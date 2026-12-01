@@ -160,4 +160,4 @@ acceptance run, not here.
 | 10 | `config`: the credential found is not a service account key or a workload identity file. |
 | 20 | `account`: no credential, Google refused, the edit was [closed by another change](edits.md#when-another-change-closes-your-edit), or a commit's outcome is unknown. |
 | 23 | `input`: `testers remove` would ask under `--no-input` or without a terminal. Pass `--yes`. |
-| 64 | `usage`: no `--app`, a group that is not an address, a track name the API cannot create. |
+| 64 | `usage`: no `--app`, a group that is not an address, a track name the API cannot create, a track that is empty, `.` or `..` (refused before anything is sent). |

@@ -47,3 +47,9 @@ Task 4: Ruling: Task 5's validator also errors on two files for one single image
 Task 4: complete (commits 0bc3a81..505b1e7, review clean)
 Task 5: implementer dispatched (sonnet), with the duplicate-single-image rule.
 Task 5: implementer DONE (b959343; manifest 78, just check 1323; red on stubs). Reviewer dispatched (sonnet).
+Task 5: review — spec ✅, approved, 0 C / 0 I / 7 M (task-5-review.md).
+Task 5: minor (deferred): `shown()` falls back to an absolute path when `strip_prefix` fails (looks unreachable); CSV "row n" counts records, not lines, and findings are uncapped; the CSV reader is lenient on `a, "b,c"` and `"a"b`.
+Task 5: minor (deferred): "holds two" is wrong for three files; `image_findings`' `_` arm applies screenshot rules to any new `ImageKind`; `https://youtube.com:443/` and `HTTPS://` draw a false video warning.
+Task 5: minor (deferred): no tests for a BOM CSV, YouTube lookalike hosts, locale shapes, the feature graphic, TV banner, JPEG icon and size warnings.
+Task 5: complete (commits c2b8bbc..b959343, review clean)
+Task 6: implementer dispatched (sonnet).

@@ -1,40 +1,46 @@
 //! `droidless provision …`: what the account lacks for a project.
 
 use droidless_core::{Error, Result, Stage};
-use droidless_manifest::{ProjectFile, load};
+use droidless_manifest::{PlayDir, ProjectFile, load};
+use droidless_play::Play;
 use droidless_store::provision::{
-    CredentialSeen, Observed, ProvisionPlan, observe_play, plan as plan_provision,
+    Applied, ApplyOptions, CredentialSeen, Observed, ProvisionPlan, apply as apply_steps,
+    observe_play, plan as plan_provision,
 };
 
+use crate::cli::ProvisionApplyArgs;
 use crate::context::Context;
 
 /// The entry that holds the upload key unless `droidless.yml` names another (D26).
 const DEFAULT_UPLOAD_KEY: &str = "DROIDLESS_UPLOAD_KEYSTORE";
 
-/// `droidless provision plan`: reads the credential, Play (one edit, deleted) and the secret
-/// store's list, and prints what the project lacks area by area. It changes nothing, takes no
-/// sign-in and exits 0 whatever it found: a missing credential or an app that does not open is a
-/// blocker in the plan, not a failure.
-///
-/// # Errors
-///
-/// Fails in the `usage` stage without a valid `--app` or with `--config`, in the `config` stage
-/// when `droidless.yml` or `play/` cannot be read, and in the `account` stage when Google refuses
-/// a read for a reason other than the credential, or the app not opening.
-pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
+/// What one read of the project and the account found.
+struct Read {
+    app: String,
+    /// The Play client the read used, when there is a credential.
+    client: Option<Play>,
+    project: Option<ProjectFile>,
+    local: Option<PlayDir>,
+    plan: ProvisionPlan,
+}
+
+/// Reads the credential, Play (one edit, deleted) and the secret store's list, and makes the
+/// plan. A missing credential or an app that does not open is a blocker in the plan, not an
+/// error.
+fn read(context: &mut Context<'_>) -> Result<Read> {
     context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let developer = context.developer()?.map(str::to_owned);
     let project = context.project_file()?.cloned();
     let local = load(&context.play_dir())?;
     let workers = context.seams.media_workers;
-    let (api_access, app_opens, play) = match context.play() {
-        Err(error) => (missing(&error), None, None),
+    let (client, api_access, app_opens, play) = match context.play() {
+        Err(error) => (None, missing(&error), None, None),
         Ok(client) => {
             match observe_play(&client, &app, local.as_ref(), project.as_ref(), workers) {
-                Ok(Some(seen)) => (CredentialSeen::Works, Some(true), Some(seen)),
-                Ok(None) => (CredentialSeen::Works, Some(false), None),
-                Err(error) if refused_key(&error) => (missing(&error), None, None),
+                Ok(Some(seen)) => (Some(client), CredentialSeen::Works, Some(true), Some(seen)),
+                Ok(None) => (Some(client), CredentialSeen::Works, Some(false), None),
+                Err(error) if refused_key(&error) => (None, missing(&error), None, None),
                 Err(error) => return Err(error),
             }
         }
@@ -50,7 +56,118 @@ pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
         play,
     };
     let plan = plan_provision(developer.as_deref(), project.as_ref(), &observed);
-    context.ui.result(&human(&plan), &plan)
+    Ok(Read {
+        app,
+        client,
+        project,
+        local,
+        plan,
+    })
+}
+
+/// `droidless provision plan`: prints what the project lacks area by area. It changes nothing,
+/// takes no sign-in and exits 0 whatever it found: a missing credential or an app that does not
+/// open is a blocker in the plan, not a failure.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app` or with `--config`, in the `config` stage
+/// when `droidless.yml` or `play/` cannot be read, and in the `account` stage when Google refuses
+/// a read for a reason other than the credential, or the app not opening.
+pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
+    let found = read(context)?;
+    context.ui.result(&human(&found.plan), &found.plan)
+}
+
+/// `droidless provision apply`: makes the plan the way `provision plan` does, then, after one
+/// question, does the `listing`, `data-safety` and `testing` steps droidless can do itself and
+/// stops at the first failure. Manual and `[web]` steps stay listed; nothing is deleted on Play.
+/// `--dry-run` asks nothing and sends nothing.
+///
+/// # Errors
+///
+/// Fails as `provision plan` does; in the `account` stage when a blocker stands, naming it; in
+/// the `input` stage when the question cannot be asked; and with the stage of the step that
+/// failed, after printing what was done.
+pub(crate) fn apply(context: &mut Context<'_>, args: &ProvisionApplyArgs) -> Result<()> {
+    let found = read(context)?;
+    if let Some(blocker) = found.plan.blockers.first() {
+        context.ui.message(&human(&found.plan));
+        return Err(Error::new(
+            Stage::Account,
+            format!("provision apply cannot start: {}", blocker.cause),
+        )
+        .with_fix(blocker.fix.clone()));
+    }
+    let count = found.plan.to_do().len();
+    if count == 0 || args.dry.dry_run {
+        let mut text = human(&found.plan);
+        if count > 0 {
+            text.push_str(&format!(
+                "\nDry run: {count} step(s) would be applied; nothing was sent."
+            ));
+        }
+        let unsent = Applied::unsent(found.plan, args.dry.dry_run);
+        return context.ui.result(&text, &unsent);
+    }
+    context.ui.message(&human(&found.plan));
+    if !context.confirm(&format!("Apply {count} step(s) to {}?", found.app))? {
+        let unsent = Applied::unsent(found.plan, false);
+        return context.ui.result("Nothing was applied.", &unsent);
+    }
+    let options = ApplyOptions {
+        commit: args.commit.options(),
+        workers: context.seams.media_workers,
+    };
+    let random = std::sync::Arc::clone(&context.seams.random);
+    let Some(client) = found.client else {
+        return Err(Error::new(
+            Stage::Run,
+            "provision apply lost its Play client",
+        ));
+    };
+    let mut applied = apply_steps(
+        &client,
+        &found.app,
+        found.local.as_ref(),
+        found.project.as_ref(),
+        found.plan,
+        &options,
+        &*random,
+    );
+    context.ui.result(&applied_text(&applied), &applied)?;
+    match applied.failed.take() {
+        Some(failed) => Err(failed.source),
+        None => Ok(()),
+    }
+}
+
+/// What an apply did: the steps done, the failure, and the steps left.
+fn applied_text(applied: &Applied) -> String {
+    let mut lines = vec![format!("Done: {} step(s).", applied.done.len())];
+    for step in &applied.done {
+        lines.push(format!(
+            "  {}  {}  {}",
+            step.area, step.action, step.subject
+        ));
+    }
+    if let Some(failed) = &applied.failed {
+        lines.push(format!(
+            "Failed: {}  {}  {}",
+            failed.step.area, failed.step.action, failed.step.subject
+        ));
+    }
+    if !applied.left.is_empty() {
+        lines.push(String::from("Left"));
+        for step in &applied.left {
+            let web = if step.web { " [web]" } else { "" };
+            lines.push(format!(
+                "  {}  {}  {}{web}",
+                step.area, step.action, step.subject
+            ));
+        }
+    }
+    lines.join("\n")
 }
 
 fn missing(error: &Error) -> CredentialSeen {

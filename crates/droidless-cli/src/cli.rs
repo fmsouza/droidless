@@ -87,6 +87,17 @@ pub(crate) struct ProvisionArgs {
 pub(crate) enum ProvisionCommand {
     /// Read the account and say what the project lacks, changing nothing
     Plan,
+    /// Do the steps of the plan that droidless can do itself, after one question
+    Apply(ProvisionApplyArgs),
+}
+
+/// `droidless provision apply`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProvisionApplyArgs {
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `droidless store …`

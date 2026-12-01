@@ -63,6 +63,7 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("builds download", Prompts::Never),
     ("builds symbols upload", Prompts::Never),
     ("provision plan", Prompts::Never),
+    ("provision apply", Prompts::MayAsk),
     ("store validate", Prompts::Never),
     ("store push", Prompts::MayAsk),
     ("store pull", Prompts::MayAsk),
@@ -158,6 +159,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         },
         Commands::Provision(provision) => match provision.command {
             ProvisionCommand::Plan => "provision plan",
+            ProvisionCommand::Apply(_) => "provision apply",
         },
         Commands::Listing(listing) => match listing.command {
             ListingCommand::Validate(_) => "store validate",

@@ -128,6 +128,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         },
         Commands::Provision(provision) => match &provision.command {
             ProvisionCommand::Plan => provision::plan(context),
+            ProvisionCommand::Apply(args) => provision::apply(context, args),
         },
         Commands::Listing(listing) => match &listing.command {
             ListingCommand::Validate(args) => store::validate(context, args),

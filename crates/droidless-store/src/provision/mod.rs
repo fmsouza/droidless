@@ -1,5 +1,6 @@
 //! What a project needs from Google, area by area: the model of `provision` (D26, D27).
 
+mod apply;
 mod observe;
 mod plan;
 
@@ -9,6 +10,7 @@ use serde::Serialize;
 
 use crate::{StorePlan, WebStep};
 
+pub use apply::{Applied, ApplyOptions, Failed, apply};
 pub use observe::observe_play;
 pub use plan::plan;
 

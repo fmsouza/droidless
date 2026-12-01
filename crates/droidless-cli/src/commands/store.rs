@@ -118,6 +118,13 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
     for warning in &pushed.warnings {
         context.ui.message(warning);
     }
+    // The warnings of the validation come first, then those of the uploads.
+    let warnings: Vec<String> = findings
+        .iter()
+        .filter(|finding| finding.severity == Severity::Warning)
+        .map(line)
+        .chain(pushed.warnings.iter().cloned())
+        .collect();
     let sent_for_review = pushed.committed && !hold_review;
     let human = if options.dry_run {
         render(
@@ -137,7 +144,8 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
             "changes": pushed.plan.changes,
             "remoteOnly": pushed.plan.remote_only,
             "notChecked": pushed.plan.not_checked,
-            "warnings": pushed.warnings,
+            "warnings": warnings,
+            "findings": findings,
             "uploaded": pushed.uploaded,
             "dryRun": options.dry_run,
             "committed": pushed.committed,
@@ -170,7 +178,14 @@ fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -
         parts.push(format!("Uploaded {} image(s).", pushed.uploaded));
     }
     if parts.is_empty() {
-        return "Nothing to send.".to_owned();
+        // Nothing changed, but Play may hold what `play/` lacks, or have gone unchecked.
+        return render(
+            &pushed.plan,
+            RenderOptions {
+                dry_run: false,
+                hold_review,
+            },
+        );
     }
     parts.join(" ")
 }
@@ -349,13 +364,17 @@ pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullA
 ///
 /// Fails in the `usage` stage with `--config` or an `--app` other than the one `play/app.yml` is
 /// for, in the `config` stage when the CSV does not exist or a file cannot be read or written,
-/// in the `listing` stage when the CSV has an error, and in the `account` stage when Google
-/// refuses the form.
+/// in the `listing` stage when the CSV has an error, in the `account` stage when Google refuses
+/// the form, and in the `config` stage when Google accepted it but its lock cannot be written.
 pub(crate) fn data_safety_push(context: &mut Context<'_>, dry: &DryRun) -> Result<()> {
     context.require_no_overlay()?;
     let play_dir = context.play_dir();
     let dir = load(&play_dir)?;
-    let Some(file) = dir.as_ref().and_then(|dir| dir.data_safety.as_ref()) else {
+    // A missing `play/` and a missing CSV are the same answer: there is no form to send.
+    let (Some(dir), Some(file)) = (
+        dir.as_ref(),
+        dir.as_ref().and_then(|dir| dir.data_safety.as_ref()),
+    ) else {
         return Err(Error::new(
             Stage::Config,
             format!("play/{DATA_SAFETY} does not exist"),
@@ -363,9 +382,6 @@ pub(crate) fn data_safety_push(context: &mut Context<'_>, dry: &DryRun) -> Resul
         .with_fix(
             "export the form from Play Console and run droidless store data-safety pull --from <file>",
         ));
-    };
-    let Some(dir) = dir.as_ref() else {
-        return Err(Error::new(Stage::Config, "play/ does not exist"));
     };
     let project = load_project(&context.project_dir())?;
     let parts = Parts::only(&["data-safety".to_owned()])?;

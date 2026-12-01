@@ -363,6 +363,47 @@ fn store_push_replaces_the_group_when_a_shorter_local_one_is_confirmed() {
 }
 
 #[test]
+fn store_push_lists_what_is_only_on_play_when_nothing_changes() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, two_listings());
+    home.empty(204);
+    let project = home.project(&[APP_YML, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(ran.out.contains("On Play only"), "{}", ran.out);
+    assert!(ran.out.contains("listings/fr-FR"), "{}", ran.out);
+    assert!(!ran.out.contains("Committed"), "{}", ran.out);
+}
+
+#[test]
+fn store_push_puts_the_validation_warnings_in_the_json_when_it_sends_nothing() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Droidless"}]}),
+    );
+    home.empty(204);
+    let project = home.project(&[APP_YML, TITLE, ("play/listings/en-US/notes.md", b"mine\n")]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["warnings"],
+        json!([
+            "warning  play/listings/en-US/notes.md  droidless does not read this file; it is kept as it is"
+        ])
+    );
+    assert_eq!(json["findings"][0]["severity"], "warning");
+    assert_eq!(json["findings"][0]["path"], "play/listings/en-US/notes.md");
+}
+
+#[test]
 fn store_push_says_the_changes_go_to_review_when_it_commits() {
     // Arrange
     let home = Home::new(&[]).with_play();

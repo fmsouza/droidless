@@ -15,6 +15,8 @@ struct Item {
     deflate: bool,
     declared_size: Option<u64>,
     declared_crc: Option<u32>,
+    made_by: u16,
+    external: u32,
 }
 
 /// A zip under construction: entries added in order, written as a zip a reader can open.
@@ -65,6 +67,17 @@ impl BundleFixture {
     pub fn declared_crc(mut self, crc: u32) -> Self {
         if let Some(item) = self.items.last_mut() {
             item.declared_crc = Some(crc);
+        }
+        self
+    }
+
+    /// Sets, for the entry added last, the "version made by" (the host system in its high byte, 3
+    /// for Unix) and the external attributes (a Unix file mode in their high 16 bits).
+    #[must_use]
+    pub fn attributes(mut self, made_by: u16, external: u32) -> Self {
+        if let Some(item) = self.items.last_mut() {
+            item.made_by = made_by;
+            item.external = external;
         }
         self
     }
@@ -142,7 +155,7 @@ impl BundleFixture {
             out.extend_from_slice(&data);
 
             central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            central.extend_from_slice(&20u16.to_le_bytes());
+            central.extend_from_slice(&item.made_by.to_le_bytes());
             central.extend_from_slice(&20u16.to_le_bytes());
             central.extend_from_slice(&0x0800u16.to_le_bytes());
             central.extend_from_slice(&method.to_le_bytes());
@@ -168,7 +181,8 @@ impl BundleFixture {
                 Vec::new()
             };
             central.extend_from_slice(&(extra.len() as u16).to_le_bytes());
-            central.extend_from_slice(&[0; 10]);
+            central.extend_from_slice(&[0; 6]);
+            central.extend_from_slice(&item.external.to_le_bytes());
             central.extend_from_slice(&o32.to_le_bytes());
             central.extend_from_slice(name);
             central.extend_from_slice(extra);
@@ -223,6 +237,8 @@ impl BundleFixture {
             deflate,
             declared_size: None,
             declared_crc: None,
+            made_by: 20,
+            external: 0,
         });
         self
     }

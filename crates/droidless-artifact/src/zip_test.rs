@@ -317,3 +317,82 @@ fn read_prefix_returns_the_first_bytes_when_the_entry_is_deflated() {
     assert_eq!(whole, SO);
     assert_eq!(stored, b"0123");
 }
+
+fn refusal() -> Refusal {
+    Refusal {
+        stage: Stage::Sdk,
+        noun: "readable archive",
+        fix: "download it again",
+    }
+}
+
+#[test]
+fn open_as_names_its_own_stage_and_noun_when_the_zip_is_refused() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = write(&dir, b"not a zip at all, not even close to one");
+
+    // Act
+    let error = Archive::open_as(&path, refusal()).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 11);
+    assert!(error.cause().contains("is not a readable archive"));
+    assert_eq!(error.fix(), Some("download it again"));
+}
+
+#[test]
+fn entry_carries_made_by_and_external_attributes_when_the_directory_has_them() {
+    // Arrange
+    let bytes = BundleFixture::new()
+        .entry("run", b"x")
+        .attributes((3 << 8) | 20, 0o100_755 << 16)
+        .bytes();
+    let (_dir, archive) = open(&bytes);
+    let archive = archive.unwrap();
+
+    // Act
+    let entry = archive.find("run").unwrap();
+
+    // Assert
+    assert_eq!(entry.made_by, (3 << 8) | 20);
+    assert_eq!(entry.external, 0o100_755 << 16);
+}
+
+#[test]
+fn copy_entry_streams_the_bytes_and_counts_them_when_the_crc_matches() {
+    // Arrange
+    let bytes = BundleFixture::new().deflated("a", &SO.repeat(2000)).bytes();
+    let (_dir, archive) = open(&bytes);
+    let mut archive = archive.unwrap();
+    let entry = archive.find("a").cloned().unwrap();
+    let mut sink = Vec::new();
+
+    // Act
+    let copied = archive.copy_entry(&entry, &mut sink, u64::MAX).unwrap();
+
+    // Assert
+    assert_eq!(copied, sink.len() as u64);
+    assert_eq!(sink, SO.repeat(2000));
+}
+
+#[test]
+fn copy_entry_is_refused_when_the_entry_does_not_inflate_to_its_declared_size() {
+    // Arrange
+    let bytes = BundleFixture::new()
+        .deflated("a", b"twelve bytes")
+        .declared_size(5)
+        .bytes();
+    let (_dir, archive) = open(&bytes);
+    let mut archive = archive.unwrap();
+    let entry = archive.find("a").cloned().unwrap();
+
+    // Act
+    let error = archive
+        .copy_entry(&entry, &mut Vec::new(), u64::MAX)
+        .unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 13);
+    assert!(error.cause().contains("declared 5 bytes"));
+}

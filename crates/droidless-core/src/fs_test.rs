@@ -989,3 +989,87 @@ fn walk_refuses_a_symlink_to_a_directory_when_it_is_nested_two_levels_down() {
     assert_eq!(error.exit_code(), 10);
     assert!(error.to_string().contains("link is a symlink"));
 }
+
+#[test]
+fn copy_refuses_an_existing_target_when_copying() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    std::fs::write(&from, b"new").unwrap();
+    std::fs::write(&to, b"old").unwrap();
+
+    // Act
+    let result = copy(&from, &to);
+
+    // Assert
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&to).unwrap(), b"old");
+}
+
+#[test]
+fn copy_writes_every_byte_when_the_target_is_new() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    let bytes = vec![9u8; 300_000];
+    std::fs::write(&from, &bytes).unwrap();
+
+    // Act
+    let copied = copy(&from, &to).unwrap();
+
+    // Assert
+    assert_eq!(copied, 300_000);
+    assert_eq!(std::fs::read(&to).unwrap(), bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_refuses_a_symlink_target_when_one_dangles_there() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let victim = dir.path().join("victim");
+    let to = dir.path().join("to");
+    std::fs::write(&from, b"new").unwrap();
+    symlink(&victim, &to).unwrap();
+
+    // Act
+    let result = copy(&from, &to);
+
+    // Assert
+    assert!(result.is_err());
+    assert!(!victim.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn create_with_mode_makes_the_file_with_that_mode_when_the_umask_allows_it() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("run");
+
+    // Act
+    let mut file = create_with_mode(&path, 0o755).unwrap();
+    file.write_all(b"x").unwrap();
+    drop(file);
+
+    // Assert
+    assert_eq!(mode_of(&path), 0o755);
+}
+
+#[test]
+fn create_with_mode_refuses_an_existing_path_when_creating() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("there");
+    std::fs::write(&path, b"old").unwrap();
+
+    // Act
+    let result = create_with_mode(&path, 0o644);
+
+    // Assert
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"old");
+}

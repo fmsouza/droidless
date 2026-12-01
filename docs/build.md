@@ -60,7 +60,7 @@ directory is ever committed.
 
 `.droidless` and `.droidless/build` must be real directories. When either is a symlink (a
 repository can commit one), every stage, `clean` and `inspect` refuse before they remove or read
-anything:
+anything under `.droidless`:
 
 ```text
 [config] /work/app/.droidless is a symlink — remove it; droidless keeps its build there
@@ -459,5 +459,5 @@ sweep runs on every `clean` that is not a dry run.
 | 14 | `sign`: see [signing](signing.md#exit-codes). |
 | 15 | `upload`: Google refused a request. |
 | 20 | `account`: no credential, or Google refused (`next` and `dated` read Play). |
-| 23 | `input`: `clean --all` must ask and cannot. |
+| 23 | `input`: `clean --all` must ask and cannot; `build`, `sign` or `run` needs the passphrase of a locked vault and cannot ask (`--no-input`, `DROIDLESS_NO_INPUT=1`, no terminal). |
 | 64 | `usage`: no `--app`, no `droidless.yml` for `inspect`, `<dir>` with `--project`, a production track. |

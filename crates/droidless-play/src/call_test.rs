@@ -1,0 +1,149 @@
+use serde::Deserialize;
+
+use super::*;
+
+fn spec() -> MediaSpec {
+    MediaSpec {
+        max_size: 10,
+        accept: &["application/octet-stream"],
+        has_metadata: false,
+    }
+}
+
+#[test]
+fn segment_encodes_everything_but_unreserved_bytes_when_given_an_address() {
+    // Arrange
+    let value = "a@b.com";
+    // Act
+    let plain = segment("email", value).unwrap();
+    let slashed = segment("name", "x/y").unwrap();
+    let kept = segment("name", "Az09-._~").unwrap();
+    // Assert
+    assert_eq!(plain, "a%40b.com");
+    assert_eq!(slashed, "x%2Fy");
+    assert_eq!(kept, "Az09-._~");
+}
+
+#[test]
+fn segment_encodes_every_byte_of_a_multibyte_character_when_given_one() {
+    // Arrange / Act
+    let encoded = segment("name", "é").unwrap();
+    // Assert
+    assert_eq!(encoded, "%C3%A9");
+}
+
+#[test]
+fn segment_is_a_usage_error_without_the_value_when_it_is_dot_dot() {
+    // Arrange
+    let values = ["", ".", ".."];
+    // Act
+    let errors: Vec<Error> = values
+        .iter()
+        .map(|value| segment("package", value).unwrap_err())
+        .collect();
+    // Assert
+    for error in errors {
+        assert_eq!(error.stage(), Stage::Usage);
+        assert_eq!(error.cause(), "the package given is empty, \".\" or \"..\"");
+        assert_eq!(error.fix(), Some("give the real package"));
+    }
+}
+
+#[test]
+fn reserved_keeps_slashes_and_refuses_dot_pieces_when_expanded() {
+    // Arrange / Act
+    let kept = reserved("name", "developers/1/users/a@b.com").unwrap();
+    let dots = reserved("name", "developers/../x").unwrap_err();
+    let empty = reserved("name", "a//b").unwrap_err();
+    // Assert
+    assert_eq!(kept, "developers/1/users/a%40b.com");
+    assert_eq!(dots.stage(), Stage::Usage);
+    assert!(!dots.cause().contains("developers"));
+    assert_eq!(empty.stage(), Stage::Usage);
+}
+
+#[test]
+fn call_new_puts_the_path_on_the_publisher_host_when_given_a_relative_path() {
+    // Arrange / Act
+    let call: Call<Empty> = Call::new(
+        Method::Get,
+        "androidpublisher/v3/applications/a.b",
+        Some("App"),
+    )
+    .unwrap();
+    // Assert
+    assert_eq!(
+        call.request.url.as_str(),
+        "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/a.b"
+    );
+    assert_eq!(call.request.method, Method::Get);
+    assert_eq!(call.answer, Some("App"));
+    assert!(call.media.is_none());
+    assert!(call.paging.is_none());
+}
+
+#[test]
+fn call_upload_joins_the_path_without_a_double_slash_when_it_starts_with_one() {
+    // Arrange / Act
+    let call: Call<Empty> = Call::upload("/upload/androidpublisher/v3/x", spec(), None).unwrap();
+    // Assert
+    assert_eq!(
+        call.request.url.as_str(),
+        "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/x"
+    );
+    assert_eq!(call.request.method, Method::Post);
+    assert_eq!(call.media, Some(spec()));
+}
+
+#[test]
+fn call_query_appends_repeated_values_when_given_twice() {
+    // Arrange
+    let call: Call<Empty> = Call::new(Method::Get, "p", None).unwrap();
+    // Act
+    let call = call.query("track", "a").query("track", "b c");
+    // Assert
+    assert_eq!(call.request.url.query(), Some("track=a&track=b+c"));
+}
+
+#[test]
+fn call_json_sets_a_json_body_when_given_a_serializable_value() {
+    // Arrange
+    let call: Call<Empty> = Call::new(Method::Post, "p", None).unwrap();
+    // Act
+    let call = call.json(&serde_json::json!({"a": 1})).unwrap();
+    // Assert
+    assert!(matches!(call.request.body, Body::Json(ref v) if v["a"] == 1));
+}
+
+#[test]
+fn call_paged_records_the_paging_when_asked() {
+    // Arrange
+    let call: Call<Empty> = Call::new(Method::Get, "p", None).unwrap();
+    // Act
+    let call = call.paged(Paging::TokenPagination);
+    // Assert
+    assert_eq!(call.paging, Some(Paging::TokenPagination));
+}
+
+#[test]
+fn media_download_adds_alt_media_when_asked() {
+    // Arrange
+    let call: Call<Download> = Call::new(Method::Get, "p", None).unwrap();
+    // Act
+    let call = call.media_download();
+    // Assert
+    assert_eq!(call.request.url.query(), Some("alt=media"));
+}
+
+#[test]
+fn empty_accepts_any_body_when_deserialized() {
+    // Arrange
+    let bodies = ["{}", "[1,2]", "\"text\"", "null", "{\"a\":{\"b\":[1]}}"];
+    // Act
+    let parsed: Vec<bool> = bodies
+        .iter()
+        .map(|body| Empty::deserialize(&mut serde_json::Deserializer::from_str(body)).is_ok())
+        .collect();
+    // Assert
+    assert_eq!(parsed, vec![true; bodies.len()]);
+}

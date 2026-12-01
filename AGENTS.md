@@ -34,6 +34,7 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | An HTTP call: the transport, retry, tracing, paging, the allowed hosts | `crates/droidless-http/src/` (`Transport`) |
 | A token source or the choice of API credential | `crates/droidless-google-auth/src/` |
 | A call to Google Cloud: project, services, IAM | `crates/droidless-cloud/src/` |
+| A Play Developer API call, a path segment, a wire enum or a secret in a body | `crates/droidless-play/src/{call,wire}.rs` |
 | A scripted response, or the loopback server | `crates/droidless-testkit/src/{transport,loopback}.rs` |
 | A command's test home (its config, store, transport and answers) | `Home` in `crates/droidless-cli/src/home_test.rs` |
 

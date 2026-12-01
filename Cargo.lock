@@ -500,6 +500,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-play"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-http",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "droidless-secrets"
 version = "0.0.0"
 dependencies = [

@@ -35,3 +35,4 @@ Task 3: implementer DONE (2aadb6c; just check, Linux Docker 42/42 fs, Windows cl
 Task 3: review round 0: spec ✅, quality approved, 0 Critical/Important, 6 Minor (task-3-review.md), 1 ⚠️ (Windows run of `write_atomic_with`: closed by PR #4's Windows test leg on this push; a red leg is fixed before Task 5).
 Task 3: minor (deferred): the 6 Minors of task-3-review.md.
 Task 3: complete (commits 2aadb6c, review clean)
+Task 4: dispatched (BASE 94fa397, opus).

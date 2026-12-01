@@ -147,3 +147,11 @@ Task 15: complete (commits 356975d..15118e6, review clean)
 Task 16: implementer dispatched (sonnet). Carries the useMediaDownloadService ruling (`/download/` prefix).
 Task 16: implementer DONE_WITH_CONCERNS (2b91cd3 generator `/download/` path via `Call::download_service`; 911af1f commands; 18 builds tests, 141 play/play-gen tests, gen-api-check clean, just check green). Concerns: symbols JSON `type` is the CLI value; `out`/`file` are the typed paths; two tests went green on first run.
 Task 16: reviewer dispatched (sonnet).
+Task 16: review — spec ✅, quality approved, 0 C / 0 I / 4 M, 4 ⚠️ (controller checked: `fs::exists` uses `symlink_metadata`; `CommitArgs::options` always commits; the rest below).
+Task 16: minor (deferred): `fs::open(..).len()` for a size — confirm it reads metadata only.
+Task 16: minor (deferred): the symbols type mapping falls through to Proguard for anything but `native-code` (clap limits the values).
+Task 16: minor (deferred): a run whose commit has no `committed` reads "Would upload" — say "outcome unknown" instead.
+Task 16: minor (deferred): the leftover-file test only looks for names containing "apk".
+Task 16: minor (deferred): `--out` is checked then the download renames over it — a file appearing in between is replaced (Task 10's `Play::download`).
+Task 16: complete (commits c2d8998..911af1f, review clean)
+Task 17: implementer dispatched (sonnet).

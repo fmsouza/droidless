@@ -12,3 +12,12 @@ Ruling: M7b Task 4, a key from `DROIDLESS_UPLOAD_KEYSTORE` has no `keyAlgorithm`
 Ruling: D39 records `sdk.path` whenever discovery would not otherwise pick `<data>/sdk` — otherwise an `ANDROID_HOME` hides the SDK `setup --download` just installed — cost: one config write.
 Ruling: finding 7 takes `Archive::open_as` with a `Refusal`; finding 14 amends golden rule 5 in AGENTS.md — the revision's picks, both within the pre-flight's options — cost: wording.
 Ruling: finding 20's fix names `--docker` before M7b adds it — both land in one PR (M7a and M7b share `m7/build-sign`) — cost: none if M7b lands; a doc line if not.
+Task 0: dispatched (sonnet), BASE a2e09a2. Draft PR #7 open.
+Task 0: implementer DONE (92f1b5c); review dispatched (sonnet).
+Task 0: review ✅ approved, 3 Minor (review in the SDD workspace, task-0-review.md). Deferred to the final wave: M0-1 `fix_16kb`'s `Unknown` arm gives AGP/useLegacyPackaging advice that contradicts `problems()` ("update droidless, or build with PAGE_ALIGNMENT_16K") and is untested; M0-2 the Unknown sentence bypasses `stated` (style); M0-3 the 4 GiB test cannot prove no over-read (inherent, no action).
+Task 0: complete (commits a2e09a2..92f1b5c, review clean)
+Task 1: dispatched (sonnet), BASE 92f1b5c.
+Task 1: implementer DONE (8ca1bff); review dispatched (sonnet).
+Task 1: review ✅ approved, 6 Minor. ⚠️ checked by controller: `check_run_streams` refuses only `Null` (accepts `Stderr`); `lanekeep check` no violations; the hard-coded re-exec path fails loudly if wrong. Deferred to the final wave: M1-2 `ended` hook untested on the timeout/error path; M1-3 a scrubbed-name `secret_env` not run through the real runner; M1-4 `secret_env` alters non-UTF-8 bytes via `from_utf8_lossy` — the wave should refuse (`[secret] … is not text — …`) rather than alter; M1-1/5/6 style.
+Ruling: `started`/`ended` fire for `run` only, not `spawn` — a spawned child is the detached unlock agent, which must outlive droidless and is not in its signal cleanup — cost: Task 3 revisits if a spawned child ever needs killing.
+Task 1: complete (commits 92f1b5c..8ca1bff, review clean)

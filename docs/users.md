@@ -36,6 +36,8 @@ other@example.com  INVITED
 ```
 
 `list` follows every page. Under `--json` it is `{"developer": "…", "users": [User, …]}`.
+`show`, `update` and `grants` find the address you type in that list without case, and
+`update` and `grants` then send their change to the address as Google spells it.
 `show` prints one `User` as Google sends it:
 
 ```text

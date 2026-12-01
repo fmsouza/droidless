@@ -774,3 +774,63 @@ fn grants_remove_sends_nothing_when_dry_run() {
     );
     assert_eq!(home.calls(), [format!("GET {USERS}")]);
 }
+
+#[test]
+fn users_writes_use_the_address_google_returned_when_the_typed_one_differs_in_case() {
+    // Arrange
+    let typed = "A@B.Example";
+    let update = listing(json!([user(&["CAN_SEE_ALL_APPS"])]));
+    update.answer(200, user(&[]));
+    let create = listing(json!([user(&[])]));
+    create.answer(200, json!({"packageName": "com.example"}));
+    let patch = listing(json!([granted(&["CAN_ACCESS_APP"])]));
+    patch.answer(200, json!({"packageName": "com.example"}));
+    let remove = listing(json!([granted(&["CAN_ACCESS_APP"])]));
+    remove.empty(204);
+    let grant = |home: &Home, verb: &str, extra: &[&str]| {
+        let mut args = vec![
+            "--yes",
+            "--app",
+            "com.example",
+            "users",
+            "grants",
+            verb,
+            typed,
+        ];
+        args.extend_from_slice(extra);
+        run(home, &args)
+    };
+    // Act
+    let ran = [
+        run(
+            &update,
+            &["users", "update", typed, "--expires", "2027-01-15"],
+        ),
+        grant(&create, "set", &["--permission", "CAN_ACCESS_APP"]),
+        grant(
+            &patch,
+            "set",
+            &[
+                "--permission",
+                "CAN_ACCESS_APP",
+                "--permission",
+                "CAN_REPLY_TO_REVIEWS",
+            ],
+        ),
+        grant(&remove, "remove", &[]),
+    ];
+    // Assert
+    for ran in &ran {
+        assert_eq!(ran.code, 0, "{}", ran.messages);
+    }
+    assert_eq!(
+        update.calls()[1],
+        format!("PATCH {ONE}?updateMask=expirationTime")
+    );
+    assert_eq!(create.calls()[1], format!("POST {GRANTS}"));
+    assert_eq!(
+        patch.calls()[1],
+        format!("PATCH {GRANT}?updateMask=appLevelPermissions")
+    );
+    assert_eq!(remove.calls()[1], format!("DELETE {GRANT}"));
+}

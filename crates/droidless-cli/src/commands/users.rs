@@ -121,6 +121,12 @@ fn name(developer: &str, email: &str) -> String {
     format!("developers/{developer}/users/{email}")
 }
 
+/// The name of `user`, which `find` found by `typed`: it holds the address in the spelling Google
+/// returned, as Google may compare the path's address with case.
+fn found_name(developer: &str, user: &User, typed: &str) -> String {
+    name(developer, user.email.as_deref().unwrap_or(typed))
+}
+
 /// Every user of the developer account.
 fn all(play: &Play, developer: &str) -> Result<Vec<User>> {
     let call = users::list(
@@ -363,7 +369,8 @@ pub(crate) fn update(context: &mut Context<'_>, args: &UsersUpdateArgs) -> Resul
     let params = PatchParams {
         update_mask: Some(mask.join(",")),
     };
-    let updated = play.call(users::patch(&name(&developer, &address), &body, &params)?)?;
+    let user_name = found_name(&developer, &current, &address);
+    let updated = play.call(users::patch(&user_name, &body, &params)?)?;
     report(context, &format!("Updated {address}."), true, &updated)
 }
 
@@ -489,7 +496,7 @@ pub(crate) fn grants_set(context: &mut Context<'_>, args: &GrantsSetArgs) -> Res
             &wanted,
         );
     }
-    let user_name = name(&developer, &address);
+    let user_name = found_name(&developer, &user, &address);
     let wire: Vec<GrantAppLevelPermissions> = wanted
         .iter()
         .map(|permission| GrantAppLevelPermissions::parse(permission))
@@ -565,7 +572,8 @@ pub(crate) fn grants_remove(context: &mut Context<'_>, args: &GrantsRemoveArgs) 
     let play = context.play()?;
     let user = find(&play, &developer, &address)?;
     let has_grant = grant_for(&user, &package).is_some();
-    let call = grants::delete(&format!("{}/grants/{package}", name(&developer, &address)))?;
+    let user_name = found_name(&developer, &user, &address);
+    let call = grants::delete(&format!("{user_name}/grants/{package}"))?;
     let removed = if has_grant && !dry_run {
         let question = format!(
             "Remove {}'s access to {}?",

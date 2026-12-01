@@ -118,7 +118,8 @@ fn replacement(found: Testers, planned: &Planned) -> Testers {
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`, or
-/// with a group that is not an address, and in the `account` stage when Google refuses the edit, the testers or the commit.
+/// with a group that is not an address, and in the `account` stage when Google refuses the edit,
+/// the testers or the commit.
 pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()> {
     let app = context.require_app()?.to_owned();
     segment("track", &args.track.track)?;
@@ -184,8 +185,8 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`, or
-/// with a group that is not an address, in the `input` stage when the question cannot be asked, and in the `account` stage when Google
-/// refuses the edit, the testers or the commit.
+/// with a group that is not an address, in the `input` stage when the question cannot be asked,
+/// and in the `account` stage when Google refuses the edit, the testers or the commit.
 pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<()> {
     let app = context.require_app()?.to_owned();
     segment("track", &args.track.track)?;

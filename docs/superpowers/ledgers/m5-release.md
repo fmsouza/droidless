@@ -56,3 +56,10 @@ Task 4: minor (deferred → final review): spaces-only release notes pass as non
 Task 4: fix round 1/5 (2 addressed, 0 open — rolled_out refuses a status D12 does not list, with or without --version-code, statusless too; the same state still sends nothing; the resume error is D13's text, rolled_out takes the track; commits 88dbe03..ccf092c). Re-review (sonnet) clean (task-4-rereview-1.md).
 Task 4: → Task 10 dispatch: rolled_out(release, change, track) — pass the track; its status refusal is the D11 safety gate for rollouts on production.
 Task 4: complete (commits 96931e8..ccf092c, review clean)
+Task 5: BASE a3d1e29. Implementer dispatched (sonnet).
+Task 5: implementer DONE_WITH_CONCERNS (c0b90b9; just check 1708; 63 new tests; red was a compile failure in both crates, versions.rs written before its red then stubbed to record it). Open-brief calls: data-safety ok:null without play/; listing-complete fails with no default language; bundle-16kb null on an absent or reference target; console_url falls back for a developer outside [A-Za-z0-9_-]+. Reviewer dispatched (opus — the gate before production review).
+Task 5: review (opus) — spec ❌, needs fixes, 0 C / 1 I / 5 M (task-5-review.md): the certificate fingerprint passes through quoted(_, 80) and loses 15 of its 95 characters in bundle-signed and upload-key (D23 shows it whole).
+Task 5: minor (deferred → final review): release-notes returns null before release_notes(local) when the default language is unknown, so an over-limit or empty file goes unreported; bundle-16kb keeps severity error when it passes or is null before 2027-02-01 (D6 per outcome); untested — listing-complete with no default language, a Preview or Absent target in bundle-16kb; Act work in Arrange in two tests; versions.rs written before its red (process).
+Task 5: fix round 1 dispatched (resume).
+Task 5: fix round 1/5 (1 addressed, 0 open — bundle-signed and upload-key print the whole 95-character fingerprint, built only by signer.rs's hex join; commits c0b90b9..9d6e64b). Re-review (sonnet) clean (task-5-rereview-1.md).
+Task 5: complete (commits a3d1e29..9d6e64b, review clean)

@@ -127,3 +127,7 @@ Task 15: minor (deferred): no tests for a non-UTF-8 CSV through pull, an invalid
 Task 15: complete (commits 8a061e0..8da88b6, review clean)
 Task 16: implementer dispatched (sonnet), with the docs items routed to it.
 Task 16: implementer DONE_WITH_CONCERNS (db0172c; just check green, 1456 tests; gen-api-check confirmed by the controller). listing.md's `.old` advice (rename it back to play) is inferred from swap.rs's rename order; doc examples not run against a real command. Reviewer dispatched (sonnet).
+Task 16: review — spec ❌, needs fixes, 0 C / 2 I / 6 M (task-16-review.md): listing.md's leftover advice covers one of three cases; program.md's M4 row unchanged.
+Task 16: Ruling: program.md's M4 row stays "in progress" until the merge, when the controller sets it like M3's ("merged …; its acceptance run waits on the owner") — the row must say what is true on main — cost: none.
+Task 16: Ruling: the review's factual minors (users.md "sent", pull and data-safety.lock, the 1 MiB exit code, two missing exit rows, the dry-run texts) go into fix round 1 — a docs task's minors are wrong statements to the reader — cost: one more doc commit.
+Task 16: fix round 1 dispatched (resume).

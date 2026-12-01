@@ -33,3 +33,8 @@ Task 1: minor (deferred): untested — partly saturated ZIP64, a short ZIP64 fie
 Task 1: complete (commits 6da8b84..47ca1e7, review clean)
 Task 2: implementer dispatched (sonnet), fetching the vendored .proto files itself (E1).
 Task 2: implementer DONE_WITH_CONCERNS (6fc4d77 vendor, 0c4ee4c decoder; artifact 40, just check green; red 22/40). aapt2 protos at frameworks/base 1cdfff5 (main's head, history pages need a sign-in); bundletool config.proto at 1.18.3 (no header of its own; repository licence). Manifest types pub(crate) until Task 3 exports them. Reviewer dispatched (opus — untrusted input).
+Task 2: review (opus) — spec ✅, needs fixes, 0 C / 2 I / 7 M (task-2-review.md): the field-number test searches whole files, so five renumberings pass; the decoder stores every subtree (≈1 GB from a crafted 16 MiB manifest).
+Task 2: Ruling: fix round 1 also takes SOURCES.txt naming Google LLC for config.proto and any upstream NOTICE (Apache-2.0 §4(d)), and quoting the root element's name in its error — licence compliance and the error rule are not deferrable — cost: none.
+Task 2: fix round 1 dispatched (resume).
+Task 2: minor (deferred): a reference `debuggable` reads false and a non-text permission name is dropped silently (plan-level: debuggable is a bool); the `@`-adding branch is never run by a test; the wrong-root test only checks "manifest" appears; the unknown-field test covers a wrong wire type; test protobuf bytes hand-encoded beside the testkit's private writer.
+Task 2: → Task 3 dispatch: check the 16 MiB entry cap is enforced before read_manifest; Task 3 owns decoding BundleConfig.pb.

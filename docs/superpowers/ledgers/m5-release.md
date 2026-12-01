@@ -15,3 +15,5 @@ Plan revision: dispatched (opus).
 Draft [pull request #6](https://github.com/fmsouza/droidless/pull/6) opened.
 Plan revision: the 44 adopted rulings applied (40 edits; N1, N5, N8, N14 change nothing); adjustments: developer() returns Result<Option<&str>>, form_factor returns Result, parse_status added, error texts written for N2/N4/N11, seven tests added for behaviour changes; 171 test names, 24 subjects, 25 errors and typos checked.
 Task 0: implementer dispatched (sonnet), parts 0.1–0.8, one commit each; BASE 667ae35.
+Task 0: implementer DONE_WITH_CONCERNS (e91ce5c..d150a96, 8 commits; just check 1497). Reds for 0.1, 0.2, 0.8 were compile errors after the code (stashed); two 0.8 tests fail against the old code by reading only; write_new_with's hard-link fallback untested; ModeGuard::moved_to added. Reviewer dispatched (opus — upload paths and the no-clobber write).
+Task 0: → Task 15 docs: docs/config.md says `developer` comes from the config only; droidless.yml now gives it too.

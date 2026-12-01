@@ -57,7 +57,7 @@ gen-api-check:
 
 # Pin Google's current androidpublisher v3 discovery document (public, no credential), then regenerate.
 pin-api:
-    curl -fsS --proto '=https' -o target/androidpublisher-live.json 'https://androidpublisher.googleapis.com/$discovery/rest?version=v3'
+    curl -fsS --proto '=https' --create-dirs -o target/androidpublisher-live.json 'https://androidpublisher.googleapis.com/$discovery/rest?version=v3'
     cargo run -q -p droidless-play-gen --locked -- canonical target/androidpublisher-live.json api/androidpublisher-v3.json
     just gen-api
 

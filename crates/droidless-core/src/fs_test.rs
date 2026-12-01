@@ -253,6 +253,63 @@ fn write_atomic_with_leaves_no_file_when_the_fill_fails() {
 }
 
 #[test]
+fn write_new_with_refuses_and_leaves_the_file_when_it_exists() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    write_new_private(&path, b"mine").unwrap();
+    // Act
+    let error = write_new_with(&path, &Counter::default(), &mut |out| {
+        out.write_all(b"theirs").map_err(|e| failure(&path, &e))
+    })
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[config] {} exists \u{2014} choose another --out, or move it away",
+            path.display()
+        )
+    );
+    assert_eq!(read(&path).unwrap(), b"mine");
+    assert_eq!(list(dir.path()).unwrap(), vec![path.clone()]);
+}
+
+#[test]
+fn write_new_with_writes_the_file_when_absent() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    // Act
+    let result = write_new_with(&path, &Counter::default(), &mut |out| {
+        out.write_all(b"hello ").map_err(|e| failure(&path, &e))?;
+        out.write_all(b"world").map_err(|e| failure(&path, &e))
+    });
+    // Assert
+    assert!(result.is_ok());
+    assert_eq!(read(&path).unwrap(), b"hello world");
+    assert_eq!(list(dir.path()).unwrap(), vec![path.clone()]);
+    #[cfg(unix)]
+    assert_eq!(mode_of(&path), 0o600);
+}
+
+#[test]
+fn write_new_with_leaves_no_file_when_the_fill_fails() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("download.apk");
+    // Act
+    let error = write_new_with(&path, &Counter::default(), &mut |_| {
+        Err(Error::new(Stage::Config, "the stream broke").with_fix("try again"))
+    })
+    .unwrap_err();
+    // Assert
+    assert!(error.to_string().contains("the stream broke"));
+    assert!(list(dir.path()).unwrap().is_empty());
+}
+
+#[test]
 fn read_optional_is_none_when_the_file_is_missing() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

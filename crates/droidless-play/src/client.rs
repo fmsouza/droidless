@@ -134,17 +134,18 @@ impl Play {
         decode(&named, &response.body)
     }
 
-    /// Streams the media of `call` into `out`, replaced in one step, and returns the bytes written.
+    /// Streams the media of `call` into `out`, which must not exist, and returns the bytes written.
     ///
     /// # Errors
     ///
     /// Fails in the `account` stage when Google answers other than 2xx, and in the `config` stage
-    /// when `out` cannot be written; either way `out` is left as it was and no temporary stays.
+    /// when `out` cannot be written or exists, even when it appeared during the transfer; either
+    /// way `out` is left as it was and no temporary stays.
     pub fn download(&self, call: Call<Download>, out: &Path, random: &dyn Random) -> Result<u64> {
         let named = named(&call.request);
         let mut request = Some(call.request);
         let mut written = 0;
-        fs::write_atomic_with(out, random, &mut |sink| {
+        fs::write_new_with(out, random, &mut |sink| {
             let Some(request) = request.take() else {
                 return Err(Error::new(Stage::Run, "the download was written twice")
                     .with_fix("report this as a bug"));

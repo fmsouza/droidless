@@ -315,6 +315,51 @@ pub fn write_atomic_with(
     random: &dyn Random,
     fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
+    let temporary = write_temporary(path, random, fill)?;
+    sys::rename(&temporary, path).map_err(|e| {
+        let _ = sys::remove_file(&temporary);
+        failure(path, &e)
+    })?;
+    sync_dir(parent_of(path))
+}
+
+/// As [`write_atomic_with`], but `path` must not exist: the temporary is hard-linked to `path`,
+/// which fails when it exists, then removed. Where hard links are not supported, it checks, then
+/// renames. A file that appears while `fill` runs is refused and left as it is.
+pub fn write_new_with(
+    path: &Path,
+    random: &dyn Random,
+    fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    let temporary = write_temporary(path, random, fill)?;
+    let exists = || {
+        Error::new(Stage::Config, format!("{} exists", path.display()))
+            .with_fix("choose another --out, or move it away")
+    };
+    let placed = match sys::hard_link(&temporary, path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(exists()),
+        // No hard links here (a file system without them): check, then rename.
+        Err(_) => {
+            if sys::symlink_metadata(path).is_ok() {
+                Err(exists())
+            } else {
+                sys::rename(&temporary, path).map_err(|e| failure(path, &e))
+            }
+        }
+    };
+    let _ = sys::remove_file(&temporary);
+    placed?;
+    sync_dir(parent_of(path))
+}
+
+/// A 0600 temporary beside `path`, filled by `fill` and synced; it is removed again when any of
+/// that fails.
+fn write_temporary(
+    path: &Path,
+    random: &dyn Random,
+    fill: &mut dyn FnMut(&mut dyn Write) -> Result<()>,
+) -> Result<PathBuf> {
     let mut suffix = [0_u8; 4];
     random.fill(&mut suffix)?;
     let hex: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
@@ -333,11 +378,7 @@ pub fn write_atomic_with(
         let _ = sys::remove_file(&temporary);
         return Err(e);
     }
-    sys::rename(&temporary, path).map_err(|e| {
-        let _ = sys::remove_file(&temporary);
-        failure(path, &e)
-    })?;
-    sync_dir(parent_of(path))
+    Ok(temporary)
 }
 
 /// A file opened for reading in ranges, as an upload reads its bundle chunk by chunk.

@@ -485,7 +485,7 @@ fn bundle_signed(_: &Inputs<'_>, bundle: &BundleInfo) -> Check {
             ID,
             format!(
                 "signed by {}; the signature is not verified",
-                quoted(&signer.certificate_sha256, MAX_SHOWN)
+                signer.certificate_sha256
             ),
         ),
         None => Check::fail(
@@ -500,7 +500,7 @@ fn upload_key(inputs: &Inputs<'_>) -> Check {
     let compare = match inputs.bundle.and_then(|bundle| bundle.signer.as_ref()) {
         Some(signer) => format!(
             "Compare the upload key certificate's SHA-256 shown there with the bundle's: {}",
-            quoted(&signer.certificate_sha256, MAX_SHOWN)
+            signer.certificate_sha256
         ),
         None => String::from(
             "Compare the upload key certificate's SHA-256 shown there with the one the \

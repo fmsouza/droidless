@@ -1027,3 +1027,40 @@ fn check_serializes_without_a_checklist_when_it_has_none() {
     assert_eq!(json["ok"], serde_json::Value::Null);
     assert!(json.get("checklist").is_none());
 }
+
+/// A real SHA-256 fingerprint: 32 upper-case hex bytes joined by colons, 95 characters.
+fn full_fingerprint() -> String {
+    vec!["AB"; 32].join(":")
+}
+
+#[test]
+fn check_bundle_signed_shows_the_whole_fingerprint_when_it_is_95_characters_long() {
+    // Arrange
+    let mut world = World::new();
+    let fingerprint = full_fingerprint();
+    world.bundle.signer.as_mut().unwrap().certificate_sha256 = fingerprint.clone();
+    // Act
+    let check = world.check("bundle-signed");
+    // Assert
+    assert_eq!(fingerprint.len(), 95);
+    assert_eq!(
+        check.message,
+        format!("signed by {fingerprint}; the signature is not verified")
+    );
+}
+
+#[test]
+fn check_upload_key_shows_the_whole_fingerprint_when_it_is_95_characters_long() {
+    // Arrange
+    let mut world = World::new();
+    let fingerprint = full_fingerprint();
+    world.bundle.signer.as_mut().unwrap().certificate_sha256 = fingerprint.clone();
+    // Act
+    let check = world.check("upload-key");
+    // Assert
+    let steps = check.checklist.unwrap().steps;
+    assert!(
+        steps.iter().any(|text| text.ends_with(&fingerprint)),
+        "{steps:?}"
+    );
+}

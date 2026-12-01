@@ -13,3 +13,4 @@ Ruling: F14 — D22 narrows the spec's "sends only what is missing" for `release
 Ruling: E1 — the vendored .proto files are fetched by Task 2's implementer over HTTPS from android.googlesource.com and github.com/google/bundletool (public, Apache-2.0); kept with their headers and SOURCES.txt — cost: none.
 Plan revision: dispatched (opus).
 Draft [pull request #6](https://github.com/fmsouza/droidless/pull/6) opened.
+Plan revision: the 44 adopted rulings applied (40 edits; N1, N5, N8, N14 change nothing); adjustments: developer() returns Result<Option<&str>>, form_factor returns Result, parse_status added, error texts written for N2/N4/N11, seven tests added for behaviour changes; 171 test names, 24 subjects, 25 errors and typos checked.

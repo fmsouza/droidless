@@ -217,7 +217,7 @@ reused. A file whose hash differs is deleted:
 
 (exit 11). The archive is unpacked into `<sdk>/cmdline-tools/latest.partial` and renamed when it is
 whole. An entry with a `..` segment, an absolute name, a backslash, a drive prefix or a symlink
-stops the whole unpacking, and the archive may not hold more than 2 GiB.
+stops the whole unpacking, and the archive may not hold more than 1 GiB unpacked.
 
 ## Windows and Linux on ARM
 

@@ -30,3 +30,18 @@ Task 0: complete (commits 10b9d59..30b5c36, review clean)
 Task 1: dispatched (opus implementer), BASE 30b5c36.
 Task 0: minor (deferred): M0-1 a wrong passphrase in provision plan becomes a misleading blocker (provision.rs:40); M0-2 docs/users.md:71 and listing.md:511 still say 'asks nothing'; M0-3 exit-23 tests accept any [input] refusal; M0-4 READS_THE_STORE is hand-kept (registry_test.rs:160).
 Task 1: implementer DONE_WITH_CONCERNS (3dd7d39): amd64 manifest digests pinned 2026-12-01; local docker build + scan passed; extra exports OwnImage/own_image/build_image; ARG RECIPE after FROM; setup --docker without --image-only refused 64 until Task 2. Review dispatched (opus); pushed to run the image job.
+Task 1: review ✅ spec, approved, 0 Critical, 0 Important, 7 Minor. ⚠️ the image job has not run on GitHub yet (CI on 253d3b9 decides; anonymous pull limits); ⚠️ binfmt on Linux aarch64 is pre-flight 32, owned by Task 3's text (plan L304).
+Task 1: minor (deferred): M1-1 -xdev misses a VOLUME; M1-2 a symlink named like a D3 directory unreported; M1-3 names matched exactly (no licenses/, ndk-bundle/, system-images/); M1-4 the self-test exercises only the find half; M1-5 D3(a)'s guard never seen red; M1-6 setup.rs:29 doc line lacks --docker/--image-only; M1-7 a test name narrower than its test.
+Ruling: D2 in the plan now orders `ARG RECIPE` after `FROM` — an ARG before FROM is visible only to FROM, so the label would be empty — cost: none.
+Task 1: complete (commits 747f42a..3dd7d39, review clean; CI image job pending)
+Task 2: dispatched (opus implementer), BASE 253d3b9.
+CI 253d3b9: image job green on GitHub (D3 proof); every other job green except system-store (macos-15) cancelled unacquired (GitHub macOS capacity); re-ran the failed jobs.
+CI 253d3b9 (re-run): green on every job, including image and system-store (macos-15).
+Task 2: implementer DONE_WITH_CONCERNS (944c297): fill_pack takes Option tools + stdout_terminal (plumbed from main via Settings); extra exports; --docker --download --sdk refused 64 in setup.rs; manifest read with --pull never; no-terminal --download is 23 even with a full pack (pre-flight 27); setup.rs 991 lines. Review dispatched (opus).
+Task 2: review ✅ spec, Needs fixes: 0 Critical, 1 Important (manifest lists the requested packages, not what the volume holds — a declined licence with sdkmanager exit 0 leaves a pack that claims packages it lacks), 9 Minor. Review Focus 2 clean: no path sends y without --accept-licenses. ⚠️ whether a real sdkmanager exits 0 on a declined licence is unknown — acceptance F records it.
+Task 2: fix round 1 dispatched (resumed implementer), FIX_BASE 944c297.
+Task 2: fix round 1 returned (f0aa463, 54da27d): manifest from the volume (pack_packages), exit 11 naming what did not land; setup's docker path split to commands/setup/docker.rs; Minors 2, 3 done. Re-review dispatched (sonnet).
+Ruling: a command may keep a child module under commands/<name>/ when its file passes ~700 lines (setup/docker.rs) — AGENTS.md's row names the command's home, not a one-file limit — cost: one more path pattern for agents to know.
+Task 2: fix round 1/5 (1 addressed, 0 open; commits 944c297..54da27d). New minors: read containers lack --network none; exit 11 prints no "Installed" line for what landed.
+Task 2: complete (commits 253d3b9..54da27d, review clean)
+Task 3: dispatched (opus implementer), BASE 54da27d.

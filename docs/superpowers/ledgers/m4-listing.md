@@ -33,3 +33,4 @@ Task 2: fix round 1/5 (3 addressed, 0 open — transport refuses a bearer to an 
 Task 2: minor (deferred): `Hosts::check` is still `pub` — `pub(crate)` would stop a future caller skipping the bearer guard.
 Task 2: complete (commits c159297..1218287, review clean)
 Task 3: implementer dispatched (sonnet).
+Task 3: implementer DONE_WITH_CONCERNS (936250b; manifest 18, just check green; red = compile). Factored public droidless_core::parse_yaml from UserConfig::parse. Reviewer dispatched (sonnet).

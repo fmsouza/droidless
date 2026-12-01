@@ -12,3 +12,4 @@ Ruling: F6 — `provision apply` never deletes: a listing plan with deletions is
 Ruling: F14 — D22 narrows the spec's "sends only what is missing" for `release submit`; recorded as a narrowing — cost: submit leaves the listing and data safety to `store push`.
 Ruling: E1 — the vendored .proto files are fetched by Task 2's implementer over HTTPS from android.googlesource.com and github.com/google/bundletool (public, Apache-2.0); kept with their headers and SOURCES.txt — cost: none.
 Plan revision: dispatched (opus).
+Draft [pull request #6](https://github.com/fmsouza/droidless/pull/6) opened.

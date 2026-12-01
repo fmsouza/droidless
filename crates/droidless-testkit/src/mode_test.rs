@@ -39,13 +39,15 @@ fn mode_guard_sets_the_mode_while_it_lives_when_asked() {
 #[test]
 fn mode_guard_restores_the_new_path_when_the_directory_was_moved() {
     // Arrange
+    // The parent moves, as in pull's swap: macOS refuses to rename a directory its owner
+    // cannot write, because the rename rewrites the directory's `..` entry.
     let root = tempfile::tempdir().unwrap();
-    let before = root.path().join("locked");
-    let after = root.path().join("moved");
-    std::fs::create_dir(&before).unwrap();
+    let before = root.path().join("a").join("locked");
+    let after = root.path().join("b").join("locked");
+    std::fs::create_dir_all(&before).unwrap();
     let original = mode_of(&before);
     let mut guard = ModeGuard::set(&before, 0o500);
-    std::fs::rename(&before, &after).unwrap();
+    std::fs::rename(root.path().join("a"), root.path().join("b")).unwrap();
     // Act
     guard.moved_to(&after);
     drop(guard);

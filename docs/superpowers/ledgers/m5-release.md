@@ -26,3 +26,4 @@ Task 0: complete (commits fb3575d..20d110f, review clean)
 Task 1: implementer dispatched (sonnet).
 Task 1: implementer DONE (47ca1e7; artifact 15, just check 1517; red 14/15 on a stub). Archive methods pub(crate) (unreachable_pub). Reviewer dispatched (opus — a parser of untrusted input).
 Task 1: Ruling: the ZIP64 extra field is read in APPNOTE 4.5.3's order (uncompressed size, compressed size, offset), not the brief's "compressed size, size, offset" — the brief's order is a plan error; the standard is the authority for real bundles — cost: none.
+CI: macOS failed mode_guard_restores_the_new_path_when_the_directory_was_moved — macOS refuses to rename a 0o500 directory (the rename rewrites its `..`). Ruling: the controller changed the test to move the parent, as pull's swap does — a test-only CI fix — cost: none.

@@ -1,6 +1,6 @@
 //! `droidless tracks …`: an app's release tracks, and new closed testing tracks.
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::{Error, Result, Stage, quoted};
 use droidless_play::Change;
 use droidless_play::generated::edits::tracks;
 use droidless_play::types::{Track, TrackConfig, TrackConfigFormFactor, TrackConfigType};
@@ -8,6 +8,9 @@ use serde_json::json;
 
 use crate::cli::{TrackName, TracksCreateArgs};
 use crate::context::Context;
+
+/// How much of a typed prefix an error shows.
+const MAX_SHOWN: usize = 40;
 
 /// What a track with no release prints after its name.
 const EMPTY: &str = "(empty)";
@@ -97,7 +100,10 @@ fn form_factor(name: &str) -> Result<TrackConfigFormFactor> {
         .with_fix("create tv and android_xr tracks in Play Console")),
         _ => Err(Error::new(
             Stage::Usage,
-            format!("the track name starts with {prefix:?}, which is not a form factor prefix"),
+            format!(
+                "the track name starts with \"{}\", which is not a form factor prefix",
+                quoted(prefix, MAX_SHOWN)
+            ),
         )
         .with_fix("use the prefix wear: or automotive:, or no prefix")),
     }

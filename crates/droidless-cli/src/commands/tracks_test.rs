@@ -349,3 +349,15 @@ fn tracks_create_says_what_it_would_create_when_dry_run() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(ran.out, "Would create track beta in com.example.app.\n");
 }
+
+#[test]
+fn tracks_create_keeps_one_dash_when_the_typed_prefix_holds_one() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    // Act
+    let ran = run(&home, &["tracks", "create", "a — b:beta", "--app", APP]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(ran.messages.trim_end().matches(" — ").count(), 1);
+    assert!(home.transport.sent().is_empty());
+}

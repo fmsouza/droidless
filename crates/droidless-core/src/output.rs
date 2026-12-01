@@ -40,18 +40,18 @@ pub fn render_json<T: Serialize>(value: &T) -> Result<String> {
     Ok(text)
 }
 
-/// `text` with every C0 and C1 control character other than newline and tab (ESC included)
-/// replaced by U+FFFD, so text from outside cannot drive the terminal.
+/// `text` with every C0 and C1 control character other than newline, tab and a carriage return
+/// that a line feed follows (ESC included) replaced by U+FFFD, so text from outside cannot drive
+/// the terminal. A lone carriage return can overwrite a line, so it is replaced.
 fn without_controls(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_control() && c != '\n' && c != '\t' {
-                '\u{fffd}'
-            } else {
-                c
-            }
-        })
-        .collect()
+    let mut chars = text.chars().peekable();
+    let mut safe = String::with_capacity(text.len());
+    while let Some(c) = chars.next() {
+        let keep =
+            !c.is_control() || c == '\n' || c == '\t' || (c == '\r' && chars.peek() == Some(&'\n'));
+        safe.push(if keep { c } else { '\u{fffd}' });
+    }
+    safe
 }
 
 /// The error stream: messages, errors and questions. A handle that can be
@@ -85,10 +85,11 @@ impl Messages {
     }
 
     /// Write `text` with no newline, then flush, so a question shows before the
-    /// answer is read. Write failures are ignored.
+    /// answer is read, control characters replaced as in [`Messages::line`]. Write failures are
+    /// ignored.
     pub fn prompt(&self, text: &str) {
         let mut stream = self.stream();
-        let _ = write!(stream, "{text}").and_then(|()| stream.flush());
+        let _ = write!(stream, "{}", without_controls(text)).and_then(|()| stream.flush());
     }
 
     /// A writer that panicked mid-line leaves at worst a partial line; keep writing.

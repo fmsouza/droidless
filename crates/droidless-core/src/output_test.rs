@@ -238,3 +238,33 @@ fn message_replaces_control_characters_when_the_text_holds_an_escape() {
     // Assert
     assert_eq!(captured.text(), "a\u{fffd}]0;title\u{fffd}b\n");
 }
+
+#[test]
+fn prompt_replaces_control_characters_when_the_question_holds_an_escape() {
+    // Arrange
+    let (messages, captured) = Messages::capture();
+    // Act
+    messages.prompt("Delete a\u{1b}[2Jb? ");
+    // Assert
+    assert_eq!(captured.text(), "Delete a\u{fffd}[2Jb? ");
+}
+
+#[test]
+fn line_keeps_a_carriage_return_when_a_line_feed_follows_it() {
+    // Arrange
+    let (messages, captured) = Messages::capture();
+    // Act
+    messages.line("a\r\nb");
+    // Assert
+    assert_eq!(captured.text(), "a\r\nb\n");
+}
+
+#[test]
+fn line_replaces_a_carriage_return_when_no_line_feed_follows_it() {
+    // Arrange
+    let (messages, captured) = Messages::capture();
+    // Act
+    messages.line("a\rb\r");
+    // Assert
+    assert_eq!(captured.text(), "a\u{fffd}b\u{fffd}\n");
+}

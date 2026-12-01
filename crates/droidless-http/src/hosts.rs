@@ -2,7 +2,7 @@
 
 use droidless_core::{Env, Error, Result, Stage};
 
-use crate::message::Url;
+use crate::message::{Request, Url};
 
 /// The hosts `droidless api` accepts, each with the scope its token is minted for.
 pub const API_HOSTS: &[(&str, &str)] = &[
@@ -90,6 +90,20 @@ impl Hosts {
                     .with_fix("use a Google API host, GitHub's token host or Play's image host"),
             )
         }
+    }
+
+    /// Like [`check`](Self::check), and refuses a request that carries a token to an image host:
+    /// `check` admits those hosts for every request, and some of them are servers other people run.
+    pub fn check_request(&self, request: &Request) -> Result<()> {
+        self.check(&request.url)?;
+        let host = request.url.host();
+        if request.bearer.is_some() && host.ends_with(IMAGE_SUFFIX) {
+            return Err(
+                Error::new(Stage::Run, format!("droidless sends no token to {host}"))
+                    .with_fix("report this as a bug"),
+            );
+        }
+        Ok(())
     }
 
     /// The URL really asked for.

@@ -330,3 +330,57 @@ fn send_is_refused_when_a_308_names_a_location() {
     assert!(text.contains("redirect to evil.example"), "{text}");
     assert!(text.contains("answered 308"), "{text}");
 }
+
+const IMAGE: &str = "https://lh3.googleusercontent.com/SECRETPATH/abc=s0";
+
+#[test]
+fn send_refuses_a_bearer_and_sends_nothing_when_the_host_is_an_image_host() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    let transport = transport(&server);
+    // Act
+    let failure = transport.send(&request(Method::Get, IMAGE)).unwrap_err();
+    // Assert
+    let text = refused(failure);
+    assert!(
+        text.contains("droidless sends no token to lh3.googleusercontent.com"),
+        "{text}"
+    );
+    assert!(server.received().is_empty());
+}
+
+#[test]
+fn send_names_only_the_host_when_an_image_host_answers_with_a_redirect() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    server.then(302, &[("Location", "https://evil.example/x")], b"");
+    let transport = transport(&server);
+    let bare = Request::new(Method::Get, Url::parse(IMAGE).unwrap());
+    // Act
+    let failure = transport.send(&bare).unwrap_err();
+    // Assert
+    let text = refused(failure);
+    assert!(
+        text.contains("GET lh3.googleusercontent.com answered 302"),
+        "{text}"
+    );
+    assert!(!text.contains("SECRETPATH"), "{text}");
+    assert_eq!(server.received().len(), 1);
+}
+
+#[test]
+fn too_large_names_only_the_host_when_the_request_is_for_an_image_host() {
+    // Arrange
+    let image = Request::new(Method::Get, Url::parse(IMAGE).unwrap());
+    let api = Request::new(Method::Get, Url::parse(PUBLISHER).unwrap());
+    // Act
+    let image_text = refused(too_large(&image));
+    let api_text = refused(too_large(&api));
+    // Assert
+    assert!(
+        image_text.starts_with("[account] GET lh3.googleusercontent.com answered more than 64 MiB"),
+        "{image_text}"
+    );
+    assert!(!image_text.contains("SECRETPATH"), "{image_text}");
+    assert!(api_text.contains("/androidpublisher/v3/x"), "{api_text}");
+}

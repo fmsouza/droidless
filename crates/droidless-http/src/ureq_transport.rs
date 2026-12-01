@@ -8,8 +8,8 @@ use droidless_core::{Error, Stage};
 use ureq::http;
 use zeroize::Zeroizing;
 
-use crate::hosts::Hosts;
-use crate::message::{Body, Request, Response};
+use crate::hosts::{Hosts, IMAGE_SUFFIX};
+use crate::message::{Body, Request, Response, Url};
 use crate::trace::shown_path;
 use crate::transport::{Failure, Transport};
 
@@ -65,7 +65,9 @@ impl UreqTransport {
         agent: &ureq::Agent,
         request: &Request,
     ) -> Result<http::Response<ureq::Body>, Failure> {
-        self.hosts.check(&request.url).map_err(Failure::Refused)?;
+        self.hosts
+            .check_request(request)
+            .map_err(Failure::Refused)?;
         let method = request.method.as_str();
         let host = request.url.host();
         let (wire, body) = self.build(request).map_err(Failure::Refused)?;
@@ -83,7 +85,7 @@ impl UreqTransport {
                     Stage::Account,
                     format!(
                         "{method} {} answered {status} with a redirect to {target}",
-                        shown_path(request.url.path())
+                        shown_target(&request.url)
                     ),
                 )
                 .with_fix("droidless follows none"),
@@ -99,7 +101,7 @@ impl UreqTransport {
                 Stage::Run,
                 format!(
                     "{method} {} was not sent: {why}",
-                    shown_path(request.url.path())
+                    shown_target(&request.url)
                 ),
             )
             .with_fix("remove the header or fix its name and value")
@@ -182,6 +184,16 @@ fn read_error(method: &str, host: &str, error: &io::Error) -> Error {
     .with_fix(NETWORK_FIX)
 }
 
+/// What an error says a request went to: its path, except for an image host, whose paths are
+/// opaque and long, where it is the host alone.
+fn shown_target(url: &Url) -> String {
+    if url.host().ends_with(IMAGE_SUFFIX) {
+        url.host().to_string()
+    } else {
+        shown_path(url.path())
+    }
+}
+
 fn too_large(request: &Request) -> Failure {
     Failure::Refused(
         Error::new(
@@ -189,7 +201,7 @@ fn too_large(request: &Request) -> Failure {
             format!(
                 "{} {} answered more than 64 MiB",
                 request.method.as_str(),
-                shown_path(request.url.path())
+                shown_target(&request.url)
             ),
         )
         .with_fix("download it with `stream` instead of holding it in memory"),

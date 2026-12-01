@@ -76,3 +76,4 @@ Carry-over to Task 10: `previousPageToken` is generated as `Option<Secret>` beca
 Task 8: minor (deferred): the foreign-rootUrl refusal's fix text should name ROOT_URL and call::ROOT.
 Task 8: complete (commits 7cfe678 + the controller's pin-api fix, review clean)
 Task 9: dispatched (BASE 9824ed8, sonnet).
+Task 9: implementer DONE_WITH_CONCERNS (de9635b; just check 1023 passed): no red run recorded (tests and code in one pass); the workflow runs `canonical` on the live document before `drift`. Reviewer dispatched (sonnet).

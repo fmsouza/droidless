@@ -85,3 +85,4 @@ Task 9: minor (deferred): push's doc comment says data safety before the locks (
 Task 9: complete (commits 23234db..b28e617, review clean)
 Task 10: implementer dispatched (sonnet).
 Task 10: implementer DONE_WITH_CONCERNS (b89af56; pull 10, just check green). No red run recorded — implementer resumed to show the tests fail against a stub and to strengthen any that pass. `Target` holds more than the brief (unasked-part files, each image's dir/kind/position) for Task 11; an empty detail from Play counts as absent.
+Task 10: red after the fact — all 10 pull_plan tests fail against an empty-plan stub; none strengthened. Reviewer dispatched (sonnet).

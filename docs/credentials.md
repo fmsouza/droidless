@@ -312,7 +312,7 @@ droidless reads the token from the file each time it needs one. The file holds t
 or as JSON with `"format": {"type": "json", "subject_token_field_name": "id_token"}`. It accepts
 only Google's token endpoint, Google's impersonation endpoint, and a token file or GitHub's token
 host. Anything else is refused by name:
-`[config] DROIDLESS_SERVICE_ACCOUNT_FILE: this workload identity file reads its token in a way droidless does not support — droidless takes a token file or GitHub Actions` (exit 10). The message starts with where the file came from: the variable, or the path for `import`.
+`[config] /path/to/wif.json (named by DROIDLESS_SERVICE_ACCOUNT_FILE): this workload identity file reads its token in a way droidless does not support — droidless takes a token file or GitHub Actions` (exit 10). The message starts with where the file came from: its path and the variable that named it, `DROIDLESS_SERVICE_ACCOUNT` when the JSON is in that variable, `the secret store's service account` for a stored one, or the `--file` path for `import`.
 
 ### A key, when you must
 

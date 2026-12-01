@@ -187,3 +187,4 @@ Task 20: minor (deferred): the dry-run protocol label is re-derived in api.rs ra
 Task 20: minor (deferred): the binary test checks `U1` in stderr only; no test refuses `--resumable` without `--upload`; one doc comment wrapped badly.
 Task 20: complete (commits c414789..8d76fc2, review clean)
 Task 21: implementer dispatched (sonnet).
+Task 21: implementer DONE_WITH_CONCERNS (e398ee6; shape 6, live_check 5, just check green; red shown). generatedapks.list runs after the edit is deleted; Edit::call_value added; map paths a{}.b. Reviewer dispatched (sonnet).

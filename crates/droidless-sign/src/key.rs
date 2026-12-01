@@ -6,10 +6,12 @@ use droidless_core::{Error, Result, Secret, Stage};
 use droidless_secrets::{Resolved, Resolver, Source};
 use zeroize::Zeroizing;
 
-/// The key's own password, when it differs from the store's (a JKS from CI). Only ever in the
-/// environment or a file it names, and only for a keystore found there: droidless never stores
-/// it, as a stored key has one password.
+/// The key's own password, when it differs from the store's (a JKS from CI, or one stored raw
+/// with `secrets import`). Only ever in the environment or a file it names: droidless never
+/// stores it, as a key it made or imported has one password.
 const KEY_PASSWORD: &str = "DROIDLESS_UPLOAD_KEY_PASSWORD";
+/// The field `signing upload-key create` and `import` write on the entry they store.
+const MADE_MARK: &str = "certificateSha256";
 /// The alias when neither `droidless.yml` nor the store entry names one.
 const DEFAULT_ALIAS: &str = "upload";
 
@@ -29,7 +31,8 @@ pub struct UploadKey {
 /// Finds the upload key held under `entry` (`signing.uploadKey`) and its password under
 /// `<entry>_PASSWORD`, each in the variable, the file its `_FILE` twin names, then the store
 /// (`@developer` when one is set). In a variable the keystore is base64. The key's own password
-/// (`DROIDLESS_UPLOAD_KEY_PASSWORD`) applies only to a keystore from the environment or a file.
+/// (`DROIDLESS_UPLOAD_KEY_PASSWORD`) is ignored for a key `signing upload-key create` or `import`
+/// stored, which carries the field `certificateSha256`.
 /// The alias is `alias` (`droidless.yml`'s `signing.alias`), else the store entry's `alias`
 /// field, else `upload`.
 ///
@@ -55,15 +58,20 @@ pub fn resolve_upload_key(
         .resolve(&password_name, developer)?
         .ok_or_else(|| no_password(&password_name))?
         .as_password();
-    let stored_keystore = matches!(source, Source::Store(_));
+    // `signing upload-key create` and `import` mark what they store with the certificate's
+    // hash: a PKCS #12 with one password. A raw keystore put in with `secrets import` has none.
+    let made_by_droidless = matches!(source, Source::Store(_))
+        && stored
+            .as_ref()
+            .is_some_and(|e| e.metadata.fields.contains_key(MADE_MARK));
     let (keystore, origin) = match source {
         Source::Env(name) => (from_base64(&name, secret.expose())?, name),
         Source::File(_) => (secret, format!("{entry}_FILE")),
         Source::Store(name) => (secret, format!("the store entry {}", name.as_str())),
     };
-    // A stored key was made or imported as PKCS #12, which has one password: a key password
-    // variable left from a JKS set up elsewhere would only make jarsigner refuse it.
-    let key_password = if stored_keystore {
+    // A key droidless made or imported has one password: a key password variable left from a
+    // JKS set up elsewhere would only make jarsigner refuse it.
+    let key_password = if made_by_droidless {
         None
     } else {
         resolver

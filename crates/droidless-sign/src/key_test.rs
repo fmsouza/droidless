@@ -170,13 +170,18 @@ fn resolve_upload_key_reads_the_key_password_from_its_file_when_the_variable_nam
 }
 
 #[test]
-fn resolve_upload_key_ignores_the_key_password_variable_when_the_keystore_is_stored() {
-    // Arrange: a value left from a JKS set up in CI, beside a key droidless stored.
+fn resolve_upload_key_ignores_the_key_password_variable_when_droidless_stored_the_key() {
+    // Arrange: a value left from a JKS set up in CI, beside a key droidless made or imported,
+    // which `keep` marks with its certificate's hash.
     let env = env(&[("DROIDLESS_UPLOAD_KEY_PASSWORD", "stale-jks-key-pass")]);
     let held = store(&[
         (
-            entry("DROIDLESS_UPLOAD_KEYSTORE", Kind::UploadKey, &[]),
-            b"raw keystore",
+            entry(
+                "DROIDLESS_UPLOAD_KEYSTORE",
+                Kind::UploadKey,
+                &[("alias", "upload"), ("certificateSha256", "ab12")],
+            ),
+            b"pkcs12 keystore",
         ),
         (
             entry("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", Kind::Password, &[]),
@@ -189,6 +194,28 @@ fn resolve_upload_key_ignores_the_key_password_variable_when_the_keystore_is_sto
     // Assert
     assert!(key.key_password.is_none());
     assert_eq!(key.password.expose(), b"stored-pass");
+}
+
+#[test]
+fn resolve_upload_key_takes_the_key_password_variable_when_a_raw_keystore_is_stored() {
+    // Arrange: a JKS put in the store with `secrets import`, which writes no fields.
+    let env = env(&[("DROIDLESS_UPLOAD_KEY_PASSWORD", "jks-key-pass")]);
+    let held = store(&[
+        (
+            entry("DROIDLESS_UPLOAD_KEYSTORE", Kind::UploadKey, &[]),
+            b"raw jks",
+        ),
+        (
+            entry("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", Kind::Password, &[]),
+            b"stored-pass",
+        ),
+    ]);
+    let resolver = Resolver::new(&env, || Ok(Arc::clone(&held) as Arc<dyn SecretStore>));
+    // Act
+    let key = resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, None).unwrap();
+    // Assert
+    assert_eq!(key.key_password.unwrap().expose(), b"jks-key-pass");
+    assert_eq!(key.keystore.expose(), b"raw jks");
 }
 
 #[test]

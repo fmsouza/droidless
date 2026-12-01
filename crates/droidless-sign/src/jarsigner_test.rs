@@ -315,6 +315,39 @@ fn sign_bundle_deletes_the_output_when_jarsigner_verify_fails() {
 }
 
 #[test]
+fn sign_bundle_names_upload_key_import_in_its_one_fix_when_jarsigner_refuses_the_key() {
+    // Arrange: a stored JKS whose key password differs, and none given.
+    let key = upload_key(None);
+    let world = world(&key, &unsigned());
+    let signer = der(droidless_testkit::KeyAlgorithm::Rsa, "2052-04-17T12:00:00Z");
+    let cert = Certificate::parse(&signer).unwrap();
+    let runner = ScriptedProcessRunner::new().then(output(
+        1,
+        b"jarsigner: java.security.UnrecoverableKeyException: Cannot recover key",
+        b"",
+    ));
+    // Act
+    let error = sign_bundle(
+        &runner,
+        java_home(),
+        &key,
+        &world.key_file,
+        &cert,
+        &world.input,
+        &world.output,
+    )
+    .unwrap_err();
+    // Assert
+    let shown = error.to_string();
+    assert_eq!(error.stage(), Stage::Sign);
+    assert!(
+        shown.contains("droidless signing upload-key import"),
+        "{shown}"
+    );
+    assert_eq!(shown.matches(" — ").count(), 1, "{shown}");
+}
+
+#[test]
 fn sigalg_is_a_sign_error_naming_the_algorithm_when_the_key_is_neither_rsa_nor_ec() {
     // Arrange
     let other = KeyAlgorithm::Other("1.3.101.112".to_owned());

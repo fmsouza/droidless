@@ -295,6 +295,40 @@ fn sign_is_exit_23_and_runs_nothing_when_the_vault_is_locked_under_no_input() {
 }
 
 #[test]
+fn sign_gives_jarsigner_the_key_password_when_a_raw_stored_jks_has_its_own() {
+    // Arrange: a JKS stored with `secrets import` (no fields), and its key password in CI.
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&[
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD",
+    ]);
+    let jdk = home.dir.path().join("jdk");
+    fake_jdk(&jdk, "17.0.9").unwrap();
+    let home = home
+        .with_env("JAVA_HOME", &jdk.display().to_string())
+        .with_env("DROIDLESS_UPLOAD_KEY_PASSWORD", "jks-own-key-password")
+        .with_runner(signing());
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    // Act
+    let ran = sign(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let keypass: Vec<&str> = commands[1]
+        .secret_env
+        .iter()
+        .filter(|(name, _)| name == "DROIDLESS_JARSIGNER_KEYPASS")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(keypass, ["jks-own-key-password"]);
+}
+
+#[test]
 fn sign_runs_nothing_when_dry_run() {
     // Arrange
     let home = Home::new(&[]);

@@ -44,7 +44,7 @@ secret: the name, then the name with `_FILE`, then the store.
 | `DROIDLESS_UPLOAD_KEYSTORE` | The keystore, in base64 (standard alphabet, padding optional, whitespace ignored). |
 | `DROIDLESS_UPLOAD_KEYSTORE_FILE` | The path of the raw keystore file. |
 | `DROIDLESS_UPLOAD_KEYSTORE_PASSWORD`, `…_PASSWORD_FILE` | Its password. |
-| `DROIDLESS_UPLOAD_KEY_PASSWORD`, `…_PASSWORD_FILE` | The key's own password, only when it differs from the store's (a JKS made by an older tool). Read only for a keystore given in the environment or a file: a key droidless stores has one password, so the variable is ignored for it. |
+| `DROIDLESS_UPLOAD_KEY_PASSWORD`, `…_PASSWORD_FILE` | The key's own password, only when it differs from the store's (a JKS made by an older tool). Ignored for a key that `signing upload-key create` or `import` stored, which has one password; read for any other keystore, including a JKS put in the store with `secrets import`. |
 
 With `signing.uploadKey: MY_APP_UPLOAD` the names are `MY_APP_UPLOAD`, `MY_APP_UPLOAD_FILE`,
 `MY_APP_UPLOAD_PASSWORD` and so on. The key's own password has one name only,

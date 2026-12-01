@@ -127,7 +127,9 @@ fn sign_and_check(
         &command,
         JARSIGNER,
         &passwords,
-        "check signing.alias and the upload key's passwords",
+        "check signing.alias and the upload key's passwords (a JKS whose key has its own \
+         password needs DROIDLESS_UPLOAD_KEY_PASSWORD), or store the key with droidless signing \
+         upload-key import",
     )?;
     let verify = tool(java_home, JARSIGNER)
         .arg("-verify")

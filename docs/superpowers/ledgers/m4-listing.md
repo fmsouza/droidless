@@ -121,3 +121,8 @@ Task 14: minor (deferred): the no-app test checks no message (any usage error pa
 Task 14: complete (commits ae7fa10..aa86cf3, review clean)
 Task 15: implementer dispatched (sonnet).
 Task 15: implementer DONE_WITH_CONCERNS (8da88b6; 9 data-safety tests incl. a 1 MiB one beyond the brief, just check green; red 8/8 on an unknown subcommand). push.rs left alone; a non-UTF-8 CSV is `[listing]` exit 20 here (validate catches it first); a lock-write failure after Google accepted the form shows the plain fs error. Reviewer dispatched (sonnet).
+Task 15: review — spec ✅, approved, 0 C / 0 I / 5 M (task-15-review.md). ⚠️ registry exhaustiveness: registry_test runs in `just check` (green).
+Task 15: minor (deferred → final review): send_data_safety's lock write after Google accepted the form fails as a bare fs error (exit 10, no JSON) — wrap it "Google accepted the form, but the lock could not be written" (with Task 9's two wrapper minors).
+Task 15: minor (deferred): no tests for a non-UTF-8 CSV through pull, an invalid CSV through push, `changed: false` on equal bytes, pull under --dry-run, the 1 MiB boundary; a second unreachable `let Some(dir)` in store.rs:246.
+Task 15: complete (commits 8a061e0..8da88b6, review clean)
+Task 16: implementer dispatched (sonnet), with the docs items routed to it.

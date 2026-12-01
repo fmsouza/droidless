@@ -12,3 +12,4 @@ Ruling (F5, F6): the spec's tracks (`tv:`, `android_xr:`) and testers (email lis
 Ruling: the rulings are applied to the plan text by one sonnet subagent before Task 0 — briefs are extracted from the plan, so the plan must carry them — one editing pass.
 Pre-flight rulings applied to the plan (29c7eeb, sonnet). Ruling: the applier's two adjustments stand — `tempfile` lands in Task 7 (its first use; machete), and `address` takes the caller's refusal as `impl FnOnce() -> Error` (the ruling's one-argument signature could not carry the caller's wording) — both follow the ruling's own rule — none.
 Task 0: dispatched (BASE bcb2c57, opus).
+Task 0: implementer DONE_WITH_CONCERNS (ba41ff3..9107598; just check 886/886): the LEAK never reproduced in 1,600 runs, so `.config/nextest.toml` sets `leak-timeout = "1s"`; an extra test-only commit for `quoted` where two dashes meet; a fourth `replaces` test. Reviewer dispatched (sonnet).

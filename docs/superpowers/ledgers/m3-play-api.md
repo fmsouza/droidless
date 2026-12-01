@@ -180,3 +180,4 @@ Task 19: minor (deferred, final review): `without_controls` keeps Unicode format
 Task 19: minor (deferred): the 6 minors of task-19-review.md.
 Task 19: complete (commits 4f2fc09..170a295, review clean)
 Task 20: implementer dispatched (sonnet). Carries: `--content-type` is user-typed; upload already refuses CR/LF in it — test it from `api`.
+Task 20: implementer DONE_WITH_CONCERNS (8d76fc2; api 43, +test-endpoint 45, just check green; red shown, binary test red by stash). Unreachable upload-specific paginate refusal (GET-only check comes first). Reviewer dispatched (sonnet).

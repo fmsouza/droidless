@@ -22,3 +22,5 @@ Task 1: review round 0: spec ✅, quality approved, 0 Critical/Important, 4 Mino
 Task 1: ⚠️ resolved: `Retrying` retries only 429/503 and, when repeatable, 500/502/504 (retry.rs:120-122), so a 308 passes through; `Traced` only traces. The gate result is the implementer's `just check` and PR #4's CI.
 Task 1: minor (deferred): a redundant `starts_with` assert; the short-token test's red not observed; `uploadId` (JSON) not covered by `hides_parameter`; a password with `?`/`#` leaks its head into `refused_text` (as before).
 Task 1: complete (commits 36b713c..860585b, review clean)
+Ruling: CI's concurrency cancels a run when the next push lands, so the ledger is pushed only with a task's completion and a red leg is fixed before the task after the one where it shows — every ledger push otherwise cancels the run that checks the code — a red leg found one task later.
+Task 2: dispatched (BASE 2ff340a, sonnet).

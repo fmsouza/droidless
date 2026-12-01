@@ -41,6 +41,12 @@ pub(crate) fn api(context: &mut Context<'_>, args: &ApiArgs) -> Result<()> {
         Some(file) => Body::Json(read_body(context, file)?),
         None => Body::Empty,
     };
+    if args.paginate && args.upload.is_some() {
+        return Err(
+            Error::new(Stage::Usage, "--paginate does not go with --upload")
+                .with_fix("leave out --paginate"),
+        );
+    }
     if args.paginate && method != Method::Get {
         return Err(Error::new(Stage::Usage, "--paginate is for GET only")
             .with_fix("leave out --paginate, or use GET"));
@@ -89,10 +95,6 @@ fn send_upload(
             "--upload needs POST and a path that starts with /upload/",
         )
         .with_fix("use a target such as /upload/androidpublisher/v3/…"));
-    }
-    if args.paginate {
-        return Err(Error::new(Stage::Usage, "--paginate is for GET only")
-            .with_fix("leave out --paginate, or leave out --upload"));
     }
     if args.content_type.contains(['\r', '\n']) {
         return Err(Error::new(

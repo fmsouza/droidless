@@ -504,6 +504,10 @@ fn api_is_a_usage_error_when_paginate_comes_with_upload() {
     let ran = run(&home, &upload_args(&file, &["--paginate"]));
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[usage] --paginate does not go with --upload — leave out --paginate"
+    );
     assert!(home.transport.sent().is_empty());
 }
 

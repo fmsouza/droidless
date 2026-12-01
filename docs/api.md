@@ -103,7 +103,8 @@ droidless api POST /androidpublisher/v3/applications/com.example.app/edits/09876
 
 The four calls open an edit, upload a bundle to it, put the bundle in a draft release on the
 internal track, and commit. (`release.json` has `status: draft` and the new version code.)
-`--upload` needs `POST` and a path that starts with `/upload/`, and refuses `--paginate`.
+`--upload` needs `POST` and a path that starts with `/upload/`, and refuses `--paginate`
+(`[usage] --paginate does not go with --upload — leave out --paginate`).
 
 - **How the file goes.** A file up to 5 MiB goes in one request: as it is, or, with `--input`,
   as a `multipart/related` body of the metadata and the file. A larger file, or any file with

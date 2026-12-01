@@ -3,6 +3,7 @@
 
 pub mod call;
 mod client;
+mod edit;
 // Google's descriptions hold bare URLs and bracketed words that are not links; the generator
 // copies them as written, so these two lints are allowed on its output by name.
 #[allow(rustdoc::bare_urls)]
@@ -12,6 +13,7 @@ mod reporting;
 pub mod wire;
 
 pub use client::{PAGE_LIMIT, Play, file_sha256, verify_upload};
+pub use edit::{Change, Changed, CommitOptions, Edit, IfInReview};
 pub use generated::types;
 pub use reporting::ReportingApp;
 

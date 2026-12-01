@@ -1,0 +1,506 @@
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use droidless_core::{OsRandom, Secret, Stage};
+use droidless_google_auth::{ApiClient, ServiceAccountKey, ServiceAccountSource};
+use droidless_http::testing::ScriptedTransport;
+use droidless_http::{Method, Response};
+use droidless_testkit::{FakeClock, RecordingSleeper, service_account_json};
+use serde_json::json;
+use tempfile::TempDir;
+
+use super::*;
+use crate::generated::edits;
+
+const APP: &str = "com.example.app";
+const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
+const EDIT: &str = "/androidpublisher/v3/applications/com.example.app/edits/e1";
+const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const IN_REVIEW_FIX: &str = "changes are in review; run it again with --if-in-review cancel to \
+                             cancel that review, or wait for it to end";
+const HOLD_REVIEW_FIX: &str =
+    "this app sends changes for review on its own; run it again without --hold-review";
+
+/// A `Play` whose service account trades its assertion at `transport`, which answers the token
+/// first.
+fn play(transport: &Arc<ScriptedTransport>) -> Play {
+    let clock = Arc::new(FakeClock::at(
+        UNIX_EPOCH + Duration::from_secs(1_796_040_000),
+    ));
+    let key = ServiceAccountKey::parse(&Secret::from(service_account_json(
+        "bot@p1.iam.gserviceaccount.com",
+    )))
+    .unwrap();
+    let source =
+        ServiceAccountSource::new(key, transport.clone(), clock.clone(), Arc::new(OsRandom));
+    transport.then_json(200, json!({"access_token": "ya29.abc", "expires_in": 3599}));
+    Play::new(
+        ApiClient::new(transport.clone(), Box::new(source), clock),
+        Arc::new(RecordingSleeper::new()),
+    )
+}
+
+/// Scripts `edits.insert` answering the edit `id`.
+fn opened(transport: &ScriptedTransport, id: &str) {
+    transport.then_json(200, json!({"id": id, "expiryTimeSeconds": "1700003600"}));
+}
+
+/// Scripts an answer with no body, as `edits.delete` answers.
+fn empty(transport: &ScriptedTransport, status: u16) {
+    transport.then(Response {
+        status,
+        headers: Vec::new(),
+        body: Vec::new(),
+    });
+}
+
+/// Scripts Google's error body.
+fn refused(transport: &ScriptedTransport, status: u16, name: &str, message: &str) {
+    transport.then_json(
+        status,
+        json!({"error": {"code": status, "status": name, "message": message}}),
+    );
+}
+
+/// `<METHOD> <path>[?<query>]` of every request sent, but the token requests.
+fn calls(transport: &ScriptedTransport) -> Vec<String> {
+    transport
+        .sent()
+        .iter()
+        .filter(|request| !(request.method == Method::Post && request.url.as_str() == TOKEN_URL))
+        .map(|request| {
+            let path = request.url.path();
+            let method = request.method.as_str();
+            match request.url.query() {
+                Some(query) => format!("{method} {path}?{query}"),
+                None => format!("{method} {path}"),
+            }
+        })
+        .collect()
+}
+
+fn bundles(edit: &Edit<'_>) -> Result<serde_json::Value> {
+    let listed = edit.call(edits::bundles::list(edit.package(), edit.id())?)?;
+    Ok(serde_json::to_value(listed.bundles.unwrap_or_default().len()).unwrap_or_default())
+}
+
+#[test]
+fn read_deletes_the_edit_when_the_work_succeeds() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    transport.then_json(200, json!({"bundles": [{"versionCode": 7}]}));
+    empty(&transport, 204);
+    // Act
+    let count = play.read(APP, bundles).unwrap();
+    // Assert
+    assert_eq!(count, json!(1));
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDIT}/bundles"),
+            format!("DELETE {EDIT}"),
+        ]
+    );
+}
+
+#[test]
+fn read_deletes_the_edit_and_returns_the_works_error_when_it_fails() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    empty(&transport, 204);
+    // Act
+    let error = play
+        .read(APP, |_| -> Result<()> {
+            Err(Error::new(Stage::Usage, "no such track").with_fix("pass a track"))
+        })
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.to_string(), "[usage] no such track — pass a track");
+    assert_eq!(
+        calls(&transport),
+        [format!("POST {EDITS}"), format!("DELETE {EDIT}")]
+    );
+}
+
+#[test]
+fn read_sends_nothing_more_when_the_edit_cannot_be_opened() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    refused(&transport, 404, "NOT_FOUND", "Package not found");
+    // Act
+    let error = play.read(APP, |_| Ok(())).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert!(
+        error
+            .to_string()
+            .starts_with(&format!("[account] POST {EDITS} answered 404")),
+        "{error}"
+    );
+    assert_eq!(calls(&transport), [format!("POST {EDITS}")]);
+}
+
+#[test]
+fn change_commits_with_error_if_in_review_by_default_when_the_work_asks_to_commit() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    transport.then_json(200, json!({"id": "e1"}));
+    // Act
+    let changed = play
+        .change(APP, CommitOptions::default(), |edit| {
+            Ok(Change::Commit(edit.id().to_string()))
+        })
+        .unwrap();
+    // Assert
+    assert_eq!(changed.value, "e1");
+    assert_eq!(
+        changed.committed.and_then(|edit| edit.id).as_deref(),
+        Some("e1")
+    );
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!("POST {EDIT}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW"),
+        ]
+    );
+}
+
+#[test]
+fn change_sends_changes_not_sent_for_review_when_holding_review() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    transport.then_json(200, json!({"id": "e1"}));
+    let options = CommitOptions {
+        hold_review: true,
+        if_in_review: IfInReview::Cancel,
+    };
+    // Act
+    let changed = play.change(APP, options, |_| Ok(Change::Commit(())));
+    // Assert
+    assert!(changed.is_ok(), "{changed:?}");
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!(
+                "POST {EDIT}:commit?changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT&\
+                 changesNotSentForReview=true"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn change_deletes_the_edit_and_commits_nothing_when_the_work_discards() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    empty(&transport, 204);
+    // Act
+    let changed = play
+        .change(APP, CommitOptions::default(), |_| Ok(Change::Discard(3)))
+        .unwrap();
+    // Assert
+    assert_eq!(changed.value, 3);
+    assert!(changed.committed.is_none());
+    assert_eq!(
+        calls(&transport),
+        [format!("POST {EDITS}"), format!("DELETE {EDIT}")]
+    );
+}
+
+#[test]
+fn change_discards_quietly_when_the_delete_fails() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    refused(&transport, 500, "INTERNAL", "backend error");
+    // Act
+    let changed = play.change(APP, CommitOptions::default(), |_| Ok(Change::Discard(())));
+    // Assert
+    assert!(changed.is_ok(), "{changed:?}");
+    assert_eq!(
+        calls(&transport),
+        [format!("POST {EDITS}"), format!("DELETE {EDIT}")]
+    );
+}
+
+#[test]
+fn change_names_another_change_when_the_edit_is_gone_after_a_failure() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    refused(
+        &transport,
+        400,
+        "INVALID_ARGUMENT",
+        "This Edit has been deleted.",
+    );
+    refused(&transport, 404, "NOT_FOUND", "This Edit has been deleted.");
+    refused(&transport, 404, "NOT_FOUND", "This Edit has been deleted.");
+    // Act
+    let error = play
+        .change(APP, CommitOptions::default(), |edit| {
+            bundles(edit).map(Change::Commit)
+        })
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.to_string(),
+        "[account] the edit of com.example.app was closed by another change (Play Console, \
+         another tool or another droidless run) before it was committed — run the command again"
+    );
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDIT}/bundles"),
+            format!("GET {EDIT}"),
+            format!("DELETE {EDIT}"),
+        ]
+    );
+}
+
+#[test]
+fn change_keeps_googles_error_when_the_edit_still_exists_after_a_failure() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    refused(
+        &transport,
+        400,
+        "INVALID_ARGUMENT",
+        "Track name is invalid.",
+    );
+    transport.then_json(200, json!({"id": "e1"}));
+    empty(&transport, 204);
+    // Act
+    let error = play
+        .change(APP, CommitOptions::default(), |edit| {
+            bundles(edit).map(Change::Commit)
+        })
+        .unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[account] GET {EDIT}/bundles answered 400 INVALID_ARGUMENT: Track name is invalid. \
+             — check the request's name, parameters and body"
+        )
+    );
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDIT}/bundles"),
+            format!("GET {EDIT}"),
+            format!("DELETE {EDIT}"),
+        ]
+    );
+}
+
+#[test]
+fn change_reads_the_edit_back_when_the_work_fails_without_calling_google() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    transport.then_json(200, json!({"id": "e1"}));
+    empty(&transport, 204);
+    // Act
+    let error = play
+        .change(APP, CommitOptions::default(), |_| -> Result<Change<()>> {
+            Err(Error::new(Stage::Usage, "nothing was confirmed").with_fix("pass --yes"))
+        })
+        .unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[usage] nothing was confirmed — pass --yes"
+    );
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDIT}"),
+            format!("DELETE {EDIT}"),
+        ]
+    );
+}
+
+/// The error of a commit Google refuses with `status` and `message`, for `package`.
+fn refused_commit(package: &str, options: CommitOptions, status: u16, message: &str) -> Error {
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    refused(&transport, status, "FAILED_PRECONDITION", message);
+    transport.then_json(200, json!({"id": "e1"}));
+    empty(&transport, 204);
+    let error = play
+        .change(package, options, |_| Ok(Change::Commit(())))
+        .unwrap_err();
+    let path = format!("/androidpublisher/v3/applications/{package}/edits/e1");
+    assert_eq!(
+        calls(&transport)[2..],
+        [format!("GET {path}"), format!("DELETE {path}")]
+    );
+    error
+}
+
+#[test]
+fn commit_names_cancel_when_google_refuses_because_changes_are_in_review() {
+    // Arrange
+    let package = "com.example.reviews";
+    let options = CommitOptions::default();
+    // Act
+    let in_review = refused_commit(
+        package,
+        options,
+        400,
+        "Changes cannot be sent for review automatically because some changes are in review.",
+    );
+    let behavior = refused_commit(
+        package,
+        options,
+        409,
+        "changesInReviewBehavior is ERROR_IF_IN_REVIEW.",
+    );
+    let other = refused_commit(package, options, 400, "The bundle is not signed.");
+    let cancelling = refused_commit(
+        package,
+        CommitOptions {
+            hold_review: false,
+            if_in_review: IfInReview::Cancel,
+        },
+        400,
+        "Some changes are in review.",
+    );
+    let not_refused = refused_commit(package, options, 500, "Some changes are in review.");
+    // Assert
+    assert_eq!(in_review.exit_code(), 20);
+    assert_eq!(in_review.stage(), Stage::Account);
+    assert_eq!(in_review.fix(), Some(IN_REVIEW_FIX));
+    assert!(
+        in_review.cause().ends_with("some changes are in review."),
+        "{in_review}"
+    );
+    assert_eq!(behavior.fix(), Some(IN_REVIEW_FIX));
+    assert_eq!(
+        other.fix(),
+        Some("check the request's name, parameters and body")
+    );
+    assert_ne!(cancelling.fix(), Some(IN_REVIEW_FIX));
+    assert_eq!(not_refused.fix(), Some("Google failed; run it again later"));
+}
+
+#[test]
+fn commit_names_hold_review_when_google_refuses_changes_not_sent_for_review() {
+    // Arrange
+    let message = "changesNotSentForReview must not be set for this app.";
+    let holding = CommitOptions {
+        hold_review: true,
+        if_in_review: IfInReview::Error,
+    };
+    // Act
+    let held = refused_commit(APP, holding, 400, message);
+    let not_held = refused_commit(APP, CommitOptions::default(), 400, message);
+    // Assert
+    assert_eq!(held.exit_code(), 20);
+    assert_eq!(held.fix(), Some(HOLD_REVIEW_FIX));
+    assert_ne!(not_held.fix(), Some(HOLD_REVIEW_FIX));
+}
+
+#[test]
+fn validate_posts_validate_to_the_edit_when_the_work_asks_for_it() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    transport.then_json(200, json!({"id": "e1"}));
+    empty(&transport, 204);
+    // Act
+    let validated = play.read(APP, |edit| edit.validate()).unwrap();
+    // Assert
+    assert_eq!(validated.id.as_deref(), Some("e1"));
+    assert_eq!(
+        calls(&transport),
+        [
+            format!("POST {EDITS}"),
+            format!("POST {EDIT}:validate"),
+            format!("DELETE {EDIT}"),
+        ]
+    );
+}
+
+#[test]
+fn upload_sends_the_file_into_the_edit_when_the_work_uploads_a_bundle() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("app.aab");
+    std::fs::write(&file, b"AAB").unwrap();
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    opened(&transport, "e1");
+    transport.then_json(200, json!({"versionCode": 7}));
+    empty(&transport, 204);
+    // Act
+    let bundle = play
+        .read(APP, |edit| {
+            let call = edits::bundles::upload(
+                edit.package(),
+                edit.id(),
+                &edits::bundles::UploadParams::default(),
+            )?;
+            edit.upload(call, &file, "application/octet-stream")
+        })
+        .unwrap();
+    // Assert
+    assert_eq!(bundle.version_code, Some(7));
+    assert_eq!(
+        calls(&transport)[1],
+        "POST /upload/androidpublisher/v3/applications/com.example.app/edits/e1/bundles?\
+         uploadType=media"
+    );
+}
+
+#[test]
+fn read_is_an_account_error_and_runs_no_work_when_google_opens_an_edit_without_an_id() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    transport.then_json(200, json!({"expiryTimeSeconds": "1700003600"}));
+    let mut ran = false;
+    // Act
+    let error = play
+        .read(APP, |_| {
+            ran = true;
+            Ok(())
+        })
+        .unwrap_err();
+    // Assert
+    assert!(!ran);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[account] POST {EDITS} answered without an edit ID — run droidless live-check, and \
+             report it"
+        )
+    );
+    assert_eq!(calls(&transport), [format!("POST {EDITS}")]);
+}

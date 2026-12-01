@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use droidless_core::{Result, fs};
+use droidless_core::{Result, SdkPins, fs, sdk_pins};
 
-use crate::BundleFixture;
+use crate::{BundleFixture, sha256_hex};
 
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 
@@ -54,4 +54,20 @@ pub fn tools_zip() -> Vec<u8> {
         .attributes(UNIX, 0o100_755 << 16)
         .entry("cmdline-tools/source.properties", b"Pkg.Revision=20.0\n")
         .bytes()
+}
+
+/// The real SDK pins with every command-line tools SHA-256 set to that of [`tools_zip`], so a
+/// scripted download of it passes the hash check on any system.
+///
+/// # Errors
+///
+/// Fails as [`sdk_pins`] does.
+pub fn tools_pins() -> Result<SdkPins> {
+    let hash = sha256_hex(&tools_zip());
+    Ok(SdkPins {
+        cmdline_tools_sha256_linux: hash.clone(),
+        cmdline_tools_sha256_mac_x86_64: hash.clone(),
+        cmdline_tools_sha256_mac_arm64: hash,
+        ..sdk_pins()?
+    })
 }

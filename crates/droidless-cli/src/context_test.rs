@@ -172,6 +172,8 @@ impl Home {
             system_keyring: false,
             transport: Some(Arc::new(ScriptedTransport::new())),
             media_workers: 1,
+            platform: droidless_core::Platform::current(),
+            sdk_pins: droidless_core::sdk_pins,
         }
     }
 }

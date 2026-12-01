@@ -25,6 +25,7 @@ mod release;
 mod reviews;
 mod secrets;
 mod session;
+mod setup;
 mod store;
 mod testers;
 mod testing;
@@ -161,6 +162,7 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             },
         },
         Commands::NextBuild => next_build::next_build(context),
+        Commands::Setup(args) => setup::setup(context, args),
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),
     }

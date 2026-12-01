@@ -9,12 +9,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use droidless_core::{Dirs, Env, Interaction, Messages, Os, OsRandom, Secret, fs};
+use droidless_core::{Arch, Dirs, Env, Interaction, Messages, Os, OsRandom, Platform, Secret, fs};
 use droidless_http::{Method, Response};
 use droidless_secrets::{Entry, EntryName, Kind, Metadata, SecretStore, system_adapter};
 use droidless_testkit::{
     FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
-    ScriptedTransport, service_account_json,
+    ScriptedTransport, service_account_json, tools_pins,
 };
 use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
 use serde_json::Value;
@@ -35,7 +35,8 @@ const KDF: KdfParams = KdfParams {
 };
 
 /// A scratch home: its directories, the passphrases the user will type, a system store, the
-/// transport every request goes to and the sleeper every wait goes to.
+/// transport every request goes to, the sleeper every wait goes to and the runner every child
+/// process goes to.
 pub(crate) struct Home {
     pub(crate) dir: TempDir,
     pub(crate) env: Env,
@@ -45,6 +46,8 @@ pub(crate) struct Home {
     pub(crate) system: Arc<MemoryStore>,
     pub(crate) transport: Arc<ScriptedTransport>,
     pub(crate) sleeper: Arc<RecordingSleeper>,
+    /// The runner every child process goes to; [`Home::with_runner`] scripts it.
+    pub(crate) runner: Arc<ScriptedProcessRunner>,
 }
 
 /// What a run wrote.
@@ -87,7 +90,14 @@ impl Home {
             system: Arc::new(MemoryStore::new(system_adapter(Os::current()))),
             transport: Arc::new(ScriptedTransport::new()),
             sleeper: Arc::new(RecordingSleeper::new()),
+            runner: Arc::new(ScriptedProcessRunner::new()),
         }
+    }
+
+    /// The same home, whose child processes answer from `runner`; `runner` then lists what ran.
+    pub(crate) fn with_runner(mut self, runner: ScriptedProcessRunner) -> Self {
+        self.runner = Arc::new(runner);
+        self
     }
 
     /// The same home, with `name` set to `value` in the environment.
@@ -264,7 +274,7 @@ impl Home {
                 UNIX_EPOCH + Duration::from_secs(1_700_000_000),
             )),
             sleeper: self.sleeper.clone(),
-            runner: Arc::new(ScriptedProcessRunner::new()),
+            runner: self.runner.clone(),
             random: Arc::new(OsRandom),
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
@@ -275,6 +285,13 @@ impl Home {
             system_keyring: false,
             transport: Some(self.transport.clone()),
             media_workers: 1,
+            // A system droidless builds on, whatever the host: the download tests run on every
+            // CI system.
+            platform: Platform {
+                os: Os::Linux,
+                arch: Arch::X86_64,
+            },
+            sdk_pins: tools_pins,
         }
     }
 

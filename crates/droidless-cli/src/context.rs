@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use droidless_agent::{AgentSettings, CacheDeps, Places};
 use droidless_core::{
     Backend, Clock, Dirs, Env, Error, Interaction, Messages, OsRandom, OutputMode,
-    PassphraseSource, ProcessRunner, Random, Result, Secret, Sleeper, Stage, SystemClock,
-    SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig, licence_declined,
-    licence_needed,
+    PassphraseSource, Platform, ProcessRunner, Random, Result, SdkPins, Secret, Sleeper, Stage,
+    SystemClock, SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
+    licence_declined, licence_needed,
 };
 use droidless_http::Transport;
 use droidless_manifest::{ProjectFile, load_project};
@@ -54,6 +54,11 @@ pub(crate) struct Seams {
     pub(crate) transport: Option<Arc<dyn Transport>>,
     /// How many media groups `store push` uploads at once.
     pub(crate) media_workers: usize,
+    /// The system and processor droidless runs on: which tools it downloads, and where it
+    /// refuses to build.
+    pub(crate) platform: Platform,
+    /// The SDK pins of `versions.env`. Tests give pins whose download hash is the fake tools'.
+    pub(crate) sdk_pins: fn() -> Result<SdkPins>,
 }
 
 impl Seams {
@@ -85,6 +90,8 @@ impl Seams {
             system_keyring: true,
             transport: None,
             media_workers: droidless_store::MEDIA_WORKERS,
+            platform: Platform::current(),
+            sdk_pins: droidless_core::sdk_pins,
         }
     }
 }
@@ -177,13 +184,6 @@ impl<'a> Context<'a> {
     ///
     /// Fails in the `run` stage for a command registered as never prompting, and in the `input`
     /// stage when the licence is not accepted.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "setup --download and build call it in the tasks that follow"
-        )
-    )]
     pub(crate) fn accept_licence(&mut self, question: &str, accepted: bool) -> Result<()> {
         if !accepted {
             may_prompt(self.path)?;

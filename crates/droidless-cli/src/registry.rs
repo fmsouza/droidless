@@ -81,6 +81,7 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("release rollout resume", Prompts::Never),
     ("release rollout complete", Prompts::MayAsk),
     ("next-build", Prompts::Never),
+    ("setup", Prompts::MayAsk),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
 ];
@@ -188,6 +189,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             },
         },
         Commands::NextBuild => "next-build",
+        Commands::Setup(_) => "setup",
         Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",
     }

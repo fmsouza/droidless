@@ -68,6 +68,8 @@ pub(crate) enum Commands {
     // Named `Listing`: `Store` is `secrets`, and a variant named after secrets trips `secret-fields`.
     #[command(name = "store")]
     Listing(ListingArgs),
+    /// Find, record or download the Android SDK and the JDK a build uses
+    Setup(SetupArgs),
     /// Read from a real account and name what Google answers that droidless does not know
     #[command(name = "live-check", hide = true)]
     LiveCheck,
@@ -1058,12 +1060,23 @@ pub(crate) struct GlobalArgs {
     pub(crate) config: Option<PathBuf>,
 }
 
+/// `droidless setup`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SetupArgs {
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    /// Download Google's command-line tools and install what the project needs
+    #[arg(long)]
+    pub(crate) download: bool,
+    /// Accept Google's SDK licences, which are still shown, without being asked
+    #[arg(long, requires = "download")]
+    pub(crate) accept_licenses: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
 /// Where the Android SDK and the JDK are, for the commands that build, run or sign.
 #[derive(Debug, clap::Args)]
-#[expect(
-    dead_code,
-    reason = "flattened by setup, build, run and sign in the tasks that follow"
-)]
 pub(crate) struct ToolFlags {
     /// The Android SDK to use, instead of the one in the config or the cache
     #[arg(long, value_name = "PATH")]

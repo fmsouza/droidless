@@ -211,6 +211,8 @@ impl Home {
             system_keyring: false,
             transport: None,
             media_workers: 1,
+            platform: droidless_core::Platform::current(),
+            sdk_pins: droidless_core::sdk_pins,
         }
     }
 

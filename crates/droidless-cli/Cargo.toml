@@ -37,6 +37,8 @@ droidless-manifest = { workspace = true }
 droidless-store = { workspace = true }
 # `upload` reads the bundle it sends.
 droidless-artifact = { workspace = true }
+# `setup` finds the SDK and the JDK, and downloads and installs the SDK.
+droidless-sdk = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

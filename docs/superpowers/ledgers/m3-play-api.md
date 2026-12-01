@@ -128,3 +128,7 @@ Task 14: minor (deferred): remove dry-run and decline tests assert only "no PATC
 Task 14: minor (deferred): no test for `add --dry-run`, for `remove` with nothing to remove, or for an invalid `--track`.
 Task 14: minor (deferred): on decline/dry run, `googleGroups` in remove's JSON is the would-be list (`committed: false`) — document in Task 22.
 Task 14: minor (dropped): skipped-group messages inside the closure print twice on a retry — edit.rs never retries the closure.
+Task 14: fix round 1/5 (2 addressed, 0 open — testers write is now PUT `testers.update`; dry-run/decline tests assert the full call list; commits 6a1f5f1..9fa96fc).
+Task 14: Ruling: the tests renamed from the brief's "patches" names to "replaces" stand — the verb changed with the fix — none.
+Task 14: minor (deferred): PUT replaces the whole Testers resource, so a field Play adds later would be dropped; only `googleGroups` exists in the pin.
+Task 14: complete (commits cd833b0..9fa96fc, review clean)

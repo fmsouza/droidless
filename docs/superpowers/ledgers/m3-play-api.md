@@ -31,3 +31,4 @@ Task 2: ⚠️ resolved: `UreqTransport::stream` returns a non-2xx answer whole 
 Task 2: minor (deferred): the 4 Minors of task-2-review.md.
 Task 2: complete (commits fda31e5..3d57348, review clean)
 Task 3: dispatched (BASE 0ba9664, sonnet).
+Task 3: implementer DONE (2aadb6c; just check, Linux Docker 42/42 fs, Windows clippy green): `OpenFile::is_empty` added for clippy; `open` follows a symlink per the brief and refuses pipes and devices. Reviewer dispatched (sonnet).

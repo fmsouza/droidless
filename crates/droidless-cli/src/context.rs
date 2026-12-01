@@ -1,5 +1,8 @@
 //! One command's context: its environment, directories, config, streams and seams; the secret
-//! store it uses, chosen once; and the unlock hint after it.
+//! store it uses, chosen once; and the unlock hint after it. The account half, from the transport
+//! to the Play client, is in `context/api.rs`.
+
+mod api;
 
 use std::cell::OnceCell;
 use std::io::BufRead;
@@ -12,13 +15,10 @@ use droidless_core::{
     PassphraseSource, ProcessRunner, Random, Result, Secret, Sleeper, Stage, SystemClock,
     SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
 };
-use droidless_google_auth::{
-    ApiClient, Chosen, Found, Origin, SERVICE_ACCOUNT, api_credential, person,
-};
-use droidless_http::{Hosts, Retrying, Traced, Transport, UreqTransport};
+use droidless_http::Transport;
 use droidless_secrets::{
-    Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, Source,
-    StoreStatus, choose, remember, remembered, state_file, system_adapter,
+    Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, StoreStatus,
+    choose, remember, remembered, state_file, system_adapter,
 };
 use droidless_vault::{KdfParams, KeyCache, VaultDeps, VaultLocation, VaultStore};
 
@@ -27,7 +27,6 @@ use crate::registry::{Prompts, prompts_at};
 use crate::settings::Settings;
 
 const UNLOCK_HINT: &str = "Run droidless unlock to be asked once per terminal.";
-const USER_AGENT: &str = concat!("droidless/", env!("CARGO_PKG_VERSION"));
 
 /// What a command reaches the system through. Tests replace each one; `system_store` stands for
 /// the system's secret store, `holder` for the unlock agent, `pins_callers` and `system_keyring`
@@ -327,113 +326,6 @@ impl<'a> Context<'a> {
         Resolver::new(self.env, move || {
             self.account_store().map(|(store, _)| store)
         })
-    }
-
-    /// The command's transport, made on the first call: the seams' or the real one; under
-    /// `--verbose` it traces every attempt to the messages; the real one is retried.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the hosts cannot be read from the environment.
-    pub(crate) fn transport(&self) -> Result<Arc<dyn Transport>> {
-        if let Some(built) = self.transport.get() {
-            return Ok(Arc::clone(built));
-        }
-        let built = self.build_transport()?;
-        Ok(Arc::clone(self.transport.get_or_init(|| built)))
-    }
-
-    /// The credential of the API calls, and where it came from; see [`api_credential`].
-    ///
-    /// # Errors
-    ///
-    /// Fails in the `account` stage when there is none or the store cannot be read, in the
-    /// `config` stage when it is not a credential droidless uses, and in the `usage` stage when
-    /// several developers' entries fit and no developer is given.
-    pub(crate) fn credential(&self) -> Result<Chosen> {
-        let developer = self.developer();
-        let resolver = self.account_resolver();
-        let lookup = || -> Result<Option<Found>> {
-            let Some(resolved) = resolver.resolve(SERVICE_ACCOUNT, developer)? else {
-                return Ok(None);
-            };
-            let origin = match resolved.source {
-                Source::Env(_) => Origin::Environment,
-                Source::File(_) => Origin::File,
-                Source::Store(_) => Origin::Store,
-            };
-            Ok(Some(Found {
-                json: resolved.secret,
-                origin,
-            }))
-        };
-        api_credential(
-            self.env,
-            developer,
-            &lookup,
-            self.transport()?,
-            Arc::clone(&self.seams.clock),
-            Arc::clone(&self.seams.random),
-        )
-    }
-
-    /// The client of the API calls, with the credential of this developer.
-    ///
-    /// # Errors
-    ///
-    /// Fails as `credential` does.
-    pub(crate) fn api(&self) -> Result<ApiClient> {
-        let chosen = self.credential()?;
-        Ok(ApiClient::new(
-            self.transport()?,
-            chosen.source,
-            Arc::clone(&self.seams.clock),
-        ))
-    }
-
-    /// A client with the Google Cloud login of the person at this machine, when there is one.
-    ///
-    /// # Errors
-    ///
-    /// Fails in the `config` stage when the login file is not one droidless reads.
-    pub(crate) fn cloud_login(&self) -> Result<Option<ApiClient>> {
-        let transport = self.transport()?;
-        let clock = Arc::clone(&self.seams.clock);
-        let login = person(
-            self.env,
-            Arc::clone(&transport),
-            Arc::clone(&clock),
-            Arc::clone(&self.seams.random),
-        )?;
-        Ok(login.map(|source| ApiClient::new(transport, source, clock)))
-    }
-
-    fn build_transport(&self) -> Result<Arc<dyn Transport>> {
-        let (base, real): (Arc<dyn Transport>, bool) = match &self.seams.transport {
-            Some(seam) => (Arc::clone(seam), false),
-            None => (
-                Arc::new(UreqTransport::new(Hosts::from_env(self.env)?, USER_AGENT)),
-                true,
-            ),
-        };
-        let base: Arc<dyn Transport> = if self.settings.verbose {
-            Arc::new(Traced::new(
-                base,
-                Arc::new(self.ui.messages()),
-                Arc::clone(&self.seams.clock),
-            ))
-        } else {
-            base
-        };
-        // A test's script answers once: retrying it would eat the next answer.
-        if real {
-            Ok(Arc::new(Retrying::new(
-                base,
-                Arc::clone(&self.seams.sleeper),
-            )))
-        } else {
-            Ok(base)
-        }
     }
 
     /// After every command, with its outcome: the hint to unlock once, when the command

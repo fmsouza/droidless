@@ -35,9 +35,11 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | A token source or the choice of API credential | `crates/droidless-google-auth/src/` |
 | A call to Google Cloud: project, services, IAM | `crates/droidless-cloud/src/` |
 | A Play Developer API call, a path segment, a wire enum or a secret in a body | `crates/droidless-play/src/{call,wire}.rs` |
+| Sending a Play call: its answer, pages, an upload, a download; the Reporting API | `crates/droidless-play/src/{client,reporting}.rs` (`Play`) |
+| A command's transport, API credential, Play client or `--app` | `crates/droidless-cli/src/context/api.rs` |
 | How the discovery document becomes Rust (names, types, request builders) | `crates/droidless-play-gen/src/` |
 | A scripted response, or the loopback server | `crates/droidless-testkit/src/{transport,loopback}.rs` |
-| A command's test home (its config, store, transport and answers) | `Home` in `crates/droidless-cli/src/home_test.rs` |
+| A command's test home (its config, store, transport and answers) | `Home` in `crates/droidless-cli/src/home_test.rs`; a Play command's: `with_play`, `edit`, `answer`, `empty`, `calls` |
 
 Other crates are planned in `docs/architecture.md`; add one only when a plan says so.
 

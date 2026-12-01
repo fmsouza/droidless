@@ -16,5 +16,15 @@ workspace = true
 [dependencies]
 droidless-core.workspace = true
 droidless-http.workspace = true
+droidless-google-auth.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The SHA-256 of an uploaded file, compared with the one Google reports.
+sha2.workspace = true
+
+[dev-dependencies]
+droidless-http = { workspace = true, features = ["testing"] }
+droidless-testkit.workspace = true
+# Reads the scope out of a token request's assertion.
+base64.workspace = true
+tempfile.workspace = true

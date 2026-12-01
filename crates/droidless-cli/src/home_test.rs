@@ -10,10 +10,11 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use droidless_core::{Dirs, Env, Interaction, Messages, Os, OsRandom, Secret, fs};
+use droidless_http::{Method, Response};
 use droidless_secrets::{Entry, EntryName, Kind, Metadata, SecretStore, system_adapter};
 use droidless_testkit::{
     FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
-    ScriptedTransport,
+    ScriptedTransport, service_account_json,
 };
 use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
 use serde_json::Value;
@@ -24,6 +25,8 @@ use crate::context::Seams;
 
 /// The passphrase of the vault `Home::vault` makes.
 pub(crate) const PASS: &str = "correct horse";
+/// Where every token request goes.
+const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 /// Cheap to derive, so a test vault opens fast.
 const KDF: KdfParams = KdfParams {
     log_n: 10,
@@ -97,6 +100,61 @@ impl Home {
         pairs.push((name.to_owned(), value.to_owned()));
         self.env = Env::from_pairs(pairs);
         self
+    }
+
+    /// The same home, with a service account in `DROIDLESS_SERVICE_ACCOUNT` and the answer to
+    /// one token request scripted: what a command that calls Play needs first.
+    pub(crate) fn with_play(self) -> Self {
+        let home = self.with_env(
+            "DROIDLESS_SERVICE_ACCOUNT",
+            &service_account_json("bot@p1.iam.gserviceaccount.com"),
+        );
+        home.transport.then_json(
+            200,
+            serde_json::json!({"access_token": "ya29.play", "expires_in": 3599}),
+        );
+        home
+    }
+
+    /// Scripts `edits.insert`'s answer: the edit `id`.
+    pub(crate) fn edit(&self, id: &str) {
+        self.answer(
+            200,
+            serde_json::json!({"id": id, "expiryTimeSeconds": "1700003600"}),
+        );
+    }
+
+    /// Scripts the next answer: `status` with `body` as JSON.
+    pub(crate) fn answer(&self, status: u16, body: Value) {
+        self.transport.then_json(status, body);
+    }
+
+    /// Scripts the next answer: `status` with no body, as `edits.delete` answers.
+    pub(crate) fn empty(&self, status: u16) {
+        self.transport.then(Response {
+            status,
+            headers: Vec::new(),
+            body: Vec::new(),
+        });
+    }
+
+    /// `<METHOD> <path>[?<query>]` of every request sent so far, but the token requests.
+    pub(crate) fn calls(&self) -> Vec<String> {
+        self.transport
+            .sent()
+            .iter()
+            .filter(|request| {
+                !(request.method == Method::Post && request.url.as_str() == TOKEN_URL)
+            })
+            .map(|request| {
+                let path = request.url.path();
+                let method = request.method.as_str();
+                match request.url.query() {
+                    Some(query) => format!("{method} {path}?{query}"),
+                    None => format!("{method} {path}"),
+                }
+            })
+            .collect()
     }
 
     /// A file under the scratch home, written with `content`.

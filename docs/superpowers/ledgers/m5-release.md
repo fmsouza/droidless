@@ -75,3 +75,8 @@ Task 7: implementer DONE_WITH_CONCERNS (8676d62; 6 tests, just check green). Pro
 Task 7: review (sonnet) — spec ✅, approved, 0 C / 0 I / 4 M (task-7-review.md).
 Task 7: minor (deferred → final review): `today` falls back silently to (0,0,0) on an unparsable stamp (unreachable; should be an error); no unit test of `today` or a UTC midnight edge; JSON scheme asserted only for "next"; red recreated by a stub (process).
 Task 7: complete (commits fa716b1..8676d62, review clean)
+Task 8: BASE 913e73b. Implementer dispatched (sonnet).
+Task 8: implementer DONE (25b6b58; 8 new tests red first; just check green). The sha256 mismatch's fix is "share it again" (no edit to discard). Reviewer dispatched (sonnet).
+Task 8: review (sonnet) — spec ✅, approved, 0 C / 0 I / 4 M (task-8-review.md); "share it again" agreed (no edit to discard).
+Task 8: minor (deferred → final review): the mismatch test does not assert the fix text; a missing downloadUrl prints an empty line and exits 0; no test of the APK sha256 mismatch or the APK dry run; the doc comment's `config` stage for an unreadable APK is unverified.
+Task 8: complete (commits 913e73b..25b6b58, review clean)

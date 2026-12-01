@@ -24,3 +24,4 @@ Task 1: minor (deferred): a redundant `starts_with` assert; the short-token test
 Task 1: complete (commits 36b713c..860585b, review clean)
 Ruling: CI's concurrency cancels a run when the next push lands, so the ledger is pushed only with a task's completion and a red leg is fixed before the task after the one where it shows — every ledger push otherwise cancels the run that checks the code — a red leg found one task later.
 Task 2: dispatched (BASE 2ff340a, sonnet).
+CI on b6cdddf (Task 0): every test and system-store leg green, Windows included (lanekeep cancelled by the next push); Task 0's ⚠️ closed.

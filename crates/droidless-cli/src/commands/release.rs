@@ -13,7 +13,7 @@ use droidless_play::{Change, Edit};
 use droidless_store::{
     Check, Outcome as Submit, Rollout, Severity, SubmitOptions, Wanted, choose_release,
     codes_on_play, form_factor, is_production, new_release, refuse_other_app, refuse_production,
-    rolled_out, version_code, write_release,
+    refuse_unreviewed_release, rolled_out, version_code, write_release,
 };
 use serde_json::{Value, json};
 
@@ -198,6 +198,7 @@ pub(crate) fn notes(context: &mut Context<'_>, args: &ReleaseNotesArgs) -> Resul
             if same_notes(release.release_notes.as_deref().unwrap_or_default(), &local) {
                 return Ok(Change::Discard((release, false)));
             }
+            refuse_unreviewed_release(edit, &args.track, &release)?;
             let mut next = release;
             next.release_notes = Some(local.clone());
             if dry_run {
@@ -628,6 +629,7 @@ pub(crate) fn rollout(
         let Some(next) = rolled_out(&release, change, track)? else {
             return Ok(Change::Discard((release, Outcome::Unchanged)));
         };
+        refuse_unreviewed_release(edit, track, &release)?;
         if dry_run {
             return Ok(Change::Discard((next, Outcome::Planned)));
         }

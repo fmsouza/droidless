@@ -608,6 +608,11 @@ fn summary(codes: &[u32], state: &str) -> Value {
     })
 }
 
+/// Scripts Google's answer to `releases.list` for a production release.
+fn listed(home: &Home, codes: &[u32], state: &str) {
+    home.answer(200, json!({"releases": [summary(codes, state)]}));
+}
+
 /// A home with the edit opened and one track read; the test scripts what follows.
 fn rollout_home(track: &str, releases: &[Value]) -> Home {
     let home = Home::new(&[]).with_play();
@@ -829,6 +834,7 @@ fn rollout_resume_is_exit_64_when_the_halted_release_has_no_fraction() {
 fn rollout_complete_drops_the_fraction_when_confirmed() {
     // Arrange
     let home = rollout_home("production", &[staged("inProgress", &["42"], Some(0.1))]);
+    listed(&home, &[42], "PUBLISHED");
     home.answer(200, json!({"track": "production"}));
     home.answer(200, json!({"id": "e1"}));
     // Act
@@ -841,6 +847,139 @@ fn rollout_complete_drops_the_fraction_when_confirmed() {
         json!({"track": "production", "releases": [sent]})
     );
     assert_eq!(ran.json()["release"], sent);
+}
+
+/// A production rollout or notes change the run refused: nothing was written, the edit deleted.
+fn assert_unreviewed_refusal(home: &Home, ran: &Ran) {
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[usage] 42 on production has not been through Google's review — send it with \
+             droidless release submit --track production --version-code 42"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(!home.calls().iter().any(|call| call.starts_with("PUT")));
+    assert!(home.calls().contains(&format!("DELETE {EDITS}/e1")));
+}
+
+#[test]
+fn rollout_complete_is_exit_64_when_the_production_release_was_never_sent_for_review() {
+    // Arrange
+    let home = rollout_home("production", &[staged("inProgress", &["42"], Some(0.1))]);
+    listed(&home, &[42], "NOT_SENT_FOR_REVIEW");
+    script_failure(&home);
+    // Act
+    let ran = rollout(&home, &["complete", "--track", "production"]);
+    // Assert
+    assert_unreviewed_refusal(&home, &ran);
+}
+
+#[test]
+fn rollout_complete_is_exit_64_when_google_did_not_approve_the_production_release() {
+    // Arrange
+    let home = rollout_home("production", &[staged("inProgress", &["42"], Some(0.1))]);
+    listed(&home, &[42], "NOT_APPROVED");
+    script_failure(&home);
+    // Act
+    let ran = rollout(&home, &["complete", "--track", "production"]);
+    // Assert
+    assert_unreviewed_refusal(&home, &ran);
+}
+
+#[test]
+fn rollout_set_does_not_read_the_release_list_when_the_track_is_not_production() {
+    // Arrange
+    let home = rollout_home("beta", &[staged("inProgress", &["42"], Some(0.1))]);
+    home.answer(200, json!({"track": "beta"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = rollout(&home, &["set", "0.3", "--track", "beta"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        !home.calls().iter().any(|call| call.contains("/releases")),
+        "{:?}",
+        home.calls()
+    );
+}
+
+/// Runs `release notes` on a production track whose only release has `state`.
+fn production_notes(state: &str) -> (Home, Ran) {
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[("play/release-notes/en-US.txt", b"New notes\n")]);
+    home.edit("e1");
+    home.answer(
+        200,
+        json!({"track": "production", "releases": [release("inProgress", &["42"], "Old")]}),
+    );
+    listed(&home, &[42], state);
+    script_failure(&home);
+    let ran = run(
+        &home,
+        &[
+            "release",
+            "notes",
+            "--track",
+            "production",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--json",
+        ],
+    );
+    (home, ran)
+}
+
+#[test]
+fn release_notes_is_exit_64_when_the_production_release_was_never_sent_for_review() {
+    // Arrange / Act
+    let (home, ran) = production_notes("NOT_SENT_FOR_REVIEW");
+    // Assert
+    assert_unreviewed_refusal(&home, &ran);
+}
+
+#[test]
+fn release_notes_is_exit_64_when_google_did_not_approve_the_production_release() {
+    // Arrange / Act
+    let (home, ran) = production_notes("NOT_APPROVED");
+    // Assert
+    assert_unreviewed_refusal(&home, &ran);
+}
+
+#[test]
+fn release_notes_replaces_the_notes_when_the_production_release_was_reviewed() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[("play/release-notes/en-US.txt", b"New notes\n")]);
+    home.edit("e1");
+    home.answer(
+        200,
+        json!({"track": "production", "releases": [release("inProgress", &["42"], "Old")]}),
+    );
+    listed(&home, &[42], "PUBLISHED");
+    home.answer(200, json!({"track": "production"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "release",
+            "notes",
+            "--track",
+            "production",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["committed"], true);
 }
 
 #[test]
@@ -935,6 +1074,9 @@ fn release_status_is_exit_64_when_a_config_overlay_is_given() {
 /// A halt or complete the user answers "n" to; the edit is deleted after the read-back.
 fn declined(subcommand: &str, track: &str, release: Value) -> (Home, Ran) {
     let home = rollout_home(track, &[release]);
+    if track == "production" {
+        listed(&home, &[42], "PUBLISHED");
+    }
     script_failure(&home);
     let ran = home.run_typing(
         &[
@@ -988,6 +1130,7 @@ fn rollout_halt_picks_the_in_progress_release_when_a_completed_one_is_beside_it(
             staged("inProgress", &["42"], Some(0.1)),
         ],
     );
+    listed(&home, &[41, 42], "PUBLISHED");
     home.answer(200, json!({"track": "production"}));
     home.answer(200, json!({"id": "e1"}));
     // Act
@@ -1011,6 +1154,7 @@ fn rollout_halt_picks_the_completed_release_when_none_is_in_progress() {
             staged("halted", &["40"], Some(0.1)),
         ],
     );
+    listed(&home, &[41, 42], "PUBLISHED");
     home.answer(200, json!({"track": "production"}));
     home.answer(200, json!({"id": "e1"}));
     // Act

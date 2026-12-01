@@ -16,7 +16,7 @@ use crate::build::{PlanOptions, plan};
 use crate::codes::codes_on_play;
 use crate::notes::release_notes;
 use crate::preflight::{Check, Inputs, checks, failed};
-use crate::release::{Wanted, new_release, write_release};
+use crate::release::{Wanted, is_production, new_release, write_release};
 use crate::remote::read_remote;
 use crate::upload::{OnPlay, SentBundle, bundle_on_play, send_bundle};
 use crate::web::{ConsolePage, WebStep, console_url};
@@ -298,6 +298,51 @@ fn has_state(summaries: &[ReleaseSummary], code: u32, state: &str) -> bool {
                         == Some(code)
                 })
     })
+}
+
+/// Refuses `release` on the production track `track` when Google has not been through it: its
+/// lifecycle state is "not sent for review" or "not approved" (D11). Anything but a production
+/// track is left alone, and `releases.list` is not read for it. Only `release submit` sends such a
+/// release to review, after the pre-flight.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage when a code of `release` is in one of those states, and in the
+/// `account` stage when Google refuses the list.
+pub fn refuse_unreviewed_release(
+    edit: &Edit<'_>,
+    track: &str,
+    release: &TrackRelease,
+) -> Result<()> {
+    if !is_production(track) {
+        return Ok(());
+    }
+    let parent = format!("applications/{}/tracks/{track}", edit.package());
+    let summaries = edit
+        .call(releases::list(&parent)?)?
+        .releases
+        .unwrap_or_default();
+    let Some(code) = codes_of(release).into_iter().find(|code| {
+        has_state(&summaries, *code, NOT_SENT) || has_state(&summaries, *code, NOT_APPROVED)
+    }) else {
+        return Ok(());
+    };
+    let shown = quoted(track, MAX_SHOWN);
+    let codes = quoted(
+        &release
+            .version_codes
+            .as_deref()
+            .unwrap_or_default()
+            .join(", "),
+        MAX_SHOWN,
+    );
+    Err(Error::new(
+        Stage::Usage,
+        format!("{codes} on {shown} has not been through Google's review"),
+    )
+    .with_fix(format!(
+        "send it with droidless release submit --track {shown} --version-code {code}"
+    )))
 }
 
 /// Whether the release holding `code` is a draft, was never sent for review, or was rejected:

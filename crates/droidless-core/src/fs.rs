@@ -99,6 +99,14 @@ pub fn exists(path: &Path) -> bool {
     sys::symlink_metadata(path).is_ok()
 }
 
+/// Whether the path itself is a symlink, a dangling one included (on Windows, a symlink or a
+/// junction). A caller that removes or writes under a directory checks each component it does
+/// not want followed: the system follows every component of a path but the last.
+#[must_use]
+pub fn is_symlink(path: &Path) -> bool {
+    sys::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
 /// Whether the path itself, not followed if it is a symlink, is a Unix socket. Always false on
 /// systems without them.
 #[must_use]

@@ -238,3 +238,72 @@ fn input_is_an_error_with_a_fix_when_the_stage_reads_no_earlier_one() {
     // Assert
     assert!(error.fix().is_some());
 }
+
+/// `<tmp>/outer` holding `build/check/precious`, and the project `<tmp>/outer/project`.
+#[cfg(unix)]
+fn outer_with_precious() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let tmp = project();
+    let outer = tmp.path().join("outer");
+    let precious = outer.join("build").join("check").join("precious");
+    std::fs::create_dir_all(precious.parent().unwrap()).unwrap();
+    std::fs::write(&precious, b"keep").unwrap();
+    let project = outer.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    (tmp, project, precious)
+}
+
+#[cfg(unix)]
+#[test]
+fn begin_is_a_config_error_and_removes_nothing_when_droidless_links_to_the_parent() {
+    // Arrange
+    let (_tmp, project, precious) = outer_with_precious();
+    std::os::unix::fs::symlink("..", project.join(".droidless")).unwrap();
+    let dir = BuildDir::new(&project);
+    // Act
+    let error = dir.begin(StageName::Check).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(
+        error.cause().ends_with(".droidless is a symlink"),
+        "{error}"
+    );
+    assert!(precious.exists());
+    assert!(!project.parent().unwrap().join(".gitignore").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn begin_is_a_config_error_and_removes_nothing_when_the_build_dir_is_a_symlink() {
+    // Arrange
+    let (_tmp, project, precious) = outer_with_precious();
+    std::fs::create_dir_all(project.join(".droidless")).unwrap();
+    let elsewhere = project.parent().unwrap().join("build");
+    std::os::unix::fs::symlink(&elsewhere, project.join(".droidless").join("build")).unwrap();
+    let dir = BuildDir::new(&project);
+    // Act
+    let error = dir.begin(StageName::Check).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.cause().ends_with("build is a symlink"), "{error}");
+    assert!(precious.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn reading_the_stages_is_a_config_error_when_droidless_is_a_symlink() {
+    // Arrange
+    let (_tmp, project, _) = outer_with_precious();
+    std::os::unix::fs::symlink("..", project.join(".droidless")).unwrap();
+    let dir = BuildDir::new(&project);
+    // Act
+    let errors = [
+        dir.root().unwrap_err(),
+        dir.complete().unwrap_err(),
+        dir.bundle(StageName::Check).unwrap_err(),
+        dir.input(StageName::Sign).unwrap_err(),
+    ];
+    // Assert
+    for error in errors {
+        assert_eq!(error.stage(), Stage::Config, "{error}");
+    }
+}

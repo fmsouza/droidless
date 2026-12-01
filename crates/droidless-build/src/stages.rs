@@ -139,9 +139,27 @@ impl BuildDir {
     }
 
     /// `<project>/.droidless/build`, which holds every stage's directory.
-    #[must_use]
-    pub fn root(&self) -> &Path {
-        &self.root
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `config` stage when `.droidless` or `.droidless/build` is a symlink.
+    pub fn root(&self) -> Result<&Path> {
+        self.refuse_links()?;
+        Ok(&self.root)
+    }
+
+    /// Refuses a `.droidless` or a `.droidless/build` that is a symlink: a repository can commit
+    /// one, and every removal under it would then reach outside the project.
+    fn refuse_links(&self) -> Result<()> {
+        for dir in [&self.droidless, &self.root] {
+            if fs::is_symlink(dir) {
+                return Err(
+                    Error::new(Stage::Config, format!("{} is a symlink", dir.display()))
+                        .with_fix("remove it; droidless keeps its build there"),
+                );
+            }
+        }
+        Ok(())
     }
 
     fn dir(&self, stage: StageName) -> PathBuf {
@@ -158,8 +176,10 @@ impl BuildDir {
     ///
     /// # Errors
     ///
-    /// Fails when a directory cannot be removed or made.
+    /// Fails when `.droidless` or `.droidless/build` is a symlink, before anything is removed, and
+    /// when a directory cannot be removed or made.
     pub fn begin(&self, stage: StageName) -> Result<Partial> {
+        self.refuse_links()?;
         fs::create_dirs(&self.root)?;
         let ignore = self.droidless.join(".gitignore");
         if !fs::exists(&ignore) {
@@ -182,8 +202,9 @@ impl BuildDir {
     ///
     /// # Errors
     ///
-    /// Never today; the result is a `Result` for the file access that may come to need one.
+    /// Fails in the `config` stage when `.droidless` or `.droidless/build` is a symlink.
     pub fn bundle(&self, stage: StageName) -> Result<Option<PathBuf>> {
+        self.refuse_links()?;
         let path = self.dir(stage).join(BUNDLE);
         Ok(fs::exists(&path).then_some(path))
     }
@@ -192,8 +213,10 @@ impl BuildDir {
     ///
     /// # Errors
     ///
-    /// Fails in the stage's own error stage when the file cannot be read or parsed.
+    /// Fails in the stage's own error stage when the file cannot be read or parsed; in the
+    /// `config` stage when `.droidless` or `.droidless/build` is a symlink.
     pub fn record<T: DeserializeOwned>(&self, stage: StageName) -> Result<Option<T>> {
+        self.refuse_links()?;
         let path = self.dir(stage).join(RECORD);
         let Some(bytes) = fs::read_optional(&path)? else {
             return Ok(None);
@@ -213,7 +236,8 @@ impl BuildDir {
     /// # Errors
     ///
     /// Fails in `stage`'s error stage when the predecessor did not finish, wrote no bundle, or
-    /// the bundle changed after it did.
+    /// the bundle changed after it did; in the `config` stage when `.droidless` or
+    /// `.droidless/build` is a symlink.
     pub fn input(&self, stage: StageName) -> Result<PathBuf> {
         let fail = |cause: String, from: StageName| {
             Error::new(stage.error_stage(), cause)
@@ -267,8 +291,9 @@ impl BuildDir {
     ///
     /// # Errors
     ///
-    /// Fails when the build directory cannot be read.
+    /// Fails in the `config` stage when `.droidless` or `.droidless/build` is a symlink.
     pub fn complete(&self) -> Result<Vec<StageName>> {
+        self.refuse_links()?;
         Ok(StageName::ALL
             .into_iter()
             .filter(|stage| fs::exists(&self.dir(*stage).join(RECORD)))

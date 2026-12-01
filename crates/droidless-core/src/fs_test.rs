@@ -512,6 +512,28 @@ fn is_dir_is_true_only_for_a_directory_when_asked_about_a_directory_a_file_and_n
 
 #[cfg(unix)]
 #[test]
+fn is_symlink_is_true_only_for_links_when_asked_about_links_a_directory_and_nothing() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    create_dirs(&real).unwrap();
+    let link = dir.path().join("link");
+    symlink(&real, &link).unwrap();
+    let dangling = dir.path().join("dangling");
+    symlink(dir.path().join("absent"), &dangling).unwrap();
+    // Act
+    let answers = [
+        is_symlink(&link),
+        is_symlink(&dangling),
+        is_symlink(&real),
+        is_symlink(&dir.path().join("absent")),
+    ];
+    // Assert
+    assert_eq!(answers, [true, true, false, false]);
+}
+
+#[cfg(unix)]
+#[test]
 fn is_socket_is_true_only_for_a_socket_when_asked_about_a_socket_a_link_a_file_and_nothing() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

@@ -58,6 +58,14 @@ bundle that was touched in between is refused:
 The first stage that writes creates `.droidless/.gitignore` containing `*`, so nothing of this
 directory is ever committed.
 
+`.droidless` and `.droidless/build` must be real directories. When either is a symlink (a
+repository can commit one), every stage, `clean` and `inspect` refuse before they remove or read
+anything:
+
+```text
+[config] /work/app/.droidless is a symlink — remove it; droidless keeps its build there
+```
+
 ## `prepare`
 
 For a Gradle project, `prepare` does nothing and marks its stage done:
@@ -443,7 +451,7 @@ sweep runs on every `clean` that is not a dry run.
 |---|---|
 | 0 | Done. |
 | 2 | `run`: `--from` comes after `--to`, or `--bundle` without `--from check`. |
-| 10 | `config`: `droidless.yml` cannot be read, or its `type` is not `gradle`; a version that holds a control character; something to remove cannot be removed. |
+| 10 | `config`: `droidless.yml` cannot be read, or its `type` is not `gradle`; a version that holds a control character; `.droidless` or `.droidless/build` is a symlink; something to remove cannot be removed. |
 | 11 | `sdk`: no SDK or JDK, `local.properties` names another SDK, the system does not build. See [setup](setup.md#exit-codes). |
 | 12 | `build`: no wrapper, Gradle failed, or the bundle it wrote is not the one asked for. |
 | 13 | `check`: the bundle cannot be read, is debuggable, is signed already, has a wrong version code, or the stage before did not finish or its bundle changed. |

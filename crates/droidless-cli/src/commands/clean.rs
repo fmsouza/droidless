@@ -17,10 +17,11 @@ use crate::context::Context;
 /// # Errors
 ///
 /// Fails in the `input` stage (exit 23) when `--all` must ask and asking is not allowed; in the
-/// `config` stage when something cannot be removed; in the `sign` stage when the keystore
+/// `config` stage when `.droidless` or `.droidless/build` is a symlink, before anything is removed,
+/// or when something cannot be removed; in the `sign` stage when the keystore
 /// directory is not private.
 pub(crate) fn clean(context: &mut Context<'_>, args: &CleanArgs) -> Result<()> {
-    let build = BuildDir::new(&context.project_dir()).root().to_path_buf();
+    let build = BuildDir::new(&context.project_dir()).root()?.to_path_buf();
     let cache = context.dirs.cache.clone();
     let mut targets = vec![build];
     if args.all {

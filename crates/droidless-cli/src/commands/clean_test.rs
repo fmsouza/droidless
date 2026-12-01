@@ -200,3 +200,54 @@ fn clean_leaves_a_stale_keystore_when_dry_run() {
     assert!(stale.exists());
     assert!(build_dir(&project).exists());
 }
+
+/// A project whose parent, the scratch home, holds `build/precious`.
+#[cfg(unix)]
+fn beside_precious(home: &Home) -> (PathBuf, PathBuf) {
+    let project = home.project(&[("droidless.yml", b"package: com.example.app\n")]);
+    let precious = home.dir.path().join("build").join("precious");
+    std::fs::create_dir_all(precious.parent().unwrap()).unwrap();
+    std::fs::write(&precious, b"keep").unwrap();
+    (project, precious)
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_is_exit_10_and_removes_nothing_outside_when_droidless_links_to_the_parent() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (project, precious) = beside_precious(&home);
+    std::os::unix::fs::symlink("..", project.join(".droidless")).unwrap();
+    // Act
+    let ran = clean(&home, &project, &[], false, "");
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(".droidless is a symlink — "),
+        "{}",
+        ran.messages
+    );
+    assert!(precious.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_is_exit_10_and_removes_nothing_outside_when_the_build_dir_is_a_symlink() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (project, precious) = beside_precious(&home);
+    std::fs::create_dir_all(project.join(".droidless")).unwrap();
+    let elsewhere = home.dir.path().join("build");
+    std::os::unix::fs::symlink(&elsewhere, build_dir(&project)).unwrap();
+    // Act
+    let ran = clean(&home, &project, &[], false, "");
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("build is a symlink — "),
+        "{}",
+        ran.messages
+    );
+    assert!(precious.exists());
+    assert!(elsewhere.exists());
+}

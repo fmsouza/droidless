@@ -985,3 +985,34 @@ fn status_names_the_github_identity_when_the_provider_is_set() {
     assert_eq!(credential["origin"], "github");
     assert_eq!(credential["clientEmail"], EMAIL);
 }
+
+#[test]
+fn status_names_the_entries_in_several_when_several_fit_and_no_developer_is_given() {
+    // Arrange
+    let home = home();
+    home.system_with(&["DROIDLESS_SERVICE_ACCOUNT@1", "DROIDLESS_SERVICE_ACCOUNT@2"]);
+    // Act
+    let ran = home.run(&["--json", "auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["credential"], serde_json::Value::Null);
+    assert_eq!(
+        json["several"],
+        serde_json::json!(["DROIDLESS_SERVICE_ACCOUNT@1", "DROIDLESS_SERVICE_ACCOUNT@2"])
+    );
+}
+
+#[test]
+fn status_gives_an_empty_several_when_one_credential_is_found() {
+    // Arrange
+    let home = home();
+    home.system_with(&["DROIDLESS_SERVICE_ACCOUNT@1", NAME]);
+    // Act
+    let ran = home.run(&["--json", "--developer", "123", "auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["credential"]["origin"], "store");
+    assert_eq!(json["several"], serde_json::json!([]));
+}

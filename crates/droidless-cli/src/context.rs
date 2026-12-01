@@ -347,8 +347,9 @@ impl<'a> Context<'a> {
     ///
     /// # Errors
     ///
-    /// Fails in the `account` stage when there is none or the store cannot be read, and in the
-    /// `config` stage when it is not a credential droidless uses.
+    /// Fails in the `account` stage when there is none or the store cannot be read, in the
+    /// `config` stage when it is not a credential droidless uses, and in the `usage` stage when
+    /// several developers' entries fit and no developer is given.
     pub(crate) fn credential(&self) -> Result<Chosen> {
         let developer = self.developer();
         let resolver = self.account_resolver();

@@ -143,7 +143,8 @@ A command that needs the secret `NAME` takes the first of these that exists:
 
 In the store, `NAME@<developer>` is tried first when a developer is given, then the bare `NAME`.
 With no developer, the bare `NAME` wins, and the only other entry of that base name is used if
-there is exactly one; if there are several, droidless asks you to pass `--developer`.
+there is exactly one; if there are several, droidless asks you to pass `--developer` (a `usage`
+error, exit 64).
 
 CI sets `NAME` or `NAME_FILE` and never opens the store. The Google service account is the secret
 looked up this way, as `DROIDLESS_SERVICE_ACCOUNT` (see [the order a credential is found in](credentials.md#the-order-a-credential-is-found-in));

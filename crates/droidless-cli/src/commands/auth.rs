@@ -679,6 +679,7 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
         "developer": context.developer(),
         "held": held,
         "session": serde_json::Value::Null,
+        "several": several,
         "store": store,
     });
     context.ui.result(&lines.join("\n"), &document)

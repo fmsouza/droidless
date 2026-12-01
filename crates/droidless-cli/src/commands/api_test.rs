@@ -313,3 +313,24 @@ fn api_writes_the_bytes_exactly_when_the_answer_is_not_text() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(ran.out_bytes, raw);
 }
+
+#[test]
+fn api_is_a_usage_error_naming_the_entries_when_several_fit_and_no_developer_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        droidless_secrets::system_adapter(droidless_core::Os::current()).label()
+    ));
+    home.system_with(&["DROIDLESS_SERVICE_ACCOUNT@1", "DROIDLESS_SERVICE_ACCOUNT@2"]);
+    // Act
+    let ran = run(&home, &["api", "GET", &format!("{EDITS}/1")]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(
+        ran.messages,
+        "[usage] several entries are named DROIDLESS_SERVICE_ACCOUNT (DROIDLESS_SERVICE_ACCOUNT@1, \
+         DROIDLESS_SERVICE_ACCOUNT@2) — pass --developer\n"
+    );
+    assert!(home.transport.sent().is_empty());
+}

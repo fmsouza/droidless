@@ -120,4 +120,4 @@ message echoes.
 | 10 | `config`: the credential found is not a service account key or a workload identity file, or `DROIDLESS_WIF_PROVIDER` is set without `DROIDLESS_WIF_SERVICE_ACCOUNT`. |
 | 20 | `account`: no credential, or Google refused, or a redirect, or a network failure (a timeout, TLS, a host that is not found), or the answer is not JSON under `--json`. |
 | 23 | `input`: a `DELETE` would ask under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
-| 64 | `usage`: an unknown method, a host that is not Google Play's, a body that is not JSON, `--paginate` without `GET`. |
+| 64 | `usage`: an unknown method, a host that is not Google Play's, a body that is not JSON, `--paginate` without `GET`, or several stored credentials fit and no `--developer` says which. |

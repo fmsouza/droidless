@@ -195,6 +195,7 @@ passphrase. It sends nothing to Google, so it does not say whether the key still
   "developer": "5166846112789481355",
   "held": [],
   "session": null,
+  "several": [],
   "store": {
     "adapter": "keychain",
     "locked": false
@@ -207,7 +208,8 @@ passphrase. It sends nothing to Google, so it does not say whether the key still
   `DROIDLESS_WIF_SERVICE_ACCOUNT`.
 - `origin` is `environment`, `file`, `github` or `store`: [where it was found](#the-order-a-credential-is-found-in).
 - `credential` is `null` when there is none (the text says how to get one), and when several
-  entries fit and no developer was given (the text lists their names).
+  entries fit and no developer was given. `several` then lists their names, as the text does; it
+  is empty otherwise.
 - `store` is `null` under `DROIDLESS_NO_SECRET_STORE=1`. `locked` is true for a vault that no
   unlock holds; a system store is never locked by droidless.
 - `held` lists the unlocks as [`secrets status`](secrets.md#what---json-prints) does. `session` is
@@ -223,8 +225,9 @@ The API calls (`api`, and every command that comes after it) take the first of t
    above is).
 4. **The store**: `DROIDLESS_SERVICE_ACCOUNT@<developer>` first, then the entry with no developer.
    With no developer given, the entry with no developer, then the only entry there is; several
-   entries and no developer is an error that asks for `--developer`. The store is not opened under
-   `DROIDLESS_NO_SECRET_STORE=1`.
+   entries and no developer is an error that asks for `--developer`:
+   `[usage] several entries are named DROIDLESS_SERVICE_ACCOUNT (DROIDLESS_SERVICE_ACCOUNT@1, DROIDLESS_SERVICE_ACCOUNT@2) — pass --developer`
+   (exit 64). The store is not opened under `DROIDLESS_NO_SECRET_STORE=1`.
 
 The first three never open the store. The JSON's `type` says what the credential is: a
 `service_account` key, or an `external_account` (workload identity) file.

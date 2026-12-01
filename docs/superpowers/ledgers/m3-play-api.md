@@ -92,3 +92,4 @@ Carry-over to Task 20: `api --upload`'s content type is user-typed; `droidless_h
 Task 10: minor (deferred): a page decode error locates the re-serialized page, not Google's bytes; the 2 other Minors of task-10-review.md.
 Task 10: complete (commits e526683..c05e0b3, review clean)
 Task 11: dispatched (BASE f1db1d9, opus).
+Task 11: implementer DONE_WITH_CONCERNS (0b870ac; just check 1067 passed): any non-2xx read-back (5xx/429 too) reports 'closed by another change'; fixes read Google's text from api_error's message; Play::read does not read back. Reviewer dispatched (opus).

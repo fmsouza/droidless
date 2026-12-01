@@ -5,12 +5,14 @@ mod codes;
 mod notes;
 mod plan;
 mod pool;
+mod preflight;
 mod pull;
 mod push;
 mod release;
 mod remote;
 mod render;
 mod swap;
+mod web;
 
 #[cfg(test)]
 mod fixture_test;
@@ -19,6 +21,7 @@ pub use build::{PlanOptions, plan};
 pub use codes::{codes_on_play, next_code};
 pub use notes::release_notes;
 pub use plan::{Action, FieldChange, NotChecked, RemoteOnly, StoreChange, StorePlan};
+pub use preflight::{Check, Inputs, Severity, checks, failed};
 pub use pull::{PullItem, PullOptions, PullPlan, Pulled, pull, pull_plan};
 pub use push::{MEDIA_WORKERS, PushOptions, Pushed, push, send_data_safety};
 pub use release::{
@@ -27,3 +30,4 @@ pub use release::{
 };
 pub use remote::{Remote, read_remote};
 pub use render::{RenderOptions, line_diff, render};
+pub use web::{ConsolePage, WebStep, console_url};

@@ -14,6 +14,7 @@ mod random;
 mod secret;
 mod text;
 mod time;
+mod versions;
 
 pub use config::{Backend, StoreConfig, UnlockConfig, UserConfig, parse_yaml};
 pub use dirs::Dirs;
@@ -31,3 +32,4 @@ pub use random::{OsRandom, Random};
 pub use secret::Secret;
 pub use text::{parse_date, parse_duration, parse_rfc3339, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};
+pub use versions::{PlayFloors, play_floors};

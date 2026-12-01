@@ -1,0 +1,83 @@
+use super::*;
+
+#[test]
+fn console_url_names_the_developer_when_one_is_given() {
+    // Arrange
+    let developer = Some("4976052831");
+    // Act
+    let apps = console_url(developer, ConsolePage::AppList);
+    let users = console_url(developer, ConsolePage::UsersAndPermissions);
+    // Assert
+    assert_eq!(
+        apps,
+        "https://play.google.com/console/u/0/developers/4976052831/app-list"
+    );
+    assert_eq!(
+        users,
+        "https://play.google.com/console/u/0/developers/4976052831/users-and-permissions"
+    );
+}
+
+#[test]
+fn console_url_is_the_console_when_there_is_no_developer() {
+    // Arrange
+    let developer = None;
+    // Act
+    let url = console_url(developer, ConsolePage::AppList);
+    // Assert
+    assert_eq!(url, "https://play.google.com/console");
+}
+
+#[test]
+fn console_url_is_the_console_when_the_developer_is_not_an_id() {
+    // Arrange
+    let developers = ["", "12/../x", "a b", "1?x=2"];
+    // Act
+    let urls: Vec<String> = developers
+        .iter()
+        .map(|developer| console_url(Some(developer), ConsolePage::AppList))
+        .collect();
+    // Assert
+    assert!(
+        urls.iter()
+            .all(|url| url == "https://play.google.com/console")
+    );
+    assert_eq!(urls.len(), 4);
+}
+
+#[test]
+fn web_step_serializes_without_verify_when_droidless_cannot_check() {
+    // Arrange
+    let step = WebStep {
+        title: String::from("Declarations"),
+        steps: vec![String::from("Open App content")],
+        console: String::from("https://play.google.com/console"),
+        verify: None,
+    };
+    // Act
+    let json = serde_json::to_value(&step).unwrap();
+    // Assert
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "title": "Declarations",
+            "steps": ["Open App content"],
+            "console": "https://play.google.com/console",
+        })
+    );
+}
+
+#[test]
+fn web_step_serializes_verify_when_droidless_can_check() {
+    // Arrange
+    let step = WebStep {
+        title: String::from("t"),
+        steps: Vec::new(),
+        console: String::from("c"),
+        verify: Some(String::from("run it again")),
+    };
+    // Act
+    let json = serde_json::to_value(&step).unwrap();
+    // Assert
+    assert_eq!(json["verify"], "run it again");
+}

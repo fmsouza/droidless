@@ -168,9 +168,9 @@ pub(crate) fn show(context: &mut Context<'_>, args: &ReviewShowArgs) -> Result<(
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app` or review ID, without a reply, with one that
-/// is empty or over 350 characters, or with a file that is not UTF-8; in the `config` stage when the file cannot be read; in
-/// the `input` stage when the question cannot be asked; and in the `account` stage when Google
-/// refuses the read or the reply.
+/// is empty or over 350 characters, or with a file that is not UTF-8; in the `config` stage when
+/// the file cannot be read; in the `input` stage when the question cannot be asked; and in the
+/// `account` stage when Google refuses the read or the reply.
 pub(crate) fn reply(context: &mut Context<'_>, args: &ReviewReplyArgs) -> Result<()> {
     let app = context.require_app()?.to_owned();
     let id = review_id(&args.review_id)?.to_owned();

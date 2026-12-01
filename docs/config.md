@@ -58,8 +58,8 @@ state directory (`$XDG_STATE_HOME/droidless`, else `~/.local/state/droidless`, a
 | `DROIDLESS_WIF_PROVIDER` | GitHub Actions workload identity: the provider's full name, `projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<id>`. Used when neither variable above is set. Not a secret. |
 | `DROIDLESS_WIF_SERVICE_ACCOUNT` | The email of the service account the GitHub job acts as. Required with `DROIDLESS_WIF_PROVIDER`. Not a secret. |
 | `DROIDLESS_GCLOUD_ACCESS_TOKEN` | An access token of your own Google Cloud login, for `cloud bootstrap` and the Cloud side of `auth service-account create` and `revoke`. It wins over any login file. See [your Cloud login](cloud.md#your-cloud-login). |
-| `GOOGLE_APPLICATION_CREDENTIALS` | The Google credential file to use for your Cloud login. droidless reads it for `cloud` commands only, never for `api`. |
-| `CLOUDSDK_CONFIG` | Where `gcloud` keeps its files; droidless looks there for `application_default_credentials.json` when `GOOGLE_APPLICATION_CREDENTIALS` is not set (or names no file). |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The Google credential file to use for your Cloud login. droidless reads it for your Cloud login only (`cloud bootstrap`, `auth service-account create` and `revoke`), never for `api`. |
+| `CLOUDSDK_CONFIG` | Where `gcloud` keeps its files; `cloud bootstrap`, `auth service-account create` and `revoke` look there for `application_default_credentials.json` when `GOOGLE_APPLICATION_CREDENTIALS` is not set (or names no file). |
 | `DROIDLESS_SESSION` | The lease of a [`droidless session`](secrets.md#one-unlock-for-a-script). Set by `session`; do not set it yourself. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` | Move the directories, when absolute. On macOS the runtime directory is `$TMPDIR` without `XDG_RUNTIME_DIR`. |
 | `HOME` (Linux, macOS), `APPDATA` and `LOCALAPPDATA` (Windows) | Where the defaults start. They must be set, and absolute. |

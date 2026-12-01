@@ -91,8 +91,8 @@ The answer's JSON, with its keys sorted and two spaces of indent, on stdout. Eve
 question, `--verbose` and errors) goes to stderr. Google's own field names are kept. So with or
 without `--json` you get the same document, and a script can read it with `jq`.
 
-An answer that is not JSON is written as it is, byte for byte, so that a download can be
-redirected to a file. With `--json` it is refused, since `--json` promises one JSON document:
+An answer that is not JSON is written as it is, byte for byte. `api` holds the whole answer in
+memory and refuses one over 64 MiB, so it is not a way to download large files. With `--json` it is refused, since `--json` promises one JSON document:
 `[account] the answer is not JSON — leave out --json` (exit 20).
 
 ## When Google refuses
@@ -118,6 +118,6 @@ message echoes.
 |---|---|
 | 0 | Done, or you declined the `DELETE`. |
 | 10 | `config`: the credential found is not a service account key or a workload identity file, or `DROIDLESS_WIF_PROVIDER` is set without `DROIDLESS_WIF_SERVICE_ACCOUNT`. |
-| 20 | `account`: no credential, or Google refused, or a redirect, or the answer is not JSON under `--json`. |
+| 20 | `account`: no credential, or Google refused, or a redirect, or a network failure (a timeout, TLS, a host that is not found), or the answer is not JSON under `--json`. |
 | 23 | `input`: a `DELETE` would ask under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
 | 64 | `usage`: an unknown method, a host that is not Google Play's, a body that is not JSON, `--paginate` without `GET`. |

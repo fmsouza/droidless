@@ -59,6 +59,14 @@ With `--json`, one document:
     {
       "action": "create",
       "area": "cloud",
+      "checked": true,
+      "details": "",
+      "subject": "service account droidless@my-project.iam.gserviceaccount.com",
+      "web": false
+    },
+    {
+      "action": "create",
+      "area": "cloud",
       "checked": false,
       "details": "a JSON key file",
       "subject": "key",
@@ -143,7 +151,9 @@ When the login file names a quota project, droidless sends it as `x-goog-user-pr
 ### With no Cloud login
 
 Without one, droidless cannot make anything. It prints every step as one for you, with the page of
-the Cloud console, and says how to log in. `--dry-run` prints the same and exits 0. Otherwise it
+the Cloud console, and says how to log in. With `--github` it prints no pool, provider or grant
+and no key step, only the project, the APIs, the service account and the invitation: do the
+workload identity after you have a login. `--dry-run` prints the same and exits 0. Otherwise it
 ends with `[account] no Google Cloud login was found — do the steps above by hand, or log in and run it again` (exit 20).
 
 ## By hand, in the Cloud console
@@ -276,7 +286,7 @@ droidless's provider.
 droidless plans the project as `create` when Google will not show it to your login (Google
 answers 403 or 404 for both a project that is not there and one that is not yours). The
 creation can then answer 409, and droidless says
-`the project ID my-project is taken, or you cannot see it`: choose another project ID.
+`[account] the project ID my-project is taken, or you cannot see it — choose another with --project-id`.
 
 ## Exit codes
 

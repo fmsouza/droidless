@@ -312,17 +312,34 @@ droidless reads the token from the file each time it needs one. The file holds t
 or as JSON with `"format": {"type": "json", "subject_token_field_name": "id_token"}`. It accepts
 only Google's token endpoint, Google's impersonation endpoint, and a token file or GitHub's token
 host. Anything else is refused by name:
-`[config] this workload identity file reads its token in a way droidless does not support — droidless takes a token file or GitHub Actions` (exit 10).
+`[config] DROIDLESS_SERVICE_ACCOUNT_FILE: this workload identity file reads its token in a way droidless does not support — droidless takes a token file or GitHub Actions` (exit 10). The message starts with where the file came from: the variable, or the path for `import`.
 
 ### A key, when you must
 
 ```yaml
-env:
-  DROIDLESS_SERVICE_ACCOUNT_FILE: ${{ runner.temp }}/play-key.json
-steps:
-  - run: printf '%s' "$KEY" > "$DROIDLESS_SERVICE_ACCOUNT_FILE"
-    env:
-      KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+name: play-access
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install droidless
+        run: ./ci/install-droidless.sh # droidless has no release yet; install it however you ship it
+      - name: Write the key and use it
+        env:
+          KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export DROIDLESS_SERVICE_ACCOUNT_FILE="$RUNNER_TEMP/play-key.json"
+          printf '%s' "$KEY" > "$DROIDLESS_SERVICE_ACCOUNT_FILE"
+          droidless auth status
+          droidless api POST /androidpublisher/v3/applications/com.example.app/edits
+          rm -f "$DROIDLESS_SERVICE_ACCOUNT_FILE"
 ```
 
 Prefer the `_FILE` form. A value in `DROIDLESS_SERVICE_ACCOUNT` is in the environment of every
@@ -333,7 +350,7 @@ program of the job. The tools droidless starts never get either variable, but yo
 | Code | When |
 |---|---|
 | 0 | Done, or you declined a question. |
-| 10 | `config`: a file is not a key droidless uses, a credential in the environment is not one, the config file cannot take `developer use`. |
+| 10 | `config`: a file is not a key droidless uses, a credential in the environment is not one, the config file cannot take `developer use`, or the key was stored but the source file could not be deleted (`--delete-file`). |
 | 20 | `account`: Google refuses, no credential or no Cloud login is found, or the store fails (a store failure is 20 for these commands, not 10). |
 | 23 | `input`: a question would be needed under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
 | 64 | `usage`: no developer is known (`which developer account is this for? — pass --developer <id>, or run droidless developer use <id>`), a bad ID, or `create --github`. |

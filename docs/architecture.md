@@ -18,6 +18,8 @@ droidless-cli → droidless-agent → droidless-vault → droidless-secrets → 
 ```
 
 `droidless-cli` also uses `droidless-secrets`, `droidless-vault` and `droidless-sys` directly.
+`droidless-core` and `droidless-sys` depend on no other droidless crate. The vault is the only
+adapter outside `droidless-secrets`, so that the trait and the choice of store need no cryptography.
 
 The Google credentials add this one:
 
@@ -27,8 +29,6 @@ droidless-cli → droidless-cloud → droidless-google-auth → droidless-http �
 
 `droidless-cli` also uses `droidless-google-auth` and `droidless-http` directly. Only
 `droidless-http` links a TLS or HTTP crate; every request in droidless goes through its `Transport`.
-`droidless-core` and `droidless-sys` depend on no other droidless crate. The vault is the only
-adapter outside `droidless-secrets`, so that the trait and the choice of store need no cryptography.
 
 Two system stores go through a reviewed crate, not through `unsafe` of ours: the Linux kernel
 keyring through `linux-keyutils` (in `droidless-agent`), and the macOS Keychain through

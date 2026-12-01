@@ -39,3 +39,4 @@ Task 3: minor (deferred): serde type errors echo the offending value (inherited 
 Task 3: minor (deferred → Task 16 docs): architecture.md says droidless-manifest is "not yet"; AGENTS.md has no row for it.
 Task 3: complete (commits bfd9b8e..936250b, review clean)
 Task 4: implementer dispatched (sonnet), with the empty-file tests.
+Task 4: implementer DONE_WITH_CONCERNS (505b1e7; manifest 49, just check green; red 29 on todo! stubs; carried empty-file tests green on first run). Reviewer dispatched (sonnet).

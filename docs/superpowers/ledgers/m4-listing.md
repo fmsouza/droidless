@@ -68,3 +68,5 @@ Task 7: minor (deferred → final review): validate does not require title.txt f
 Task 7: minor (deferred): details slots matched by field-name string with `_` falling to contactPhone; the `image_locales: Some(..)` filter untested; the web-part test covers only `settings`; equal fields re-set in a put body (D21, as specified).
 Task 7: complete (commits d991d10..f171e5b, review clean)
 Task 8: implementer dispatched (sonnet), with the deletions() count from Task 6's review.
+Task 8: implementer DONE_WITH_CONCERNS (29e992a; store 44, just check green; red on deletions 2≠4). deletions() now counts each media field with `to: None`. Reviewer dispatched (sonnet).
+Task 8: → Task 9 dispatch: a locale missing from `remote.images` plans as "Play has none", so push must read images for every local locale.

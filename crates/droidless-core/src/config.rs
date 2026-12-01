@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::{Dirs, Error, Random, Result, Stage, fs, parse_duration};
+use crate::dirs::is_absolute;
+use crate::{Dirs, Error, Os, Random, Result, Stage, fs, parse_duration};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UserConfig {
@@ -301,8 +302,7 @@ fn tool_path(value: Option<String>, key: &str, shown: &str) -> Result<Option<Pat
     let Some(value) = value else {
         return Ok(None);
     };
-    let path = PathBuf::from(value);
-    if !path.is_absolute() {
+    if !is_absolute_on_any_os(&value) {
         return Err(Error::new(
             Stage::Config,
             format!("{key} in {shown} is not an absolute path"),
@@ -312,7 +312,13 @@ fn tool_path(value: Option<String>, key: &str, shown: &str) -> Result<Option<Pat
             key.trim_end_matches(".path")
         )));
     }
-    Ok(Some(path))
+    Ok(Some(PathBuf::from(value)))
+}
+
+/// Whether `path` is absolute as text on some system: the config may name a Windows path on a
+/// Linux host (a shared file) and the reverse, so the rule is `dirs.rs`'s, for either family.
+fn is_absolute_on_any_os(path: &str) -> bool {
+    is_absolute(Os::Linux, path) || is_absolute(Os::Windows, path)
 }
 
 /// `value` as a double-quoted YAML scalar.
@@ -351,7 +357,7 @@ fn set_tool_path(
     };
     let text = path
         .to_str()
-        .filter(|_| path.is_absolute())
+        .filter(|text| is_absolute_on_any_os(text))
         .ok_or_else(|| {
             Error::new(
                 Stage::Config,

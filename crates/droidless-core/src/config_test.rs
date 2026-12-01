@@ -421,3 +421,38 @@ fn set_sdk_path_is_a_config_error_when_the_path_is_relative() {
     assert_eq!(error.exit_code(), 10);
     assert_eq!(config_text(&dir), "");
 }
+
+#[test]
+fn parse_reads_a_windows_style_path_when_the_host_is_any() {
+    // Arrange
+    let text = "sdk:\n  path: 'C:\\Android\\Sdk'\njdk:\n  path: /opt/jdk\n";
+    // Act
+    let config = UserConfig::parse(text, "/c/config.yml").unwrap();
+    // Assert
+    assert_eq!(config.sdk_path, Some(PathBuf::from("C:\\Android\\Sdk")));
+    assert_eq!(config.jdk_path, Some(PathBuf::from("/opt/jdk")));
+}
+
+#[test]
+fn parse_is_a_config_error_when_a_drive_path_has_no_separator() {
+    // Arrange
+    let text = "sdk:\n  path: 'C:Android'\n";
+    // Act
+    let error = UserConfig::parse(text, "/c/config.yml").unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+}
+
+#[test]
+fn set_sdk_path_writes_a_windows_style_path_escaped_when_it_is_absolute() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "");
+    // Act
+    UserConfig::set_sdk_path(&dirs, Path::new("C:\\Android\\Sdk"), &OsRandom).unwrap();
+    // Assert
+    assert_eq!(
+        config_text(&dir),
+        "sdk:\n  path: \"C:\\\\Android\\\\Sdk\"\n"
+    );
+}

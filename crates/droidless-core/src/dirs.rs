@@ -68,7 +68,7 @@ fn required<'a>(env: &'a Env, name: &str) -> Result<&'a str> {
 
 /// Whether `path` is absolute on `os`, whatever system this program runs on: a root slash on
 /// Linux and macOS; a drive letter and separator, or a `\\` prefix, on Windows.
-fn is_absolute(os: Os, path: &str) -> bool {
+pub(crate) fn is_absolute(os: Os, path: &str) -> bool {
     if os != Os::Windows {
         return path.starts_with('/');
     }

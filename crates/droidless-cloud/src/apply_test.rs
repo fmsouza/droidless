@@ -6,7 +6,7 @@ use droidless_http::{Body, Request};
 
 use super::*;
 use crate::fixture::{EMAIL, PROJECT, Rig, bootstrap, line, rig};
-use crate::{APIS, Wanted};
+use crate::{APIS, Step, Wanted};
 
 const KEY_FILE: &str = r#"{"type":"service_account","private_key":"not-a-real-key"}"#;
 const TWO_SECONDS: Duration = Duration::from_secs(2);
@@ -530,4 +530,33 @@ fn apply_refuses_an_operation_name_when_it_leaves_the_operations_path() {
         assert_eq!(failed.error.fix(), Some("run the command again"));
         assert_eq!(rig.transport.sent().len(), 2);
     }
+}
+
+#[test]
+fn apply_is_a_run_error_when_the_plan_has_a_step_it_does_not_know() {
+    // Arrange
+    let rig = rig();
+    let (request, mut plan) = new_project_plan(&rig, Wanted::Nothing);
+    plan.steps.insert(
+        0,
+        Step {
+            area: "cloud",
+            action: "create",
+            subject: String::from("mystery"),
+            details: String::new(),
+            web: false,
+            checked: false,
+        },
+    );
+    let sent = rig.transport.sent().len();
+    // Act
+    let failed = rig.cloud.apply(&request, &plan).unwrap_err();
+    // Assert
+    assert_eq!(failed.error.exit_code(), 2);
+    assert_eq!(
+        failed.error.to_string(),
+        "[run] the plan has a step droidless does not know: mystery — report this as a bug"
+    );
+    assert_eq!(rig.transport.sent().len(), sent);
+    assert!(failed.done.is_empty());
 }

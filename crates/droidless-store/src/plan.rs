@@ -110,7 +110,6 @@ impl StorePlan {
 
 /// One request a push sends, in the order of D20.
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), expect(dead_code, reason = "sent by Task 9"))]
 pub(crate) enum Step {
     PutListing {
         locale: String,

@@ -152,7 +152,7 @@ fn media_subject(locale: &str, kind: ImageKind) -> String {
 }
 
 /// A file as the diff names it: `play/` and its path under the tree.
-fn shown(local: &PlayDir, file: &ImageFile) -> String {
+pub(crate) fn shown(local: &PlayDir, file: &ImageFile) -> String {
     let relative = file.path.strip_prefix(&local.root).unwrap_or(&file.path);
     let parts: Vec<String> = relative
         .components()

@@ -108,3 +108,23 @@ fn read_remote_is_an_account_error_when_a_listing_has_no_language() {
     assert_eq!(error.cause(), "Play listed a listing without a language");
     assert_eq!(error.fix(), Some("run droidless live-check, and report it"));
 }
+
+#[test]
+fn read_remote_lowercases_plays_image_hash_when_it_comes_in_capitals() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    let mut images = vec![json!({"images": [{"id": "1", "sha256": "ABCDEF0123"}]})];
+    images.extend((0..7).map(|_| json!({})));
+    script_remote(
+        &transport,
+        json!({"defaultLanguage": "en-US"}),
+        json!({"listings": [{"language": "en-US", "title": "T"}]}),
+        &images,
+    );
+    // Act
+    let remote = read(&play, &Parts::all()).unwrap();
+    // Assert
+    let phone = &remote.images[&("en-US".to_string(), ImageKind::PhoneScreenshots)];
+    assert_eq!(phone[0].sha256.as_deref(), Some("abcdef0123"));
+}

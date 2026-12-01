@@ -60,10 +60,12 @@ pub fn read_remote(
             for kind in ImageKind::ALL {
                 let kind_name = images::ImageType::parse(kind.wire());
                 let call = images::list(package, edit.id(), &locale, &kind_name)?;
-                let listed = edit.call(call)?;
-                remote
-                    .images
-                    .insert((locale.clone(), kind), listed.images.unwrap_or_default());
+                let mut listed = edit.call(call)?.images.unwrap_or_default();
+                // Play's hash is compared with the local lower-case hex, so it is read as such.
+                for image in &mut listed {
+                    image.sha256 = image.sha256.take().map(|hash| hash.to_ascii_lowercase());
+                }
+                remote.images.insert((locale.clone(), kind), listed);
             }
         }
     }

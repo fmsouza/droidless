@@ -91,10 +91,19 @@ pub fn refuse_other_app(bundle: &BundleInfo, package: &str) -> Result<()> {
     )))
 }
 
+/// Whether a bundle is checked before or after droidless signs it (M7 D24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expect {
+    /// The check stage: Gradle's output, which droidless signs later.
+    Unsigned,
+    /// `upload`: the bundle Play receives.
+    Signed,
+}
+
 /// What is wrong with `bundle` before it goes to `track` of `package`, and what only deserves a
-/// warning: a bundle of another app is a `usage` error (D18); a debuggable or unsigned one, or a
-/// version code Play does not take, a `check` error; a target API below the floor and the 16 KB
-/// rule are the returned warnings (D8).
+/// warning: a bundle of another app is a `usage` error (D18); a debuggable one, a version code
+/// Play does not take, or a signature that is not what `expect` says, a `check` error; a target
+/// API below the floor and the 16 KB rule are the returned warnings (D8).
 ///
 /// # Errors
 ///
@@ -104,6 +113,7 @@ pub fn check_bundle(
     package: &str,
     track: &str,
     now: SystemTime,
+    expect: Expect,
 ) -> Result<Vec<String>> {
     refuse_other_app(bundle, package)?;
     let code = version_code(bundle)?;
@@ -132,11 +142,22 @@ pub fn check_bundle(
             .iter()
             .find(|check| check.id == id && check.ok == Some(false))
     };
-    for id in ["bundle-debuggable", "bundle-signed"] {
+    let refused: &[&str] = match expect {
+        Expect::Unsigned => &["bundle-debuggable"],
+        Expect::Signed => &["bundle-debuggable", "bundle-signed"],
+    };
+    for id in refused {
         if let Some(check) = failed(id) {
             return Err(Error::new(Stage::Check, check.message.clone())
                 .with_fix(check.fix.clone().unwrap_or_default()));
         }
+    }
+    if expect == Expect::Unsigned && bundle.signer.is_some() {
+        let file = quoted(&bundle.path.display().to_string(), MAX_SHOWN);
+        return Err(
+            Error::new(Stage::Check, format!("{file} is signed already"))
+                .with_fix("droidless signs it in the sign stage; build it with droidless build"),
+        );
     }
     Ok(["bundle-target-api", "bundle-16kb"]
         .into_iter()

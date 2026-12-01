@@ -35,7 +35,7 @@ pub use remote::{Remote, read_remote};
 pub use render::{RenderOptions, line_diff, render};
 pub use submit::{Outcome, SubmitOptions, Submitted, refuse_unreviewed_release, submit};
 pub use upload::{
-    OnPlay, SentBundle, bundle_on_play, check_bundle, refuse_other_app, send_bundle, version_code,
-    would_send,
+    Expect, OnPlay, SentBundle, bundle_on_play, check_bundle, refuse_other_app, send_bundle,
+    version_code, would_send,
 };
 pub use web::{ConsolePage, WebStep, console_url};

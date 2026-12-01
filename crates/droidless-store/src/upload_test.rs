@@ -287,7 +287,7 @@ fn check_bundle_is_a_usage_error_when_the_bundle_names_another_app() {
     let (_dir, mut info) = bundle();
     info.manifest.package = String::from("com.other.app");
     // Act
-    let error = check_bundle(&info, PACKAGE, "internal", now()).unwrap_err();
+    let error = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 64);
     assert!(
@@ -307,7 +307,7 @@ fn check_bundle_is_a_check_error_when_the_bundle_is_debuggable() {
     let (_dir, mut info) = bundle();
     info.manifest.debuggable = true;
     // Act
-    let error = check_bundle(&info, PACKAGE, "internal", now()).unwrap_err();
+    let error = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 13);
     assert!(error.cause().contains("debuggable"), "{}", error.cause());
@@ -319,7 +319,7 @@ fn check_bundle_is_a_check_error_when_the_bundle_is_unsigned() {
     let (_dir, mut info) = bundle();
     info.signer = None;
     // Act
-    let error = check_bundle(&info, PACKAGE, "internal", now()).unwrap_err();
+    let error = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 13);
     assert!(error.cause().contains("no signature"), "{}", error.cause());
@@ -331,7 +331,7 @@ fn check_bundle_warns_when_the_target_api_is_below_the_floor() {
     let (_dir, mut info) = bundle();
     info.manifest.target_sdk = Attr::Value(Sdk::Level(34));
     // Act
-    let warnings = check_bundle(&info, PACKAGE, "internal", now()).unwrap();
+    let warnings = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed).unwrap();
     // Assert
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].starts_with("warning: the bundle targets API 34"));
@@ -344,7 +344,7 @@ fn check_bundle_warns_when_a_library_is_not_aligned_for_16_kb_pages() {
     info.page_size.libraries[0].smallest_align = 4096;
     info.page_size.libraries[0].ok = false;
     // Act
-    let warnings = check_bundle(&info, PACKAGE, "internal", now()).unwrap();
+    let warnings = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed).unwrap();
     // Assert
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].starts_with("warning: "));
@@ -352,11 +352,41 @@ fn check_bundle_warns_when_a_library_is_not_aligned_for_16_kb_pages() {
 }
 
 #[test]
+fn check_bundle_is_exit_13_when_unsigned_is_expected_and_the_bundle_is_signed() {
+    // Arrange
+    let (_dir, info) = bundle();
+    // Act
+    let error = check_bundle(&info, PACKAGE, "internal", now(), Expect::Unsigned).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 13);
+    assert!(
+        error.cause().ends_with("app.aab is signed already"),
+        "{}",
+        error.cause()
+    );
+    assert_eq!(
+        error.fix(),
+        Some("droidless signs it in the sign stage; build it with droidless build")
+    );
+}
+
+#[test]
+fn check_bundle_warns_of_nothing_when_unsigned_is_expected_and_the_bundle_is_unsigned() {
+    // Arrange
+    let (_dir, mut info) = bundle();
+    info.signer = None;
+    // Act
+    let warnings = check_bundle(&info, PACKAGE, "internal", now(), Expect::Unsigned).unwrap();
+    // Assert
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
 fn check_bundle_warns_of_nothing_when_the_bundle_is_right() {
     // Arrange
     let (_dir, info) = bundle();
     // Act
-    let warnings = check_bundle(&info, PACKAGE, "internal", now()).unwrap();
+    let warnings = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed).unwrap();
     // Assert
     assert!(warnings.is_empty(), "{warnings:?}");
 }

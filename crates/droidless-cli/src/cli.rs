@@ -53,6 +53,12 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// Get the project ready for a build
+    Prepare(PrepareArgs),
+    /// Build the unsigned bundle with Gradle, with the version code droidless chooses
+    Build(BuildStageArgs),
+    /// Check the built bundle before it is signed
+    Check(CheckArgs),
     /// Upload a signed bundle and release it on a testing track
     Upload(UploadArgs),
     /// Share builds with testers outside the tracks
@@ -1222,6 +1228,37 @@ pub(crate) struct UploadKeyExportArgs {
     pub(crate) out: Option<PathBuf>,
     #[command(flatten)]
     pub(crate) tools: ToolFlags,
+}
+
+/// `droidless prepare`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PrepareArgs {
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless build`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildStageArgs {
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    /// The version code to build with, instead of the one `build` of droidless.yml gives
+    #[arg(
+        long,
+        value_name = "CODE",
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless check`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CheckArgs {
+    /// Check this bundle instead of the one droidless build made
+    #[arg(long, value_name = "FILE")]
+    pub(crate) bundle: Option<PathBuf>,
 }
 
 /// Where the Android SDK and the JDK are, for the commands that build, run or sign.

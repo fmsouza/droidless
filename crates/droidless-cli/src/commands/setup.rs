@@ -496,11 +496,11 @@ fn ids(needs: &Needs) -> Vec<String> {
     missing(needs, &Installed::default())
 }
 
-fn sdk_json(sdk: &Sdk) -> Value {
+pub(super) fn sdk_json(sdk: &Sdk) -> Value {
     json!({"path": sdk.path.display().to_string(), "source": sdk.source.label()})
 }
 
-fn jdk_json(jdk: &Jdk) -> Value {
+pub(super) fn jdk_json(jdk: &Jdk) -> Value {
     json!({
         "path": jdk.home.display().to_string(),
         "major": jdk.major,

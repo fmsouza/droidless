@@ -14,7 +14,7 @@ use droidless_http::{Method, Response};
 use droidless_secrets::{Entry, EntryName, Kind, Metadata, SecretStore, system_adapter};
 use droidless_testkit::{
     FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
-    ScriptedTransport, service_account_json, tools_pins,
+    ScriptedTransport, fake_jdk, fake_sdk, service_account_json, tools_pins,
 };
 use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
 use serde_json::Value;
@@ -110,6 +110,21 @@ impl Home {
         pairs.push((name.to_owned(), value.to_owned()));
         self.env = Env::from_pairs(pairs);
         self
+    }
+
+    /// The same home, with an Android SDK at `<home>/sdk` in `ANDROID_HOME` and a JDK 17 at
+    /// `<home>/jdk` in `JAVA_HOME`: what a command that builds needs first.
+    pub(crate) fn with_tools(self) -> Self {
+        let (sdk, jdk) = (self.sdk_dir(), self.dir.path().join("jdk"));
+        fake_sdk(&sdk, &["platforms;android-36", "build-tools;36.0.0"]).unwrap();
+        fake_jdk(&jdk, "17.0.9").unwrap();
+        self.with_env("ANDROID_HOME", &sdk.display().to_string())
+            .with_env("JAVA_HOME", &jdk.display().to_string())
+    }
+
+    /// The SDK [`Home::with_tools`] makes.
+    pub(crate) fn sdk_dir(&self) -> PathBuf {
+        self.dir.path().join("sdk")
     }
 
     /// The same home, with a service account in `DROIDLESS_SERVICE_ACCOUNT` and the answer to

@@ -43,7 +43,7 @@ pub(crate) fn next_build(context: &mut Context<'_>) -> Result<()> {
 }
 
 /// The (year, month, day) of an RFC 3339 time: its first ten characters.
-fn today(stamp: &str) -> (u32, u32, u32) {
+pub(super) fn today(stamp: &str) -> (u32, u32, u32) {
     let part = |range: std::ops::Range<usize>| {
         stamp
             .get(range)

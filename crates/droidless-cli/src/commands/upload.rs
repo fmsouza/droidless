@@ -7,7 +7,7 @@ use droidless_play::Change;
 use droidless_play::call::segment;
 use droidless_play::types::LocalizedText;
 use droidless_store::{
-    OnPlay, check_bundle, form_factor, new_release, refuse_other_app, refuse_production,
+    Expect, OnPlay, check_bundle, form_factor, new_release, refuse_other_app, refuse_production,
     release_notes, send_bundle, version_code, would_send, write_release,
 };
 use serde_json::json;
@@ -73,7 +73,13 @@ pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()>
     refuse_production(&track, "upload")?;
     let wanted = args.release.wanted(project)?;
     let notes = local_notes(context)?;
-    for warning in check_bundle(&bundle, &app, &track, context.seams.clock.now())? {
+    for warning in check_bundle(
+        &bundle,
+        &app,
+        &track,
+        context.seams.clock.now(),
+        Expect::Signed,
+    )? {
         context.ui.message(&warning);
     }
     let code = version_code(&bundle)?;

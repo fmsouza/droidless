@@ -1,6 +1,7 @@
 //! The command handlers.
 
-use droidless_core::{Error, Result};
+use droidless_build::{FileRecord, Partial, StageName, StageRecord};
+use droidless_core::{Error, Result, fs, rfc3339};
 use droidless_store::Rollout;
 
 use crate::cli::{
@@ -15,11 +16,14 @@ mod agent;
 mod api;
 mod apps;
 mod auth;
+mod build;
 mod builds;
+mod check;
 mod cloud;
 mod developer;
 mod live_check;
 mod next_build;
+mod prepare;
 mod provision;
 mod release;
 mod reviews;
@@ -36,6 +40,57 @@ mod upload;
 mod users;
 
 pub(crate) use agent::agent;
+
+/// What a stage of the pipeline did: its human line and its JSON, which its own command shows
+/// as its result and `run` gathers.
+#[derive(Debug)]
+pub(crate) struct StageOutcome {
+    #[expect(dead_code, reason = "run (M7a Task 16) reads which stage it was")]
+    pub(crate) stage: StageName,
+    pub(crate) human: String,
+    pub(crate) json: serde_json::Value,
+}
+
+impl StageOutcome {
+    /// Shows the outcome as the command's result.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the result cannot be written.
+    fn show(self, context: &mut Context<'_>) -> Result<()> {
+        context.ui.result(&self.human, &self.json)
+    }
+}
+
+/// The record of a stage that ran from `started` to now (D15).
+fn stage_record(
+    context: &Context<'_>,
+    stage: StageName,
+    started: &str,
+    input: Option<FileRecord>,
+    output: Option<FileRecord>,
+) -> StageRecord {
+    StageRecord {
+        stage,
+        droidless: env!("CARGO_PKG_VERSION").to_owned(),
+        started_at: started.to_owned(),
+        finished_at: rfc3339(context.seams.clock.now()),
+        input,
+        output,
+    }
+}
+
+/// Runs `work` in a started stage, and removes the stage's `.partial` directory when it fails, so
+/// a failed stage leaves no directory behind.
+fn in_stage<T>(partial: &Partial, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    let done = work();
+    if done.is_err() {
+        // The stage's own error is the one to show; a directory that cannot be removed now is
+        // removed when the stage starts again.
+        drop(fs::remove_tree(partial.path()));
+    }
+    done
+}
 
 /// `text` when it is one email address: one `@`, no whitespace, no `/`; otherwise the caller's
 /// own refusal, worded for what it asked for.
@@ -141,6 +196,9 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
                 DataSafetyCommand::Push(dry) => store::data_safety_push(context, dry),
             },
         },
+        Commands::Prepare(args) => prepare::prepare(context, args),
+        Commands::Build(args) => build::build(context, args),
+        Commands::Check(args) => check::check(context, args),
         Commands::Upload(args) => upload::upload(context, args),
         Commands::Testing(testing) => match &testing.command {
             TestingCommand::Share(args) => testing::share(context, args),

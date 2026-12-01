@@ -33,7 +33,7 @@ use crate::cli::{
 use crate::context::Context;
 
 /// The entry that holds the upload keystore when neither `--entry` nor `droidless.yml` names one.
-const DEFAULT_ENTRY: &str = "DROIDLESS_UPLOAD_KEYSTORE";
+pub(super) const DEFAULT_ENTRY: &str = "DROIDLESS_UPLOAD_KEYSTORE";
 /// The alias of a new key when none is named.
 const DEFAULT_ALIAS: &str = "upload";
 /// The distinguished name of a new key's certificate when there is no package to name.

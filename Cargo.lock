@@ -460,6 +460,7 @@ dependencies = [
  "clap",
  "droidless-agent",
  "droidless-artifact",
+ "droidless-build",
  "droidless-cloud",
  "droidless-core",
  "droidless-google-auth",

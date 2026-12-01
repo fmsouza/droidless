@@ -41,6 +41,8 @@ droidless-artifact = { workspace = true }
 droidless-sdk = { workspace = true }
 # `signing upload-key` makes, imports and exports the upload key with it.
 droidless-sign = { workspace = true }
+# `prepare`, `build` and `check` keep their work in its stage directories and run Gradle with it.
+droidless-build = { workspace = true }
 base64 = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }

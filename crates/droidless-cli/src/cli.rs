@@ -55,6 +55,8 @@ pub(crate) enum Commands {
     Reviews(ReviewsArgs),
     /// Upload a signed bundle and release it on a testing track
     Upload(UploadArgs),
+    /// Share builds with testers outside the tracks
+    Testing(TestingArgs),
     /// The version code to build the next bundle with, from what Play holds
     #[command(name = "next-build")]
     NextBuild,
@@ -631,6 +633,29 @@ pub(crate) struct UploadArgs {
     pub(crate) release: ReleaseFlags,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless testing …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestingArgs {
+    #[command(subcommand)]
+    pub(crate) command: TestingCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TestingCommand {
+    /// Send an .aab or an .apk through internal app sharing and print the download link
+    Share(TestingShareArgs),
+}
+
+/// `droidless testing share`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestingShareArgs {
+    /// The .aab or .apk to share
+    #[arg(value_name = "FILE")]
+    pub(crate) file: PathBuf,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

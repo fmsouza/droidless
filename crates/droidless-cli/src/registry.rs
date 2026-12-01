@@ -4,7 +4,8 @@
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
     DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReviewsCommand,
-    SecretsCommand, ServiceAccountCommand, TestersCommand, TracksCommand, UsersCommand,
+    SecretsCommand, ServiceAccountCommand, TestersCommand, TestingCommand, TracksCommand,
+    UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +68,7 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("store data-safety pull", Prompts::Never),
     ("store data-safety push", Prompts::Never),
     ("upload", Prompts::Never),
+    ("testing share", Prompts::Never),
     ("next-build", Prompts::Never),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
@@ -154,6 +156,9 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             },
         },
         Commands::Upload(_) => "upload",
+        Commands::Testing(testing) => match testing.command {
+            TestingCommand::Share(_) => "testing share",
+        },
         Commands::NextBuild => "next-build",
         Commands::LiveCheck => "live-check",
         Commands::Agent(_) => "__agent",

@@ -121,6 +121,26 @@ fn api_error_names_the_cloud_login_when_a_cloud_host_refuses() {
 }
 
 #[test]
+fn api_error_says_to_log_in_to_cloud_again_when_a_cloud_host_answers_401() {
+    // Arrange
+    let request = request(
+        Method::Delete,
+        "https://iam.googleapis.com/v1/projects/p1/serviceAccounts/a@p1.iam.gserviceaccount.com/keys/ab12",
+    );
+    // Act
+    let error = api_error(&request, &google(401, "UNAUTHENTICATED", "m", "r"));
+    // Assert
+    assert!(
+        error.to_string().ends_with(
+            " — your Google Cloud login was refused; run gcloud auth application-default login \
+             again, or give a fresh DROIDLESS_GCLOUD_ACCESS_TOKEN"
+        ),
+        "{error}"
+    );
+    assert_eq!(error.to_string().matches(" — ").count(), 1, "{error}");
+}
+
+#[test]
 fn api_error_names_the_access_token_variable_when_the_quota_project_is_missing() {
     // Arrange
     let by_reason = google(403, "PERMISSION_DENIED", "denied", "USER_PROJECT_DENIED");

@@ -102,7 +102,10 @@ Without `--dry-run`, droidless shows the plan, then asks `Make these changes in 
 nothing is made). It asks nothing when there is nothing to change.
 
 When it will make a key, it first proves the store can keep one: it asks the vault's passphrase
-(once) or checks that the system store answers. Google makes no key that would then have nowhere to
+(once) or checks that the system store answers. Under `DROIDLESS_NO_SECRET_STORE=1` it stops before
+anything, `--dry-run` included, unless `--github` is given (which stores nothing):
+`[account] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — run it where droidless may open the store, or use droidless cloud bootstrap --github`
+(exit 20). Google makes no key that would then have nowhere to
 go. The key goes straight into the store. If the store then refuses it, the key is saved to a
 private file and the error names it ([the rescue file](secrets.md#the-rescue-file)).
 
@@ -147,6 +150,12 @@ DROIDLESS_GCLOUD_ACCESS_TOKEN=$(gcloud auth print-access-token) droidless cloud 
 ```
 
 When the login file names a quota project, droidless sends it as `x-goog-user-project`.
+
+### 401: the login was refused
+
+When Google refuses the login itself (an expired or revoked login, or a token in
+`DROIDLESS_GCLOUD_ACCESS_TOKEN` that is too old), the fix says to renew it:
+`your Google Cloud login was refused; run gcloud auth application-default login again, or give a fresh DROIDLESS_GCLOUD_ACCESS_TOKEN`.
 
 ### With no Cloud login
 
@@ -294,6 +303,6 @@ creation can then answer 409, and droidless says
 |---|---|
 | 0 | Done, or you declined the question and nothing was changed. `--dry-run` is also 0. |
 | 10 | `config`: the Cloud login file is not one droidless reads. |
-| 20 | `account`: no Cloud login (without `--dry-run`), Google refuses a step, or the store fails after Google made the key (the key is in the rescue file). |
+| 20 | `account`: no Cloud login (without `--dry-run`), Google refuses a step, the store is closed (`DROIDLESS_NO_SECRET_STORE=1`, without `--github`), or the store fails after Google made the key (the key is in the rescue file). |
 | 23 | `input`: it would ask (the plan, or the vault's passphrase) under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
 | 64 | `usage`: no developer, a project, account or repository name Google would refuse, or `create --github`. |

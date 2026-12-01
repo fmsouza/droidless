@@ -86,13 +86,29 @@ pub fn api_error(request: &Request, response: &Response) -> Error {
 
 fn fix(request: &Request, status: u16, detail: Option<&Detail>) -> String {
     match status {
-        401 => "the credential was refused; check it with droidless auth status".to_string(),
+        401 => unauthorized(request).to_string(),
         403 => forbidden(request, detail),
         404 => "check the name, and that the account was given access to it".to_string(),
         409 => "it changed meanwhile; run the command again".to_string(),
         429 => "Google's quota is used up; wait, then run it again".to_string(),
         500.. => "Google failed; run it again later".to_string(),
         _ => "check the request's name, parameters and body".to_string(),
+    }
+}
+
+/// Whether the request went to a host of the API calls, which a stored credential answers for;
+/// every other host is the bootstrap's, which a person's Cloud login answers for.
+fn is_api_host(request: &Request) -> bool {
+    let host = request.url.host();
+    API_HOSTS.iter().any(|(name, _)| *name == host)
+}
+
+fn unauthorized(request: &Request) -> &'static str {
+    if is_api_host(request) {
+        "the credential was refused; check it with droidless auth status"
+    } else {
+        "your Google Cloud login was refused; run gcloud auth application-default login again, or \
+         give a fresh DROIDLESS_GCLOUD_ACCESS_TOKEN"
     }
 }
 
@@ -111,8 +127,7 @@ fn forbidden(request: &Request, detail: Option<&Detail>) -> String {
     let named = detail
         .and_then(|detail| detail.permission.as_deref())
         .map_or(String::new(), |permission| format!(" ({permission})"));
-    let host = request.url.host();
-    if API_HOSTS.iter().any(|(name, _)| *name == host) {
+    if is_api_host(request) {
         format!(
             "the account lacks a permission for this{named}; grant it in Play Console under Users and permissions"
         )

@@ -65,7 +65,8 @@ fn release() -> Value {
     json!({"name": "r", "status": "completed", "versionCodes": ["9"]})
 }
 
-/// The answers after the edit: its deletion, the generated APKs, users and reviews.
+/// The answers after the edit: its deletion, the generated APKs, users, reviews and the internal
+/// track's releases.
 fn rest(home: &Home) {
     home.empty(204);
     home.answer(
@@ -74,6 +75,14 @@ fn rest(home: &Home) {
     );
     home.answer(200, json!({"users": [{"email": "a@x.example"}]}));
     home.answer(200, json!({"reviews": [{"reviewId": "r1"}]}));
+    home.answer(
+        200,
+        json!({"releases": [{
+            "releaseName": "r",
+            "releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_PUBLISHED",
+            "activeArtifacts": [{"versionCode": 9}],
+        }]}),
+    );
 }
 
 fn ids_ok(ran: &Ran) -> Vec<(String, bool)> {
@@ -113,6 +122,7 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
         "generatedapks.list",
         "users.list",
         "reviews.list",
+        "releases.list",
     ]
     .to_vec();
     let found = ids_ok(&ran);
@@ -138,8 +148,56 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
             "GET /androidpublisher/v3/applications/com.example.app/generatedApks/9".to_owned(),
             "GET /androidpublisher/v3/developers/123/users".to_owned(),
             "GET /androidpublisher/v3/applications/com.example.app/reviews".to_owned(),
+            "GET /androidpublisher/v3/applications/com.example.app/tracks/internal/releases"
+                .to_owned(),
         ]
     );
+}
+
+#[test]
+fn live_check_reads_the_internal_releases_when_the_app_has_them() {
+    // Arrange
+    let home = opened();
+    edit_reads(&home, release());
+    rest(&home);
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        home.calls().contains(
+            &"GET /androidpublisher/v3/applications/com.example.app/tracks/internal/releases"
+                .to_owned()
+        )
+    );
+    assert_eq!(ids_ok(&ran)[11], ("releases.list".to_owned(), true));
+}
+
+#[test]
+fn live_check_names_a_field_google_added_when_a_release_summary_has_one() {
+    // Arrange
+    let home = opened();
+    edit_reads(&home, release());
+    home.empty(204);
+    home.answer(
+        200,
+        json!({"generatedApks": [{"certificateSha256Hash": "ab"}]}),
+    );
+    home.answer(200, json!({"users": [{"email": "a@x.example"}]}));
+    home.answer(200, json!({"reviews": [{"reviewId": "r1"}]}));
+    home.answer(
+        200,
+        json!({"releases": [{"releaseName": "r", "newThing": 1}]}),
+    );
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["checks"][11]["changed"],
+        json!(["releases[].newThing"])
+    );
+    assert_eq!(ran.json()["checks"][10]["ok"], json!(true));
 }
 
 #[test]
@@ -208,6 +266,7 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
     home.empty(204);
     home.answer(200, json!({"users": []}));
     home.answer(200, json!({}));
+    home.answer(200, json!({}));
     // Act
     let ran = run(&home);
     // Assert
@@ -271,6 +330,7 @@ fn live_check_fails_the_edit_checks_and_goes_on_when_the_edit_cannot_be_opened()
     );
     home.answer(200, json!({"users": []}));
     home.answer(200, json!({}));
+    home.answer(200, json!({}));
     // Act
     let ran = run(&home);
     // Assert
@@ -279,7 +339,7 @@ fn live_check_fails_the_edit_checks_and_goes_on_when_the_edit_cannot_be_opened()
     assert_eq!(
         found.iter().map(|(_, ok)| *ok).collect::<Vec<_>>(),
         [
-            false, false, false, false, false, false, false, false, true, true, true
+            false, false, false, false, false, false, false, false, true, true, true, true
         ]
     );
     assert_eq!(found[10], ("reviews.list".to_owned(), true));

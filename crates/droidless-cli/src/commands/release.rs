@@ -1,17 +1,25 @@
 //! `droidless release …`: releases of builds that are on Play.
 
 use droidless_core::{Error, Result, Stage, quoted};
+use droidless_manifest::ReleaseStatus;
 use droidless_play::call::segment;
+use droidless_play::generated::applications::tracks::releases;
 use droidless_play::generated::edits::tracks;
-use droidless_play::types::{LocalizedText, TrackRelease, TrackReleaseStatus};
+use droidless_play::types::{
+    LocalizedText, ReleaseSummary, Track, TrackRelease, TrackReleaseStatus,
+};
 use droidless_play::{Change, Edit};
 use droidless_store::{
-    choose_release, codes_on_play, form_factor, new_release, refuse_production, write_release,
+    Rollout, Wanted, choose_release, codes_on_play, form_factor, new_release, refuse_production,
+    rolled_out, write_release,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::upload::{local_notes, release_track};
-use crate::cli::{ReleaseCreateArgs, ReleaseNotesArgs, ReleasePromoteArgs};
+use crate::cli::{
+    ReleaseCreateArgs, ReleaseNotesArgs, ReleasePromoteArgs, ReleaseStatusArgs, RolloutSetArgs,
+    RolloutTarget,
+};
 use crate::context::Context;
 
 /// How much of a name or a list of codes a message shows.
@@ -224,6 +232,279 @@ pub(crate) fn notes(context: &mut Context<'_>, args: &ReleaseNotesArgs) -> Resul
             "dryRun": dry_run,
         }),
     )
+}
+
+/// What a rollout command found and did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// Already as asked: nothing to send.
+    Unchanged,
+    /// Under `--dry-run`: the change was worked out, not sent.
+    Planned,
+    /// The user answered no.
+    Declined,
+    /// Sent and committed, or refused later by Google.
+    Sent,
+}
+
+/// `droidless release status`: the releases of every track, or of `--track`, each with the
+/// lifecycle state `releases.list` gives it (D9). The tracks are read in an edit that is then
+/// deleted; `releases.list` is read after it.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app` or with a track that is not a track name,
+/// and in the `account` stage when Google refuses a read.
+pub(crate) fn status(context: &mut Context<'_>, args: &ReleaseStatusArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let app = context.require_app()?.to_owned();
+    if let Some(track) = args.track.as_deref() {
+        segment("track", track)?;
+        form_factor(track)?;
+    }
+    let play = context.play()?;
+    let found: Vec<Track> = play.read(&app, |edit| match args.track.as_deref() {
+        Some(track) => Ok(vec![edit.call(tracks::get(
+            edit.package(),
+            edit.id(),
+            track,
+        )?)?]),
+        None => Ok(edit
+            .call(tracks::list(edit.package(), edit.id())?)?
+            .tracks
+            .unwrap_or_default()),
+    })?;
+    let mut shown = Vec::new();
+    for track in &found {
+        let name = track.track.clone().unwrap_or_default();
+        let held = track.releases.as_deref().unwrap_or_default();
+        let summaries = if held.is_empty() {
+            Vec::new()
+        } else {
+            play.call(releases::list(&format!(
+                "applications/{app}/tracks/{name}"
+            ))?)?
+            .releases
+            .unwrap_or_default()
+        };
+        let rows: Vec<StatusRow> = held
+            .iter()
+            .map(|release| StatusRow::new(release, &summaries))
+            .collect();
+        shown.push((name, rows));
+    }
+    let human = if shown.is_empty() {
+        "No tracks found.".to_owned()
+    } else {
+        shown
+            .iter()
+            .map(|(name, rows)| {
+                if rows.is_empty() {
+                    return format!("{name}  (empty)");
+                }
+                let lines: Vec<String> = rows.iter().map(StatusRow::line).collect();
+                format!("{name}\n{}", lines.join("\n"))
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let tracks: Vec<Value> = shown
+        .iter()
+        .map(|(name, rows)| {
+            let releases: Vec<Value> = rows.iter().map(StatusRow::value).collect();
+            json!({"track": name, "releases": releases})
+        })
+        .collect();
+    context
+        .ui
+        .result(&human, &json!({"packageName": app, "tracks": tracks}))
+}
+
+/// One release of a track as `release status` shows it.
+struct StatusRow {
+    name: Option<String>,
+    status: Option<String>,
+    codes: Vec<String>,
+    fraction: Option<f64>,
+    /// Google's value, such as `RELEASE_LIFECYCLE_STATE_IN_REVIEW`.
+    lifecycle: Option<String>,
+}
+
+/// What a word Google leaves out shows as.
+const NONE: &str = "-";
+
+impl StatusRow {
+    /// The release with the lifecycle state of the summary that holds one of its version codes.
+    fn new(release: &TrackRelease, summaries: &[ReleaseSummary]) -> Self {
+        let codes = release.version_codes.clone().unwrap_or_default();
+        let lifecycle = summaries
+            .iter()
+            .find(|summary| {
+                summary
+                    .active_artifacts
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|artifact| artifact.version_code)
+                    .any(|code| codes.contains(&code.to_string()))
+            })
+            .and_then(|summary| summary.release_lifecycle_state.as_ref())
+            .map(|state| state.as_str().to_owned());
+        Self {
+            name: release.name.clone(),
+            status: release
+                .status
+                .as_ref()
+                .map(|status| status.as_str().to_owned()),
+            codes,
+            fraction: release.user_fraction,
+            lifecycle,
+        }
+    }
+
+    /// `name  status  codes  fraction  state`, indented under the track.
+    fn line(&self) -> String {
+        let codes = if self.codes.is_empty() {
+            NONE.to_owned()
+        } else {
+            self.codes.join(",")
+        };
+        let fraction = self
+            .fraction
+            .map_or_else(|| NONE.to_owned(), |fraction| fraction.to_string());
+        let state = self.lifecycle.as_deref().map_or_else(
+            || NONE.to_owned(),
+            |state| {
+                state
+                    .strip_prefix("RELEASE_LIFECYCLE_STATE_")
+                    .unwrap_or(state)
+                    .to_lowercase()
+                    .replace('_', " ")
+            },
+        );
+        format!(
+            "  {}  {}  {codes}  {fraction}  {state}",
+            self.name.as_deref().unwrap_or(NONE),
+            self.status.as_deref().unwrap_or(NONE),
+        )
+    }
+
+    fn value(&self) -> Value {
+        json!({
+            "name": self.name,
+            "status": self.status,
+            "versionCodes": self.codes,
+            "userFraction": self.fraction,
+            "releaseLifecycleState": self.lifecycle,
+        })
+    }
+}
+
+/// `droidless release rollout set`: rolls the release out to `FRACTION` of users (D13). The
+/// fraction is checked before any token.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage for a fraction that is not above 0 and below 1, without a valid
+/// `--app`, and when the track holds no release or several the change fits or one it does not;
+/// and in the `account` stage when Google refuses a request.
+pub(crate) fn rollout_set(context: &mut Context<'_>, args: &RolloutSetArgs) -> Result<()> {
+    Wanted::new(ReleaseStatus::InProgress, Some(args.fraction))?;
+    rollout(context, &args.target, Rollout::Set(args.fraction))
+}
+
+/// A rollout change of the release `target` names (D12, D13). `halt` and `complete` ask first;
+/// nothing is sent when the release is already so, under `--dry-run`, or when the user declines.
+///
+/// # Errors
+///
+/// As [`rollout_set`], and in the `input` stage when the question cannot be asked.
+pub(crate) fn rollout(
+    context: &mut Context<'_>,
+    target: &RolloutTarget,
+    change: Rollout,
+) -> Result<()> {
+    context.require_no_overlay()?;
+    let app = context.require_app()?.to_owned();
+    let track = target.track.as_str();
+    segment("track", track)?;
+    form_factor(track)?;
+    let dry_run = target.dry.dry_run;
+    let play = context.play()?;
+    let changed = play.change(&app, target.commit.options(), |edit| {
+        let found = edit.call(tracks::get(edit.package(), edit.id(), track)?)?;
+        let release = choose_release(
+            &found,
+            target.version_code,
+            &|release| fits(release, change),
+            match change {
+                Rollout::Halt => "is inProgress or completed",
+                _ => "is inProgress or halted",
+            },
+        )?;
+        let Some(next) = rolled_out(&release, change, track)? else {
+            return Ok(Change::Discard((release, Outcome::Unchanged)));
+        };
+        if dry_run {
+            return Ok(Change::Discard((next, Outcome::Planned)));
+        }
+        let codes = codes_of(&release);
+        let question = match change {
+            Rollout::Halt => Some(format!("Halt {codes} on {track}?")),
+            Rollout::Complete => Some(format!(
+                "Complete the rollout of {codes} on {track} to every user?"
+            )),
+            Rollout::Set(_) | Rollout::Resume => None,
+        };
+        if let Some(question) = question
+            && !context.confirm(&question)?
+        {
+            return Ok(Change::Discard((next, Outcome::Declined)));
+        }
+        write_release(edit, track, next.clone())?;
+        Ok(Change::Commit((next, Outcome::Sent)))
+    })?;
+    let (release, outcome) = changed.value;
+    let codes = codes_of(&release);
+    let verb = match change {
+        Rollout::Set(fraction) => format!("the rollout of {codes} on {track} to {fraction}"),
+        Rollout::Halt => format!("{codes} on {track}"),
+        Rollout::Resume => format!("the rollout of {codes} on {track}"),
+        Rollout::Complete => format!("the rollout of {codes} on {track} to every user"),
+    };
+    let (past, future) = match change {
+        Rollout::Set(_) => ("Set", "set"),
+        Rollout::Halt => ("Halted", "halt"),
+        Rollout::Resume => ("Resumed", "resume"),
+        Rollout::Complete => ("Completed", "complete"),
+    };
+    let human = match outcome {
+        Outcome::Unchanged => format!("{codes} on {track} is already so; nothing sent."),
+        Outcome::Planned => format!("Would {future} {verb}."),
+        Outcome::Declined => format!("Kept {codes} on {track} as it is."),
+        Outcome::Sent => format!("{past} {verb}."),
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "packageName": app,
+            "track": track,
+            "release": release,
+            "changed": matches!(outcome, Outcome::Planned | Outcome::Sent),
+            "committed": changed.committed.is_some(),
+            "dryRun": dry_run,
+        }),
+    )
+}
+
+/// Whether a rollout change acts on a release of this status (D12).
+fn fits(release: &TrackRelease, change: Rollout) -> bool {
+    use TrackReleaseStatus::{Completed, Halted, InProgress};
+    let status = release.status.as_ref();
+    match change {
+        Rollout::Halt => matches!(status, Some(InProgress | Completed)),
+        _ => matches!(status, Some(InProgress | Halted)),
+    }
 }
 
 /// The release whose notes change (D12): the only one not completed, else the only completed.

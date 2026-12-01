@@ -677,6 +677,10 @@ pub(crate) enum ReleaseCommand {
     Promote(ReleasePromoteArgs),
     /// Replace a release's notes with play/release-notes/
     Notes(ReleaseNotesArgs),
+    /// Show the releases of every track, or of one, with where they are in review
+    Status(ReleaseStatusArgs),
+    /// Stage, halt, resume or complete a release's rollout
+    Rollout(RolloutArgs),
 }
 
 /// `droidless release create`.
@@ -729,6 +733,58 @@ pub(crate) struct ReleaseNotesArgs {
     #[arg(long, value_name = "TRACK")]
     pub(crate) track: String,
     /// The release that holds this version code; else the track's only unfinished release
+    #[arg(long = "version-code", value_name = "CODE")]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless release status`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseStatusArgs {
+    /// Only this track
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+}
+
+/// `droidless release rollout …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct RolloutArgs {
+    #[command(subcommand)]
+    pub(crate) command: RolloutCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum RolloutCommand {
+    /// Roll the release out to a fraction of users
+    Set(RolloutSetArgs),
+    /// Stop updates reaching users; the fraction is kept
+    Halt(RolloutTarget),
+    /// Start a halted rollout again at its fraction
+    Resume(RolloutTarget),
+    /// Roll the release out to every user
+    Complete(RolloutTarget),
+}
+
+/// `droidless release rollout set`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RolloutSetArgs {
+    /// The fraction of users, above 0 and below 1
+    #[arg(value_name = "FRACTION")]
+    pub(crate) fraction: f64,
+    #[command(flatten)]
+    pub(crate) target: RolloutTarget,
+}
+
+/// The release a rollout command changes, and how the change is made.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RolloutTarget {
+    /// The track of the release
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: String,
+    /// The release that holds this version code; else the track's only release the change fits
     #[arg(long = "version-code", value_name = "CODE")]
     pub(crate) version_code: Option<u32>,
     #[command(flatten)]

@@ -4,8 +4,8 @@
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
     DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReleaseCommand,
-    ReviewsCommand, SecretsCommand, ServiceAccountCommand, TestersCommand, TestingCommand,
-    TracksCommand, UsersCommand,
+    ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand, TestersCommand,
+    TestingCommand, TracksCommand, UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +72,11 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("release create", Prompts::Never),
     ("release promote", Prompts::Never),
     ("release notes", Prompts::Never),
+    ("release status", Prompts::Never),
+    ("release rollout set", Prompts::Never),
+    ("release rollout halt", Prompts::MayAsk),
+    ("release rollout resume", Prompts::Never),
+    ("release rollout complete", Prompts::MayAsk),
     ("next-build", Prompts::Never),
     ("live-check", Prompts::Never),
     ("__agent", Prompts::Never),
@@ -166,6 +171,13 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             ReleaseCommand::Create(_) => "release create",
             ReleaseCommand::Promote(_) => "release promote",
             ReleaseCommand::Notes(_) => "release notes",
+            ReleaseCommand::Status(_) => "release status",
+            ReleaseCommand::Rollout(ref rollout) => match rollout.command {
+                RolloutCommand::Set(_) => "release rollout set",
+                RolloutCommand::Halt(_) => "release rollout halt",
+                RolloutCommand::Resume(_) => "release rollout resume",
+                RolloutCommand::Complete(_) => "release rollout complete",
+            },
         },
         Commands::NextBuild => "next-build",
         Commands::LiveCheck => "live-check",

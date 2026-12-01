@@ -78,6 +78,10 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "release create" => vec!["--version-code", "1"],
                 "release promote" => vec!["--from", "a", "--to", "b"],
                 "release notes" => vec!["--track", "t"],
+                "release rollout set" => vec!["0.5", "--track", "t"],
+                "release rollout halt" | "release rollout resume" | "release rollout complete" => {
+                    vec!["--track", "t"]
+                }
                 "api" => vec!["GET", "/androidpublisher/v3/x"],
                 "__agent" => vec!["--endpoint", "e", "--maximum", "1"],
                 _ => Vec::new(),

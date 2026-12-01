@@ -1,12 +1,13 @@
 //! The command handlers.
 
 use droidless_core::{Error, Result};
+use droidless_store::Rollout;
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
     DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ReleaseCommand,
-    ReviewsCommand, SecretsCommand, ServiceAccountCommand, TestersCommand, TestingCommand,
-    TracksCommand, UsersCommand,
+    ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand, TestersCommand,
+    TestingCommand, TracksCommand, UsersCommand,
 };
 use crate::context::Context;
 
@@ -141,6 +142,17 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReleaseCommand::Create(args) => release::create(context, args),
             ReleaseCommand::Promote(args) => release::promote(context, args),
             ReleaseCommand::Notes(args) => release::notes(context, args),
+            ReleaseCommand::Status(args) => release::status(context, args),
+            ReleaseCommand::Rollout(rollout) => match &rollout.command {
+                RolloutCommand::Set(args) => release::rollout_set(context, args),
+                RolloutCommand::Halt(target) => release::rollout(context, target, Rollout::Halt),
+                RolloutCommand::Resume(target) => {
+                    release::rollout(context, target, Rollout::Resume)
+                }
+                RolloutCommand::Complete(target) => {
+                    release::rollout(context, target, Rollout::Complete)
+                }
+            },
         },
         Commands::NextBuild => next_build::next_build(context),
         Commands::LiveCheck => live_check::live_check(context),

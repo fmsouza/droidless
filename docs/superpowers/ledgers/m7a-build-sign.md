@@ -59,3 +59,22 @@ Task 6: minor (deferred): M6-2 `World`/`world()`/`set()` duplicated across sdk_t
 Ruling: the added `[sdk] <path> (from <source>) is not a JDK — fix <source>, or pass --jdk <path>` (11) for a home with no `release` or `bin/java` — D10 names no text for it and this follows D7's form — cost: wording.
 Task 6: fix round 1 dispatched (resumed implementer), FIX_BASE 5bc1984.
 Task 6: fix round 1 committed (8586476); re-review dispatched; pushed for the Windows leg.
+Task 6: fix round 1/5 (2 addressed, 0 open — cfg(unix) on the symlink test; one-part joins; commits 5bc1984..8586476). Windows leg confirmed by the CI run on 9a2f567 (pending at this line).
+Task 6: complete (commits 93e8d7f..8586476, review clean)
+Task 7: dispatched (sonnet), BASE 9a2f567.
+Task 7: implementer DONE_WITH_CONCERNS (9f7d3c3). Review dispatched (sonnet).
+Ruling: an absent `buildToolsVersion` or `ndkVersion` takes the pin without D5's message; an absent `compileSdk` or any value the scan cannot read (a variable, a catalog) gets it — most projects omit both keys and AGP itself chooses a default, so a message would be noise; D5's message is for "a value the scan cannot read" — cost: none.
+Task 7: review ✅ approved, 7 Minor; ⚠️ the `fs` calls `installed` uses — exercised by `installed_reads_versions_from_directories_when_listing`, green.
+Task 7: minor (deferred): M7-1 some D5/D9 behaviours untested; M7-2 the D5 message shows `feature:x/build.gradle.kts` for a nested module (real path `feature/x/…`); M7-3 `compileSdk = 33 + 1` read as the literal; M7-4 dotted keys (`android.compileSdkVersion 34`) not matched (falls back with the message); M7-5 single-quoted Groovy string with `$` treated as unreadable (safe); M7-6 redundant `Path::new`; M7-7 the unused-workspace-dependency warning (transient, until Task 9).
+Task 7: complete (commits 9a2f567..9f7d3c3, review clean)
+Task 8: dispatched (sonnet), BASE 9f7d3c3.
+Task 8: implementer DONE_WITH_CONCERNS (3b9c28d). Controller checked Google's page: macOS zips are commandlinetools-mac_x86_64-15859902_latest.zip and …mac_arm64…, hashes match the pins; the code used 'mac' → correction sent to the implementer before review.
+Task 8: correction committed (1758256: mac_x86_64 / mac_arm64 names, exact-URL tests). Review dispatched (sonnet) over 9f7d3c3..1758256.
+Task 8: review ✅ approved, 3 Minor. ⚠️ checked: `fs::remove` returns Ok(false) on NotFound; the caller skipping `install_tools` when `latest` exists is Task 9's (carried in its dispatch); the redirect question is acceptance E3.
+Task 8: minor (deferred): M8-1 a failed delete of `.partial` on hash mismatch hides the exit-11 error; M8-2 status checked after a non-2xx body is streamed to disk; M8-3 `map_err` closure could be `Error::from`.
+Task 8: complete (commits 9f7d3c3..1758256, review clean)
+Task 9: dispatched (opus — the licence consent gate), BASE 1758256.
+CI on 9a2f567: windows-2025 test fails — droidless-sdk jdk::tests::require_jdk_asks_java_home_when_path_java_is_apples_stub (jdk_test.rs:315 unwrap on 'no JDK found'; a macOS-simulated test on a Windows host). Everything else green. Queued: Task 6 fix round 2 (resume its implementer) once Task 9 lands.
+Task 9: implementer DONE_WITH_CONCERNS (0684e02): added `Seams.platform` (Home: Linux x86-64); project = `droidless.yml` or `app/build.gradle(.kts)`; `--jdk` not recorded under `--download`; `CMDLINE_TOOLS_MB=182` a constant. Review dispatched (opus).
+Task 6: fix round 2 dispatched (resumed implementer) for the windows-2025 failure, FIX_BASE 0684e02 (runs beside Task 9's review, which writes nothing).
+Task 6: fix round 2 committed (1ca2c8e: PATH separator, slash and .exe suffix from places.platform.os; red test with Env reporting Windows). Pushed for CI; re-review dispatched.

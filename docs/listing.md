@@ -202,10 +202,12 @@ Each line is a change to a local file or group of files: `+` made, `~` replaced,
   [y/N]`. `--yes` answers it. Without a terminal, or under `--no-input`, it is exit 23 and nothing
   is written. Say no and nothing is written, the exit code is 0 and the answer is `Changed
   nothing.`. A file pull would make new needs no question.
-- **It keeps what it does not own.** Files that are not texts, images, `app.yml` or the locks
-  (your notes, `data-safety.csv`, a `release-notes/` directory) stay. A language that is not on
+- **It keeps what it does not own.** Files that are not texts, images, `app.yml` or `media.lock`
+  (your notes, `data-safety.csv`, `data-safety.lock`, a `release-notes/` directory) stay. A language that is not on
   Play is removed, after the question.
-- **`--dry-run`** reads Play and writes nothing.
+- **`--dry-run`** reads Play and writes nothing. It lists the changes and ends with `Would pull 3
+  change(s) into play/.` It does not remove a leftover `.partial` of an earlier pull either; that
+  waits for a real pull.
 - **Images** come from the address Play gives, which is on `*.googleusercontent.com`, with `=s0`
   added to ask for the original size. droidless sends no token there and takes at most 15 MiB per
   image ([security](security.md#network)). The file is named `NN-<8 hex of its hash>.png` (or `.jpg`)
@@ -226,11 +228,18 @@ If a pull is stopped, it leaves something behind:
 
 - **`play.<hex>.partial` while `play/` exists:** the tree was never put in place. The next pull
   removes it itself and says `Removed the unfinished pull play.<hex>.partial.`
-- **`play.<hex>.old`, or a `.partial` with no `play/`:** the pull stopped between its two
-  renames. The next pull refuses, with `[config] a pull that stopped half-way left play.<hex>.old
-  — check what it holds, move it away, then run droidless store pull again` (exit 10). Look at
-  what it holds. If `play/` is missing, the `.old` directory is your listing: rename it back to
-  `play`. Then run pull again.
+- **A `.old`, or a `.partial` with no `play/`:** the next pull refuses, with `[config] a pull that
+  stopped half-way left play.<hex>.old — check what it holds, move it away, then run droidless
+  store pull again` (exit 10). The error names the first leftover in sorted order, which may be
+  the `.partial`. What to do depends on what is there:
+  - `play/` is missing and a `.old` exists: the pull stopped between its two renames, and the
+    `.old` directory is your listing. Rename it back to `play`. Delete a `.partial` that is also
+    there.
+  - A `.old` sits next to an existing `play/`: the new tree is in place, and the `.old` is a stale
+    copy that was not removed. Delete it.
+  - A `.partial` with no `play/` and no `.old`: it may be incomplete. Delete it.
+
+  Then run pull again.
 
 Pull copies files one by one. It does **not carry empty directories or file modes** into the new
 `play/`: a directory with no files in it, and an executable bit, are lost on the first pull.
@@ -452,8 +461,9 @@ programs › App content › Data safety), then run droidless store data-safety 
 This is a `[web]` step until a later milestone reads the Console.
 
 The file must be UTF-8 text, at most 1 MiB, not empty, with every quote closed and every row the
-same number of fields as the first. Otherwise it is a `[listing]` error (exit 20). `--dry-run`
-copies nothing.
+same number of fields as the first. A file over 1 MiB is `[usage]` (exit 64). Any other fault is a
+`[listing]` error (exit 20). `--dry-run` copies nothing and says `Would copy 2210 byte(s) into
+play/data-safety.csv.` (and `Would replace play/data-safety.csv.` when it would replace one).
 
 ```json
 {
@@ -474,7 +484,7 @@ droidless store data-safety push
 
 Sends `play/data-safety.csv` to Play as it is (a byte order mark included), always, and records
 its hash in `play/data-safety.lock`. It uses no edit, so it commits nothing and asks nothing.
-`--dry-run` sends nothing.
+`--dry-run` sends nothing and says `Would send play/data-safety.csv to com.example.app.`
 
 ```json
 {
@@ -491,8 +501,8 @@ its hash in `play/data-safety.lock`. It uses no edit, so it commits nothing and 
 | Code | When |
 |---|---|
 | 0 | Done, nothing to do, valid (with or without warnings), or you declined the question. |
-| 10 | `config`: `play/` does not exist (`validate`, `push`), a file of it cannot be read or parsed, a lock is not a hash, or a pull left a directory that needs a person. |
-| 20 | `listing`: validate found errors, `--prune` would delete the default language, `data-safety.csv` has an error. `account`: no credential, or Google refused (a push is then deleted, nothing is half sent, except the data safety form). |
+| 10 | `config`: `play/` does not exist (`validate`, `push`), `play/data-safety.csv` does not exist (`data-safety push`), a file of it cannot be read or parsed, a lock is not a hash, or a pull left a directory that needs a person. |
+| 20 | `listing`: validate found errors, `--prune` would delete the default language, `data-safety.csv` has an error, such as text that is not UTF-8 (`data-safety pull --from` and `data-safety push`). `account`: no credential, or Google refused (the edit is then deleted, so nothing is half sent, except the data safety form). |
 | 23 | `input`: push or pull would ask under `--no-input` or without a terminal. Pass `--yes`. |
 | 24 | `web`: `data-safety pull` without `--from`. |
-| 64 | `usage`: `--config`; a part that does not exist or that is not managed yet; an `--app` that differs from `play/app.yml`'s package; no app; a data safety export over 1 MiB. |
+| 64 | `usage`: `--config`; a part that does not exist or that is not managed yet; an `--app` that differs from `play/app.yml`'s package (`push`, `pull`, `data-safety push`); no app; a data safety export over 1 MiB. |

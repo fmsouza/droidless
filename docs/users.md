@@ -133,7 +133,7 @@ every app. [y/N]`. Say no (or use `--dry-run`) and nothing is deleted, and the e
 
 `remove` reads the user list first, which is the only request `--dry-run` or a "no" sends. It
 looks the address up there (without regard to case) and deletes the address as Google holds it. A
-failed read of the list is `[account]`, exit 20, and nothing is deleted. An address with no access is not an error: nothing is asked or sent,
+failed read of the list is `[account]`, exit 20, and nothing is deleted. An address with no access is not an error: nothing is asked or deleted,
 the message is `someone@example.com has no access to developer 5166846112789481355; nothing to
 remove.`, and `changed` is `false`.
 

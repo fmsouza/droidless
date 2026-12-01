@@ -163,3 +163,10 @@ Carry-over to Task 22: docs note the null clientEmail/keyId/projectId of an impo
 Task 18: fix round 1 dispatched (resume implementer, sonnet).
 Task 18: fix round 1 re-review: all three fixed, no new Critical/Important.
 Task 18: complete (commits e3664f9..687faa3, review clean after 1 round)
+Task 19: dispatched (BASE 885dff1, sonnet), with the Task 10 carry-over (error.message and Url Debug go through shown_path).
+Task 19: implementer DONE_WITH_CONCERNS (943d794): the brief's tests/cli.rs body adapted to lanekeep (assert_cmd::Command, Env::from_process); the trace redacts a token echoed in the response body; shown_path/shown_url made pub. Reviewer dispatched (opus).
+Task 19: review round 0: spec ❌ (a binary 2xx answer is written lossily; a `tokens/{token}:verb` path leaves the bare token echoable), 2 Important, 5 Minor.
+Task 19: fix round 1 dispatched (resume implementer, sonnet): raw bytes through `Ui`; hide the part before the first `:` of the segment after `tokens`.
+Task 19: fix round 1 re-review: both fixed, no new Critical/Important; new Minor (deferred): a percent-encoded `%3A` in the token segment is not split (Google uses a literal `:`).
+Task 19: minor (deferred): the 5 Minors of task-19-review.md (the declined-DELETE test asserts no output, among them).
+Task 19: complete (commits 943d794..c11c150, review clean after 1 round)

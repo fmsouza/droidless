@@ -6,6 +6,7 @@ mod notes;
 mod plan;
 mod pool;
 mod preflight;
+pub mod provision;
 mod pull;
 mod push;
 mod release;

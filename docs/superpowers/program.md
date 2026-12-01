@@ -60,7 +60,7 @@ GitHub's Windows runner after that.
 | M1, the foundation | `build/foundation` | [plan](plans/2026-11-30-m1-foundation.md) | [ledger](ledgers/m1-foundation.md) | merged into `main` ([#1](https://github.com/fmsouza/droidless/pull/1)) |
 | M2a, secrets | `m2/secrets` | [plan](plans/2026-11-30-m2a-secrets.md) | [ledger](ledgers/m2a-secrets.md) | merged into `main` ([#2](https://github.com/fmsouza/droidless/pull/2)) |
 | M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | merged into `main` ([#3](https://github.com/fmsouza/droidless/pull/3)) |
-| M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | in progress; its ledger names the task |
+| M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | in progress; its ledger names the task; [pull request #4](https://github.com/fmsouza/droidless/pull/4) (draft) |
 | M4, M5, M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 

@@ -88,7 +88,8 @@ impl UreqTransport {
                         shown_target(&request.url)
                     ),
                 )
-                .with_fix("droidless follows none"),
+                .with_fix("droidless follows none")
+                .with_status(status),
             ));
         }
         Ok(answer)

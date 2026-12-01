@@ -269,6 +269,24 @@ fn send_ignores_proxy_variables_when_they_are_set() {
 const TOKEN_URL: &str = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/a/purchases/products/p/tokens/SECRET";
 
 #[test]
+fn send_carries_the_status_when_the_answer_is_a_redirect() {
+    // Arrange
+    let server = LoopbackServer::start().unwrap();
+    server.then(302, &[("Location", "https://evil.example/x")], b"");
+    let transport = transport(&server);
+    // Act
+    let failure = transport
+        .send(&request(Method::Get, PUBLISHER))
+        .unwrap_err();
+    // Assert
+    match failure {
+        Failure::Refused(error) => assert_eq!(error.status(), Some(302)),
+        Failure::Network(error) => panic!("expected a refusal: {error}"),
+    }
+    assert_eq!(server.received().len(), 1);
+}
+
+#[test]
 fn send_hides_the_purchase_token_when_the_answer_is_a_redirect() {
     // Arrange
     let server = LoopbackServer::start().unwrap();

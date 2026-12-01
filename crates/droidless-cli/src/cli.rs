@@ -77,6 +77,27 @@ pub(crate) enum ListingCommand {
     Push(StorePushArgs),
     /// Write Play's listing into play/, asking before it replaces local files
     Pull(StorePullArgs),
+    /// The data safety form, kept as the CSV Play Console exports
+    #[command(name = "data-safety", subcommand)]
+    DataSafety(DataSafetyCommand),
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum DataSafetyCommand {
+    /// Copy a CSV exported from Play Console into play/data-safety.csv
+    Pull(DataSafetyPullArgs),
+    /// Send play/data-safety.csv to Play
+    Push(DryRun),
+}
+
+/// `droidless store data-safety pull`
+#[derive(Debug, clap::Args)]
+pub(crate) struct DataSafetyPullArgs {
+    /// A CSV exported from Play Console
+    #[arg(long, value_name = "PATH")]
+    pub(crate) from: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The parts of the listing a store command works on.

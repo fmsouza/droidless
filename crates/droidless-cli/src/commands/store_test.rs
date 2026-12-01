@@ -578,3 +578,184 @@ fn store_pull_needs_an_app_when_there_is_no_app_yml() {
     assert!(ran.messages.starts_with("[usage]"), "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }
+
+const FORM: &str = "Question ID,Response\nQ1,yes\n";
+const DATA_SAFETY_URL: &str = "/androidpublisher/v3/applications/com.example.app/dataSafety";
+
+fn data_safety(home: &Home, project: &std::path::Path, sub: &str, extra: &[&str]) -> Ran {
+    let project = project.display().to_string();
+    let mut args = vec!["store", "data-safety", sub, "--project", &project];
+    args.extend(extra);
+    home.run(&args, false)
+}
+
+#[test]
+fn store_data_safety_pull_is_exit_24_pointing_at_play_console_when_no_file_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "pull", &[]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[web] the Play API cannot read the data safety form — export it in Play Console \
+         (Policy and programs › App content › Data safety), then run droidless store \
+         data-safety pull --from <file>"
+    );
+    assert!(home.transport.sent().is_empty());
+    assert!(!project.join("play/data-safety.csv").exists());
+}
+
+#[test]
+fn store_data_safety_pull_copies_the_export_and_records_its_hash_when_from_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    let export = home.file("export.csv", FORM);
+    let project = home.project(&[APP_YML]);
+    let from = export.display().to_string();
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--from", &from, "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let copied = std::fs::read(project.join("play/data-safety.csv")).unwrap();
+    assert_eq!(copied, FORM.as_bytes());
+    let hash = droidless_manifest::sha256_hex(FORM.as_bytes());
+    let lock = std::fs::read_to_string(project.join("play/data-safety.lock")).unwrap();
+    assert_eq!(lock, format!("{hash}\n"));
+    assert_eq!(
+        ran.json(),
+        json!({
+            "file": "play/data-safety.csv",
+            "sha256": hash,
+            "bytes": FORM.len(),
+            "dryRun": false,
+            "changed": true,
+        })
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn store_data_safety_pull_is_exit_20_when_the_csv_has_an_open_quote() {
+    // Arrange
+    let home = Home::new(&[]);
+    let export = home.file("export.csv", "a,b\n\"open,2\n");
+    let project = home.project(&[APP_YML]);
+    let from = export.display().to_string();
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--from", &from]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.contains("has a quote that is not closed"));
+    assert!(ran.messages.contains("[listing]"));
+    assert!(!project.join("play/data-safety.csv").exists());
+    assert!(!project.join("play/data-safety.lock").exists());
+}
+
+#[test]
+fn store_data_safety_pull_is_exit_64_when_the_export_is_over_1_mib() {
+    // Arrange
+    let home = Home::new(&[]);
+    let export = home.file("export.csv", &"a,b\n".repeat(300_000));
+    let project = home.project(&[APP_YML]);
+    let from = export.display().to_string();
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--from", &from]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("is larger than 1 MiB — pass the CSV Play Console exported")
+    );
+    assert!(!project.join("play/data-safety.csv").exists());
+}
+
+#[test]
+fn store_data_safety_push_sends_the_bytes_as_they_are_when_a_bom_leads() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.empty(200);
+    let csv = format!("\u{feff}{FORM}");
+    let project = home.project(&[APP_YML, ("play/data-safety.csv", csv.as_bytes())]);
+    // Act
+    let ran = data_safety(&home, &project, "push", &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.calls(), [format!("POST {DATA_SAFETY_URL}")]);
+    let sent = home.transport.sent();
+    let body = match &sent[sent.len() - 1].body {
+        droidless_http::Body::Json(value) => value.clone(),
+        other => panic!("not JSON: {other:?}"),
+    };
+    assert!(
+        body["safetyLabels"]
+            .as_str()
+            .unwrap()
+            .starts_with('\u{feff}')
+    );
+    let json = ran.json();
+    assert_eq!(json["sent"], true);
+    assert_eq!(json["dryRun"], false);
+    assert_eq!(json["packageName"], APP);
+    let lock = std::fs::read_to_string(project.join("play/data-safety.lock")).unwrap();
+    assert_eq!(
+        lock,
+        format!("{}\n", droidless_manifest::sha256_hex(csv.as_bytes()))
+    );
+}
+
+#[test]
+fn store_data_safety_pull_says_it_replaced_the_file_when_a_csv_exists() {
+    // Arrange
+    let home = Home::new(&[]);
+    let export = home.file("export.csv", FORM);
+    let project = home.project(&[APP_YML, ("play/data-safety.csv", b"old,csv\n")]);
+    let from = export.display().to_string();
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--from", &from, "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["changed"], true);
+    assert!(ran.messages.contains("Replaced play/data-safety.csv."));
+    let copied = std::fs::read(project.join("play/data-safety.csv")).unwrap();
+    assert_eq!(copied, FORM.as_bytes());
+}
+
+#[test]
+fn store_data_safety_push_sends_nothing_when_dry_run() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[APP_YML, ("play/data-safety.csv", FORM.as_bytes())]);
+    // Act
+    let ran = data_safety(&home, &project, "push", &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["sent"], false);
+    assert_eq!(
+        json["sha256"],
+        droidless_manifest::sha256_hex(FORM.as_bytes())
+    );
+    assert!(home.calls().iter().all(|call| !call.starts_with("POST")));
+    assert!(!project.join("play/data-safety.lock").exists());
+}
+
+#[test]
+fn store_data_safety_push_is_exit_10_when_there_is_no_csv() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "push", &[]);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[config] play/data-safety.csv does not exist — export the form from Play Console and \
+         run droidless store data-safety pull --from <file>"
+    );
+    assert!(home.transport.sent().is_empty());
+}

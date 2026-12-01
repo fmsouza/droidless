@@ -1,15 +1,16 @@
 //! `droidless store …`: the Play listing, kept as files under `play/`.
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::{Error, Result, Stage, fs};
 use droidless_manifest::{
-    Finding, Parts, PlayDir, Severity, errors, load, load_app, load_project, validate as check,
+    DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, Severity, data_safety_findings, errors,
+    load, load_app, load_project, render_data_safety_lock, sha256_hex, validate as check,
 };
 use droidless_store::{
     Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, render,
 };
 use serde_json::json;
 
-use crate::cli::{StorePullArgs, StorePushArgs, StoreValidateArgs};
+use crate::cli::{DataSafetyPullArgs, DryRun, StorePullArgs, StorePushArgs, StoreValidateArgs};
 use crate::context::Context;
 
 /// `droidless store validate`: checks `play/` against Play's limits. It sends no request and
@@ -263,6 +264,152 @@ fn pulled_text(pulled: &Pulled, dry_run: bool) -> String {
         format!("Pulled {count} change(s) into play/.")
     });
     lines.join("\n")
+}
+
+/// The most a data safety export may hold.
+const EXPORT_LIMIT: u64 = 1024 * 1024;
+
+/// `droidless store data-safety pull --from <file>`: copies a CSV exported from Play Console into
+/// `play/data-safety.csv` and records its hash. The Play API cannot read the form, so without
+/// `--from` this only says where to export it. An existing CSV is replaced without a question.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config` or an export over 1 MiB, in the `web` stage without
+/// `--from`, in the `config` stage when a file cannot be read or written, and in the `listing`
+/// stage when the CSV has an error.
+pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullArgs) -> Result<()> {
+    context.require_no_overlay()?;
+    let Some(from) = &args.from else {
+        return Err(Error::new(
+            Stage::WebSession,
+            "the Play API cannot read the data safety form",
+        )
+        .with_fix(
+            "export it in Play Console (Policy and programs › App content › Data safety), \
+             then run droidless store data-safety pull --from <file>",
+        ));
+    };
+    let mut export = fs::open(from)?;
+    if export.len() > EXPORT_LIMIT {
+        return Err(Error::new(
+            Stage::Usage,
+            format!("{} is larger than 1 MiB", from.display()),
+        )
+        .with_fix("pass the CSV Play Console exported"));
+    }
+    let bytes = export.read_at(0, usize::try_from(EXPORT_LIMIT).unwrap_or(usize::MAX))?;
+    let shown = format!("play/{DATA_SAFETY}");
+    refuse_findings(
+        context,
+        &data_safety_findings(&bytes, &shown),
+        "pull --from",
+    )?;
+    let play_dir = context.play_dir();
+    let target = play_dir.join(DATA_SAFETY);
+    let existing = fs::read_optional(&target)?;
+    let sha256 = sha256_hex(&bytes);
+    let changed = existing.as_deref() != Some(bytes.as_slice());
+    let dry_run = args.dry.dry_run;
+    if !dry_run {
+        let random = std::sync::Arc::clone(&context.seams.random);
+        fs::create_dirs(&play_dir)?;
+        fs::write_atomic(&target, &bytes, &*random)?;
+        fs::write_atomic(
+            &play_dir.join(DATA_SAFETY_LOCK),
+            render_data_safety_lock(&sha256).as_bytes(),
+            &*random,
+        )?;
+    }
+    if changed && existing.is_some() {
+        let verb = if dry_run { "Would replace" } else { "Replaced" };
+        context.ui.message(&format!("{verb} {shown}."));
+    }
+    let human = match (dry_run, changed) {
+        (true, true) => format!("Would copy {} byte(s) into {shown}.", bytes.len()),
+        (true, false) | (false, false) => format!("{shown} already matches the export."),
+        (false, true) => format!("Copied {} byte(s) into {shown}.", bytes.len()),
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "file": shown,
+            "sha256": sha256,
+            "bytes": bytes.len(),
+            "dryRun": dry_run,
+            "changed": changed,
+        }),
+    )
+}
+
+/// `droidless store data-safety push`: sends `play/data-safety.csv` as it is, always (it is the
+/// explicit form), and records its hash.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage with `--config` or an `--app` other than the one `play/app.yml` is
+/// for, in the `config` stage when the CSV does not exist or a file cannot be read or written,
+/// in the `listing` stage when the CSV has an error, and in the `account` stage when Google
+/// refuses the form.
+pub(crate) fn data_safety_push(context: &mut Context<'_>, dry: &DryRun) -> Result<()> {
+    context.require_no_overlay()?;
+    let play_dir = context.play_dir();
+    let dir = load(&play_dir)?;
+    let Some(file) = dir.as_ref().and_then(|dir| dir.data_safety.as_ref()) else {
+        return Err(Error::new(
+            Stage::Config,
+            format!("play/{DATA_SAFETY} does not exist"),
+        )
+        .with_fix(
+            "export the form from Play Console and run droidless store data-safety pull --from <file>",
+        ));
+    };
+    let Some(dir) = dir.as_ref() else {
+        return Err(Error::new(Stage::Config, "play/ does not exist"));
+    };
+    let project = load_project(&context.project_dir())?;
+    let parts = Parts::only(&["data-safety".to_owned()])?;
+    refuse_findings(context, &check(dir, project.as_ref(), &parts), "push")?;
+    let app = context.listing_app(dir.app.as_ref())?;
+    let sha256 = file.sha256.clone();
+    if !dry.dry_run {
+        let play = context.play()?;
+        let random = std::sync::Arc::clone(&context.seams.random);
+        droidless_store::send_data_safety(&play, &app, dir, &*random)?;
+    }
+    let human = if dry.dry_run {
+        format!("Would send play/{DATA_SAFETY} to {app}.")
+    } else {
+        format!("Sent the data safety form to {app}.")
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "packageName": app,
+            "file": format!("play/{DATA_SAFETY}"),
+            "sha256": sha256,
+            "sent": !dry.dry_run,
+            "dryRun": dry.dry_run,
+        }),
+    )
+}
+
+/// Prints `findings`; with an error among them, ends in the `listing` stage.
+fn refuse_findings(context: &mut Context<'_>, findings: &[Finding], command: &str) -> Result<()> {
+    for finding in findings {
+        context.ui.message(&line(finding));
+    }
+    let problems = errors(findings);
+    if problems > 0 {
+        return Err(Error::new(
+            Stage::Listing,
+            format!("play/{DATA_SAFETY} has {problems} problem(s)"),
+        )
+        .with_fix(format!(
+            "fix it, then run droidless store data-safety {command} again"
+        )));
+    }
+    Ok(())
 }
 
 /// One finding as a line: its severity, its path and its message.

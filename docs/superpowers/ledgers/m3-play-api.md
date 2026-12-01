@@ -155,3 +155,4 @@ Task 16: minor (deferred): the leftover-file test only looks for names containin
 Task 16: minor (deferred): `--out` is checked then the download renames over it — a file appearing in between is replaced (Task 10's `Play::download`).
 Task 16: complete (commits c2d8998..911af1f, review clean)
 Task 17: implementer dispatched (sonnet).
+Task 17: implementer DONE (3743512; 14 users tests, red shown; just check green). Reviewer dispatched (sonnet).

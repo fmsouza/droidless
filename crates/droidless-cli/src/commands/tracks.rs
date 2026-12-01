@@ -1,17 +1,15 @@
 //! `droidless tracks …`: an app's release tracks, and new closed testing tracks.
 
-use droidless_core::{Error, Result, Stage, quoted};
+use droidless_core::{Error, Result, Stage};
 use droidless_play::Change;
 use droidless_play::call::segment;
 use droidless_play::generated::edits::tracks;
 use droidless_play::types::{Track, TrackConfig, TrackConfigFormFactor, TrackConfigType};
+use droidless_store::FormFactor;
 use serde_json::json;
 
 use crate::cli::{TrackName, TracksCreateArgs};
 use crate::context::Context;
-
-/// How much of a typed prefix an error shows.
-const MAX_SHOWN: usize = 40;
 
 /// What a track with no release prints after its name.
 const EMPTY: &str = "(empty)";
@@ -88,26 +86,17 @@ fn lines(track: &Track) -> String {
 }
 
 /// The form factor a new track's name asks for: its prefix, or the default one without a prefix.
+/// The API creates closed tracks for the default, wear and automotive form factors only.
 fn form_factor(name: &str) -> Result<TrackConfigFormFactor> {
-    let Some((prefix, _)) = name.split_once(':') else {
-        return Ok(TrackConfigFormFactor::Default);
-    };
-    match prefix {
-        "wear" => Ok(TrackConfigFormFactor::Wear),
-        "automotive" => Ok(TrackConfigFormFactor::Automotive),
-        "tv" | "android_xr" => Err(Error::new(
+    match droidless_store::form_factor(name)? {
+        FormFactor::Phone => Ok(TrackConfigFormFactor::Default),
+        FormFactor::Wear => Ok(TrackConfigFormFactor::Wear),
+        FormFactor::Automotive => Ok(TrackConfigFormFactor::Automotive),
+        FormFactor::Tv | FormFactor::Xr => Err(Error::new(
             Stage::Usage,
             "the API creates closed tracks only for the default, wear and automotive form factors",
         )
         .with_fix("create tv and android_xr tracks in Play Console")),
-        _ => Err(Error::new(
-            Stage::Usage,
-            format!(
-                "the track name starts with \"{}\", which is not a form factor prefix",
-                quoted(prefix, MAX_SHOWN)
-            ),
-        )
-        .with_fix("use the prefix wear: or automotive:, or no prefix")),
     }
 }
 

@@ -174,3 +174,4 @@ Task 18: minor (deferred): `remove` builds the delete call before checking a gra
 Task 18: minor (deferred): declined paths and add-only `set` are untested.
 Task 18: complete (commits 786870c..ec26cfe, review clean)
 Task 19: implementer dispatched (sonnet).
+Task 19: implementer DONE_WITH_CONCERNS (170a295; 14 reviews tests, red 0/14 on stubs; just check green). Command-level review-ID check added (generated segment encodes '/'). Reviewer dispatched (sonnet).

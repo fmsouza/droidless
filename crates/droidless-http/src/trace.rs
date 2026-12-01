@@ -253,12 +253,33 @@ pub(crate) fn hide_path_secrets(text: &str, path: &str) -> String {
                 .map(|(name, _)| name.into_owned());
             for secret in std::iter::once(segment.to_string()).chain(decoded) {
                 if !secret.is_empty() {
-                    shown = shown.replace(&secret, REDACTED);
+                    shown = replace_whole(&shown, &secret);
                 }
             }
         }
         after_tokens = segment.eq_ignore_ascii_case("tokens");
     }
+    shown
+}
+
+/// `text` with each occurrence of `secret` replaced unless a letter, a digit, `-`, `_` or `~` sits
+/// next to it, so a short token does not hide part of a longer word or number.
+fn replace_whole(text: &str, secret: &str) -> String {
+    let joins = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '~');
+    let mut shown = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (start, _) in text.match_indices(secret) {
+        let end = start + secret.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        if start < copied || before.is_some_and(joins) || after.is_some_and(joins) {
+            continue;
+        }
+        shown.push_str(&text[copied..start]);
+        shown.push_str(REDACTED);
+        copied = end;
+    }
+    shown.push_str(&text[copied..]);
     shown
 }
 

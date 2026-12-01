@@ -386,3 +386,22 @@ fn is_secret_field_matches_the_lanekeep_vocabulary_when_asked() {
     expected.extend(vec![false; public.len()]);
     assert_eq!(found, expected);
 }
+
+#[test]
+fn hide_path_secrets_hides_only_whole_occurrences_when_the_token_is_short() {
+    // Arrange
+    let one = "/androidpublisher/v3/applications/a/purchases/products/p/tokens/1:acknowledge";
+    let long = "/androidpublisher/v3/applications/a/purchases/products/p/tokens/PT0KEN";
+    // Act
+    let short = hide_path_secrets(
+        "token 1 is not in app 12 or v1 (tokens/1:acknowledge).",
+        one,
+    );
+    let ended = hide_path_secrets("token PT0KEN.", long);
+    // Assert
+    assert_eq!(
+        short,
+        "token <redacted> is not in app 12 or v1 (tokens/<redacted>:acknowledge)."
+    );
+    assert_eq!(ended, "token <redacted>.");
+}

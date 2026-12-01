@@ -1,0 +1,14 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-12-01-m7a-build-sign.md
+
+Branch `m7/build-sign` from 3557e80 (M5 merged). Plan written by opus (cd3a66d); M7 split into M7a (this plan, Tasks 0–19) and M7b (docs/superpowers/plans/2026-12-01-m7b-docker.md, Docker), plan D1. Spec: docs/superpowers/specs/2026-11-30-droidless-design.md.
+Pre-flight dispatched (opus).
+Pre-flight complete: [table and findings](m7a-build-sign-preflight.md) — 2 blocking, 20 should-fix, 16 notes.
+Ruling: findings 1–20 and 22 adopt the pre-flight's proposed rulings as written in the pre-flight file — each was checked against the spec and the code it names — cost: the plan revision, one subagent pass.
+Ruling: finding 1 — the CI `sample` job runs only when `vars.DROIDLESS_CI_ANDROID_SDK == 'accepted'`, stays out of `ci`'s needs, and the SDK-licence question joins "Waiting on the owner"; keytool reads passwords with `-storepass:env` — droidless never accepts a licence for the owner — cost: the sample build is unproven in CI until the owner answers.
+Ruling: finding 21 — the spec wins: `setup --download` without `--sdk` installs into droidless's own directory (`~/.local/share/droidless/sdk`), never into an `ANDROID_HOME` the user did not name; licence gate (a) names that directory — spec L599 is explicit — cost: a second SDK on disk for users who already have one.
+Plan revision dispatched (opus): apply the rulings to the M7a and M7b plans.
+Plan revision complete (opus, uncommitted → committed with this line): all 22 rulings in the owning tasks, 27 test names renamed; `just docs` and typos clean.
+Ruling: M7b Task 4, a key from `DROIDLESS_UPLOAD_KEYSTORE` has no `keyAlgorithm` — the sign container's script reads the key algorithm itself (`keytool -list -v` on `/tmp/k.p12`, inside the image's JDK) when the host passes none, and picks the sigalg from it — the image already carries a JDK (M7b D1) while the host has none — cost: one script branch and one test; settled in M7b's pre-flight.
+Ruling: D39 records `sdk.path` whenever discovery would not otherwise pick `<data>/sdk` — otherwise an `ANDROID_HOME` hides the SDK `setup --download` just installed — cost: one config write.
+Ruling: finding 7 takes `Archive::open_as` with a `Refusal`; finding 14 amends golden rule 5 in AGENTS.md — the revision's picks, both within the pre-flight's options — cost: wording.
+Ruling: finding 20's fix names `--docker` before M7b adds it — both land in one PR (M7a and M7b share `m7/build-sign`) — cost: none if M7b lands; a doc line if not.

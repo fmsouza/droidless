@@ -165,3 +165,4 @@ Task 17: minor (deferred): `--permission` help should say it replaces the curren
 Task 17: complete (commits 456757c..3743512, review clean)
 Task 18: Ruling: grants' permission refusal names `droidless users grants --help`, whose help lists the app-level values; `permissions` may take the help command as a parameter — the users list is the wrong list for grants — a changed Task 17 signature.
 Task 18: implementer dispatched (sonnet).
+Task 18: implementer DONE_WITH_CONCERNS (ec26cfe; 26 users tests, just check 1167). Concerns: remove JSON has no appLevelPermissions; grants matched by packageName. Reviewer dispatched (sonnet).

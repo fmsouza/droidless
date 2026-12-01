@@ -160,6 +160,26 @@ fn check_accepts_githubs_token_host_when_it_ends_in_the_actions_suffix() {
 }
 
 #[test]
+fn check_accepts_an_image_host_when_it_ends_in_googleusercontent() {
+    // Arrange
+    let hosts = Hosts::google();
+    let image = url("https://lh3.googleusercontent.com/abc=s0");
+    let lookalike = url("https://evilgoogleusercontent.com/abc");
+    let bare = url("https://googleusercontent.com/abc");
+    // Act
+    let results = [
+        hosts.check(&image),
+        hosts.check(&lookalike),
+        hosts.check(&bare),
+    ];
+    // Assert
+    assert!(IMAGE_SUFFIX.starts_with('.'));
+    assert!(results[0].is_ok(), "{:?}", results[0]);
+    assert_eq!(results[1].as_ref().unwrap_err().exit_code(), 20);
+    assert_eq!(results[2].as_ref().unwrap_err().exit_code(), 20);
+}
+
+#[test]
 fn route_is_the_url_itself_when_no_test_endpoint_is_set() {
     // Arrange
     let target = url("https://oauth2.googleapis.com/token?a=1");

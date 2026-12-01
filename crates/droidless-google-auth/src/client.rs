@@ -5,7 +5,7 @@ use std::io::Write;
 use std::sync::Arc;
 
 use droidless_core::{Clock, Error, Result, Stage};
-use droidless_http::{Failure, GITHUB_SUFFIX, Request, Response, Transport};
+use droidless_http::{Failure, GITHUB_SUFFIX, IMAGE_SUFFIX, Request, Response, Transport};
 
 use crate::token::{Cached, Identity, TokenSource};
 
@@ -39,7 +39,7 @@ impl ApiClient {
     ///
     /// # Errors
     ///
-    /// Fails in the `account` stage, before any token is made, for a GitHub Actions host; and
+    /// Fails in the `account` stage, before any token is made, for a GitHub Actions host or an image host; and
     /// when no token can be made or no answer comes back.
     pub fn send(&self, request: Request, scopes: &[&str]) -> Result<Response> {
         self.exchange(request, scopes, |request| self.transport.send(request))
@@ -72,7 +72,7 @@ impl ApiClient {
         mut call: impl FnMut(&Request) -> core::result::Result<Response, Failure>,
     ) -> Result<Response> {
         let host = request.url.host();
-        if host.ends_with(GITHUB_SUFFIX) {
+        if host.ends_with(GITHUB_SUFFIX) || host.ends_with(IMAGE_SUFFIX) {
             return Err(Error::new(
                 Stage::Account,
                 format!("droidless sends no Google token to {host}"),
@@ -103,6 +103,13 @@ impl ApiClient {
                 .push((QUOTA_PROJECT_HEADER.to_string(), project));
         }
         Ok(())
+    }
+
+    /// The bare transport, for the one request that carries no token: an image from Play's image
+    /// host (`droidless_http::IMAGE_SUFFIX`).
+    #[must_use]
+    pub fn transport(&self) -> &Arc<dyn Transport> {
+        &self.transport
     }
 
     #[must_use]

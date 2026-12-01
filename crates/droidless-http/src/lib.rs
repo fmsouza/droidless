@@ -14,7 +14,7 @@ mod ureq_transport;
 pub mod testing;
 
 pub use google::api_error;
-pub use hosts::{API_HOSTS, GITHUB_SUFFIX, Hosts, api_url};
+pub use hosts::{API_HOSTS, GITHUB_SUFFIX, Hosts, IMAGE_SUFFIX, api_url};
 pub use message::{Body, Method, Request, Response, Url};
 pub use paging::{Paging, pages, pages_by};
 pub use retry::Retrying;

@@ -280,6 +280,53 @@ fn send_sends_nothing_when_the_host_is_githubs() {
 }
 
 #[test]
+fn exchange_refuses_an_image_host_when_a_token_would_follow() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    token(&transport, "never");
+    let mut sink = Vec::new();
+    let client = client(&transport);
+    // Act
+    let sent = client.send(get("https://lh3.googleusercontent.com/abc=s0"), &[SCOPE]);
+    let streamed = client.stream(
+        get("https://lh3.googleusercontent.com/abc=s0"),
+        &[SCOPE],
+        &mut sink,
+    );
+    // Assert
+    let error = sent.unwrap_err();
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.to_string(),
+        "[account] droidless sends no Google token to lh3.googleusercontent.com — report this \
+         as a bug"
+    );
+    assert_eq!(streamed.unwrap_err().exit_code(), 20);
+    assert!(
+        transport.sent().is_empty(),
+        "no token was made, nothing sent"
+    );
+    assert!(sink.is_empty());
+}
+
+#[test]
+fn transport_is_the_one_the_client_sends_through_when_asked() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let client = client(&transport);
+    transport.then_json(200, serde_json::json!({}));
+    // Act
+    let answer = client
+        .transport()
+        .send(&get("https://lh3.googleusercontent.com/abc"));
+    // Assert
+    assert!(answer.is_ok());
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 1, "no token was made");
+    assert!(sent[0].bearer.is_none());
+}
+
+#[test]
 fn identity_is_the_sources_when_asked() {
     // Arrange
     let transport = Arc::new(ScriptedTransport::new());

@@ -3,9 +3,9 @@
 
 use droidless_core::{Error, Result, Stage};
 use droidless_play::call::Call;
-use droidless_play::generated::edits::{apks, bundles, details, testers, tracks};
+use droidless_play::generated::edits::{apks, bundles, details, images, listings, testers, tracks};
 use droidless_play::generated::{generatedapks, reviews, users};
-use droidless_play::types::BundlesListResponse;
+use droidless_play::types::{AppDetails, BundlesListResponse};
 use droidless_play::{Edit, PAGE_LIMIT, Play, unknown_fields};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -114,13 +114,41 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
     let edit_checks = play.read(&app, |edit| {
         let mut found = Vec::new();
         let send = Sender::Edit(edit);
+        let (check, app_details): (_, Option<AppDetails>) = read(
+            "edits.details.get",
+            details::get(edit.package(), edit.id()),
+            send,
+        );
+        found.push(check);
         found.push(
             read(
-                "edits.details.get",
-                details::get(edit.package(), edit.id()),
+                "edits.listings.list",
+                listings::list(edit.package(), edit.id()),
                 send,
             )
             .0,
+        );
+        found.push(
+            match app_details.and_then(|details| details.default_language) {
+                Some(language) => {
+                    read(
+                        "edits.images.list",
+                        images::list(
+                            edit.package(),
+                            edit.id(),
+                            &language,
+                            &images::ImageType::Icon,
+                        ),
+                        send,
+                    )
+                    .0
+                }
+                None => Check::new(
+                    "edits.images.list",
+                    true,
+                    "skipped: the app has no default language",
+                ),
+            },
         );
         found.push(
             read(
@@ -162,6 +190,8 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
         Err(error) => checks.extend(
             [
                 "edits.details.get",
+                "edits.listings.list",
+                "edits.images.list",
                 "edits.tracks.list",
                 "edits.testers.get",
                 "edits.bundles.list",

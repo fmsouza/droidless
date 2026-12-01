@@ -560,6 +560,7 @@ dependencies = [
  "droidless-secrets",
  "rsa",
  "serde_json",
+ "sha2",
  "zeroize",
 ]
 

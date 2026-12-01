@@ -319,6 +319,59 @@ fn upload_takes_any_image_when_the_method_accepts_image_star() {
 }
 
 #[test]
+fn upload_refuses_a_malformed_image_subtype_when_the_method_takes_images() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("icon.png");
+    std::fs::write(&file, b"PNG").unwrap();
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    transport.then_json(200, json!({}));
+    let call = || {
+        edits::images::upload(
+            "com.example.app",
+            "e1",
+            "en-US",
+            &edits::images::ImageType::Icon,
+            &edits::images::UploadParams::default(),
+        )
+        .unwrap()
+    };
+    let malformed = ["image/", "image/p ng", "image/png/x", "image/\"x\"", "/png"];
+    // Act
+    let refused: Vec<u8> = malformed
+        .iter()
+        .map(|kind| {
+            play.upload(call(), &file, kind, Protocol::Auto)
+                .unwrap_err()
+                .exit_code()
+        })
+        .collect();
+    let with_parameter = play.upload(call(), &file, "image/png; q=1", Protocol::Auto);
+    // Assert
+    assert_eq!(refused, vec![64; malformed.len()]);
+    assert!(with_parameter.is_ok(), "{with_parameter:?}");
+    assert_eq!(transport.sent().len(), 2, "the token, then the one image");
+}
+
+#[test]
+fn play_is_sync_when_shared_between_threads() {
+    // Arrange
+    #[expect(
+        clippy::extra_unused_type_parameters,
+        reason = "the bound is the assertion: it compiles only for a Sync type"
+    )]
+    fn shared<T: Sync>() -> bool {
+        true
+    }
+    // Act
+    let play = shared::<Play>();
+    let edit = shared::<crate::Edit<'static>>();
+    // Assert
+    assert!(play && edit);
+}
+
+#[test]
 fn upload_is_a_run_error_when_the_call_takes_no_media() {
     // Arrange
     let dir = TempDir::new().unwrap();

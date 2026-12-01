@@ -1,9 +1,11 @@
 //! Test doubles and fixtures shared by droidless tests.
 
 mod clock;
+mod image;
 mod keys;
 mod loopback;
 mod passphrase;
+mod play;
 mod process;
 mod random;
 mod secrets;
@@ -11,9 +13,11 @@ mod sleeper;
 mod transport;
 
 pub use clock::FakeClock;
+pub use image::{jpeg, png, sha256_hex};
 pub use keys::{rsa_key_pem, rsa_public_key_pem, service_account_json};
 pub use loopback::{ClosedPort, LoopbackServer, Received};
 pub use passphrase::ScriptedPassphrase;
+pub use play::{api_client, token_answer};
 pub use process::ScriptedProcessRunner;
 pub use random::SequenceRandom;
 pub use secrets::MemoryStore;

@@ -23,7 +23,7 @@ const MAX_CONTENT_TYPE: usize = 100;
 /// Sends calls with the account's token and the scope of the Play Developer API.
 #[derive(Debug)]
 pub struct Play {
-    client: ApiClient,
+    pub(crate) client: ApiClient,
     sleeper: Arc<dyn Sleeper>,
 }
 
@@ -204,11 +204,19 @@ fn accepts(pattern: &str, content_type: &str) -> bool {
     else {
         return false;
     };
-    if kind.is_empty() || subtype.is_empty() || essence.contains('*') {
+    if !is_token(kind) || !is_token(subtype) || essence.contains('*') {
         return false;
     }
     kind.eq_ignore_ascii_case(wanted)
         && (wanted_subtype == "*" || subtype.eq_ignore_ascii_case(wanted_subtype))
+}
+
+/// Whether `text` is one or more RFC 7230 token characters.
+fn is_token(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
 }
 
 /// Google's 2xx answer to `named` as `T`: an empty body is `{}`, and a body that does not fit is

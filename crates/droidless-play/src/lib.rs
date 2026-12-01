@@ -9,6 +9,7 @@ mod edit;
 #[allow(rustdoc::bare_urls)]
 #[allow(rustdoc::broken_intra_doc_links)]
 pub mod generated;
+mod image;
 mod reporting;
 pub mod shape;
 pub mod wire;
@@ -16,6 +17,7 @@ pub mod wire;
 pub use client::{PAGE_LIMIT, Play, file_sha256, verify_upload};
 pub use edit::{Change, Changed, CommitOptions, Edit, IfInReview, refused_status};
 pub use generated::types;
+pub use image::{MAX_IMAGE, image_address};
 pub use reporting::ReportingApp;
 pub use shape::unknown_fields;
 

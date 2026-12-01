@@ -37,6 +37,9 @@ const OTHER_HOSTS: &[&str] = &[
 /// GitHub's identity token host is any host under this suffix.
 pub const GITHUB_SUFFIX: &str = ".actions.githubusercontent.com";
 
+/// Play's image host is any host under this suffix. Only a request with no token goes there.
+pub const IMAGE_SUFFIX: &str = ".googleusercontent.com";
+
 const PUBLISHER_HOST: &str = "androidpublisher.googleapis.com";
 const PUBLISHER_PREFIXES: [&str; 2] = ["/androidpublisher/", "/upload/androidpublisher/"];
 
@@ -77,13 +80,14 @@ impl Hosts {
         let host = url.host();
         let listed = API_HOSTS.iter().any(|(name, _)| *name == host)
             || OTHER_HOSTS.contains(&host)
-            || host.ends_with(GITHUB_SUFFIX);
+            || host.ends_with(GITHUB_SUFFIX)
+            || host.ends_with(IMAGE_SUFFIX);
         if listed {
             Ok(())
         } else {
             Err(
                 Error::new(Stage::Account, format!("droidless does not talk to {host}"))
-                    .with_fix("use a Google API host or GitHub's token host"),
+                    .with_fix("use a Google API host, GitHub's token host or Play's image host"),
             )
         }
     }

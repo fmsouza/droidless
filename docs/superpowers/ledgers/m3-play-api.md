@@ -47,3 +47,4 @@ Task 4: fix round 1 dispatched (resume implementer, opus).
 Task 4: fix round 1 re-review: all 5 fixed, no new Critical/Important.
 Task 4: complete (commits ce58e15..51b4fd1, review clean after 1 round)
 Task 5: dispatched (BASE ac9c50b, sonnet).
+Task 5: implementer DONE_WITH_CONCERNS (03459af; just check 944 passed): `wire_enum!` is #[macro_export] #[doc(hidden)] (generated code calls crate::wire_enum!); cargo warns the workspace dependency droidless-play unused until Task 10; Windows clippy blocked by ring (CI checks); architecture.md and AGENTS.md rows added. Reviewer dispatched (sonnet).

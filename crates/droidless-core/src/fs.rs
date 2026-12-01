@@ -227,6 +227,86 @@ pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
     }
 }
 
+/// Creates `dir` and its missing parents with the system's default mode (a listing is shared files).
+pub fn create_dirs(dir: &Path) -> Result<()> {
+    sys::create_dir_all(dir).map_err(|e| failure(dir, &e))
+}
+
+/// Creates a file that must not exist, with the default mode, never through a symlink; synced.
+pub fn create_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| {
+            let filled = file.write_all(bytes).and_then(|()| file.sync_all());
+            if filled.is_err() {
+                drop(file);
+                let _ = sys::remove_file(path);
+            }
+            filled
+        });
+    match written {
+        Ok(()) => sync_dir(parent_of(path)),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(Error::new(
+            Stage::Config,
+            format!("{} exists", path.display()),
+        )
+        .with_fix("choose another path")),
+        Err(e) => Err(failure(path, &e)),
+    }
+}
+
+/// Renames `from` to `to`, which must not exist (checked without following a symlink).
+pub fn rename(from: &Path, to: &Path) -> Result<()> {
+    if exists(to) {
+        return Err(
+            Error::new(Stage::Config, format!("{} exists", to.display()))
+                .with_fix("move it away, then try again"),
+        );
+    }
+    sys::rename(from, to).map_err(|e| failure(from, &e))?;
+    sync_dir(parent_of(to))
+}
+
+/// Removes a directory tree without following symlinks inside it; an absent one is `Ok(false)`.
+pub fn remove_tree(dir: &Path) -> Result<bool> {
+    match sys::remove_dir_all(dir) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(failure(dir, &e)),
+    }
+}
+
+/// Every regular file under `dir`, relative to it, sorted; empty when `dir` is absent. A symlink
+/// anywhere under it is a config error naming it.
+pub fn walk(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        for path in list(&current)? {
+            let meta = sys::symlink_metadata(&path).map_err(|e| failure(&path, &e))?;
+            let kind = meta.file_type();
+            if kind.is_symlink() {
+                return Err(
+                    Error::new(Stage::Config, format!("{} is a symlink", path.display())).with_fix(
+                        "replace it with the file itself; droidless does not follow links in play/",
+                    ),
+                );
+            }
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file()
+                && let Ok(relative) = path.strip_prefix(dir)
+            {
+                files.push(relative.to_path_buf());
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 /// Replaces a file in one step: a 0600 temporary beside it is written, synced and renamed over it,
 /// then the directory is synced.
 pub fn write_atomic(path: &Path, bytes: &[u8], random: &dyn Random) -> Result<()> {

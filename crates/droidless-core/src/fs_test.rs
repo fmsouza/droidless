@@ -683,3 +683,123 @@ fn is_executable_file_is_true_only_when_a_regular_file_has_an_execute_bit() {
     // Assert
     assert_eq!(found, [true, false, true, false, false]);
 }
+
+#[test]
+fn walk_lists_files_relative_and_sorted_when_dirs_nest() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    create_dirs(&dir.path().join("b")).unwrap();
+    create_file(&dir.path().join("b").join("c.txt"), b"c").unwrap();
+    create_file(&dir.path().join("a.txt"), b"a").unwrap();
+    // Act
+    let files = walk(dir.path()).unwrap();
+    // Assert
+    assert_eq!(files, [PathBuf::from("a.txt"), PathBuf::from("b/c.txt")]);
+}
+
+#[test]
+fn walk_is_empty_when_the_directory_is_absent() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    // Act
+    let files = walk(&dir.path().join("absent")).unwrap();
+    // Assert
+    assert!(files.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn walk_refuses_a_symlink_naming_it_when_one_is_inside() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    create_file(&dir.path().join("real.txt"), b"x").unwrap();
+    symlink(dir.path().join("real.txt"), dir.path().join("link.txt")).unwrap();
+    // Act
+    let error = walk(dir.path()).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    let text = error.to_string();
+    assert!(text.contains("link.txt is a symlink — replace it with the file itself"));
+    assert!(text.contains("droidless does not follow links in play/"));
+}
+
+#[test]
+fn create_file_refuses_an_existing_file_when_asked_to_create_it() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("title.txt");
+    create_file(&path, b"first").unwrap();
+    // Act
+    let error = create_file(&path, b"second").unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(error.to_string().contains("exists — choose another path"));
+    assert_eq!(read(&path).unwrap(), b"first");
+}
+
+#[test]
+fn rename_refuses_when_the_target_exists() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    create_dirs(&from).unwrap();
+    create_file(&to, b"keep").unwrap();
+    // Act
+    let error = rename(&from, &to).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error
+            .to_string()
+            .contains("exists — move it away, then try again")
+    );
+    assert!(is_dir(&from));
+    assert_eq!(read(&to).unwrap(), b"keep");
+}
+
+#[test]
+fn rename_moves_a_directory_when_the_target_is_free() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    create_dirs(&from).unwrap();
+    create_file(&from.join("a.txt"), b"a").unwrap();
+    // Act
+    let result = rename(&from, &to);
+    // Assert
+    assert!(result.is_ok());
+    assert!(!exists(&from));
+    assert_eq!(read(&to.join("a.txt")).unwrap(), b"a");
+}
+
+#[test]
+fn remove_tree_is_false_when_the_directory_is_absent() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    // Act
+    let removed = remove_tree(&dir.path().join("absent")).unwrap();
+    // Assert
+    assert!(!removed);
+}
+
+#[cfg(unix)]
+#[test]
+fn remove_tree_removes_the_link_not_its_target_when_a_symlink_is_inside() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside");
+    create_dirs(&outside).unwrap();
+    create_file(&outside.join("keep.txt"), b"keep").unwrap();
+    let tree = dir.path().join("tree");
+    create_dirs(&tree).unwrap();
+    create_file(&tree.join("a.txt"), b"a").unwrap();
+    symlink(&outside, tree.join("link")).unwrap();
+    // Act
+    let removed = remove_tree(&tree).unwrap();
+    // Assert
+    assert!(removed);
+    assert!(!exists(&tree));
+    assert_eq!(read(&outside.join("keep.txt")).unwrap(), b"keep");
+}

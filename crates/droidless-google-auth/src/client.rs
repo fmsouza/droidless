@@ -5,12 +5,10 @@ use std::io::Write;
 use std::sync::Arc;
 
 use droidless_core::{Clock, Error, Result, Stage};
-use droidless_http::{Failure, Request, Response, Transport};
+use droidless_http::{Failure, GITHUB_SUFFIX, Request, Response, Transport};
 
 use crate::token::{Cached, Identity, TokenSource};
 
-/// GitHub's identity token hosts: a Google token never goes there.
-const GITHUB_HOST_SUFFIX: &str = ".actions.githubusercontent.com";
 /// Bills a person's login's API calls to their quota project.
 const QUOTA_PROJECT_HEADER: &str = "x-goog-user-project";
 const UNAUTHORIZED: u16 = 401;
@@ -74,7 +72,7 @@ impl ApiClient {
         mut call: impl FnMut(&Request) -> core::result::Result<Response, Failure>,
     ) -> Result<Response> {
         let host = request.url.host();
-        if host.ends_with(GITHUB_HOST_SUFFIX) {
+        if host.ends_with(GITHUB_SUFFIX) {
             return Err(Error::new(
                 Stage::Account,
                 format!("droidless sends no Google token to {host}"),

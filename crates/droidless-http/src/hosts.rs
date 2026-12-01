@@ -35,7 +35,7 @@ const OTHER_HOSTS: &[&str] = &[
 ];
 
 /// GitHub's identity token host is any host under this suffix.
-const GITHUB_SUFFIX: &str = ".actions.githubusercontent.com";
+pub const GITHUB_SUFFIX: &str = ".actions.githubusercontent.com";
 
 const PUBLISHER_HOST: &str = "androidpublisher.googleapis.com";
 const PUBLISHER_PREFIXES: [&str; 2] = ["/androidpublisher/", "/upload/androidpublisher/"];

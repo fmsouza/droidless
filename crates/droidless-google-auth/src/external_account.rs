@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use droidless_core::{Clock, Env, Error, Result, Secret, Stage, fs, parse_rfc3339};
-use droidless_http::{Body, Method, Request, Transport, Url, api_error};
+use droidless_http::{Body, GITHUB_SUFFIX, Method, Request, Transport, Url, api_error};
 
 use crate::token::{AccessToken, CREDENTIAL_MAX, Identity, TokenSource, oauth_refusal};
 
@@ -15,7 +15,6 @@ const STS_URL: &str = "https://sts.googleapis.com/v1/token";
 const IMPERSONATE_PREFIX: &str =
     "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/";
 const IMPERSONATE_SUFFIX: &str = ":generateAccessToken";
-const GITHUB_HOST_SUFFIX: &str = ".actions.githubusercontent.com";
 const CLOUD_PLATFORM: &str = "https://www.googleapis.com/auth/cloud-platform";
 const GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:access_token";
@@ -185,7 +184,7 @@ impl ExternalAccount {
             }
             (None, Some(url)) => {
                 let url = credential_url(&url, FILE_URL)?;
-                if !url.host().ends_with(GITHUB_HOST_SUFFIX) {
+                if !url.host().ends_with(GITHUB_SUFFIX) {
                     return Err(refused(
                         "asks for its token at a host that is not GitHub Actions",
                     ));
@@ -242,8 +241,9 @@ impl ExternalAccount {
             subject_token_type: JWT_TYPE.to_string(),
             impersonate: Some(service_account.to_string()),
             source: Source::Url {
-                // GitHub's runner sets this variable (GHES uses other hosts, so no host is pinned), and
-                // whoever can set it already holds the request token it is sent with.
+                // GitHub's runner sets this variable; the transport reaches it only under GITHUB_SUFFIX (GitHub
+                // Enterprise Server is not supported), and whoever can set it already holds the request token it
+                // is sent with.
                 url: credential_url(url, REQUEST_URL)?,
                 bearer: Some(Secret::from(token.to_string())),
                 field: Some(String::from("value")),

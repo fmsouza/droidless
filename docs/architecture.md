@@ -47,6 +47,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), the allowed hosts, tracing with redaction, retry, paging, Google's error bodies; planned: rate limit, resumable and multipart upload |
 | `droidless-google-auth` | yes | Service-account JWT to access token, workload identity federation, Application Default Credentials |
 | `droidless-play` | yes | Play Developer API: generated types, the edit lifecycle, Reporting API, report buckets |
+| `droidless-play-gen` | yes | A developer tool, never shipped (`publish = false`): turns the pinned androidpublisher discovery document into `droidless-play`'s generated code |
 | `droidless-cloud` | yes | Resource Manager, Service Usage, IAM: the bootstrap's plan and apply, and the Play invitation step |
 | `droidless-browser` | not yet | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
 | `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |

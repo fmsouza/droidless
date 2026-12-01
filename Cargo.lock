@@ -510,6 +510,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-play-gen"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-http",
+ "serde_json",
+]
+
+[[package]]
 name = "droidless-secrets"
 version = "0.0.0"
 dependencies = [

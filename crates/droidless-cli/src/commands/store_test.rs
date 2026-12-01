@@ -129,8 +129,8 @@ fn store_validate_is_a_config_error_when_there_is_no_play_dir() {
     assert_eq!(
         ran.messages.trim_end(),
         format!(
-            "[config] {}/play does not exist — run droidless store pull to make it from Play",
-            project.display()
+            "[config] {} does not exist — run droidless store pull to make it from Play",
+            project.join("play").display()
         )
     );
 }

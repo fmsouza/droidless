@@ -31,6 +31,8 @@ droidless-http = { workspace = true }
 droidless-google-auth = { workspace = true }
 droidless-cloud = { workspace = true }
 droidless-play = { workspace = true }
+# `store validate` and the app of every command read droidless.yml and play/ through it.
+droidless-manifest = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

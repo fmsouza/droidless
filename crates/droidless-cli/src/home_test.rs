@@ -164,6 +164,19 @@ impl Home {
         path
     }
 
+    /// The project directory `<home>/project`, with each of `files` written under it (their
+    /// directories made).
+    pub(crate) fn project(&self, files: &[(&str, &[u8])]) -> PathBuf {
+        let root = self.dir.path().join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        for (name, bytes) in files {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        root
+    }
+
     /// The system store holding `s3cret` under each of `names`.
     pub(crate) fn system_with(&self, names: &[&str]) {
         for name in names {

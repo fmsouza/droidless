@@ -4,8 +4,8 @@ use droidless_core::{Error, Result};
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DeveloperCommand, GrantsCommand, ReviewsCommand, SecretsCommand, ServiceAccountCommand,
-    TestersCommand, TracksCommand, UsersCommand,
+    DeveloperCommand, GrantsCommand, ListingCommand, ReviewsCommand, SecretsCommand,
+    ServiceAccountCommand, TestersCommand, TracksCommand, UsersCommand,
 };
 use crate::context::Context;
 
@@ -20,6 +20,7 @@ mod live_check;
 mod reviews;
 mod secrets;
 mod session;
+mod store;
 mod testers;
 mod tracks;
 mod unlock;
@@ -117,6 +118,9 @@ pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReviewsCommand::List(args) => reviews::list(context, args),
             ReviewsCommand::Show(args) => reviews::show(context, args),
             ReviewsCommand::Reply(args) => reviews::reply(context, args),
+        },
+        Commands::Listing(listing) => match &listing.command {
+            ListingCommand::Validate(args) => store::validate(context, args),
         },
         Commands::LiveCheck => live_check::live_check(context),
         Commands::Agent(args) => agent(args),

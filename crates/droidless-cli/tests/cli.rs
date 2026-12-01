@@ -326,3 +326,31 @@ mod session {
         assert!(stderr.starts_with("[input] "), "{stderr}");
     }
 }
+
+#[test]
+fn store_validate_exits_20_naming_the_title_when_run_as_a_binary() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let listing = project.path().join("play/listings/en-US");
+    std::fs::create_dir_all(&listing).unwrap();
+    std::fs::write(listing.join("title.txt"), "x".repeat(31)).unwrap();
+    let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+    // Act
+    let output = droidless
+        .args(["store", "validate", "--project"])
+        .arg(project.path())
+        .output()
+        .unwrap();
+    // Assert
+    assert_eq!(output.status.code(), Some(20));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("play/listings/en-US/title.txt  title is 31 characters"),
+        "{stdout}"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.starts_with("[listing] play/ has 1 problem(s)"),
+        "{stderr}"
+    );
+}

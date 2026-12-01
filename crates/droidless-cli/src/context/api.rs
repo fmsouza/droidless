@@ -1,6 +1,7 @@
 //! The account half of a command's context: the transport, the credential of the API calls, the
 //! clients made with it, the Play client, and the app a command is for.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use droidless_core::{Error, Result, Stage, quoted};
@@ -8,6 +9,7 @@ use droidless_google_auth::{
     ApiClient, Chosen, Found, Origin, SERVICE_ACCOUNT, api_credential, person,
 };
 use droidless_http::{Hosts, Retrying, Traced, Transport, UreqTransport};
+use droidless_manifest::{AppFile, PLAY_DIR, load_app, load_project, package_conflict};
 use droidless_play::Play;
 use droidless_secrets::Source;
 
@@ -106,23 +108,115 @@ impl Context<'_> {
         Ok(Play::new(self.api()?, Arc::clone(&self.seams.sleeper)))
     }
 
-    /// The package name of the app the command is for, from `--app`.
+    /// The package name of the app the command is for: `--app`, else the `package` of
+    /// `droidless.yml`, else the one of `play/app.yml`. Found once.
     ///
     /// # Errors
     ///
-    /// Fails in the `usage` stage when no app is given, or the one given is not a package name.
+    /// Fails in the `usage` stage when no app is given or the one found is not a package name, and
+    /// in the `config` stage when a file cannot be read or the two name different packages.
     pub(crate) fn require_app(&self) -> Result<&str> {
-        let app = self.global.app.as_deref().ok_or_else(|| {
-            Error::new(Stage::Usage, "which app is this for?").with_fix("pass --app <package>")
-        })?;
-        if !is_package(app) {
+        if let Some(app) = self.app.get() {
+            return Ok(app);
+        }
+        let found = self.find_app()?;
+        Ok(self.app.get_or_init(|| found))
+    }
+
+    /// The app of `require_app`, which must also be the one `play/app.yml` is for: a listing
+    /// pushed to the wrong app is the costliest mistake a store command can make.
+    ///
+    /// # Errors
+    ///
+    /// Fails as `require_app` does, and in the `usage` stage when `--app` is given and `app`
+    /// names another package.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "store pull and push (Tasks 13 and 14) read it")
+    )]
+    pub(crate) fn listing_app(&self, app: Option<&AppFile>) -> Result<String> {
+        let wanted = self.require_app()?;
+        if self.global.app.is_some()
+            && let Some(file) = app.and_then(|app| app.package.as_deref())
+            && file != wanted
+        {
+            let (file, wanted) = (quoted(file, MAX_SHOWN), quoted(wanted, MAX_SHOWN));
             return Err(Error::new(
                 Stage::Usage,
-                format!("{} is not a package name", quoted(app, MAX_SHOWN)),
+                format!("play/app.yml is for {file}, not {wanted}"),
+            )
+            .with_fix(format!(
+                "pass --app {file}, or change package in play/app.yml"
+            )));
+        }
+        Ok(wanted.to_owned())
+    }
+
+    /// Refuses `--config`: overlays are not read yet, and one silently ignored could pick the
+    /// wrong app. Every store command asks first.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `usage` stage when `--config` is given.
+    pub(crate) fn require_no_overlay(&self) -> Result<()> {
+        if self.global.config.is_some() {
+            return Err(Error::new(Stage::Usage, "overlays are not read yet")
+                .with_fix("run the command in the app's project, or pass --project"));
+        }
+        Ok(())
+    }
+
+    /// The project directory: `--project`, else the current one.
+    pub(crate) fn project_dir(&self) -> PathBuf {
+        self.global
+            .project
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    /// The directory of the listing: `play/` in the project.
+    pub(crate) fn play_dir(&self) -> PathBuf {
+        self.project_dir().join(PLAY_DIR)
+    }
+
+    fn find_app(&self) -> Result<String> {
+        let found = match self.global.app.as_deref() {
+            Some(app) => app.to_owned(),
+            None => self.app_from_files()?,
+        };
+        if !is_package(&found) {
+            return Err(Error::new(
+                Stage::Usage,
+                format!("{} is not a package name", quoted(&found, MAX_SHOWN)),
             )
             .with_fix("pass the package name, such as com.example.app"));
         }
-        Ok(app)
+        Ok(found)
+    }
+
+    /// The package `droidless.yml` or `play/app.yml` names.
+    fn app_from_files(&self) -> Result<String> {
+        let project = load_project(&self.project_dir())?;
+        let app = load_app(&self.play_dir())?;
+        if let Some((from_project, from_app)) = package_conflict(project.as_ref(), app.as_ref()) {
+            return Err(Error::new(
+                Stage::Config,
+                format!(
+                    "droidless.yml is for {} but play/app.yml is for {}",
+                    quoted(&from_project, MAX_SHOWN),
+                    quoted(&from_app, MAX_SHOWN)
+                ),
+            )
+            .with_fix("make both name the same package"));
+        }
+        project
+            .and_then(|project| project.package)
+            .or_else(|| app.and_then(|app| app.package))
+            .ok_or_else(|| {
+                Error::new(Stage::Usage, "which app is this for?").with_fix(
+                    "pass --app <package>, or set package in droidless.yml or play/app.yml",
+                )
+            })
     }
 
     fn build_transport(&self) -> Result<Arc<dyn Transport>> {

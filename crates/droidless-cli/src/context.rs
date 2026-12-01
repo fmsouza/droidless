@@ -103,6 +103,8 @@ pub(crate) struct Context<'a> {
     opened: OnceCell<Opened>,
     vault: OnceCell<Arc<VaultStore>>,
     transport: OnceCell<Arc<dyn Transport>>,
+    /// The app the command is for, found on the first call of `require_app`.
+    app: OnceCell<String>,
     /// The exit code of a command that runs another program and ends with its code.
     pub(crate) exit: u8,
 }
@@ -139,6 +141,7 @@ impl<'a> Context<'a> {
             opened: OnceCell::new(),
             vault: OnceCell::new(),
             transport: OnceCell::new(),
+            app: OnceCell::new(),
             exit: 0,
         })
     }

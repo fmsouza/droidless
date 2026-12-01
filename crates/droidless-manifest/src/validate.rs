@@ -255,7 +255,7 @@ fn release_notes_findings(root: &Path, file: &TextFile, found: &mut Findings) {
         found.error(None, &path, "is not UTF-8 text; save it as UTF-8");
         return;
     };
-    if text.is_empty() {
+    if text.trim().is_empty() {
         found.error(
             None,
             &path,

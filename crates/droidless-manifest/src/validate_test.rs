@@ -159,6 +159,22 @@ fn validate_finds_an_error_when_a_release_notes_file_is_empty() {
 }
 
 #[test]
+fn validate_finds_an_error_when_a_release_notes_file_holds_only_spaces() {
+    // Arrange
+    let (_dir, root) = tree();
+    put(&root, "release-notes/en-US.txt", b"  \t \n  \n");
+    // Act
+    let findings = check(&root);
+    // Assert
+    let finding = one(&findings);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(
+        finding.message,
+        "release notes are empty; write them or remove the file"
+    );
+}
+
+#[test]
 fn validate_is_an_error_when_an_image_is_not_png_or_jpeg() {
     // Arrange
     let (_dir, root) = tree();

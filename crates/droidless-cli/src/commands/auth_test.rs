@@ -698,3 +698,68 @@ fn revoke_is_an_account_error_when_the_developer_has_no_entry() {
     assert!(ran.messages.contains(NAME), "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }
+
+/// The developer's service account entry, with `fields` and `type: service_account`.
+fn entry_with(home: &Home, fields: &[(&str, &str)]) {
+    let mut fields: std::collections::BTreeMap<String, String> = fields
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect();
+    fields.insert("type".to_owned(), "service_account".to_owned());
+    let entry = droidless_secrets::Entry {
+        name: EntryName::parse(NAME).unwrap(),
+        metadata: droidless_secrets::Metadata {
+            kind: droidless_secrets::Kind::ServiceAccount,
+            developer: Some("123".to_owned()),
+            created: 1_700_000_000,
+            expires: None,
+            fields,
+        },
+    };
+    home.system
+        .put(&entry, &droidless_core::Secret::from("{}".to_owned()))
+        .unwrap();
+}
+
+#[test]
+fn revoke_deletes_under_the_emails_project_when_the_entry_names_no_project() {
+    // Arrange
+    let home = logged_in();
+    entry_with(&home, &[("clientEmail", REVOKED), ("keyId", "ab12")]);
+    home.transport.then_json(200, serde_json::json!({}));
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let sent = home.transport.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method.as_str(), "DELETE");
+    assert_eq!(sent[0].url.as_str(), KEY_URL);
+    assert!(stored(&home).is_empty());
+}
+
+#[test]
+fn revoke_is_an_account_error_and_keeps_the_entry_when_its_email_is_not_a_service_accounts() {
+    // Arrange
+    let home = logged_in();
+    entry_with(
+        &home,
+        &[("clientEmail", "someone@example.com"), ("keyId", "ab12")],
+    );
+    // Act
+    let ran = revoke(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[account] "), "{}", ran.messages);
+    assert!(
+        ran.messages.ends_with(&format!(
+            " — the stored entry {NAME} names no service account droidless can revoke; delete the \
+             key in the Google Cloud console and run droidless secrets rm {NAME}\n"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(ran.messages.matches(" — ").count(), 1, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+    assert_eq!(stored(&home).len(), 1);
+}

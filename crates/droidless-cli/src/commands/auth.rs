@@ -318,7 +318,7 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<(
     }
     let gone_at_google = match &key {
         Some((email, key_id)) => {
-            let project = field("projectId");
+            let project = field("projectId").or_else(|| project_of(email));
             let Some(client) = context.cloud_login()? else {
                 let page = project.as_ref().map_or_else(
                     || String::from(KEYS_PAGE),
@@ -340,7 +340,21 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<(
             }
             let cloud = Cloud::new(client, Arc::clone(&context.seams.sleeper));
             let project = project.unwrap_or_else(|| String::from("-"));
-            Some(cloud.delete_key(&project, email, key_id)?)
+            // The IDs come from the stored entry, not from an argument: a refusal of them is the
+            // entry's fault.
+            let deleted = cloud.delete_key(&project, email, key_id).map_err(|error| {
+                if error.stage() == Stage::Usage {
+                    Error::new(Stage::Account, error.cause()).with_fix(format!(
+                        "the stored entry {name} names no service account droidless can revoke; \
+                         delete the key in the Google Cloud console and run droidless secrets rm \
+                         {name}",
+                        name = name.as_str()
+                    ))
+                } else {
+                    error
+                }
+            })?;
+            Some(deleted)
         }
         None => {
             if !context.confirm(&format!(
@@ -370,6 +384,15 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &SaRevokeArgs) -> Result<(
     context
         .ui
         .result(&human, &report(gone_at_google.is_some(), removed))
+}
+
+/// The project of a service account's address, `<account>@<project>.iam.gserviceaccount.com`.
+fn project_of(email: &str) -> Option<String> {
+    email
+        .split_once('@')
+        .and_then(|(_, host)| host.strip_suffix(".iam.gserviceaccount.com"))
+        .filter(|project| !project.is_empty())
+        .map(str::to_owned)
 }
 
 /// `droidless auth status`.

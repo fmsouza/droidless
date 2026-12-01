@@ -21,3 +21,11 @@ Task 1: implementer DONE (8ca1bff); review dispatched (sonnet).
 Task 1: review ✅ approved, 6 Minor. ⚠️ checked by controller: `check_run_streams` refuses only `Null` (accepts `Stderr`); `lanekeep check` no violations; the hard-coded re-exec path fails loudly if wrong. Deferred to the final wave: M1-2 `ended` hook untested on the timeout/error path; M1-3 a scrubbed-name `secret_env` not run through the real runner; M1-4 `secret_env` alters non-UTF-8 bytes via `from_utf8_lossy` — the wave should refuse (`[secret] … is not text — …`) rather than alter; M1-1/5/6 style.
 Ruling: `started`/`ended` fire for `run` only, not `spawn` — a spawned child is the detached unlock agent, which must outlive droidless and is not in its signal cleanup — cost: Task 3 revisits if a spawned child ever needs killing.
 Task 1: complete (commits 92f1b5c..8ca1bff, review clean)
+Task 2: dispatched (sonnet), BASE a5c6268.
+Task 2: implementer DONE_WITH_CONCERNS (2dfafee): no red run shown (tests written with code); NDK pinned 30.0.16248370; dead-code expects on ToolFlags and Context::accept_licence until later tasks use them. Review dispatched (sonnet).
+Task 2: review ✅ spec, 1 Important (config path absoluteness uses host `is_absolute`, breaks on Windows CI), 6 Minor. ⚠️ checked: CI runs windows-2025 (real); NDK r30 = 30.0.16248370 read from the downloads page by the implementer.
+Task 2: minor (deferred): M2-1 `accept_licence` duplicates `confirm`'s ask block; M2-2 no context test for a typed `n` → "you did not accept the licence" (23); M2-3 replacing `path:` drops a trailing comment, `yaml_quoted` leaves control chars; M2-4 test helper placement, a test name promising a line number it does not assert; M2-5 errors name `setup --sdk` before Task 9 (lands in this PR); M2-6 no red run (process).
+Task 2: fix round 1 dispatched (resumed implementer), FIX_BASE 2dfafee.
+Task 2: fix round 1/5 (1 addressed, 0 open — config path absoluteness per OS; commits 2dfafee..82917b8)
+Task 2: minor (deferred): M2-7 a `C:\…` `sdk.path` passes on Unix hosts (D7's "is not an Android SDK" check in Task 6 catches it with the source named); M2-8 docs/config.md could say either OS's absolute form is accepted.
+Task 2: complete (commits a5c6268..82917b8, review clean)

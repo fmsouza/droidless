@@ -1,0 +1,59 @@
+name: api-drift
+# Every night, compares Google's live androidpublisher v3 discovery document with the pinned copy in
+# api/. A difference is not a failure: it opens (or comments on) one `api-drift` issue. The job needs
+# no Google credential; the document is public.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Compare the live document with the pin
+        id: drift
+        run: |
+          curl -fsS --proto '=https' -o "$RUNNER_TEMP/live.json" 'https://androidpublisher.googleapis.com/$discovery/rest?version=v3'
+          cargo run -q -p droidless-play-gen --locked -- canonical "$RUNNER_TEMP/live.json" "$RUNNER_TEMP/live-canonical.json"
+          status=0
+          cargo run -q -p droidless-play-gen --locked -- drift api/androidpublisher-v3.json "$RUNNER_TEMP/live-canonical.json" --summary "$RUNNER_TEMP/summary.md" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -eq 2 ]; then
+            exit 2
+          fi
+          if [ "$status" -eq 1 ]; then
+            revision=$(grep -m1 '^- Live revision: ' "$RUNNER_TEMP/summary.md" | sed 's/^- Live revision: //')
+            echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Make sure the api-drift label exists
+        if: steps.drift.outputs.status == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh label create api-drift --force --description 'Google changed the Play API document'
+      - name: Open or update the api-drift issue
+        if: steps.drift.outputs.status == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ steps.drift.outputs.revision }}
+        run: |
+          open=$(gh issue list --label api-drift --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh issue create --title "The Play API changed (revision $REVISION)" --label api-drift --body-file "$RUNNER_TEMP/summary.md"
+          fi

@@ -53,7 +53,7 @@ fn drift(pinned: &Value, live: &Value) -> Option<String> {
     let (old_methods, new_methods) = (method_ids(pinned), method_ids(live));
     let (old_schemas, new_schemas) = (schemas(pinned), schemas(live));
     let mut text = format!(
-        "The Play API discovery document changed.\n\n- Pinned revision: {}\n- Live revision: {}\n",
+        "The Play API discovery document changed.\n\n- Pinned revision: `{}`\n- Live revision: `{}`\n",
         revision(pinned),
         revision(live)
     );

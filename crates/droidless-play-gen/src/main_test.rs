@@ -70,3 +70,25 @@ fn run_reports_a_difference_when_drift_finds_one() {
     assert_eq!(outcome, Outcome::Differs);
     assert!(fs::read(&summary).is_ok());
 }
+
+#[test]
+fn run_reports_done_when_drift_finds_the_documents_equal() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let pinned = dir.path().join("pinned.json");
+    let live = dir.path().join("live.json");
+    let summary = dir.path().join("summary.md");
+    fs::write_atomic(&pinned, br#"{"revision":"1","schemas":{}}"#, &OsRandom).unwrap();
+    fs::write_atomic(&live, br#"{"revision":"2","schemas":{}}"#, &OsRandom).unwrap();
+    let words = vec![
+        OsString::from("drift"),
+        pinned.into_os_string(),
+        live.into_os_string(),
+        OsString::from("--summary"),
+        summary.into_os_string(),
+    ];
+    // Act
+    let outcome = run(&words, &OsRandom).unwrap();
+    // Assert
+    assert_eq!(outcome, Outcome::Done);
+}

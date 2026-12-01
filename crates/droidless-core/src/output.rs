@@ -40,6 +40,20 @@ pub fn render_json<T: Serialize>(value: &T) -> Result<String> {
     Ok(text)
 }
 
+/// `text` with every C0 and C1 control character other than newline and tab (ESC included)
+/// replaced by U+FFFD, so text from outside cannot drive the terminal.
+fn without_controls(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' && c != '\t' {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 /// The error stream: messages, errors and questions. A handle that can be
 /// cloned and shared; every clone writes to the same stream.
 #[derive(Clone)]
@@ -64,9 +78,10 @@ impl Messages {
         (Self::new(Box::new(captured.clone())), captured)
     }
 
-    /// Write `text` and a newline. Write failures are ignored.
+    /// Write `text` and a newline, control characters other than newline and tab replaced by
+    /// U+FFFD. Write failures are ignored.
     pub fn line(&self, text: &str) {
-        let _ = writeln!(self.stream(), "{text}");
+        let _ = writeln!(self.stream(), "{}", without_controls(text));
     }
 
     /// Write `text` with no newline, then flush, so a question shows before the
@@ -153,7 +168,7 @@ impl<'a> Ui<'a> {
     /// cannot be written, except for a closed pipe, which is ignored.
     pub fn result<T: Serialize>(&mut self, human: &str, value: &T) -> Result<()> {
         let text = match self.mode {
-            OutputMode::Human => format!("{human}\n"),
+            OutputMode::Human => format!("{}\n", without_controls(human)),
             OutputMode::Json => render_json(value)?,
         };
         self.write_out(&text)

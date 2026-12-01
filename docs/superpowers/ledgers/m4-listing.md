@@ -70,3 +70,8 @@ Task 7: complete (commits d991d10..f171e5b, review clean)
 Task 8: implementer dispatched (sonnet), with the deletions() count from Task 6's review.
 Task 8: implementer DONE_WITH_CONCERNS (29e992a; store 44, just check green; red on deletions 2≠4). deletions() now counts each media field with `to: None`. Reviewer dispatched (sonnet).
 Task 8: → Task 9 dispatch: a locale missing from `remote.images` plans as "Play has none", so push must read images for every local locale.
+Task 8: review — spec ✅, approved, 0 C / 0 I / 5 M (task-8-review.md); deletions() settled (one per dropped position); the three readings accepted.
+Task 8: minor (deferred): enum Media doc says `None` for `Same`; build.rs module doc still says "text, details and the web parts"; the two "sends nothing" tests assert only package_name; no tests pin a hash-less remote-only prune or a locale absent from remote.images; a hand-built Media Delete with empty fields counts 0.
+Task 8: ⚠️ → Task 9 dispatch: read images for every local locale and every locale Play has (remote-only media); Play's sha256 is compared to local lowercase hex by exact equality — lowercase it on read (acceptance B3/B4 confirms the format).
+Task 8: complete (commits c6aca19..29e992a, review clean)
+Task 9: implementer dispatched (sonnet).

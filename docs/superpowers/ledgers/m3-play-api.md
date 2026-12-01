@@ -132,3 +132,4 @@ Task 14: fix round 1/5 (2 addressed, 0 open — testers write is now PUT `tester
 Task 14: Ruling: the tests renamed from the brief's "patches" names to "replaces" stand — the verb changed with the fix — none.
 Task 14: minor (deferred): PUT replaces the whole Testers resource, so a field Play adds later would be dropped; only `googleGroups` exists in the pin.
 Task 14: complete (commits cd833b0..9fa96fc, review clean)
+Task 15: implementer dispatched (sonnet; BASE 356975d).

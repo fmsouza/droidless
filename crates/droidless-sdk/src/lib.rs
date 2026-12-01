@@ -2,11 +2,13 @@
 
 mod build_host;
 mod jdk;
+mod needs;
 mod places;
 mod sdk;
 
 pub use build_host::require_native_build_host;
 pub use jdk::{Jdk, JdkSource, require_jdk};
+pub use needs::{Installed, Needs, installed, missing, project_needs};
 pub use places::Places;
 pub use sdk::{
     Sdk, SdkSource, check_local_properties, find_sdk, local_properties_sdk, require_sdk,

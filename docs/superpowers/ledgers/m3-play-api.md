@@ -175,3 +175,8 @@ Task 18: minor (deferred): declined paths and add-only `set` are untested.
 Task 18: complete (commits 786870c..ec26cfe, review clean)
 Task 19: implementer dispatched (sonnet).
 Task 19: implementer DONE_WITH_CONCERNS (170a295; 14 reviews tests, red 0/14 on stubs; just check green). Command-level review-ID check added (generated segment encodes '/'). Reviewer dispatched (sonnet).
+Task 19: review — spec ✅, quality approved, 0 C / 0 I / 6 M (in task-19-review.md), 3 ⚠️ (controller checked: a decline exits 0 with nothing sent in testers/users too — consistent; the generated segment's behaviour is pinned by call_test.rs).
+Task 19: minor (deferred, final review): `without_controls` keeps Unicode format characters (bidi overrides such as U+202E are `Cf`, not `is_control`), so Google-supplied text can reorder what a terminal shows — a core output.rs change for all commands.
+Task 19: minor (deferred): the 6 minors of task-19-review.md.
+Task 19: complete (commits 4f2fc09..170a295, review clean)
+Task 20: implementer dispatched (sonnet). Carries: `--content-type` is user-typed; upload already refuses CR/LF in it — test it from `api`.

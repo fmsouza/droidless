@@ -24,3 +24,7 @@ CI d8ad8be: test (windows-2025) failed prepare_is_exit_19_when_xdg_cache_home…
 Task 1: review ✅ spec, approved: 0 Critical, 0 Important, 4 Minor (deferred; task-1-review in the workspace). Accepted deviations: the drift issue title carries the revision; drift.rs names its document; generated-api.md goes to Task 13.
 Task 1: complete (commits f0365eb..a7ee0b4, review clean)
 Task 2: implementer dispatched (sonnet), BASE a7ee0b4.
+Task 2: review ✅ spec, needs fixes: 0 Critical, 1 Important (I1: wire_money keeps a written Money object as written; units as a number and unknown keys get through), 6 Minor. Note for Task 5: compare Money through money_text, never as raw JSON. Fix round 1/5 dispatched (resume implementer).
+Task 2: fix round 1/5 (I1, M1–M3 and M5 addressed; M4, the shared YAML refusal helper in core, deferred; commit 590dba1). Re-review: clean.
+Task 2: complete (commits a7ee0b4..590dba1, review clean)
+Task 3: implementer dispatched (sonnet), BASE 590dba1.

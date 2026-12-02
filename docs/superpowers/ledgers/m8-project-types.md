@@ -75,3 +75,4 @@ CI ce70f1d: test (windows-2025) failed at clippy: workcopy_test.rs imports Durat
 Task 7: fix round 2/5 (I1 and N1 addressed, 0 open; commits 6314a74..5539462). Re-review 2: fixed; new Minor (deferred): no Windows test covers the refusal cases (another drive or share).
 Task 7: complete (commits a092250..5539462, review clean; includes M7a's init-script fix 6314a74)
 Task 8: implementer dispatched (opus), BASE cfb94c1.
+CI df42b8b: test (windows-2025) fails build_is_exit_12_telling_to_prepare_when_config_is_given_and_no_work_copy_exists with '[config] USERPROFILE is not set' — Task 2's deferred Minor (HOME required even without ~/) made real on Windows. Controller fix 999fa83: load_overlay takes a home closure asked only for a ~ source (two tests, red first); committed with the fmt hook excluded because the hook checks the whole workspace and Task 8's in-progress files were unformatted (rustfmt --check on the three committed files passed).

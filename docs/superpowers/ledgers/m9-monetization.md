@@ -81,3 +81,7 @@ Task 12: fix round 1/5 (commit 75ecbc3). Re-review: clean.
 Ruling: Minor 6 (check_project formats the project with {:?}, not quoted) is parked for the final review — it is pre-existing bootstrap code reached through the new command — cost: an ID containing " — " gives an error with two separators.
 Task 12: complete (commits b4ae5b4..75ecbc3, review clean)
 Task 13: implementer dispatched (opus, agent a5edbc92c3103956d), BASE 75ecbc3. The plan's getIamPolicy text is corrected to GET.
+Task 13: implementer DONE_WITH_CONCERNS (commit 0d795d9; just check green, 3162 tests). Code concerns routed to the final review: the catalog ID error has two " — " (commands/catalog.rs:72); the `--only` help text omits products and subscriptions (cli.rs:197). Reviewer dispatched (sonnet).
+Task 13: review ✅ spec, approved (C0 I0 M4; 27 claims checked against the code, none wrong). Minor 4 is not real: the IDs are placeholders (0123456789…). Minors 1–3 go to the final review.
+Task 13: complete (commits 54c9adb..0d795d9, review clean)
+Final review: dispatched (opus) over 0784ad8..HEAD.

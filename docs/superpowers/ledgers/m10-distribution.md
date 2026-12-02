@@ -60,3 +60,16 @@ Task 5: review ✅ spec (3 ⚠️), approved on the condition that the two Windo
 Task 5: complete pending CI (commit 6c9d924).
 Task 6: implementer dispatched (opus), BASE 256e720.
 Task 6: implementer DONE_WITH_CONCERNS (commit ae2cb97; actionlint, lanekeep and shellcheck clean; the Alpine step ran in a local container). The first real run waits on Actions. Reviewer dispatched (sonnet).
+Task 6: review ✅ spec, approved (C0 I0 M1: matrix output merging, to watch on the first run). The ⚠️ on D6(b) in the non-Alpine install legs is checked by the controller: verify-release.sh and verify-release.ps1 both run the strings check.
+Task 6: complete pending CI (commit ae2cb97).
+Task 7: implementer dispatched (opus), BASE e6338ee.
+Task 7: implementer DONE_WITH_CONCERNS (commit a5cbadb; 22 release-plan tests, under bash 5 and 3.2). Reviewer dispatched (opus).
+Task 7: review — spec compliant; quality needs fixes (Critical 0, Important 1, Minor 4). Fix round 1 dispatched: a lower hand-pushed tag lets git-cliff propose a version below the latest tag.
+Task 7: minor (deferred): `grep -q` under pipefail gives a SIGPIPE false negative (fails closed); the tag lookup's `|| true` hides `git tag` failures (fail open with first_version).
+Task 7: minor (deferred): `gh attestation verify` not bound to the commit (`--source-digest "$SHA"`).
+Task 7: minor (deferred): no test for a dry-run dispatch on the tag path, or for `gh release view` answering another tag.
+Task 7: minor (deferred): a failure of `git cliff --bumped-version` or `gh api …/runs` exits without a `release-plan:` line.
+Task 7: fix round 1/5 (1 addressed, 0 open — version below the latest tag refused; commits a5cbadb..5ba1367)
+Task 7: minor (deferred): the nearest-tag release check uses `git describe --match 'v[0-9]*'`, looser than cliff.toml's tag pattern; a pre-release tag nearest HEAD skips it.
+Task 7: complete (commits e6338ee..5ba1367, review clean after 1 fix round)
+Task 8: implementer dispatched (sonnet), BASE 5ba1367

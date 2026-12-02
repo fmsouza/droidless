@@ -30,7 +30,7 @@ assets_write_seven_sums_and_both_installers_when_dist_is_complete() {
   # Assert
   [ "$(wc -l < "$d/SHA256SUMS" | tr -d ' ')" = 7 ] || fail "SHA256SUMS: $(cat "$d/SHA256SUMS")"
   [ "$(cut -c67- "$d/SHA256SUMS")" = "$(cut -c67- "$d/SHA256SUMS" | LC_ALL=C sort)" ] || fail "not sorted"
-  [ -f "$d/install.sh" ] && [ -f "$d/install.ps1" ] || fail "the installers were not copied"
+  if [ ! -f "$d/install.sh" ] || [ ! -f "$d/install.ps1" ]; then fail "the installers were not copied"; fi
   cmp "$installers/install.sh" "$d/install.sh" || fail "install.sh differs"
   (cd "$d" && shasum -a 256 -c SHA256SUMS > /dev/null) || fail "the sums do not check"
 }

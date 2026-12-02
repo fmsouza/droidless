@@ -19,7 +19,7 @@ package_writes_the_layout_when_given_a_linux_binary() {
   ok "$pkg" linux x86_64 1.2.3 "$(stub_binary)" "$(licences_dir t-linux)" "$dest"
   archive="$(cat "$out")"
   # Assert
-  [ "$(basename "$archive")" = droidless-1.2.3-linux-x86_64.tar.gz ] && [ -f "$archive" ] || fail "it printed $archive"
+  if [ "$(basename "$archive")" != droidless-1.2.3-linux-x86_64.tar.gz ] || [ ! -f "$archive" ]; then fail "it printed $archive"; fi
   got="$(python3 -I - "$archive" <<'PY'
 import sys, tarfile
 with tarfile.open(sys.argv[1]) as t:
@@ -54,7 +54,7 @@ package_writes_a_zip_with_droidless_exe_when_the_os_is_windows() {
   ok "$pkg" windows x86_64 1.2.3 "$(stub_binary)" "$(licences_dir t-windows)" "$dest"
   archive="$(cat "$out")"
   # Assert
-  [ "$(basename "$archive")" = droidless-1.2.3-windows-x86_64.zip ] && [ -f "$archive" ] || fail "it printed $archive"
+  if [ "$(basename "$archive")" != droidless-1.2.3-windows-x86_64.zip ] || [ ! -f "$archive" ]; then fail "it printed $archive"; fi
   names="$(python3 -I -m zipfile -l "$archive")"
   case "$names" in *droidless-1.2.3-windows-x86_64/bin/droidless.exe*) ;; *) fail "no droidless.exe in: $names" ;; esac
   case "$names" in *"bin/droidless "*) fail "a bin/droidless in a zip: $names" ;; esac

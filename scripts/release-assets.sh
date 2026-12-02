@@ -12,7 +12,10 @@ set -euo pipefail
 export LC_ALL=C
 die() { echo "release-assets: $*" >&2; exit 1; }
 version="${1:-}" dist="${2:-}"
-[ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: release-assets.sh <version> <dist> [<installers-dir>]" >&2; exit 2; }
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+  echo "usage: release-assets.sh <version> <dist> [<installers-dir>]" >&2
+  exit 2
+fi
 [ -d "$dist" ] || die "no directory $dist"
 here="$(cd "$(dirname "$0")" && pwd)"
 installers="${3:-$here}"

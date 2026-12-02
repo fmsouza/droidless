@@ -1,20 +1,24 @@
 //! The plan of a pull: what writing Play's listing into `play/` would change, and the tree it
 //! would leave.
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
-use droidless_core::{Random, Result, fs};
+use droidless_core::{Error, Random, Result, Stage, fs};
 use droidless_http::Url;
 use droidless_manifest::{
-    APP_FILE, AppFile, Contact, ImageFile, ImageFormat, ImageKind, LocaleDir, PLAY_DIR, Part,
-    Parts, PlayDir, TextField, load_for, normalise, text_file_bytes,
+    APP_FILE, AppFile, CatalogFile, Contact, ImageFile, ImageFormat, ImageKind, LocaleDir,
+    MAX_CATALOG_BYTES, PLAY_DIR, PRODUCTS_DIR, Part, Parts, PlayDir, SUBSCRIPTIONS_DIR, TextField,
+    is_catalog_id, load_for, normalise, text_file_bytes,
 };
-use droidless_play::types::{Image, Listing};
-use droidless_play::{Play, image_address};
+use droidless_play::generated::monetization::convert_region_prices;
+use droidless_play::types::{ConvertRegionPricesRequest, Image, Listing, Money};
+use droidless_play::{Play, from_wire, image_address};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::build::{LISTING_CONSOLE, WEB_REASON, media_subject};
+use crate::catalog::{Catalog, read_catalog};
 use crate::plan::{Action, NotChecked};
 use crate::remote::{Remote, read_remote};
 use crate::swap::{leftovers, partial_path, stopped_half_way, swap_in, write_partial};
@@ -95,6 +99,10 @@ pub(crate) struct Target {
     pub app: Option<Content>,
     /// The old lock's entries for the files carried over; a download adds its own at write time.
     pub media_lock: droidless_manifest::MediaLock,
+    /// The catalog parts the pull wrote in full: their `texts` are the files `play/` gets, and no
+    /// old file of the part is carried over beside them. A part left out keeps its files as they
+    /// were.
+    pub catalog_parts: BTreeSet<Part>,
 }
 
 fn project_path(relative: &str) -> String {
@@ -343,6 +351,259 @@ fn group_item_path(locale: &str, kind: ImageKind) -> String {
     )
 }
 
+/// The keys of a subscription Play holds that its file leaves out: the file name is the ID (D2).
+const SUBSCRIPTION_OMITTED: [&str; 3] = ["packageName", "productId", "archived"];
+/// The same for an offer, which the file nests in its base plan.
+const OFFER_OMITTED: [&str; 3] = ["packageName", "productId", "basePlanId"];
+/// The same for a one-time product; its `regionsVersion` is Play's output (D3).
+const PRODUCT_OMITTED: [&str; 4] = ["packageName", "productId", "archived", "regionsVersion"];
+const REGIONS_VERSION: &str = "regionsVersion";
+
+fn without(value: &Value, keys: &[&str]) -> Value {
+    let mut kept = value.clone();
+    if let Some(map) = kept.as_object_mut() {
+        for key in keys {
+            map.remove(*key);
+        }
+    }
+    kept
+}
+
+/// The current regions version, asked of Play once, when a file needs one (D4).
+struct CurrentVersion<'a> {
+    ask: &'a mut dyn FnMut() -> Result<String>,
+    asked: Option<String>,
+}
+
+impl CurrentVersion<'_> {
+    fn get(&mut self) -> Result<String> {
+        if let Some(version) = &self.asked {
+            return Ok(version.clone());
+        }
+        let version = (self.ask)()?;
+        self.asked = Some(version.clone());
+        Ok(version)
+    }
+}
+
+/// Play's subscription `id` with its offers, as the file that holds them (D2). The regions
+/// version is left for the caller.
+fn subscription_file(id: &str, path: PathBuf, held: &Value, catalog: &Catalog) -> CatalogFile {
+    let body = from_wire("Subscription", &without(held, &SUBSCRIPTION_OMITTED));
+    let mut offers = BTreeMap::new();
+    let base_plans = body.get("basePlans").and_then(Value::as_array);
+    for base_plan in base_plans
+        .into_iter()
+        .flatten()
+        .filter_map(|plan| plan.get("basePlanId").and_then(Value::as_str))
+    {
+        // The list is written even when it is empty: a present list manages the offers.
+        let listed = catalog
+            .offers
+            .get(&(id.to_string(), base_plan.to_string()))
+            .map(|list| {
+                list.iter()
+                    .map(|offer| from_wire("SubscriptionOffer", &without(offer, &OFFER_OMITTED)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        offers.insert(base_plan.to_string(), listed);
+    }
+    CatalogFile {
+        id: id.to_string(),
+        path,
+        regions_version: None,
+        body,
+        offers,
+    }
+}
+
+/// Play's one-time product as the file that holds it (D3), with the version Play gives it.
+fn product_file(id: &str, path: PathBuf, held: &Value) -> CatalogFile {
+    let version = held
+        .get(REGIONS_VERSION)
+        .and_then(|version| version.get("version"))
+        .and_then(Value::as_str)
+        .filter(|version| !version.is_empty())
+        .map(str::to_string);
+    CatalogFile {
+        id: id.to_string(),
+        path,
+        regions_version: version,
+        body: from_wire("OneTimeProduct", &without(held, &PRODUCT_OMITTED)),
+        offers: BTreeMap::new(),
+    }
+}
+
+fn same_content(old: &CatalogFile, new: &CatalogFile) -> bool {
+    old.regions_version == new.regions_version && old.body == new.body && old.offers == new.offers
+}
+
+/// Adds the pull of the catalog part `part` to `plan`: one file for each item Play holds (D6 of
+/// the plan's decisions say which parts are read), the old file carried when it says the same, a
+/// `Delete` for an old file whose item Play lacks.
+fn plan_catalog_part(
+    plan: &mut PullPlan,
+    local: &PlayDir,
+    part: Part,
+    held: &BTreeMap<String, Value>,
+    catalog: &Catalog,
+    version: &mut CurrentVersion<'_>,
+) -> Result<()> {
+    let (dir, kind, old) = if part == Part::Products {
+        (PRODUCTS_DIR, "one-time product", &local.products)
+    } else {
+        (SUBSCRIPTIONS_DIR, "subscription", &local.subscriptions)
+    };
+    let mut skipped = BTreeSet::new();
+    for (id, item) in held {
+        // Play's word is not trusted as a file name.
+        if !is_catalog_id(part, id) {
+            plan.warnings.push(format!(
+                "Play holds the {kind} {id}, which droidless cannot name a file after; it was not pulled"
+            ));
+            skipped.insert(id.as_str());
+            continue;
+        }
+        let relative = format!("{dir}/{id}.yml");
+        let path = local.root.join(dir).join(format!("{id}.yml"));
+        let mut file = if part == Part::Products {
+            product_file(id, path, item)
+        } else {
+            subscription_file(id, path, item, catalog)
+        };
+        let old_file = old.get(id);
+        if let Some(kept) = old_file.and_then(|old| old.regions_version.clone()) {
+            file.regions_version = Some(kept);
+        }
+        if file.regions_version.is_none() {
+            file.regions_version = Some(version.get()?);
+        }
+        if let Some(old_file) = old_file
+            && same_content(old_file, &file)
+        {
+            plan.target.texts.push(TargetText {
+                path: relative,
+                content: Content::Carry(old_file.path.clone()),
+            });
+            continue;
+        }
+        let yaml = file.to_yaml()?;
+        if yaml.len() > MAX_CATALOG_BYTES {
+            plan.warnings.push(format!(
+                "Play's {kind} {id} would make a file over 1 MiB, which droidless does not read; it was not pulled"
+            ));
+            skipped.insert(id.as_str());
+            continue;
+        }
+        plan.items.push(PullItem {
+            path: project_path(&relative),
+            action: if old_file.is_some() {
+                Action::Update
+            } else {
+                Action::Create
+            },
+            part,
+        });
+        plan.target.texts.push(TargetText {
+            path: relative,
+            content: Content::Bytes(yaml.into_bytes()),
+        });
+    }
+    for (id, old_file) in old {
+        let relative = format!("{dir}/{id}.yml");
+        if !held.contains_key(id) {
+            plan.items.push(PullItem {
+                path: project_path(&relative),
+                action: Action::Delete,
+                part,
+            });
+        } else if skipped.contains(id.as_str()) {
+            // Not pulled, so not lost.
+            plan.target.texts.push(TargetText {
+                path: relative,
+                content: Content::Carry(old_file.path.clone()),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Adds the pull of the catalog to `plan`, for each catalog part `parts` reads of `local`
+/// (named, or its directory exists). A part it does not read keeps its files as they are.
+/// `current_version` asks Play for the current regions version; it is called at most once.
+///
+/// # Errors
+///
+/// Fails in the `config` stage when a file cannot be written as YAML, and with
+/// `current_version`'s error.
+pub(crate) fn plan_catalog_pull(
+    plan: &mut PullPlan,
+    local: &PlayDir,
+    catalog: &Catalog,
+    parts: &Parts,
+    current_version: &mut dyn FnMut() -> Result<String>,
+) -> Result<()> {
+    let mut version = CurrentVersion {
+        ask: current_version,
+        asked: None,
+    };
+    for part in [Part::Products, Part::Subscriptions] {
+        if !parts.reads(part, local) {
+            continue;
+        }
+        plan.target.catalog_parts.insert(part);
+        let held = if part == Part::Products {
+            &catalog.products
+        } else {
+            &catalog.subscriptions
+        };
+        plan_catalog_part(plan, local, part, held, catalog, &mut version)?;
+    }
+    plan.items.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(())
+}
+
+/// `play/` as it is before the first pull: nothing in it.
+fn empty_play_dir(root: &Path) -> PlayDir {
+    PlayDir {
+        root: root.to_path_buf(),
+        app: None,
+        listings: BTreeMap::new(),
+        release_notes: BTreeMap::new(),
+        data_safety: None,
+        media_lock: droidless_manifest::MediaLock::default(),
+        data_safety_lock: None,
+        unread: Vec::new(),
+        products: BTreeMap::new(),
+        subscriptions: BTreeMap::new(),
+    }
+}
+
+/// The current regions version: what one `convertRegionPrices` of `1 USD` answers (D4).
+fn current_regions_version(play: &Play, package: &str) -> Result<String> {
+    let request = ConvertRegionPricesRequest {
+        price: Some(Money {
+            currency_code: Some("USD".to_string()),
+            units: Some("1".to_string()),
+            ..Money::default()
+        }),
+        ..ConvertRegionPricesRequest::default()
+    };
+    let answer = play.call(convert_region_prices(package, &request)?)?;
+    answer
+        .region_version
+        .and_then(|version| version.version)
+        .filter(|version| !version.is_empty())
+        .ok_or_else(|| {
+            Error::new(
+                Stage::Account,
+                "Play answered the price conversion without a regions version",
+            )
+            .with_fix("run droidless live-check, and report it")
+        })
+}
+
 /// What pulling `remote` into `old` (`play/`, when there is one) would change, for `parts`.
 ///
 /// # Errors
@@ -484,7 +745,8 @@ fn clear_leftovers(root: &std::path::Path, dry_run: bool) -> Result<Vec<String>>
     Ok(removed)
 }
 
-/// Reads Play in a read edit, plans, asks `approve` with the lost items (only when there are any,
+/// Reads Play in a read edit (when text, media or details is asked) and the catalog parts it
+/// reads outside it, plans, asks `approve` with the lost items (only when there are any,
 /// never under dry run), writes the new tree beside `root` and swaps it in.
 ///
 /// # Errors
@@ -502,10 +764,19 @@ pub fn pull(
 ) -> Result<Pulled> {
     let removed = clear_leftovers(root, options.dry_run)?;
     let old = load_for(root, &options.parts)?;
-    let remote = play.read(package, |edit| {
-        read_remote(edit, &options.parts, None, options.workers)
-    })?;
+    let remote = if options.parts.edit() {
+        play.read(package, |edit| {
+            read_remote(edit, &options.parts, None, options.workers)
+        })?
+    } else {
+        Remote::default()
+    };
+    let local = old.clone().unwrap_or_else(|| empty_play_dir(root));
+    let catalog = read_catalog(play, package, &options.parts, &local)?;
     let mut plan = pull_plan(package, old.as_ref(), &remote, &options.parts)?;
+    plan_catalog_pull(&mut plan, &local, &catalog, &options.parts, &mut || {
+        current_regions_version(play, package)
+    })?;
     let unchanged = |plan, declined| Pulled {
         plan,
         changed: false,

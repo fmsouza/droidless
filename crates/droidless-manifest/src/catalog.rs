@@ -18,7 +18,7 @@ const OFFERS: &str = "offers";
 const BASE_PLANS: &str = "basePlans";
 const BASE_PLAN_ID: &str = "basePlanId";
 /// The most bytes of one catalog file.
-const MAX_BYTES: usize = 1_048_576;
+pub const MAX_CATALOG_BYTES: usize = 1_048_576;
 /// The keys whose values name an item of an array: no two items of one array share one.
 const ID_KEYS: [&str; 5] = [
     "languageCode",
@@ -52,7 +52,7 @@ impl CatalogFile {
     /// Reads `path`, shown in messages as `shown`.
     pub(crate) fn read(path: PathBuf, id: &str, shown: &str) -> Result<Self> {
         let bytes = fs::read(&path)?;
-        if bytes.len() > MAX_BYTES {
+        if bytes.len() > MAX_CATALOG_BYTES {
             return Err(
                 Error::new(Stage::Config, format!("{shown} is larger than 1 MiB"))
                     .with_fix("split it: one product or subscription to a file"),
@@ -167,20 +167,18 @@ fn take_offers(map: &mut Map<String, Value>) -> BTreeMap<String, Vec<Value>> {
 /// What is wrong with `file` of `part`, shown as `shown`.
 pub(crate) fn catalog_findings(part: Part, file: &CatalogFile, shown: &str) -> Vec<Finding> {
     let mut messages = Vec::new();
-    let (name_ok, kind, rule) = if part == Part::Subscriptions {
+    let (kind, rule) = if part == Part::Subscriptions {
         (
-            is_id(&file.id, "._", 40),
             "subscription",
             "lower-case letters, digits, dots and underscores, at most 40 characters",
         )
     } else {
         (
-            is_id(&file.id, "._", usize::MAX),
             "product",
             "lower-case letters, digits, dots and underscores",
         )
     };
-    if !name_ok {
+    if !is_catalog_id(part, &file.id) {
         messages.push(format!(
             "the file name {:?} is not a {kind} ID — use {rule}",
             file.id
@@ -209,6 +207,18 @@ pub(crate) fn catalog_findings(part: Part, file: &CatalogFile, shown: &str) -> V
             message,
         })
         .collect()
+}
+
+/// Whether `id` can name the file of an item of `part` (D24): a subscription's ID is at most 40
+/// characters, a product's has no bound.
+#[must_use]
+pub fn is_catalog_id(part: Part, id: &str) -> bool {
+    let max = if part == Part::Subscriptions {
+        40
+    } else {
+        usize::MAX
+    };
+    is_id(id, "._", max)
 }
 
 /// Whether `text` starts with a lower-case letter or a digit and goes on with those and `extra`,

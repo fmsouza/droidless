@@ -1658,3 +1658,63 @@ fn push_reads_the_catalog_before_it_opens_the_edit_when_both_are_asked() {
     assert_eq!(calls[1], format!("POST {}", EDIT.trim_end_matches("/e1")));
     assert_eq!(ran.json()["changes"].as_array().map(Vec::len), Some(3));
 }
+
+#[test]
+fn pull_then_push_sends_nothing_when_the_catalog_was_just_pulled() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let coins = json!({
+        "packageName": APP,
+        "productId": "coins",
+        "listings": [{"languageCode": "en-US", "title": "Coins"}],
+        "regionsVersion": {"version": "2021/11"},
+        "purchaseOptions": [{
+            "purchaseOptionId": "buy",
+            "state": "ACTIVE",
+            "buyOption": {"legacyCompatible": true},
+            "regionalPricingAndAvailabilityConfigs": [{
+                "regionCode": "US",
+                "availability": "AVAILABLE",
+                "price": {"currencyCode": "USD", "nanos": 990_000_000}
+            }]
+        }]
+    });
+    // The pull reads the catalog and asks one conversion; the push, another command, takes a
+    // token of its own and reads the same catalog.
+    home.answer(200, json!({"oneTimeProducts": [coins]}));
+    script_held_pro(&home, "Pro");
+    home.answer(
+        200,
+        json!({"regionVersion": {"version": "2022/02"}, "convertedRegionPrices": {}}),
+    );
+    home.transport.then_json(
+        200,
+        json!({"access_token": "ya29.play", "expires_in": 3599}),
+    );
+    home.answer(200, json!({"oneTimeProducts": [coins]}));
+    script_held_pro(&home, "Pro");
+    let project = home.project(&[]);
+    let only = ["--app", APP, "--only", "products,subscriptions"];
+    // Act
+    let pulled = pull(&home, &project, &only);
+    let pushed = push(&home, &project, &[&only[..], &["--json"]].concat());
+    // Assert
+    assert_eq!(pulled.code, 0, "{}", pulled.messages);
+    assert!(project.join("play/products/coins.yml").is_file());
+    assert!(project.join("play/subscriptions/pro.yml").is_file());
+    assert_eq!(pushed.code, 0, "{}", pushed.messages);
+    assert_eq!(pushed.json()["changes"], json!([]));
+    assert_eq!(pushed.json()["catalogSent"], 0);
+    let calls = home.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.starts_with("PATCH") && !call.contains(":activate")),
+        "{calls:?}"
+    );
+    assert_eq!(
+        calls.iter().filter(|call| call.starts_with("POST")).count(),
+        1,
+        "{calls:?}"
+    );
+}

@@ -1,15 +1,19 @@
 //! Helpers the tests of this crate share: a `Play` over a scripted transport, a `play/` tree on
 //! disk, and the answers of an edit that is only read.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use droidless_core::Result;
 use droidless_http::testing::ScriptedTransport;
 use droidless_http::{Method, Response};
 use droidless_manifest::{Parts, PlayDir, load, load_for};
 use droidless_play::Play;
-use droidless_testkit::{RecordingSleeper, api_client, token_answer};
-use serde_json::Value;
+use droidless_testkit::{RecordingSleeper, SequenceRandom, api_client, token_answer};
+use serde_json::{Value, json};
 use tempfile::TempDir;
+
+use crate::{Action, PullItem, PullOptions, PullPlan, Pulled, pull};
 
 pub(crate) const PACKAGE: &str = "com.example.app";
 
@@ -165,4 +169,82 @@ pub(crate) fn runs_as_root(scratch: &std::path::Path) -> bool {
         .ok()
         .flatten()
         .is_some_and(|(owner, _)| owner == 0)
+}
+
+pub(crate) fn parts(only: &[&str]) -> Parts {
+    let names: Vec<String> = only.iter().map(|name| (*name).to_string()).collect();
+    Parts::only(&names).unwrap()
+}
+
+pub(crate) fn paths(plan: &PullPlan) -> Vec<(&str, Action)> {
+    plan.items
+        .iter()
+        .map(|item| (item.path.as_str(), item.action))
+        .collect()
+}
+
+pub(crate) fn scratch() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("play");
+    (dir, root)
+}
+
+pub(crate) fn put(root: &Path, name: &str, bytes: &[u8]) {
+    let path = root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+pub(crate) fn get(root: &Path, name: &str) -> Vec<u8> {
+    std::fs::read(root.join(name)).unwrap()
+}
+
+/// The eight image lists of one locale; `phone` and `icon` hold the given images.
+pub(crate) fn image_lists(phone: &[Value], icon: &[Value]) -> Vec<Value> {
+    let mut lists = vec![json!({"images": phone})];
+    lists.extend((0..4).map(|_| json!({})));
+    lists.push(json!({"images": icon}));
+    lists.extend((0..2).map(|_| json!({})));
+    lists
+}
+
+pub(crate) fn script(transport: &ScriptedTransport, title: &str, images: &[Value]) {
+    script_remote(
+        transport,
+        json!({"defaultLanguage": "en-US"}),
+        json!({"listings": [{"language": "en-US", "title": title}]}),
+        images,
+    );
+}
+
+pub(crate) fn options(only: &[&str], dry_run: bool) -> PullOptions {
+    PullOptions {
+        parts: if only.is_empty() {
+            Parts::all()
+        } else {
+            parts(only)
+        },
+        dry_run,
+        workers: 1,
+    }
+}
+
+pub(crate) fn pulled(
+    play: &Play,
+    root: &Path,
+    options: &PullOptions,
+    approve: &mut dyn FnMut(&[&PullItem]) -> Result<bool>,
+) -> Result<Pulled> {
+    pull(
+        play,
+        PACKAGE,
+        root,
+        options,
+        approve,
+        &SequenceRandom::new(),
+    )
+}
+
+pub(crate) fn yes(_lost: &[&PullItem]) -> Result<bool> {
+    Ok(true)
 }

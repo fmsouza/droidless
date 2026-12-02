@@ -12,10 +12,10 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::core::BOOL;
 
-/// A path as `DeleteFileW` takes it: UTF-16, NUL-terminated.
-pub(super) type Native = Vec<u16>;
+/// A path as `DeleteFileW` and `MoveFileExW` take it: UTF-16, NUL-terminated.
+pub(crate) type Native = Vec<u16>;
 
-pub(super) fn native(path: &Path) -> io::Result<Native> {
+pub(crate) fn native(path: &Path) -> io::Result<Native> {
     let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     if wide.contains(&0) {
         return Err(io::Error::new(

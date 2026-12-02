@@ -1,0 +1,141 @@
+{
+  "packages": [
+    {
+      "name": "droidless-cli",
+      "version": "0.0.0",
+      "id": "droidless-cli 0.0.0",
+      "license": null,
+      "manifest_path": "pkgs/droidless-cli-0.0.0/Cargo.toml"
+    },
+    {
+      "name": "droidless-core",
+      "version": "0.0.0",
+      "id": "droidless-core 0.0.0",
+      "license": null,
+      "manifest_path": "pkgs/droidless-core-0.0.0/Cargo.toml"
+    },
+    {
+      "name": "alpha",
+      "version": "1.0.0",
+      "id": "alpha 1.0.0",
+      "license": "MIT OR Apache-2.0",
+      "manifest_path": "pkgs/alpha-1.0.0/Cargo.toml"
+    },
+    {
+      "name": "beta",
+      "version": "0.5.0",
+      "id": "beta 0.5.0",
+      "license": "MIT",
+      "manifest_path": "pkgs/beta-0.5.0/Cargo.toml"
+    },
+    {
+      "name": "cc",
+      "version": "1.0.0",
+      "id": "cc 1.0.0",
+      "license": "MIT",
+      "manifest_path": "pkgs/cc-1.0.0/Cargo.toml"
+    },
+    {
+      "name": "assert_cmd",
+      "version": "2.0.0",
+      "id": "assert_cmd 2.0.0",
+      "license": "MIT",
+      "manifest_path": "pkgs/assert_cmd-2.0.0/Cargo.toml"
+    }
+  ],
+  "workspace_members": [
+    "droidless-cli 0.0.0",
+    "droidless-core 0.0.0"
+  ],
+  "resolve": {
+    "nodes": [
+      {
+        "id": "droidless-cli 0.0.0",
+        "deps": [
+          {
+            "pkg": "droidless-core 0.0.0",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "pkg": "alpha 1.0.0",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "pkg": "assert_cmd 2.0.0",
+            "dep_kinds": [
+              {
+                "kind": "dev",
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "droidless-core 0.0.0",
+        "deps": [
+          {
+            "pkg": "beta 0.5.0",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "alpha 1.0.0",
+        "deps": [
+          {
+            "pkg": "cc 1.0.0",
+            "dep_kinds": [
+              {
+                "kind": "build",
+                "target": null
+              }
+            ]
+          },
+          {
+            "pkg": "beta 0.5.0",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              },
+              {
+                "kind": "dev",
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "beta 0.5.0",
+        "deps": []
+      },
+      {
+        "id": "cc 1.0.0",
+        "deps": []
+      },
+      {
+        "id": "assert_cmd 2.0.0",
+        "deps": []
+      }
+    ],
+    "root": null
+  },
+  "version": 1
+}

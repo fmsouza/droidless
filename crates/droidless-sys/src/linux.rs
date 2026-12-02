@@ -1,8 +1,12 @@
-//! Linux: the dumpable flag, pidfds, `/proc` and the session keyring.
+//! Linux: the dumpable flag, pidfds, `/proc`, the session keyring and `renameat2`.
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
+
+use crate::cleanup::native;
+use crate::unix;
 
 /// The clock that counts the time the machine has been awake (it stops during suspend).
 pub(crate) const AWAKE_CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
@@ -118,6 +122,34 @@ pub(crate) fn join_new_session_keyring() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// What `renameat2` says when it cannot rename without replacing: a file system without
+/// `RENAME_NOREPLACE` (`EINVAL`) or a kernel without the call (`ENOSYS`).
+pub(crate) const RENAME_UNSUPPORTED: [libc::c_int; 2] = [libc::EINVAL, libc::ENOSYS];
+
+/// `renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE)`: an existing `to` is `EEXIST`,
+/// which is `AlreadyExists`. Where it is unsupported, `to` is checked, then renamed.
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    let (source, target) = (native(from)?, native(to)?);
+    // SAFETY: both paths are NUL-terminated strings that live across the call; AT_FDCWD makes
+    // them relative to the working directory, as `rename` does; the flag is a plain integer.
+    let renamed = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            libc::AT_FDCWD,
+            target.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    let renamed = if renamed == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    };
+    unix::check_then_rename_when(renamed, &RENAME_UNSUPPORTED, from, to)
 }
 
 fn peer_credentials(socket: RawFd) -> io::Result<libc::ucred> {

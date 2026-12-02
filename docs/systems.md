@@ -10,6 +10,25 @@ Google ships Android's build tools for Linux x86-64 and macOS only.
 | macOS, Intel and Apple silicon | yes | yes | yes | yes |
 | Windows | yes | yes | no: run it in WSL or on a Mac | no: refused |
 
+## The release archives
+
+A release has five archives, one for each system it supports. [Install](install.md) picks yours.
+
+| Archive | System | Floor |
+|---|---|---|
+| `droidless-<version>-linux-x86_64.tar.gz` | Linux, x86-64 | Static (musl): needs no particular C library |
+| `droidless-<version>-linux-arm64.tar.gz` | Linux, arm64 | Static (musl): needs no particular C library |
+| `droidless-<version>-macos-x86_64.tar.gz` | macOS on Intel | macOS 10.12 |
+| `droidless-<version>-macos-arm64.tar.gz` | macOS on Apple silicon | macOS 11.0 |
+| `droidless-<version>-windows-x86_64.zip` | Windows, x64 | Windows 10 version 1809 (build 17763) or later; needs no Visual C++ runtime |
+
+There is no native Windows ARM64 archive. On Windows 11 on ARM (build 22000 or later),
+`install.ps1` installs the x64 program, which Windows runs under emulation. Windows 10 on ARM64 is
+refused.
+
+What the installed program can do on each system is the table above and below. The archive
+only decides where droidless runs, not what it can build.
+
 What is refused says why and what to do:
 
 ```text

@@ -60,10 +60,11 @@ apply_ruleset() {
 apply_ruleset "$ruleset_name" "$ruleset"
 
 # Ruleset on release tags (v*): git-cliff computes the next release version from them, so none may be moved or
-# deleted, by anyone. Creation stays open: the future nightly.yml workflow creates each tag with its GITHUB_TOKEN
+# deleted, by anyone. Creation stays open: nightly.yml creates each tag with its GITHUB_TOKEN
 # (`gh release create --target`), and a repository owned by a personal account can't name GitHub Actions as a bypass
 # actor (the API answers "must be part of the ruleset source or owner organization"). A v* tag pushed by hand is
-# caught instead by nightly.yml's plan job, which refuses to release when the latest v* tag has no GitHub release.
+# caught instead by nightly.yml's plan job: scripts/release-plan.sh refuses to release when the latest v* tag has no
+# GitHub release.
 # To delete a wrong tag, disable this ruleset first.
 tag_ruleset=$(cat <<JSON
 {

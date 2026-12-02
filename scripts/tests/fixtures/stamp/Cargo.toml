@@ -1,0 +1,12 @@
+# The workspace scripts/tests/stamp-version.test.sh stamps, on a copy: two crates, one depending on
+# the other through [workspace.dependencies], and no external dependency, so cargo needs no registry.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+
+[workspace.dependencies]
+fixture-core = { version = "0.0.0", path = "crates/fixture-core" }

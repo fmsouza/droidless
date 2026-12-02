@@ -1,4 +1,4 @@
-//! What Google Play requires, read from `versions.env` at the repository root (D7).
+//! What Google Play requires, read from `versions.env` beside this crate's manifest (D7; M10 D14).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use crate::{Error, Result, Stage, parse_date};
 
 /// `versions.env`, compiled in.
-const TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"));
+const TEXT: &str = include_str!("../versions.env");
 
 /// Play's target API floors and the date of the 16 KB rule.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,0 +1,184 @@
+name: package
+# Builds the five release archives, then installs them from a file:// release on clean runners, as a
+# user would (M10 D12). ci.yml calls it on every pull request with a version no release takes.
+# `ref` and the output `sums` are for a release workflow: it builds a given commit, and publishes
+# only the archives whose sums the build legs reported. Nothing here publishes, tags or attests:
+# the archives go only to this run's artifacts.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version stamped into the build, x.y.z or x.y.z-<pre-release>
+        required: true
+        type: string
+      ref:
+        description: The commit to build; empty builds the one that started the run
+        required: false
+        type: string
+        default: ''
+    outputs:
+      sums:
+        description: The five archives' sums, as scripts/package-sums.sh all prints them
+        value: ${{ jobs.sums.outputs.sums }}
+
+permissions:
+  contents: read
+
+jobs:
+  # One archive per leg (D4, D8), built, checked (D6) and packaged by build-release.sh. Each leg
+  # sets only its own output, the sum of the archive it made: an artifact can be replaced by any
+  # job of the run, a job's output cannot (scripts/package-sums.sh).
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: macos-x86_64, runner: macos-15, target: x86_64-apple-darwin }
+          - { name: macos-arm64, runner: macos-15, target: aarch64-apple-darwin }
+          - { name: windows-x86_64, runner: windows-2025, target: x86_64-pc-windows-msvc }
+    outputs:
+      linux-x86_64: ${{ steps.sum.outputs.linux-x86_64 }}
+      linux-arm64: ${{ steps.sum.outputs.linux-arm64 }}
+      macos-x86_64: ${{ steps.sum.outputs.macos-x86_64 }}
+      macos-arm64: ${{ steps.sum.outputs.macos-arm64 }}
+      windows-x86_64: ${{ steps.sum.outputs.windows-x86_64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # ring compiles C for the target with musl-gcc (D4).
+      - name: Install musl-tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build, check and package
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: scripts/build-release.sh "$VERSION" "$TARGET" dist
+      - name: The archive's sum
+        id: sum
+        shell: bash
+        env:
+          NAME: ${{ matrix.name }}
+        run: scripts/package-sums.sh one "$NAME" dist >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.name }}
+          path: dist/droidless-*
+          if-no-files-found: error
+          retention-days: 3
+
+  # The five sums, from the build legs' outputs alone: nothing is downloaded or built here.
+  sums:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: The archives' sums
+        id: sums
+        env:
+          VERSION: ${{ inputs.version }}
+          LINUX_X86_64: ${{ needs.build.outputs.linux-x86_64 }}
+          LINUX_ARM64: ${{ needs.build.outputs.linux-arm64 }}
+          MACOS_X86_64: ${{ needs.build.outputs.macos-x86_64 }}
+          MACOS_ARM64: ${{ needs.build.outputs.macos-arm64 }}
+          WINDOWS_X86_64: ${{ needs.build.outputs.windows-x86_64 }}
+        run: |
+          sums="$(scripts/package-sums.sh all "$VERSION" "linux-x86_64=$LINUX_X86_64" "linux-arm64=$LINUX_ARM64" \
+            "macos-x86_64=$MACOS_X86_64" "macos-arm64=$MACOS_ARM64" "windows-x86_64=$WINDOWS_X86_64")"
+          printf '%s\n' "$sums"
+          { echo 'sums<<END'; printf '%s\n' "$sums"; echo END; } >> "$GITHUB_OUTPUT"
+
+  # Each leg downloads all five archives, refuses any that is not the one its build leg reported,
+  # assembles the release's assets and installs from them as a user would: install.sh on Linux and
+  # macOS (and again in Alpine on Linux: busybox sh, musl, no curl, so the file:// copy path), and
+  # install.ps1 on Windows under Windows PowerShell 5.1 and under PowerShell 7, one leg each. Every
+  # bash step says `shell: bash`, which on Windows is Git's bash. GitHub's Windows runners are
+  # elevated, which install.ps1 refuses unless DROIDLESS_ALLOW_ELEVATED is set.
+  install:
+    name: install (${{ matrix.name }})
+    needs: sums
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-24.04 }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm }
+          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-x86_64, runner: macos-15-intel }
+          - { name: windows-x86_64 powershell, runner: windows-2025, shell: powershell }
+          - { name: windows-x86_64 pwsh, runner: windows-2025, shell: pwsh }
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: They are the archives that were built
+        shell: bash
+        env:
+          SUMS: ${{ needs.sums.outputs.sums }}
+        run: |
+          printf '%s\n' "$SUMS" > "$RUNNER_TEMP/package-sums"
+          scripts/package-sums.sh check "$RUNNER_TEMP/package-sums" dist
+      - name: The release's assets
+        shell: bash
+        run: scripts/release-assets.sh "$VERSION" dist
+      - name: Install with install.sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: scripts/verify-release.sh "$VERSION" dist
+      # The release laid out as GitHub serves it, at /tmp/rel; the latest is installed into root's
+      # ~/.local. D6(b) on the installed binary: it must not hold DROIDLESS_TEST_ENDPOINT, and must
+      # hold DROIDLESS_NO_SECRET_STORE, so a grep that cannot see its strings never passes.
+      - name: Install with install.sh in Alpine
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          docker run --rm -e VERSION -v "$PWD:/w:ro" \
+            alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf sh -euxc '
+              mkdir -p "/tmp/rel/download/v$VERSION" /tmp/rel/latest/download
+              cp /w/dist/* "/tmp/rel/download/v$VERSION/"
+              cp /w/dist/* /tmp/rel/latest/download/
+              DROIDLESS_RELEASE_BASE=file:///tmp/rel sh /w/dist/install.sh
+              test "$(/root/.local/bin/droidless --version)" = "droidless $VERSION"
+              test "$(grep -c DROIDLESS_TEST_ENDPOINT /root/.local/bin/droidless)" = 0
+              test "$(grep -c DROIDLESS_NO_SECRET_STORE /root/.local/bin/droidless)" != 0'
+      - name: Install with install.ps1 (Windows PowerShell 5.1)
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        env:
+          DROIDLESS_ALLOW_ELEVATED: '1'
+        run: scripts/verify-release.ps1 $env:VERSION dist
+      - name: Install with install.ps1 (PowerShell 7)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        env:
+          DROIDLESS_ALLOW_ELEVATED: '1'
+        run: scripts/verify-release.ps1 $env:VERSION dist

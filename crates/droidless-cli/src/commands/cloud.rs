@@ -50,9 +50,10 @@ pub(crate) fn run_bootstrap(
     let name = EntryName::of(SERVICE_ACCOUNT, Some(&developer))?;
     // The entry a new key replaces, which `create` names: its key stays valid at Google.
     let mut replaced = None;
-    let wanted = match &args.github {
-        Some(repository) => Wanted::Github {
-            repository: repository.clone(),
+    let wanted = match github_repository(args)? {
+        Some((repository, repository_id)) => Wanted::Github {
+            repository,
+            repository_id,
         },
         None if context.env.no_secret_store() => return Err(closed_store()),
         None => match stored_entry(context, &name)? {
@@ -156,6 +157,23 @@ fn stored_entry(context: &Context<'_>, name: &EntryName) -> Result<Option<Entry>
     Ok(store.list()?.into_iter().find(|entry| &entry.name == name))
 }
 
+/// The repository of `--github` and its `--github-repository-id`, or `None` without either.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage when only one is given, which clap refuses before this runs.
+fn github_repository(args: &BootstrapArgs) -> Result<Option<(String, u64)>> {
+    match (&args.github, args.github_repository_id) {
+        (Some(repository), Some(id)) => Ok(Some((repository.clone(), id))),
+        (None, None) => Ok(None),
+        _ => Err(Error::new(
+            Stage::Usage,
+            "--github and --github-repository-id go together",
+        )
+        .with_fix("give both, or neither")),
+    }
+}
+
 /// The refusal of a bootstrap that would store a key where droidless may not open the store.
 fn closed_store() -> Error {
     Error::new(
@@ -163,7 +181,8 @@ fn closed_store() -> Error {
         "the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1)",
     )
     .with_fix(
-        "run it where droidless may open the store, or use droidless cloud bootstrap --github",
+        "run it where droidless may open the store, or use droidless cloud bootstrap --github \
+         <OWNER/REPO> --github-repository-id <ID>",
     )
 }
 

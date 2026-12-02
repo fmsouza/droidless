@@ -1,0 +1,6 @@
+file	component	version	url	sha256
+rust-LICENSE-MIT.txt	rust	1.100.1	https://raw.githubusercontent.com/rust-lang/rust/1.100.1/LICENSE-MIT	b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1
+rust-LICENSE-APACHE.txt	rust	1.100.1	https://raw.githubusercontent.com/rust-lang/rust/1.100.1/LICENSE-APACHE	62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
+rust-COPYRIGHT.txt	rust	1.100.1	https://raw.githubusercontent.com/rust-lang/rust/1.100.1/COPYRIGHT	172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af
+linux-keyutils-0.2.5-LICENSE-APACHE.txt	linux-keyutils	0.2.5	https://raw.githubusercontent.com/landhb/linux-keyutils/main/LICENSE-APACHE	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+musl-COPYRIGHT.txt	musl	1.2.5	https://git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v1.2.5	f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af

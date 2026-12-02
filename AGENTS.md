@@ -1,7 +1,7 @@
 # droidless — agent guide
 
 A Rust command-line tool for the whole life of an Android app on Google Play: setup, the listing
-as files, build and sign, testing tracks, release. It is not released yet.
+as files, build and sign, testing tracks, release. The first release waits on the maintainer.
 Spec: `docs/superpowers/specs/2026-11-30-droidless-design.md`. Architecture: `docs/architecture.md`.
 
 **Starting or resuming work on the build itself?** Read `docs/superpowers/program.md` first: the
@@ -57,8 +57,12 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | The overlay file | `crates/droidless-manifest/src/overlay.rs` |
 | The Gradle shell's wrapper | `crates/droidless-build/shell/` |
 | Removing a file when killed | `crates/droidless-sys/src/cleanup.rs` |
-| A Play floor or a pinned version | `versions.env`, read by `crates/droidless-core/src/versions.rs` |
+| A Play floor or a pinned version | `crates/droidless-core/versions.env`, read by `versions.rs` |
 | A vendored definition | `crates/droidless-artifact/proto/`, with its line in `SOURCES.txt` |
+| The release build, the archives, the installers | `scripts/{build-release,package-release,install}.sh`, `scripts/install.ps1` |
+| A licence a crate does not ship | `licenses/vendored/` and its line in `SOURCES.tsv` |
+| The release workflows | `.github/workflows/{package,nightly,nightly-state}.yml` |
+| A test of a script | `scripts/tests/` |
 | The catalog files: `play/products/` and `play/subscriptions/` | `crates/droidless-manifest/src/catalog.rs` |
 | The catalog plan: compare, push and pull of products and subscriptions | `crates/droidless-store/src/catalog/` |
 | The report bucket: its Cloud Storage reads | `crates/droidless-play/src/bucket.rs` |

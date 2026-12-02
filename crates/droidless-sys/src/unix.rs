@@ -3,6 +3,7 @@
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -209,6 +210,33 @@ pub(crate) fn clock_time(clock: libc::clockid_t) -> Duration {
             .checked_add(Duration::from_nanos(nanos))
             .unwrap_or(Duration::ZERO),
         _ => Duration::ZERO,
+    }
+}
+
+/// The one-step rename's answer `renamed`, unless it failed with an errno in `unsupported` (a file
+/// system or kernel that cannot rename without replacing): then `to` is checked and `from` renamed
+/// with a plain rename, which replaces a target that appears between the two.
+pub(crate) fn check_then_rename_when(
+    renamed: io::Result<()>,
+    unsupported: &[libc::c_int],
+    from: &Path,
+    to: &Path,
+) -> io::Result<()> {
+    match renamed {
+        Err(error)
+            if error
+                .raw_os_error()
+                .is_some_and(|code| unsupported.contains(&code)) =>
+        {
+            match std::fs::symlink_metadata(to) {
+                Ok(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+                Err(absent) if absent.kind() == io::ErrorKind::NotFound => {
+                    std::fs::rename(from, to)
+                }
+                Err(other) => Err(other),
+            }
+        }
+        answer => answer,
     }
 }
 

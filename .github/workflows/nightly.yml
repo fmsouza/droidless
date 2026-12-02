@@ -1,0 +1,146 @@
+name: nightly
+# The release (M10 D2, D3, D11). Every night, and when the owner dispatches it, scripts/release-plan.sh
+# decides on main's HEAD: the version is git-cliff's (cliff.toml) once a releasable commit follows the
+# latest v* tag, and ci.yml must have passed on that commit. package.yml then builds the five archives
+# and installs them on clean runners; only then does the publish job attest the eight assets, verify
+# the attestations, and create the tag and the release together at the commit CI tested.
+# Nothing is published unless:
+#   - the owner dispatches with publish: true (a dispatch without it is a dry run: built and installed,
+#     not published), or
+#   - a scheduled run finds a due version after the owner's first v* tag and release exist.
+# With no v* tag, nothing is released: the first release is dispatched with first_version (0.x.y) and
+# publish: true. Versions of 1.0 or more, and a v* tag without a GitHub release, are refused.
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      first_version:
+        description: The first release's version, 0.x.y; only while no v* tag exists
+        required: false
+        type: string
+        default: ''
+      publish:
+        description: Publish the release; without it the run builds and installs, and publishes nothing
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: git-cliff@2.14.2
+      - name: The release plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          FIRST_VERSION: ${{ inputs.first_version }}
+          PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/release-plan.sh >> "$GITHUB_OUTPUT"
+
+  # Builds the plan's commit and installs it on every system, as ci.yml does on each pull request.
+  # Nothing here publishes: the archives go only to this run's artifacts.
+  package:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ needs.plan.outputs.sha }}
+
+  # The only job that writes. Every step that can fail without side effects runs first: the notes, the
+  # archives the build legs reported, the eight assets, a tag that must not exist yet. Then the
+  # attestations, their verification, and the tag and the release together.
+  publish:
+    needs: [plan, package]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: git-cliff@2.14.2
+      - name: The release notes
+        run: |
+          git cliff --tag "v$VERSION" --unreleased --strip all > notes.md
+          cat notes.md
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: They are the archives that were built
+        env:
+          SUMS: ${{ needs.package.outputs.sums }}
+        run: |
+          printf '%s\n' "$SUMS" > "$RUNNER_TEMP/package-sums"
+          scripts/package-sums.sh check "$RUNNER_TEMP/package-sums" dist
+      - name: The release's assets
+        run: |
+          scripts/release-assets.sh "$VERSION" dist
+          count=$(find dist -mindepth 1 -maxdepth 1 | wc -l)
+          if [ "$count" -ne 8 ]; then
+            echo "::error::dist holds $count entries, not the eight assets"
+            exit 1
+          fi
+      # gh release create on a tag that exists releases that tag and ignores --target.
+      - name: The tag is new
+        run: |
+          found=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq "[.[] | select(.ref == \"refs/tags/v$VERSION\")] | length")
+          if [ "$found" != 0 ]; then
+            echo "::error::the tag v$VERSION exists already; nothing was released"
+            exit 1
+          fi
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: The attestations verify
+        run: |
+          for f in dist/*; do
+            gh attestation verify "$f" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/nightly.yml"
+          done
+      - name: The tag and the release
+        run: gh release create "v$VERSION" --target "$SHA" --title "v$VERSION" --notes-file notes.md dist/*

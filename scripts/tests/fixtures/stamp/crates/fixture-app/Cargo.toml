@@ -1,0 +1,8 @@
+[package]
+name = "fixture-app"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+fixture-core = { workspace = true }

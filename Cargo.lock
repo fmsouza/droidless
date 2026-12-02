@@ -499,6 +499,7 @@ dependencies = [
 name = "droidless-core"
 version = "0.0.0"
 dependencies = [
+ "droidless-sys",
  "getrandom 0.4.3",
  "libc",
  "rpassword",

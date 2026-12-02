@@ -1,7 +1,7 @@
 # Contributing
 
 droidless is developed on GitHub, in [fmsouza/droidless](https://github.com/fmsouza/droidless),
-through pull requests. It is not released yet. [AGENTS.md](AGENTS.md) is the short guide to where
+through pull requests. [AGENTS.md](AGENTS.md) is the short guide to where
 code goes and the rules every change follows; coding agents read it too.
 
 ## Setup
@@ -11,8 +11,19 @@ code goes and the rules every change follows; coding agents read it too.
   [lanekeep](https://github.com/fmsouza/lanekeep), [typos](https://github.com/crate-ci/typos),
   [committed](https://github.com/crate-ci/committed),
   [cargo-nextest](https://nexte.st), [cargo-deny](https://github.com/EmbarkStudios/cargo-deny),
-  [cargo-machete](https://github.com/bnjbvr/cargo-machete), Python 3 (the doc-link check) and
-  [git-cliff](https://git-cliff.org) (versions and release notes).
+  [cargo-machete](https://github.com/bnjbvr/cargo-machete), Python 3 (the doc-link check and the
+  release scripts) and [git-cliff](https://git-cliff.org) (versions and release notes).
+- For the release scripts under `scripts/`: [ShellCheck](https://www.shellcheck.net), which
+  `just test-scripts` runs when it is installed and CI always runs, and dash, a strict POSIX shell
+  to run `sh` scripts under (`apt-get install shellcheck dash`; `brew install shellcheck dash`).
+  `just test-scripts` runs every `scripts/tests/*.test.sh`; each prints `ok <name>` or
+  `FAIL <name>: <why>`. The scripts and their tests run on bash 3.2, macOS's own.
+- For the Windows installer: PowerShell. `scripts/tests/install.test.ps1` runs under Windows
+  PowerShell 5.1 and PowerShell 7 (`powershell -NoProfile -File scripts/tests/install.test.ps1`,
+  then `pwsh` alike); elsewhere `pwsh` runs only the cases that need no Windows. The cases that
+  change your user `Path` run only with `DROIDLESS_TEST_REAL_PATH=1` and put it back; CI's
+  Windows legs set it. Every `.ps1` is ASCII only, because Windows PowerShell 5.1 reads a file
+  without a BOM as ANSI.
 - `just setup` installs the git hooks. `just check` runs everything CI runs.
 
 ## How we work
@@ -45,7 +56,8 @@ code goes and the rules every change follows; coding agents read it too.
 - Commit subjects and pull request titles are
   [Conventional Commits](https://www.conventionalcommits.org) (`feat(core): …`,
   `fix(cli): …`), lowercase and imperative, at most 72 characters. `committed` checks them.
-- Versions and release notes are computed from those titles with git-cliff.
+- Versions and release notes are computed from those titles with git-cliff, and the nightly
+  workflow releases them ([how](docs/maintainers.md)).
 - Run `just check` before you push.
 
 ## Documentation

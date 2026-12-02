@@ -252,7 +252,7 @@ Shared options: `--developer <ID>`, `--app <package>`, `--json`, `--yes`, `--no-
 
 | Command | Purpose |
 |---|---|
-| `cloud bootstrap` | Project, enabled APIs, service account, key or workload identity pool. Invites it to Play `[web]`. |
+| `cloud bootstrap` | Project, enabled APIs, service account, key or workload identity pool. `--github <OWNER/REPO>` takes the repository's numeric ID too (`--github-repository-id`), and the trust pins both, so a repository recreated under the same name is refused **(amended by M10.)**. Invites it to Play `[web]`. |
 | `users list \| show \| invite \| update \| remove`, `users grants set \| remove` | People and their permissions |
 | `apps list \| show \| update` | App records and contact details |
 | `apps create` `[web]` | Creates the app record |
@@ -609,7 +609,8 @@ or fills on request.
   `JAVA_HOME`, `PATH`) and checked against what the project's Gradle plugin needs. droidless
   does not download a JDK. **(builder's call.)**
 - Versions that `setup --download` installs when a project names none are pinned in
-  `versions.env`, as in xless.
+  `crates/droidless-core/versions.env`, as in xless; the file is inside the crate that compiles it
+  in, so the crate packages **(amended by M10.)**.
 
 **Where a build runs**
 
@@ -713,7 +714,11 @@ only the Windows package and installer.
 
 **A first run**, both ways, documented in `docs/get-started.md`: with a session, `auth login`
 then `auth service-account create`; without one, the Cloud and Console steps by hand, then
-`auth service-account import`.
+`auth service-account import`. The session path comes with milestone 6; until it lands,
+`docs/get-started.md` documents the service-account path only: `cloud bootstrap` or
+`auth service-account create` with a Google Cloud login, or the Cloud steps by hand and
+`auth service-account import` without one, then the Play Console invitation by hand
+**(amended by M10.)**.
 
 **What the acceptance runs need from the owner**, by hand, before milestone 3: a service account
 invited to the main developer account, and the test app with one bundle uploaded (unless the
@@ -742,6 +747,8 @@ spike made it).
 - Play Games Services.
 - Homebrew, and other package managers.
 - A Linux arm64 SDK pack, when Google ships the tools.
+- Ending an unlock when the screen locks on Linux (logind) and Windows (a session notification),
+  as on macOS **(amended by M10.)**.
 
 ## Left to the builder
 

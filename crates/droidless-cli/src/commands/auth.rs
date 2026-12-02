@@ -288,8 +288,10 @@ pub(crate) fn list(context: &mut Context<'_>) -> Result<()> {
 pub(crate) fn create(context: &mut Context<'_>, args: &BootstrapArgs) -> Result<()> {
     if args.github.is_some() {
         return Err(
-            Error::new(Stage::Usage, "a workload identity has no key to store")
-                .with_fix("use droidless cloud bootstrap --github"),
+            Error::new(Stage::Usage, "a workload identity has no key to store").with_fix(
+                "use droidless cloud bootstrap --github <OWNER/REPO> --github-repository-id \
+                 <ID>",
+            ),
         );
     }
     cloud::run_bootstrap(context, args, true)

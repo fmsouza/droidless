@@ -141,6 +141,8 @@ jobs:
       - run: typos
       - run: cargo deny check
       - run: cargo machete crates
+      # droidless-core packages with droidless-sys, its only workspace dependency (M10 D17): versions.env is inside it (M10 D14).
+      - run: cargo package -p droidless-sys -p droidless-core --locked
       # The binary must not link D-Bus or an async runtime: they would pull a system library or a
       # runtime into a build that is meant to stand alone.
       # Two steps: a failing `cargo tree` must fail the job, and a `!` pipeline would hide that.
@@ -152,6 +154,82 @@ jobs:
       - run: python3 -I scripts/check-doc-links.py --index docs/README.md README.md AGENTS.md CONTRIBUTING.md SECURITY.md $(find docs -name '*.md' | sort)
       # crates/droidless-play/src/generated is what the pin gives, never edited by hand.
       - run: ./scripts/gen-api-check.sh
+
+  # The release scripts' tests (M10 pre-flight 9). Linux also runs shellcheck (a `#!/bin/sh`
+  # script is checked as sh) and has dash for the sh scripts; macOS runs every test under its own
+  # bash 3.2. The stamp test runs the runner's cargo on a fixture with no dependency. Windows runs
+  # install.ps1's test under Windows PowerShell 5.1 and under PowerShell 7, one leg each, with
+  # DROIDLESS_TEST_REAL_PATH=1: the runner is thrown away, so the test may change its user's Path
+  # (it puts it back). The runner's only user is an administrator, so its elevated case runs.
+  scripts:
+    name: scripts (${{ matrix.leg }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: ubuntu-24.04, os: ubuntu-24.04 }
+          - { leg: macos-15, os: macos-15 }
+          - { leg: windows-2025 powershell, os: windows-2025, shell: powershell }
+          - { leg: windows-2025 pwsh, os: windows-2025, shell: pwsh }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck and dash
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck dash
+      - if: runner.os == 'Linux'
+        run: shellcheck scripts/*.sh scripts/tests/*.sh
+      # Windows PowerShell 5.1 reads a BOM-less file as ANSI: every .ps1 is pure ASCII
+      # (pre-flight 7), so the search must find nothing. grep's own status is read for each file:
+      # 0 found a line, 1 found none, anything else is an error, which fails the step too.
+      - name: Every .ps1 is ASCII
+        if: runner.os == 'Linux'
+        run: |
+          failed=0
+          while IFS= read -r f; do
+            status=0
+            LC_ALL=C grep -HnP '[^\x00-\x7F]' "$f" || status=$?
+            case "$status" in
+              0) failed=1 ;;
+              1) ;;
+              *) echo "grep could not search $f"; exit 1 ;;
+            esac
+          done < <(git ls-files 'scripts/*.ps1')
+          exit "$failed"
+      - name: Use macOS's own bash 3.2
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/bash32"
+          ln -s /bin/bash "$RUNNER_TEMP/bash32/bash"
+          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
+      - name: The shell tests
+        if: runner.os != 'Windows'
+        run: |
+          echo "bash $BASH_VERSION"
+          for t in scripts/tests/*.test.sh; do bash "$t"; done
+      - name: The Python tests
+        if: runner.os == 'Linux'
+        run: |
+          if compgen -G 'scripts/tests/test_*.py' > /dev/null; then
+            python3 -I -m unittest discover -s scripts/tests -p 'test_*.py'
+          fi
+      - name: install.ps1's test (Windows PowerShell 5.1)
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        env:
+          DROIDLESS_TEST_REAL_PATH: '1'
+        run: scripts/tests/install.test.ps1
+      - name: install.ps1's test (PowerShell 7)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        env:
+          DROIDLESS_TEST_REAL_PATH: '1'
+        run: scripts/tests/install.test.ps1
 
   # The `#[ignore]` tests of droidless-sign against the real keytool and jarsigner on each system.
   # They read only DROIDLESS_TEST_REAL_JDK and JAVA_HOME, which actions/setup-java sets to the
@@ -193,11 +271,11 @@ jobs:
   # android-36 (rev 2), android-36.1, android-36-ext18 and android-36-ext19, and the Build-tools
   # 36.0.0 among 34.0.0 to 37.0.0: the sample's compileSdk 36 and AGP 9.5's build tools are there.
   # The same list names the NDK 27.3.13750724 (default), 29.0.14206865 and 30.0.16248370, which is
-  # SDK_NDK in versions.env, so the tauri and cargo samples find their NDK. It names the CMake
-  # 3.31.5 and 4.1.2, not `cmake;3.22.1` (SDK_CMAKE): a React Native sample needs that package, so
-  # none is in the matrix until the image lists it (M8 D19); CI never runs sdkmanager, and
-  # overriding CMake through local.properties or a sample's build file would prove a build no user
-  # runs. droidless's CI never runs sdkmanager and accepts nothing.
+  # SDK_NDK in crates/droidless-core/versions.env, so the tauri and cargo samples find their NDK.
+  # It names the CMake 3.31.5 and 4.1.2, not `cmake;3.22.1` (SDK_CMAKE): a React Native sample
+  # needs that package, so none is in the matrix until the image lists it (M8 D19); CI never runs
+  # sdkmanager, and overriding CMake through local.properties or a sample's build file would prove
+  # a build no user runs. droidless's CI never runs sdkmanager and accepts nothing.
   # The sample uses AGP 9.5.3, the latest 9.5.x, with Gradle 9.6.0, the version AGP 9.5's
   # compatibility table names (https://developer.android.com/build/releases/gradle-plugin). The
   # wrapper's distributionSha256Sum and the wrapper jar are the SHA-256s that
@@ -265,7 +343,7 @@ jobs:
           rustup show
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           rustup show
-          . "$GITHUB_WORKSPACE/versions.env"
+          . "$GITHUB_WORKSPACE/crates/droidless-core/versions.env"
           cargo install cargo-ndk --locked --version "$CARGO_NDK_VERSION"
       - run: cargo build -p droidless-cli --locked
       - name: setup reports the SDK and the JDK ready
@@ -382,9 +460,17 @@ jobs:
           DROIDLESS_TEST_DOCKER: "1"
         run: cargo nextest run -p droidless-build --locked --run-ignored only
 
+  # Every release archive built, packaged and installed as a user would, from a file:// release on
+  # clean runners, with a version no release takes; nothing is published (M10 D12). The jobs of
+  # package.yml carry their own timeouts: a job that calls a workflow cannot take one.
+  package:
+    uses: ./.github/workflows/package.yml
+    with:
+      version: 0.0.0-dev
+
   ci:
     if: always()
-    needs: [lint, test, system-store, lanekeep, hygiene, real-jdk, image]
+    needs: [lint, test, system-store, lanekeep, hygiene, real-jdk, image, scripts, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

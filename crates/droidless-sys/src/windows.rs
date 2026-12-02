@@ -1,12 +1,14 @@
-//! Windows: the error mode, locked pages, the unbiased interrupt time, the Credential Manager, and
-//! named pipes.
+//! Windows: the error mode, locked pages, the unbiased interrupt time, a rename that replaces
+//! nothing, the Credential Manager, and named pipes.
 
+use std::path::Path;
 use std::time::Duration;
 use std::{io, iter, slice};
 
 use windows_sys::Win32::Foundation::{
     ERROR_INVALID_HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
 };
+use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
@@ -15,6 +17,8 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
 };
 use windows_sys::Win32::System::Memory::VirtualLock;
 use windows_sys::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
+
+use crate::cleanup::native;
 
 /// No dialog on a crash or a critical error: the process ends instead of waiting, with its
 /// memory, for someone to dismiss the dialog.
@@ -30,6 +34,21 @@ pub(crate) fn lock_memory(bytes: &[u8]) -> io::Result<()> {
     }
     // SAFETY: the pointer and length describe one live allocation; VirtualLock reads no byte of it.
     if unsafe { VirtualLock(bytes.as_ptr().cast(), bytes.len()) } == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// `MoveFileExW(from, to, 0)`: without `MOVEFILE_REPLACE_EXISTING` an existing `to` (a file, a
+/// directory, a link or a junction) is `ERROR_ALREADY_EXISTS`, which is `AlreadyExists`. Without
+/// `MOVEFILE_COPY_ALLOWED` it stays on one volume, as a Unix rename does. The paths are passed as
+/// they are, without the `\\?\` prefix `std::fs::rename` adds to a long one, so each must be
+/// shorter than `MAX_PATH` (260 characters) unless long paths are enabled.
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    let (source, target) = (native(from)?, native(to)?);
+    // SAFETY: both paths are NUL-terminated UTF-16 strings that live across the call.
+    if unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), 0) } == 0 {
         Err(io::Error::last_os_error())
     } else {
         Ok(())

@@ -1,0 +1,37 @@
+name: nightly-state
+# GitHub turns scheduled workflows off in a public repository after 60 days without activity, and
+# nightly.yml would stop releasing silently. The first push to main after such a spell turns it back
+# on. It changes nothing else: a workflow disabled by hand stays disabled. Until GitHub has registered
+# nightly.yml (the push that adds it), the lookup is a 404, which is not a failure.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-state:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The nightly release is enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! state=$(gh api "repos/$GH_REPO/actions/workflows/nightly.yml" --jq .state 2> "$RUNNER_TEMP/gh-err"); then
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/gh-err"; then
+              echo "::notice::nightly.yml is not registered yet"
+              exit 0
+            fi
+            cat "$RUNNER_TEMP/gh-err" >&2
+            exit 1
+          fi
+          if [ "$state" = disabled_inactivity ]; then
+            gh workflow enable nightly.yml
+            echo "::warning::nightly.yml had been disabled for inactivity; enabled it again"
+          fi

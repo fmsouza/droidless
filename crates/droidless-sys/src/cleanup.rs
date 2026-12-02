@@ -28,6 +28,9 @@ mod windows;
 #[cfg(windows)]
 use windows as os;
 
+/// A path in the form the system calls take it.
+pub(crate) use os::native;
+
 /// How many files, and how many child groups, can be held at once.
 const SLOTS: usize = 16;
 

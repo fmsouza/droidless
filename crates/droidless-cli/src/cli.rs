@@ -344,8 +344,17 @@ pub(crate) struct BootstrapArgs {
     #[arg(long, value_name = "ID", default_value = "droidless")]
     pub(crate) account_id: String,
     /// Use workload identity for this GitHub repository instead of a key
-    #[arg(long, value_name = "OWNER/REPO")]
+    #[arg(long, value_name = "OWNER/REPO", requires = "github_repository_id")]
     pub(crate) github: Option<String>,
+    /// The repository's numeric ID (gh api repos/OWNER/REPO --jq .id), which a recreated
+    /// repository does not get
+    #[arg(
+        long,
+        value_name = "ID",
+        requires = "github",
+        value_parser = clap::value_parser!(u64).range(1..)
+    )]
+    pub(crate) github_repository_id: Option<u64>,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

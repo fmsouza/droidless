@@ -43,7 +43,12 @@ const SETTLE_RETRIES: u32 = 15;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wanted {
     Key,
-    Github { repository: String },
+    /// A workload identity for the GitHub repository `owner/name` whose numeric ID is
+    /// `repository_id`: the ID is not reused when a repository is deleted and recreated.
+    Github {
+        repository: String,
+        repository_id: u64,
+    },
     Nothing,
 }
 

@@ -12,7 +12,7 @@ fmt:
     cargo fmt --all
 
 # Everything CI checks, in the order a failure is cheapest to find.
-check: fmt-check lint test lanekeep typos deny machete docs gen-api-check
+check: fmt-check lint test test-scripts lanekeep typos deny machete docs gen-api-check package-check
 
 fmt-check:
     cargo fmt --all -- --check
@@ -23,6 +23,15 @@ lint:
 
 test:
     cargo nextest run --workspace --all-features --locked
+
+# The release scripts' tests: every scripts/tests/*.test.sh, the Python tests, and shellcheck when
+# it is installed (CI always runs it). Where /bin/bash is macOS's bash 3.2, each test also runs under it,
+# as CI's macOS leg does.
+test-scripts:
+    for t in scripts/tests/*.test.sh; do bash "$t"; done
+    if [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -lt 4 ]'; then for t in scripts/tests/*.test.sh; do /bin/bash "$t"; done; fi
+    if compgen -G 'scripts/tests/test_*.py' > /dev/null; then python3 -I -m unittest discover -s scripts/tests -p 'test_*.py'; fi
+    if command -v shellcheck > /dev/null; then shellcheck scripts/*.sh scripts/tests/*.sh; fi
 
 # The contract suite against this machine's real secret store. It writes and removes test entries.
 test-system-store:
@@ -37,6 +46,11 @@ typos:
 
 deny:
     cargo deny check
+
+# droidless-core packages with droidless-sys, its only workspace dependency (M10 D17): every file
+# it compiles in, versions.env among them, is inside the two crates (M10 D14).
+package-check:
+    cargo package -p droidless-sys -p droidless-core --locked --allow-dirty
 
 # Dependencies a crate declares but never uses.
 machete:

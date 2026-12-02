@@ -4,6 +4,9 @@
 the images, the contact details and the data safety form. You edit them like code, review them in
 git, and send them to Play.
 
+New to droidless? [Get started](get-started.md) first: it sets up the service account these
+commands use.
+
 ```bash
 droidless store validate
 droidless store pull --app com.example.app

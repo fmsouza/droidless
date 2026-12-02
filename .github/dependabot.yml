@@ -1,4 +1,7 @@
 version: 2
+# No entry for the samples (their npm, Gradle and Cargo manifests), on purpose: they pin what they
+# demonstrate (M8 D18) and are not shipped. Their alerts come from the dependency graph, not from
+# this file (M10 D16).
 updates:
   # Actions: pins stay SHA + tag.
   - package-ecosystem: github-actions

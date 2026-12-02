@@ -98,15 +98,16 @@ fn refuse_catalog_problems(
 }
 
 /// `droidless provision plan`: prints what the project lacks area by area. It changes nothing,
-/// takes no sign-in and exits 0 whatever it found: a missing credential or an app that does not
-/// open is a blocker in the plan, not a failure.
+/// takes no sign-in and exits 0 whatever it found, but a catalog file with an error: a missing
+/// credential or an app that does not open is a blocker in the plan, not a failure.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app`, in the `config` stage
-/// when `droidless.yml` or `play/` cannot be read, in the `account` stage when Google refuses
-/// a read for a reason other than the credential, or the app not opening, and in the `input`
-/// stage when the credential is in a locked vault whose passphrase may not be asked.
+/// when `droidless.yml` or `play/` cannot be read, in the `listing` stage when a catalog file has
+/// an error finding (as `store validate`), in the `account` stage when Google refuses a read for a
+/// reason other than the credential, or the app not opening, and in the `input` stage when the
+/// credential is in a locked vault whose passphrase may not be asked.
 pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
     let found = read(context)?;
     context.ui.result(&human(&found.plan), &found.plan)

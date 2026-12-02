@@ -39,54 +39,49 @@ validate() {
   if [ "$os" = windows ]; then exe=.exe; fi
 }
 
-# <name>\t<uid>\t<gid>\t<mode> of every entry of a tarball, `d` or `f` first, `other` for any
-# other kind. Names outside <top>/ are `outside`.
-tar_entries() {
+# What python3 prints here goes to sys.stdout.buffer, as bytes: on Windows its text stdout writes
+# each "\n" as "\r\n", which a `read` or a comparison would keep.
+
+# <kind>\t<name>\t<uid>\t<gid>\t<mode> of every entry of <archive>, a tarball or a zip whose
+# owners and modes are not read (0, 0, 0): <kind> is `d`, `f`, or `other` for any other kind; a name
+# outside <top>/ is `outside`, and <top> itself is `.`.
+entries() {
   python3 -I - "$1" "$2" <<'PY'
-import sys, tarfile
+import sys, tarfile, zipfile
 archive, top = sys.argv[1:3]
-with tarfile.open(archive) as t:
-    for m in t.getmembers():
-        kind = "d" if m.isdir() else "f" if m.isfile() else "other"
-        if m.name == top:
-            rel = "."
-        elif m.name.startswith(top + "/"):
-            rel = m.name[len(top) + 1:]
-        else:
-            kind, rel = "outside", m.name
-        print("\t".join([kind, rel, str(m.uid), str(m.gid), "%o" % (m.mode & 0o7777)]))
+rows = []
+if archive.endswith(".zip"):
+    with zipfile.ZipFile(archive) as z:
+        for i in z.infolist():
+            name = i.filename.rstrip("/")
+            rows.append(("d" if i.is_dir() else "f", name, 0, 0, 0))
+else:
+    with tarfile.open(archive) as t:
+        for m in t.getmembers():
+            kind = "d" if m.isdir() else "f" if m.isfile() else "other"
+            rows.append((kind, m.name, m.uid, m.gid, m.mode & 0o7777))
+for kind, name, uid, gid, mode in rows:
+    if name == top:
+        rel = "."
+    elif name.startswith(top + "/"):
+        rel = name[len(top) + 1:]
+    else:
+        kind, rel = "outside", name
+    sys.stdout.buffer.write(("\t".join([kind, rel, str(uid), str(gid), "%o" % mode]) + "\n").encode("utf-8"))
 PY
 }
 
-# The same for a zip, which `python3 -I -m zipfile -l` lists: the owners and modes are not read.
-zip_entries() {
-  local listed entry
-  listed="$(python3 -I -m zipfile -l "$1")" || die "cannot read $1"
-  while IFS= read -r entry; do
-    [ -n "$entry" ] || continue
-    case "$entry" in
-      "$2/") printf 'd\t.\t0\t0\t0\n' ;;
-      "$2"/*/)
-        entry="${entry#"$2"/}"
-        printf 'd\t%s\t0\t0\t0\n' "${entry%/}"
-        ;;
-      "$2"/*) printf 'f\t%s\t0\t0\t0\n' "${entry#"$2"/}" ;;
-      *) printf 'outside\t%s\t0\t0\t0\n' "$entry" ;;
-    esac
-  done < <(printf '%s\n' "$listed" | sed -E '1d; s/[[:space:]]+[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}[[:space:]]+[0-9]+$//')
-}
-
-# The text of <member> in <archive>, which holds <top>/<member>.
-member_text() {
+# The bytes of <member> in <archive>, which holds <top>/<member>.
+member_bytes() {
   python3 -I - "$1" "$2" <<'PY'
 import sys, tarfile, zipfile
 archive, member = sys.argv[1:3]
 if archive.endswith(".zip"):
     with zipfile.ZipFile(archive) as z:
-        sys.stdout.write(z.read(member).decode("utf-8"))
+        sys.stdout.buffer.write(z.read(member))
 else:
     with tarfile.open(archive) as t:
-        sys.stdout.write(t.extractfile(member).read().decode("utf-8"))
+        sys.stdout.buffer.write(t.extractfile(member).read())
 PY
 }
 
@@ -97,11 +92,7 @@ check() {
   work="$(mktemp -d)"
   # shellcheck disable=SC2064 # work is fixed now.
   trap "rm -rf '$work'" RETURN
-  if [ "$os" = windows ]; then
-    zip_entries "$archive" "$name" > "$work/entries"
-  else
-    tar_entries "$archive" "$name" > "$work/entries" || die "cannot read $archive"
-  fi
+  entries "$archive" "$name" > "$work/entries" || die "cannot read $archive"
   : > "$work/files"
   while IFS=$'\t' read -r kind rel uid gid mode; do
     case "$kind" in
@@ -141,7 +132,7 @@ check() {
   missing: $rel"
   done < <(comm -23 "$work/want" "$work/fixed")
   if comm -12 "$work/want" "$work/fixed" | grep -qx 'share/droidless/VERSION'; then
-    if [ "$(member_text "$archive" "$name/share/droidless/VERSION"; echo x)" != "$version"$'\n'"x" ]; then
+    if [ "$(member_bytes "$archive" "$name/share/droidless/VERSION"; echo x)" != "$version"$'\n'"x" ]; then
       problems="$problems
   share/droidless/VERSION is not \"$version\" and a newline"
     fi

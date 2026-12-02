@@ -11,6 +11,27 @@ here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/packaging.sh"
 pkg="$scripts_dir/package-release.sh"
 
+# Prints a directory holding a python3 that writes its stdout as Python does on Windows, where text
+# mode turns each "\n" into "\r\n"; it stands in for `python3 -I - ...` and `python3 -I -m <module> ...`.
+crlf_python() {
+  local d real
+  d="$(tmpdir)"
+  real="$(command -v python3)"
+  # shellcheck disable=SC2016 # the stub's own expansions.
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+    "real=$(printf '%q' "$real")" \
+    'crlf='\''import sys; sys.stdout.reconfigure(newline="\r\n")'\' \
+    'case "${1:-} ${2:-}" in' \
+    '  "-I -") shift 2; exec "$real" -I -c "$crlf' '$(cat)" "$@" ;;' \
+    '  "-I -m") m="$3"; shift 3; exec "$real" -I -c "$crlf' 'import runpy; runpy.run_module(\"$m\", run_name=\"__main__\", alter_sys=True)" "$@" ;;' \
+    'esac' 'exec "$real" "$@"' > "$d/python3"
+  chmod 755 "$d/python3"
+  # The stub does what it stands for, or the tests that use it prove nothing.
+  [ "$(printf 'print("a")\n' | "$d/python3" -I - | od -An -c | tr -d ' \n')" = 'a\r\n' ] \
+    || fail "the CRLF python3 does not write CRLF"
+  printf '%s\n' "$d"
+}
+
 package_writes_the_layout_when_given_a_linux_binary() {
   # Arrange
   local dest archive want got
@@ -59,6 +80,46 @@ package_writes_a_zip_with_droidless_exe_when_the_os_is_windows() {
   case "$names" in *droidless-1.2.3-windows-x86_64/bin/droidless.exe*) ;; *) fail "no droidless.exe in: $names" ;; esac
   case "$names" in *"bin/droidless "*) fail "a bin/droidless in a zip: $names" ;; esac
   ok "$pkg" --check windows x86_64 1.2.3 "$archive"
+}
+
+package_writes_a_checked_zip_when_python_ends_its_lines_with_crlf_as_on_windows() {
+  # Arrange
+  local dest py
+  dest="$(tmpdir)"
+  py="$(crlf_python)"
+  # Act
+  ok env PATH="$py:$PATH" "$pkg" windows x86_64 1.2.3 "$(stub_binary)" "$(licences_dir t-windows)" "$dest"
+  # Assert
+  [ "$(basename "$(cat "$out")")" = droidless-1.2.3-windows-x86_64.zip ] || fail "it printed $(cat "$out")"
+}
+
+check_accepts_a_tarball_when_python_ends_its_lines_with_crlf_as_on_windows() {
+  # Arrange
+  local dest py
+  dest="$(tmpdir)"
+  py="$(crlf_python)"
+  ok "$pkg" linux x86_64 1.2.3 "$(stub_binary)" "$(licences_dir t-linux)" "$dest"
+  # Act, Assert
+  ok env PATH="$py:$PATH" "$pkg" --check linux x86_64 1.2.3 "$(cat "$out")"
+}
+
+check_refuses_a_version_file_with_crlf_when_the_zip_holds_one() {
+  # Arrange
+  local dest bad
+  dest="$(tmpdir)"
+  ok "$pkg" windows x86_64 1.2.3 "$(stub_binary)" "$(licences_dir t-windows)" "$dest"
+  bad="$dest/bad.zip"
+  python3 -I - "$(cat "$out")" "$bad" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2], "w") as b:
+    for i in a.infolist():
+        data = b"1.2.3\r\n" if i.filename.endswith("share/droidless/VERSION") else a.read(i.filename)
+        b.writestr(i, data)
+PY
+  # Act
+  exits 1 "$pkg" --check windows x86_64 1.2.3 "$bad"
+  # Assert
+  case "$(cat "$err")" in *'share/droidless/VERSION is not "1.2.3" and a newline'*) ;; *) fail "it said: $(cat "$err")" ;; esac
 }
 
 package_is_exit_2_when_the_pair_is_windows_arm64() {
@@ -157,6 +218,9 @@ check_refuses_the_archive_when_an_entry_is_not_owned_by_root() {
 run_tests \
   package_writes_the_layout_when_given_a_linux_binary \
   package_writes_a_zip_with_droidless_exe_when_the_os_is_windows \
+  package_writes_a_checked_zip_when_python_ends_its_lines_with_crlf_as_on_windows \
+  check_accepts_a_tarball_when_python_ends_its_lines_with_crlf_as_on_windows \
+  check_refuses_a_version_file_with_crlf_when_the_zip_holds_one \
   package_is_exit_2_when_the_pair_is_windows_arm64 \
   check_refuses_an_extra_file_when_the_archive_holds_one \
   check_accepts_any_file_when_it_is_under_the_licences_directory \

@@ -1151,6 +1151,8 @@ fn prepare_writes_the_shell_into_the_prepare_stage_when_the_type_is_cargo() {
         serde_json::json!({"package": "hello-cargo", "lib": "hello_cargo", "version": "0.1.0",
                            "manifestPath": "Cargo.toml"})
     );
+    // The shell's minSdk, which a build must use too.
+    assert_eq!(record["minSdk"], 24);
     let what: Vec<String> = ran.json()["steps"]
         .as_array()
         .unwrap()

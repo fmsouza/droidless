@@ -544,13 +544,14 @@ fn require_work_copy(context: &Context<'_>, docker: bool) -> Result<()> {
 /// Refuses to build a project of another type than `gradle`, or any overlay, without a finished
 /// prepare of its type (M8 D13): its Gradle project, or what Gradle reads, is prepare's work; nor
 /// in the other mode than its prepare, whose `node_modules` and tools are the other system's. A
-/// `cargo` project's prepare must have recorded its app, which is returned.
+/// `cargo` project's prepare must have recorded its app, which is returned, and the `minSdk` its
+/// shell says, which must still be `cargo.minSdk`.
 ///
 /// # Errors
 ///
-/// Fails in the `build` stage without such a prepare, or with one of the other mode; in the
-/// `prepare` stage when prepare's record cannot be read; in the `config` stage when the overlay
-/// cannot be read.
+/// Fails in the `build` stage without such a prepare, with one of the other mode, or with a shell
+/// of another `minSdk`; in the `prepare` stage when prepare's record cannot be read; in the
+/// `config` stage when the overlay or `droidless.yml` cannot be read.
 fn require_prepared(
     context: &Context<'_>,
     layout: &Layout,
@@ -579,7 +580,19 @@ fn require_prepared(
         if layout.kind != ProjectType::Cargo {
             return Ok(None);
         }
-        if let Some(app) = record.cargo {
+        if let (Some(app), Some(shell)) = (record.cargo, record.min_sdk) {
+            // The shell's manifest says the level prepare read (M8 D11): a build for another
+            // would ship libraries the devices it admits cannot load.
+            let wanted = cargo_min_sdk(context.project_file()?);
+            if wanted != shell {
+                return Err(Error::new(
+                    Stage::Build,
+                    format!(
+                        "cargo.minSdk is {wanted}, and droidless prepare wrote the shell for {shell}"
+                    ),
+                )
+                .with_fix("run droidless run --from prepare"));
+            }
             return Ok(Some(app));
         }
     }

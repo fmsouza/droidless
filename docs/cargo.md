@@ -143,7 +143,11 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 24 -o <shell>/app/src/main/jn
 with `ANDROID_NDK_HOME` set, and then the shell's wrapper with droidless's init script. The result
 is the same as any other build (see [`build`](build.md#the-result)). `build` before a finished
 `prepare` is `[build] droidless prepare has not finished for this cargo project — run droidless run
---from prepare`. `--locked` means a `Cargo.lock` that does not match `Cargo.toml` fails the build:
+--from prepare`. The shell's manifest holds the `cargo.minSdk` that `prepare` read, and the
+libraries must be built for the same level, or devices the manifest admits could not load them: a
+`cargo.minSdk` changed since is `[build] cargo.minSdk is 28, and droidless prepare wrote the shell
+for 24 — run droidless run --from prepare` (exit 12). The other keys of `cargo:` (`label`,
+`permissions`, `res`) also reach the app only through `prepare`. `--locked` means a `Cargo.lock` that does not match `Cargo.toml` fails the build:
 commit it.
 
 ### What it needs

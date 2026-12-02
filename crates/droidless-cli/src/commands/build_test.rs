@@ -1759,6 +1759,7 @@ fn cargo_prepared(project: &Path, cargo: Option<Value>) {
         "input": null,
         "output": null,
         "type": "cargo",
+        "minSdk": 24,
     });
     if let (Some(cargo), Value::Object(fields)) = (cargo, &mut record) {
         fields.insert("cargo".to_owned(), cargo);
@@ -1864,6 +1865,31 @@ fn build_takes_the_cargo_package_from_the_prepare_record_when_the_type_is_cargo(
             "game"
         ]
     );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_is_exit_12_when_cargo_min_sdk_changed_since_the_prepare() {
+    // Arrange: the shell says minSdk 24; the libraries would be built for 28.
+    let home = home_building_cargo(43, not_seen());
+    let mut files = CARGO.to_vec();
+    let yml = format!("{CARGO_YML}cargo:\n  minSdk: 28\n");
+    files.push(("droidless.yml", yml.as_bytes()));
+    let project = home.project(&files);
+    cargo_prepared(&project, Some(cargo_record()));
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] cargo.minSdk is 28, and droidless prepare wrote the shell for 24 — run \
+             droidless run --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
 }
 
 #[test]

@@ -51,6 +51,10 @@ pub(crate) struct PrepareRecord {
     /// A `cargo` project's app, whose library the shell loads (D11, D13).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) cargo: Option<CargoApp>,
+    /// A `cargo` project's `cargo.minSdk`, which the shell's manifest says: `cargo ndk` must build
+    /// the libraries for the same level, or Android versions the manifest admits cannot load them.
+    #[serde(rename = "minSdk", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) min_sdk: Option<u32>,
 }
 
 /// Where a tool container mounts the prepare's root.
@@ -622,6 +626,7 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         stage: stage_record(context, StageName::Prepare, &started, None, None),
         kind: kind.name().to_owned(),
         docker: args.docker,
+        min_sdk: cargo.is_some().then(|| cargo_min_sdk(file)),
         cargo,
     };
     partial.finish(&record)?;

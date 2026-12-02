@@ -325,7 +325,14 @@ fn setup_reports_type_and_tools_when_run_in_a_project() {
     // Arrange
     let (home, _) = home();
     let android = sdk(&home, "android", &NEEDED);
-    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    let node = Output {
+        status: 0,
+        stdout: b"v24.11.1\n".to_vec().into(),
+        stderr: Vec::new().into(),
+    };
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(ScriptedProcessRunner::new().then(node));
     let project = react_native(&home);
     // Act
     let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
@@ -333,14 +340,19 @@ fn setup_reports_type_and_tools_when_run_in_a_project() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     let json = ran.json();
     assert_eq!(json["type"], "react-native");
-    assert_eq!(json["tools"], serde_json::json!([]));
+    assert_eq!(
+        json["tools"],
+        serde_json::json!([{"name": "node", "found": true, "version": "v24.11.1", "fix": null}])
+    );
     assert_eq!(json["needs"], serde_json::json!(react_native_needs()));
     assert_eq!(
         json["missing"],
         serde_json::json!(react_native_needs()[2..].to_vec())
     );
     assert_eq!(json["ready"], false);
-    assert!(home.runner.ran().is_empty());
+    let ran_commands = home.runner.ran();
+    assert_eq!(ran_commands.len(), 1);
+    assert_eq!(ran_commands[0].args, ["--version"]);
 }
 
 #[test]

@@ -1,14 +1,16 @@
 //! `droidless prepare`: the first stage of a build. With `--config` it syncs the overlay's work
 //! copy from its source (D3); then it checks the type's native tools (D12) and runs the type's
-//! steps, which hold `prepare.run` (D2, D5): a `gradle` project has `prepare.run` alone, and the
-//! other types' steps come with their tasks.
+//! steps, which hold `prepare.run` (D2, D5): a `gradle` project has `prepare.run` alone, a
+//! `react-native` one the JS install, `prepare.run` and `expo prebuild` (D8, D9), and the other
+//! types' steps come with their tasks.
 
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_build::{
-    BuildDir, HostTools, StageName, StageRecord, Step, host_command, layout, prepare_run_steps,
-    require_tools, run_steps, shown, skipped_line, sync, tool_report,
+    BuildDir, HostTools, StageName, StageRecord, Step, checkout_root, host_command, js_project,
+    layout, prepare_run_steps, react_native_steps, require_tools, run_steps, should_install, shown,
+    skipped_line, sync, tool_report,
 };
 use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_manifest::{PROJECT_FILE, ProjectType};
@@ -102,14 +104,21 @@ fn work_copy(context: &Context<'_>) -> Result<Option<WorkCopy>> {
     }))
 }
 
-/// Syncs the work copy, or says what the sync would do under `--dry-run`; its JSON.
-fn synced(context: &mut Context<'_>, work: &WorkCopy, dry_run: bool) -> Result<Value> {
-    let in_source = work
-        .dir
-        .components()
+/// `base` with each plain part of `dir`, joined one at a time.
+fn joined(base: &Path, dir: &Path) -> PathBuf {
+    dir.components()
         .filter(|part| matches!(part, Component::Normal(_)))
-        .fold(work.source.clone(), |path, part| path.join(part))
-        .join(PROJECT_FILE);
+        .fold(base.to_path_buf(), |path, part| path.join(part))
+}
+
+/// Syncs the work copy, or says what the sync would do under `--dry-run`; its JSON and the files
+/// it holds, relative to the work copy.
+fn synced(
+    context: &mut Context<'_>,
+    work: &WorkCopy,
+    dry_run: bool,
+) -> Result<(Value, Vec<PathBuf>)> {
+    let in_source = joined(&work.source, &work.dir).join(PROJECT_FILE);
     if fs::exists(&in_source) {
         context.ui.message(&format!(
             "{} is not read: {} describes the app.",
@@ -138,13 +147,77 @@ fn synced(context: &mut Context<'_>, work: &WorkCopy, dry_run: bool) -> Result<V
             done.removed
         ));
     }
-    Ok(json!({
+    let json = json!({
         "path": work.path.display().to_string(),
         "source": work.source.display().to_string(),
         "copied": done.copied,
         "removed": done.removed,
         "unchanged": done.unchanged,
-    }))
+    });
+    Ok((json, done.tracked))
+}
+
+/// The prepare's root and steps of a `react-native` project (D5, D8, D9). In a work copy the root
+/// is the work copy and the steps decide from the sync's list; a dry run reads the source, which
+/// holds what the sync copies, since the work copy may not exist yet, and shows the work copy's
+/// paths. In place, the root is the JS root, never above the git checkout's root.
+fn react_native(
+    context: &mut Context<'_>,
+    project: &Path,
+    work: Option<(&WorkCopy, &[PathBuf])>,
+    commands: &[String],
+    dry_run: bool,
+) -> Result<(PathBuf, Vec<Step>)> {
+    let runner = Arc::clone(&context.seams.runner);
+    // A prepare in Docker refuses every type but gradle before this, until Task 9.
+    let docker = false;
+    match work {
+        Some((work, tracked)) if dry_run => {
+            let source = fs::canonicalize(&work.source)?;
+            let in_source = joined(&source, &work.dir);
+            let mut steps = react_native_steps(
+                &*runner,
+                &source,
+                &in_source,
+                &source,
+                Some(tracked),
+                commands,
+                docker,
+            )?;
+            for step in &mut steps {
+                if let Ok(inside) = Path::new(&step.tool.program).strip_prefix(&source) {
+                    step.tool.program = work.path.join(inside).to_string_lossy().into_owned();
+                }
+            }
+            Ok((work.path.clone(), steps))
+        }
+        Some((work, tracked)) => {
+            let steps = react_native_steps(
+                &*runner,
+                &work.path,
+                project,
+                &work.path,
+                Some(tracked),
+                commands,
+                docker,
+            )?;
+            Ok((work.path.clone(), steps))
+        }
+        None => {
+            let app = fs::canonicalize(project)?;
+            let stop = checkout_root(&*runner, &app)?.unwrap_or_else(|| app.clone());
+            let js = js_project(&app, &stop)?;
+            if js
+                .as_ref()
+                .is_some_and(|js| !should_install(js, false, docker))
+            {
+                context.ui.message("Using the project's node_modules.");
+            }
+            let root = js.map_or_else(|| app.clone(), |js| js.root);
+            let steps = react_native_steps(&*runner, &root, &app, &stop, None, commands, docker)?;
+            Ok((root, steps))
+        }
+    }
 }
 
 /// The prepare stage: the overlay's work copy synced under its lock, the type's native tools
@@ -169,25 +242,35 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         Some(work) if !dry_run => Some(HeldLock::take(&work.path)?),
         _ => None,
     };
-    let work_json = match &work {
+    let (work_json, tracked) = match &work {
         Some(work) => synced(context, work, dry_run)?,
-        None => Value::Null,
+        None => (Value::Null, Vec::new()),
     };
-    // The prepare's root (D5) and the project inside it.
-    let (root, in_root) = match &work {
-        Some(work) => (work.path.clone(), work.dir.clone()),
-        None => (project.clone(), PathBuf::from(".")),
-    };
-    let steps: Vec<Step> = match kind {
-        ProjectType::Gradle => prepare_run_steps(&commands)
-            .into_iter()
-            .map(|mut step| {
-                step.tool.dir.clone_from(&in_root);
-                step
-            })
-            .collect(),
+    // The prepare's root (D5) and the type's steps in it.
+    let (root, steps): (PathBuf, Vec<Step>) = match kind {
+        ProjectType::Gradle => {
+            let (root, in_root) = match &work {
+                Some(work) => (work.path.clone(), work.dir.clone()),
+                None => (project.clone(), PathBuf::from(".")),
+            };
+            let steps = prepare_run_steps(&commands)
+                .into_iter()
+                .map(|mut step| {
+                    step.tool.dir.clone_from(&in_root);
+                    step
+                })
+                .collect();
+            (root, steps)
+        }
+        ProjectType::ReactNative => react_native(
+            context,
+            &project,
+            work.as_ref().map(|work| (work, tracked.as_slice())),
+            &commands,
+            dry_run,
+        )?,
         // Their steps come with their own tasks; until then they prepare nothing.
-        ProjectType::ReactNative | ProjectType::Tauri | ProjectType::Cargo => Vec::new(),
+        ProjectType::Tauri | ProjectType::Cargo => (project.clone(), Vec::new()),
     };
     let json = json!({
         "type": kind.name(),

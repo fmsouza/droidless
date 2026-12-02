@@ -68,9 +68,49 @@ fn resolved(overlay: &Path) -> PathBuf {
 }
 
 fn is_sh(command: &Command) -> bool {
+    stem(command) == "sh"
+}
+
+/// The program's name without its directory or extension (`npm.cmd` is `npm`).
+fn stem(command: &Command) -> String {
     Path::new(&command.program)
         .file_stem()
-        .is_some_and(|stem| stem == "sh")
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// A run that exits 0 and prints `text`.
+fn said(text: &str) -> Output {
+    Output {
+        status: 0,
+        stdout: text.as_bytes().to_vec().into(),
+        stderr: Vec::new().into(),
+    }
+}
+
+/// Asserts that `command` gets no upload key name or value, and no `DROIDLESS_*` name but the
+/// store marker.
+fn assert_no_secret(home: &Home, command: &Command) {
+    let env = child_env(&home.env, command);
+    let names: Vec<&str> = env.iter().map(|(name, _)| name.as_str()).collect();
+    for secret in ["MY_KEY", "MY_KEY_PASSWORD", "MY_KEY_FILE"] {
+        assert!(!names.contains(&secret), "{secret} in {names:?}");
+    }
+    let droidless: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|name| name.starts_with("DROIDLESS_"))
+        .collect();
+    assert_eq!(droidless, ["DROIDLESS_NO_SECRET_STORE"]);
+    assert!(!command.args.iter().any(|arg| arg.contains("hunter2")));
+}
+
+/// `home` given an upload key, so a test can see it never reaches a tool.
+fn with_key(home: Home) -> Home {
+    home.with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2")
+        .with_env("DROIDLESS_SERVICE_ACCOUNT", "{}")
 }
 
 /// The overlay app's source: `<home>/project`, a gradle project in `mobile/`.
@@ -103,12 +143,23 @@ fn prepare_marks_the_stage_done_when_the_type_is_gradle() {
 #[test]
 fn prepare_records_the_type_in_stage_json_when_it_finishes() {
     // Arrange
-    let home = Home::new(&[]);
-    let project = home.project(&[("droidless.yml", b"type: react-native\n")]);
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(said("v24.11.1\n"));
+    let home = Home::new(&[]).with_runner(runner);
+    let mut files = BARE.to_vec();
+    files.push(("node_modules/react-native/package.json", b"{}"));
+    let project = home.project(&files);
     // Act
     let ran = prepare(&home, &project, &[]);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("Using the project's node_modules."),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.runner.ran().len(), 2);
     let record = project.join(".droidless/build/prepare/stage.json");
     let stage: serde_json::Value = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
     assert_eq!(stage["stage"], "prepare");
@@ -433,4 +484,290 @@ fn prepare_json_names_the_gradle_dir_when_the_type_is_tauri() {
             .display()
             .to_string()
     );
+}
+
+/// A bare React Native project, its `android/` committed, installing with npm.
+const BARE: &[(&str, &[u8])] = &[
+    (
+        "droidless.yml",
+        b"type: react-native\nsigning:\n  uploadKey: MY_KEY\n",
+    ),
+    (
+        "package.json",
+        br#"{"dependencies": {"react-native": "0.82.1"}}"#,
+    ),
+    ("package-lock.json", b"{}\n"),
+    ("android/settings.gradle", b"include ':app'\n"),
+    ("android/app/build.gradle", b"plugins {}\n"),
+];
+
+/// An Expo project without `android/`, installing with npm, with a `prepare.run`.
+const EXPO: &[(&str, &[u8])] = &[
+    (
+        "droidless.yml",
+        b"type: react-native\nsigning:\n  uploadKey: MY_KEY\nprepare:\n  run: [\"npm run icons\"]\n",
+    ),
+    ("package.json", br#"{"dependencies": {"expo": "~54.0.0"}}"#),
+    ("package-lock.json", b"{}\n"),
+    ("app.json", br#"{"expo": {"android": {"package": "com.example.app"}}}"#),
+];
+
+#[test]
+fn prepare_is_exit_19_when_bare_react_native_has_no_android_directory() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(status(128));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = home.project(&BARE[..3]);
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[prepare] {} is a React Native project without android/ — add the android \
+             project, or add expo and let droidless run expo prebuild",
+            fs::canonicalize(&project).unwrap().display()
+        )),
+        "{}",
+        ran.messages
+    );
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(stem(&commands[0]), "git");
+    assert!(!project.join(".droidless").exists());
+}
+
+#[test]
+fn prepare_is_exit_19_when_node_is_not_on_path() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(status(127));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = home.project(BARE);
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[prepare] node is not on PATH — install Node.js 22 or later"),
+        "{}",
+        ran.messages
+    );
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(stem(&commands[1]), "node");
+    assert_eq!(commands[1].args, ["--version"]);
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("prepare")
+            .exists()
+    );
+}
+
+#[test]
+fn prepare_runs_install_then_prepare_run_then_prebuild_when_the_project_is_expo() {
+    // Arrange
+    let home = with_key(Home::new(&[]));
+    let project = home.project(EXPO);
+    let canonical = fs::canonicalize(&project).unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(said(&format!("{}\n", canonical.display())))
+        .then(said(""))
+        .then(said("v24.11.1\n"))
+        .then(status(0))
+        .then(status(0))
+        .then(status(0));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = prepare(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let programs: Vec<String> = commands.iter().map(stem).collect();
+    assert_eq!(programs, ["git", "git", "node", "npm", "sh", "expo"]);
+    assert_eq!(commands[1].args[2..], ["ls-files", "-z", "--", "android"]);
+    assert_eq!(commands[3].args, ["ci", "--no-audit", "--no-fund"]);
+    assert_eq!(commands[4].args, ["-c", "npm run icons"]);
+    let expo = &commands[5];
+    assert_eq!(
+        Path::new(&expo.program),
+        canonical.join("node_modules").join(".bin").join("expo")
+    );
+    assert_eq!(
+        expo.args,
+        [
+            "prebuild",
+            "--platform",
+            "android",
+            "--no-install",
+            "--clean"
+        ]
+    );
+    for (name, value) in [
+        ("CI", "1"),
+        ("EXPO_NO_TELEMETRY", "1"),
+        ("EXPO_NO_GIT_STATUS", "1"),
+    ] {
+        assert!(
+            expo.env.contains(&(name.to_owned(), value.to_owned())),
+            "{name} in {:?}",
+            expo.env
+        );
+    }
+    for command in &commands[3..] {
+        assert_eq!(command.cwd.as_deref(), Some(canonical.as_path()));
+        assert_no_secret(&home, command);
+    }
+    assert!(
+        ran.messages.contains("Running npm ci …"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages.contains("Running expo prebuild …"),
+        "{}",
+        ran.messages
+    );
+    let json = ran.json();
+    let what: Vec<&str> = json["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["what"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        what,
+        ["npm ci", "prepare.run: npm run icons", "expo prebuild"]
+    );
+    assert!(project.join(".droidless/build/prepare/stage.json").exists());
+}
+
+#[test]
+fn prepare_runs_no_prebuild_when_the_project_is_bare_react_native() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(said("v24.11.1\n"))
+        .then(status(0));
+    let home = with_key(Home::new(&[]).with_runner(runner));
+    let project = home.project(BARE);
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let programs: Vec<String> = commands.iter().map(stem).collect();
+    assert_eq!(programs, ["git", "node", "npm"]);
+    assert_eq!(commands[0].args[2..], ["rev-parse", "--show-toplevel"]);
+    assert_eq!(
+        commands[2].cwd.as_deref(),
+        Some(fs::canonicalize(&project).unwrap().as_path())
+    );
+    assert_no_secret(&home, &commands[2]);
+    assert!(project.join(".droidless/build/prepare/stage.json").exists());
+}
+
+/// An overlay of the Expo app in `<home>/project/mobile`.
+const EXPO_OVERLAY: &str = "type: react-native\npackage: com.example.app\nsource: ../project\n\
+                            dir: mobile\nsigning:\n  uploadKey: MY_KEY\n";
+
+/// The Expo app's source: [`EXPO`]'s files under `mobile/`, which its overlay describes.
+fn expo_source(home: &Home) -> PathBuf {
+    let files: Vec<(String, &[u8])> = EXPO
+        .iter()
+        .filter(|(name, _)| *name != "droidless.yml")
+        .map(|(name, bytes)| (format!("mobile/{name}"), *bytes))
+        .collect();
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), *bytes))
+        .collect();
+    home.project(&files)
+}
+
+const EXPO_TRACKED: &[&str] = &[
+    "mobile/app.json",
+    "mobile/package-lock.json",
+    "mobile/package.json",
+];
+
+#[test]
+fn prepare_leaves_the_source_unchanged_when_an_expo_overlay_is_prepared() {
+    // Arrange
+    let runner = git(ScriptedProcessRunner::new(), EXPO_TRACKED)
+        .then(said("v24.11.1\n"))
+        .then(status(0))
+        .then_doing(
+            status(0),
+            Box::new(|command: &Command| {
+                let android = command.cwd.clone().unwrap().join("android");
+                std::fs::create_dir_all(&android)?;
+                std::fs::write(android.join("settings.gradle"), b"include ':app'\n")
+            }),
+        );
+    let home = with_key(Home::new(&[]).with_runner(runner));
+    let source = expo_source(&home);
+    let before = tree(&source);
+    let overlay = home.overlay("expo", EXPO_OVERLAY, &[]);
+    let work = home.work_copy("expo");
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let programs: Vec<String> = commands.iter().map(stem).collect();
+    assert_eq!(programs, ["git", "git", "node", "npm", "expo"]);
+    let canonical_work = fs::canonicalize(&work).unwrap();
+    for command in &commands[3..] {
+        assert_eq!(command.cwd.as_deref(), Some(work.join("mobile").as_path()));
+        assert_no_secret(&home, command);
+    }
+    assert!(Path::new(&commands[4].program).starts_with(&canonical_work));
+    assert!(
+        work.join("mobile")
+            .join("android")
+            .join("settings.gradle")
+            .exists()
+    );
+    assert_eq!(tree(&source), before);
+}
+
+#[test]
+fn prepare_dry_run_lists_the_expo_steps_in_the_work_copy_when_it_was_never_synced() {
+    // Arrange
+    let runner = git(ScriptedProcessRunner::new(), EXPO_TRACKED);
+    let home = Home::new(&[]).with_runner(runner);
+    let source = expo_source(&home);
+    let before = tree(&source);
+    let overlay = home.overlay("expo", EXPO_OVERLAY, &[]);
+    let work = home.work_copy("expo");
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let expo = work
+        .join("mobile")
+        .join("node_modules")
+        .join(".bin")
+        .join("expo");
+    assert_eq!(
+        ran.json()["steps"],
+        serde_json::json!([
+            {"what": "npm ci", "command": "npm ci --no-audit --no-fund"},
+            {
+                "what": "expo prebuild",
+                "command": format!(
+                    "{} prebuild --platform android --no-install --clean",
+                    expo.display()
+                ),
+            },
+        ])
+    );
+    assert_eq!(home.runner.ran().len(), 2);
+    assert!(!work.exists());
+    assert_eq!(tree(&source), before);
 }

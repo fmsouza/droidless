@@ -1,13 +1,14 @@
 //! The build: the staged directory under `<project>/.droidless/build` (D15), the Gradle init
 //! script that sets the version and switches Gradle's signing off (D12), the Gradle command
 //! (D14), the same build in a container (M7b D9), the sign container (M7b D11), the checks on
-//! the bundle Gradle wrote (D13), the tools a prepare or a build runs (M8 D5), and an overlay's
-//! work copy (M8 D3).
+//! the bundle Gradle wrote (D13), the tools a prepare or a build runs (M8 D5), an overlay's work
+//! copy (M8 D3), and a React Native project's JavaScript side (M8 D8, D9).
 
 mod container;
 mod gradle;
 mod init_script;
 mod layout;
+mod node;
 mod stages;
 mod steps;
 mod tools;
@@ -23,6 +24,10 @@ pub use gradle::{
 };
 pub use init_script::init_script;
 pub use layout::{Layout, SHELL_DIR, layout};
+pub use node::{
+    JsManager, JsProject, checkout_root, install_step, js_project, needs_prebuild, prebuild_step,
+    react_native_steps, should_install,
+};
 pub use stages::{BuildDir, FileRecord, Partial, StageName, StageRecord};
 pub use steps::{
     HostTools, Step, Tool, host_command, prepare_run_steps, run_steps, shown, step_failed,

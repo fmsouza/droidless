@@ -152,18 +152,21 @@ refuses the names that look like one, and the upload key is never in a build's e
 whose `app.config.js` reads an API key, or whose Gradle plugin uploads something (Sentry's, for
 instance, uploads source maps and symbols), gets none from droidless and **does not build with
 droidless unless that step can be switched off**. Sentry's own switch is
-`SENTRY_DISABLE_AUTO_UPLOAD=true`.
+`SENTRY_DISABLE_AUTO_UPLOAD=true`; put it in `env:`:
+
+```yaml
+env:
+  SENTRY_DISABLE_AUTO_UPLOAD: "true"
+```
 
 How a variable reaches the tools matters:
 
 - Natively, a tool inherits your shell's environment, minus `DROIDLESS_*`, Google's credential
-  variables and the upload key's names. So `SENTRY_DISABLE_AUTO_UPLOAD=true droidless run …` reaches
-  Gradle, and so would an `EXPO_TOKEN` or a `SENTRY_AUTH_TOKEN` you had exported. Run the build in a
+  variables and the upload key's names. So a variable exported in your shell reaches Gradle, and so would an `EXPO_TOKEN` or a `SENTRY_AUTH_TOKEN` you had exported. Run the build in a
   shell that holds none.
-- `env:` goes to `prepare`'s steps, `tauri android build` and `cargo ndk`, **not** to the Gradle
-  wrapper of a React Native build. A variable the Gradle step must see is set in your shell
-  (natively), or in the project's own build configuration, which is the only way in Docker, where a
-  container gets only the variables droidless names and none of yours.
+- `env:` goes to every tool: `prepare`'s steps, the Gradle wrapper, `tauri android build` and
+  `cargo ndk`, natively and in Docker. In Docker, where a container gets only the variables droidless
+  names and none of yours, `env:` is the way in.
 
 ## Docker
 

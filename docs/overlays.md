@@ -120,10 +120,11 @@ prepare:
 
 Where `env:` goes: the steps of `prepare` (the JavaScript install, each `prepare.run` command,
 `expo prebuild`, `tauri android init`, `cargo metadata`), the Tauri CLI's `tauri android build`,
-and `cargo ndk`. It does **not** go to the Gradle wrapper that a `gradle`, `react-native` or
-`cargo` build runs; see [React Native](react-native.md#no-secrets-and-what-a-build-script-reads) for
-what that means. In Docker the container gets exactly these variables and droidless's own, never
-yours.
+`cargo ndk`, and the Gradle wrapper of a `gradle`, `react-native` or `cargo` build; see
+[React Native](react-native.md#no-secrets-and-what-a-build-script-reads) for why that matters.
+droidless's own variables win over a name `env:` could collide with (it refuses those). In Docker the
+container gets exactly these variables and droidless's own, never yours, each as `-e NAME` with its
+value in the `docker` program's environment.
 
 ## The work copy
 

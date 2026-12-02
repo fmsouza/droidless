@@ -231,8 +231,8 @@ Two types run something before, or instead of, that command:
   Gradle with its own Gradle home ([how](tauri.md#the-init-script-reaches-tauris-gradle-through-its-home)).
   `NDK_HOME`, `ANDROID_HOME` and `JAVA_HOME` are set.
 
-`env:` of `droidless.yml` goes to those two commands and to `prepare`'s steps, not to the wrapper of
-the other types ([why it matters](react-native.md#no-secrets-and-what-a-build-script-reads)).
+`env:` of `droidless.yml` goes to every command of a build: the Gradle wrapper (natively and in
+Docker), those two commands and `prepare`'s steps ([why it matters](react-native.md#no-secrets-and-what-a-build-script-reads)).
 
 ### The init script
 

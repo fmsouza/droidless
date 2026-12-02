@@ -191,3 +191,181 @@ fn load_project_is_empty_when_droidless_yml_has_only_a_comment() {
     // Assert
     assert_eq!(file, Some(ProjectFile::default()));
 }
+
+fn refusal_of(text: &str) -> droidless_core::Error {
+    let dir = project_with(text);
+    load_project(dir.path()).unwrap_err()
+}
+
+#[test]
+fn load_project_reads_env_prepare_and_cargo_when_the_file_has_them() {
+    // Arrange
+    let dir = project_with(
+        "type: cargo\n\
+         env:\n  RUST_LOG: info\n  FEATURE_X: \"1\"\n\
+         prepare:\n  run: [\"npm run icons\", \"make assets\"]\n\
+         cargo:\n  package: hello\n  abis: [arm64-v8a, x86_64]\n  minSdk: 26\n  label: Hello\n  \
+         permissions: [android.permission.INTERNET]\n  res: res\n",
+    );
+    // Act
+    let file = load_project(dir.path()).unwrap().unwrap();
+    // Assert
+    let env = file.env.unwrap();
+    assert_eq!(env.get("RUST_LOG").map(String::as_str), Some("info"));
+    assert_eq!(env.get("FEATURE_X").map(String::as_str), Some("1"));
+    assert_eq!(file.prepare.unwrap().run, ["npm run icons", "make assets"]);
+    let cargo = file.cargo.unwrap();
+    assert_eq!(cargo.package.as_deref(), Some("hello"));
+    assert_eq!(
+        cargo.abis.unwrap(),
+        [String::from("arm64-v8a"), String::from("x86_64")]
+    );
+    assert_eq!(cargo.min_sdk, Some(26));
+    assert_eq!(cargo.label.as_deref(), Some("Hello"));
+    assert_eq!(
+        cargo.permissions.unwrap(),
+        [String::from("android.permission.INTERNET")]
+    );
+    assert_eq!(cargo.res.as_deref(), Some("res"));
+}
+
+#[test]
+fn load_project_reads_gradle_dir_when_it_is_relative() {
+    // Arrange
+    let dir = project_with("gradle:\n  dir: android\n");
+    // Act
+    let file = load_project(dir.path()).unwrap().unwrap();
+    // Assert
+    assert_eq!(file.gradle.unwrap().dir.as_deref(), Some("android"));
+}
+
+#[test]
+fn load_project_is_exit_10_when_droidless_yml_names_source() {
+    // Arrange / Act
+    let source = refusal_of("source: ../app\n");
+    let dir = refusal_of("dir: app\n");
+    // Assert
+    let expected = "[config] source and dir belong to an overlay — remove them from droidless.yml, \
+                    or pass the file with --config";
+    assert_eq!(source.exit_code(), 10);
+    assert_eq!(source.to_string(), expected);
+    assert_eq!(dir.to_string(), expected);
+}
+
+#[test]
+fn load_project_is_exit_10_naming_the_variable_when_env_holds_a_secret_name() {
+    // Arrange / Act
+    let error = refusal_of("env:\n  GITHUB_TOKEN: abc123\n");
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] env in droidless.yml names GITHUB_TOKEN, which looks like a secret; droidless \
+         gives a build no secret — remove it"
+    );
+    assert!(!error.to_string().contains("abc123"));
+}
+
+#[test]
+fn load_project_is_exit_10_when_env_names_android_home() {
+    // Arrange / Act
+    let home = refusal_of("env:\n  ANDROID_HOME: /opt/sdk\n");
+    let ours = refusal_of("env:\n  DROIDLESS_HOME: /x\n");
+    let lower = refusal_of("env:\n  Path: /bin\n");
+    let invalid = refusal_of("env:\n  1ST: x\n");
+    // Assert
+    assert_eq!(home.exit_code(), 10);
+    assert_eq!(
+        home.to_string(),
+        "[config] env in droidless.yml names ANDROID_HOME, which droidless sets itself — remove it"
+    );
+    assert!(ours.to_string().contains("DROIDLESS_HOME"), "{ours}");
+    assert!(
+        lower.to_string().contains("which droidless sets"),
+        "{lower}"
+    );
+    assert_eq!(invalid.exit_code(), 10);
+    assert!(
+        invalid.to_string().contains("which is not a variable name"),
+        "{invalid}"
+    );
+    assert!(!home.to_string().contains("/opt/sdk"));
+}
+
+#[test]
+fn load_project_is_exit_10_when_gradle_dir_climbs_out_with_dotdot() {
+    // Arrange / Act
+    let error = refusal_of("gradle:\n  dir: android/../../elsewhere\n");
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] gradle.dir in droidless.yml must be a relative path inside the project — fix \
+         gradle.dir"
+    );
+}
+
+#[test]
+fn load_project_is_exit_10_when_a_cargo_project_has_a_gradle_section() {
+    // Arrange / Act
+    let error = refusal_of("type: cargo\ngradle:\n  module: app\n");
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] gradle in droidless.yml does not apply to a cargo project — remove it"
+    );
+}
+
+#[test]
+fn load_project_is_exit_10_when_cargo_abis_names_mips() {
+    // Arrange / Act
+    let error = refusal_of("type: cargo\ncargo:\n  abis: [arm64-v8a, mips]\n");
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] cargo.abis in droidless.yml names mips, which droidless does not build — use \
+         arm64-v8a, armeabi-v7a, x86_64 or x86"
+    );
+}
+
+#[test]
+fn load_project_is_exit_10_when_cargo_min_sdk_is_below_21() {
+    // Arrange / Act
+    let low = refusal_of("type: cargo\ncargo:\n  minSdk: 19\n");
+    let floor = project_with("type: cargo\ncargo:\n  minSdk: 21\n");
+    // Assert
+    assert_eq!(low.exit_code(), 10);
+    assert_eq!(
+        low.to_string(),
+        "[config] cargo.minSdk in droidless.yml is 19; the NDK builds for 21 or later — raise it"
+    );
+    assert!(load_project(floor.path()).is_ok());
+}
+
+#[test]
+fn relative_dir_is_the_path_when_it_stays_inside() {
+    // Arrange / Act
+    let nested = relative_dir("android/app", "gradle.dir", PROJECT_FILE).unwrap();
+    let here = relative_dir(".", "dir", "x.yml").unwrap();
+    // Assert
+    assert_eq!(nested, Path::new("android").join("app"));
+    assert_eq!(here, PathBuf::from("."));
+}
+
+#[test]
+fn relative_dir_is_exit_10_when_the_path_is_rooted_or_empty() {
+    // Arrange
+    let rooted = if cfg!(windows) { r"C:\x" } else { "/x" };
+    // Act
+    let errors = [rooted, "", "../x"].map(|value| relative_dir(value, "dir", "o.yml").unwrap_err());
+    // Assert
+    for error in errors {
+        assert_eq!(error.exit_code(), 10);
+        assert_eq!(
+            error.to_string(),
+            "[config] dir in o.yml must be a relative path inside the project — fix dir"
+        );
+    }
+}

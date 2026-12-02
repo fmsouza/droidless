@@ -8,8 +8,8 @@ use droidless_core::{Command, EnvPolicy, Error, ProcessRunner, Result, Stage, St
 use droidless_manifest::ProjectType;
 use serde::Serialize;
 
-use crate::node::{JsManager, nearest_manager};
-use crate::tauri::TAURI_TARGETS;
+use crate::node::{JsManager, names_tauri_cli, nearest_manager};
+use crate::tauri::{NO_CLI, NO_CLI_FIX, TAURI_TARGETS};
 
 /// How long a tool may take to say its version.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -31,9 +31,9 @@ pub struct ToolStatus {
 /// The tools `kind` needs in the project at `project`, each asked for its version through
 /// `runner` (D12). A `gradle` project needs none; a `react-native` one `node` (its install,
 /// prebuild and Gradle's bundling all run it), and `corepack` when its lockfile is pnpm's or
-/// yarn's; a `tauri` one the same when it has a JavaScript side, and, when `rustup` answers, the
-/// four Rust targets Tauri builds (its CLI is checked as the prepare chooses it); the rows of
-/// cargo come with its task.
+/// yarn's; a `tauri` one the same when it has a JavaScript side, its CLI as the prepare chooses
+/// it, and, when `rustup` answers, the four Rust targets Tauri builds; the rows of cargo come with
+/// its task.
 #[must_use]
 pub fn tool_report(
     kind: ProjectType,
@@ -48,6 +48,7 @@ pub fn tool_report(
             } else {
                 Vec::new()
             };
+            rows.push(tauri_cli_row(runner, project));
             let crate_dir = project.join("src-tauri");
             let dir = if fs::is_dir(&crate_dir) {
                 crate_dir.as_path()
@@ -72,6 +73,33 @@ fn js_rows(runner: &dyn ProcessRunner, project: &Path) -> Vec<ToolStatus> {
         ));
     }
     rows
+}
+
+/// Tauri's CLI, as the prepare chooses it (D10): `@tauri-apps/cli`, found without running
+/// anything, when the app's `package.json` names it (its install brings it); else `cargo tauri`,
+/// asked for its version in the project.
+fn tauri_cli_row(runner: &dyn ProcessRunner, project: &Path) -> ToolStatus {
+    if names_tauri_cli(project) {
+        return ToolStatus {
+            name: "@tauri-apps/cli".to_owned(),
+            found: true,
+            version: None,
+            fix: None,
+            cause: None,
+        };
+    }
+    let mut command = Command::new("cargo")
+        .arg("tauri")
+        .arg("--version")
+        .env_policy(EnvPolicy::Tool)
+        .streams(Streams::Captured)
+        .timeout(VERSION_TIMEOUT);
+    command.cwd = Some(project.to_path_buf());
+    let mut row = answered(runner, "cargo tauri", &command, NO_CLI_FIX);
+    if !row.found {
+        row.cause = Some(NO_CLI.to_owned());
+    }
+    row
 }
 
 /// Whether `rustup target list --installed`, run in `dir` (whose `rust-toolchain.toml` chooses
@@ -115,7 +143,13 @@ fn asked(runner: &dyn ProcessRunner, name: &str, fix: &str) -> ToolStatus {
         .env_policy(EnvPolicy::Tool)
         .streams(Streams::Captured)
         .timeout(VERSION_TIMEOUT);
-    match runner.run(&command) {
+    answered(runner, name, &command, fix)
+}
+
+/// The row `name` of `command`, a version question, run through `runner`: found when it ran and
+/// exited 0, its first line the version; else not found, with `fix`.
+fn answered(runner: &dyn ProcessRunner, name: &str, command: &Command, fix: &str) -> ToolStatus {
+    match runner.run(command) {
         Ok(output) if output.status == 0 => ToolStatus {
             name: name.to_owned(),
             found: true,

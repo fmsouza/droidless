@@ -117,6 +117,14 @@ pub(crate) fn nearest_manager(project: &Path) -> Option<JsManager> {
     js_project(&app, top).ok().flatten().map(|js| js.manager)
 }
 
+/// Whether the app at `project` names `@tauri-apps/cli` in its `package.json`'s `dependencies`
+/// or `devDependencies`; false without a `package.json`, or with one that cannot be read (the
+/// prepare says why).
+pub(crate) fn names_tauri_cli(project: &Path) -> bool {
+    read_package(&project.join(PACKAGE_JSON))
+        .is_ok_and(|manifest| depends_on(&manifest, "@tauri-apps/cli"))
+}
+
 /// `package.json` at `file`, parsed.
 fn read_package(file: &Path) -> Result<Value> {
     serde_json::from_slice(&fs::read(file)?).map_err(|e| {

@@ -28,6 +28,11 @@ const APPLIER: &str = "droidless.init.gradle";
 /// The Gradle home's `gradle.properties`, which wins over the project's: Gradle never installs
 /// an SDK package, as M7a's `-Pandroid.builder.sdkDownload=false` keeps the builds droidless runs.
 const PROPERTIES: &str = "android.builder.sdkDownload=false\n";
+/// What is wrong, and its fix, when there is no Tauri CLI: `prepare` and `setup` say the same.
+pub(crate) const NO_CLI: &str =
+    "cargo tauri does not answer, and package.json names no @tauri-apps/cli";
+pub(crate) const NO_CLI_FIX: &str =
+    "add @tauri-apps/cli to devDependencies, or run cargo install tauri-cli --locked";
 /// How long `cargo tauri --version` may take.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(30);
 const SRC_TAURI: &str = "src-tauri";
@@ -66,13 +71,7 @@ pub fn tauri_cli(
     command.cwd = Some(project.to_path_buf());
     match runner.run(&command) {
         Ok(output) if output.status == 0 => Ok(vec!["cargo".to_owned(), "tauri".to_owned()]),
-        _ => Err(Error::new(
-            Stage::Prepare,
-            "cargo tauri does not answer, and package.json names no @tauri-apps/cli",
-        )
-        .with_fix(
-            "add @tauri-apps/cli to devDependencies, or run cargo install tauri-cli --locked",
-        )),
+        _ => Err(Error::new(Stage::Prepare, NO_CLI).with_fix(NO_CLI_FIX)),
     }
 }
 

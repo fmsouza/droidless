@@ -179,10 +179,14 @@ fn installed(targets: &[&str]) -> droidless_core::Output {
     )
 }
 
-/// A Tauri app with a JavaScript side that installs with npm.
+/// A Tauri app with a JavaScript side that installs with npm, its CLI from `node_modules`.
 fn tauri_app() -> tempfile::TempDir {
     let project = tempfile::tempdir().unwrap();
-    std::fs::write(project.path().join("package.json"), "{}").unwrap();
+    std::fs::write(
+        project.path().join("package.json"),
+        r#"{"devDependencies": {"@tauri-apps/cli": "^2"}}"#,
+    )
+    .unwrap();
     std::fs::write(project.path().join("package-lock.json"), "{}").unwrap();
     std::fs::create_dir(project.path().join("src-tauri")).unwrap();
     project
@@ -207,7 +211,7 @@ fn tool_report_asks_node_then_rustup_for_the_targets_when_the_type_is_tauri() {
 
     // Assert
     let names: Vec<&str> = report.iter().map(|row| row.name.as_str()).collect();
-    assert_eq!(names, ["node", "rust targets"]);
+    assert_eq!(names, ["node", "@tauri-apps/cli", "rust targets"]);
     assert!(report.iter().all(|row| row.found && row.fix.is_none()));
     assert!(require_tools(&report).is_ok());
     let ran = runner.ran();
@@ -246,7 +250,7 @@ fn require_tools_names_rustup_target_add_when_a_tauri_target_is_missing() {
          — run rustup target add armv7-linux-androideabi i686-linux-android"
     );
     assert_eq!(
-        report[1].fix.as_deref(),
+        report[2].fix.as_deref(),
         Some("run rustup target add armv7-linux-androideabi i686-linux-android")
     );
 }
@@ -255,15 +259,91 @@ fn require_tools_names_rustup_target_add_when_a_tauri_target_is_missing() {
 fn tool_report_has_no_target_row_when_rustup_does_not_answer() {
     // Arrange
     let project = tempfile::tempdir().unwrap();
-    let runner = ScriptedProcessRunner::new();
+    let runner = ScriptedProcessRunner::new().then(version("tauri-cli 2.13.0\n"));
 
     // Act
     let report = tool_report(ProjectType::Tauri, project.path(), &runner);
 
     // Assert
-    assert!(report.is_empty());
+    let names: Vec<&str> = report.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["cargo tauri"]);
     let ran = runner.ran();
-    assert_eq!(ran.len(), 1);
+    assert_eq!(ran.len(), 2);
+    assert_eq!(ran[1].cwd.as_deref(), Some(project.path()));
+}
+
+#[test]
+fn tool_report_finds_the_npm_cli_without_running_it_when_package_json_names_it() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("package.json"),
+        r#"{"dependencies": {"@tauri-apps/cli": "^2"}}"#,
+    )
+    .unwrap();
+    std::fs::write(project.path().join("package-lock.json"), "{}").unwrap();
+    let runner = ScriptedProcessRunner::new().then(version("v24.11.1\n"));
+
+    // Act
+    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+
+    // Assert
+    assert_eq!(report.len(), 2);
+    assert_eq!(
+        report[1],
+        ToolStatus {
+            name: "@tauri-apps/cli".to_owned(),
+            found: true,
+            version: None,
+            fix: None,
+            cause: None,
+        }
+    );
+    let programs: Vec<String> = runner
+        .ran()
+        .iter()
+        .map(|command| {
+            std::path::Path::new(&command.program)
+                .file_stem()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(programs, ["node", "rustup"]);
+}
+
+#[test]
+fn tool_report_asks_cargo_tauri_when_package_json_names_no_tauri_cli() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir(project.path().join("src-tauri")).unwrap();
+    let runner = ScriptedProcessRunner::new().then(droidless_core::Output {
+        status: 101,
+        stdout: Vec::new().into(),
+        stderr: b"error: no such command: `tauri`\n".to_vec().into(),
+    });
+
+    // Act
+    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+    let error = require_tools(&report).unwrap_err();
+
+    // Assert
+    assert_eq!(report.len(), 1);
+    assert_eq!(report[0].name, "cargo tauri");
+    assert!(!report[0].found);
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        "[prepare] cargo tauri does not answer, and package.json names no @tauri-apps/cli — add \
+         @tauri-apps/cli to devDependencies, or run cargo install tauri-cli --locked"
+    );
+    let ran = runner.ran();
+    assert_eq!(
+        std::path::Path::new(&ran[0].program).file_stem().unwrap(),
+        "cargo"
+    );
+    assert_eq!(ran[0].args, ["tauri", "--version"]);
     assert_eq!(ran[0].cwd.as_deref(), Some(project.path()));
 }
 

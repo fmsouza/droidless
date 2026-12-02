@@ -1973,3 +1973,66 @@ fn setup_docker_is_exit_2_naming_wsl_before_running_docker_when_the_host_is_wind
     );
     assert!(home.runner.ran().is_empty());
 }
+
+/// `<home>/project` made a Tauri project without a JavaScript side, its Gradle project not made.
+fn tauri(home: &Home) -> PathBuf {
+    home.project(&[
+        ("droidless.yml", b"type: tauri\n"),
+        ("src-tauri/Cargo.toml", b"[package]\nname = \"app\"\n"),
+    ])
+}
+
+#[test]
+fn setup_reports_cargo_tauri_when_the_type_is_tauri_without_the_npm_cli() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "tauri-cli 2.13.0\n"))
+        .then(answered(
+            0,
+            "aarch64-linux-android\narmv7-linux-androideabi\ni686-linux-android\n\
+             x86_64-linux-android\n",
+        ));
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(runner);
+    let project = tauri(&home);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["tools"],
+        serde_json::json!([
+            {"name": "cargo tauri", "found": true, "version": "tauri-cli 2.13.0", "fix": null},
+            {"name": "rust targets", "found": true, "version": null, "fix": null},
+        ])
+    );
+}
+
+#[test]
+fn setup_is_not_ready_naming_the_tauri_cli_when_neither_cli_is_installed() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(ScriptedProcessRunner::new().then(answered(101, "")));
+    let project = tauri(&home);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["tools"],
+        serde_json::json!([{
+            "name": "cargo tauri",
+            "found": false,
+            "version": null,
+            "fix": "add @tauri-apps/cli to devDependencies, or run cargo install tauri-cli --locked",
+        }])
+    );
+    assert_eq!(json["ready"], false);
+}

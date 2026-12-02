@@ -24,3 +24,7 @@ Task 0: review dispatched (sonnet).
 Task 0: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred: docker_report repeats require_amd64's probe condition; the report's image-absent branch has no test; one container.rs doc line over 100 columns; context.rs imports jdk_major from commands, as the brief mandated; jdk_major's doc has a dangling "(`jdk`)").
 Task 0: complete (commits cdf16b4..208b4fa, review clean)
 Task 1: implementer dispatched (opus), BASE 208b4fa.
+Task 1: implementer DONE_WITH_CONCERNS (9091440): four error texts the brief did not give were written (overlay with no source; env name droidless sets; invalid env name; unknown cargo.abis); work-copy name also refuses . and ..; reserved env names compared case-insensitively; cargo.res and a cargo: section on another type not checked (Task 7 may); Overlay.source resolved, not canonical. Review dispatched (sonnet).
+Task 1: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred; see task-1-review in the workspace). Two routed: cargo.res not checked with relative_dir (→ Task 7's dispatch: check it before copying); an unquoted scalar under env: (`RUST_BACKTRACE: 1`) gets serde's generic fix text (can wait).
+Task 1: complete (commits 208b4fa..9091440, review clean)
+Task 2: implementer dispatched (sonnet), BASE 9091440.

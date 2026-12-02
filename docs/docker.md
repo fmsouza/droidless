@@ -105,6 +105,10 @@ image: ghcr.io/example/android-build:2026-11
 - **`image:` serves only the build container.** The sign container always runs droidless's own
   image, because a repository's `droidless.yml` must never choose the image that receives your
   key. A project's image is never built by droidless.
+- droidless runs its own commands in the image: `cat` reads the pack's manifest, and `./gradlew`
+  builds. The image needs `cat` and a shell for the wrapper, and an `ENTRYPOINT` must run the
+  command it is given (`exec "$@"`) or be absent; one that wraps its arguments makes the read fail
+  as a manifest that cannot be read.
 - The pack's manifest is read with the build's image. When that is a project image that is not
   here, Docker pulls it for the read, as the build container would pull it a moment later. With
   `--dry-run` nothing is pulled: the dry run reports a project image that is not here as `pulled

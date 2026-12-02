@@ -724,3 +724,92 @@ fn plan_keeps_plays_base_plans_when_a_file_has_no_base_plans_key() {
     assert!(plan.remote_only.is_empty(), "{:?}", plan.remote_only);
     assert!(plan.steps.is_empty());
 }
+
+/// A short name of a catalog step, for D7's order.
+fn step_name(step: &CatalogStep) -> String {
+    match step {
+        CatalogStep::PatchProduct { id, .. } => format!("patch product {id}"),
+        CatalogStep::ProductStates { id, .. } => format!("states of product {id}"),
+        CatalogStep::PatchSubscription { id, .. } => format!("patch {id}"),
+        CatalogStep::PatchOffer { offer, .. } => format!("patch offer {offer}"),
+        CatalogStep::BasePlanState {
+            base_plan,
+            activate,
+            ..
+        } => format!("{} {base_plan}", if *activate { "on" } else { "off" }),
+        CatalogStep::OfferState {
+            offer, activate, ..
+        } => format!("{} {offer}", if *activate { "on" } else { "off" }),
+        CatalogStep::DeleteOffer { offer, .. } => format!("delete offer {offer}"),
+        CatalogStep::DeleteBasePlan { base_plan, .. } => format!("delete base plan {base_plan}"),
+        CatalogStep::DeleteSubscription { id } => format!("delete subscription {id}"),
+        CatalogStep::DeleteProduct { id } => format!("delete product {id}"),
+    }
+}
+
+#[test]
+fn plan_orders_states_and_deletions_as_d7_says_when_prune_mixes_them() {
+    // Arrange
+    let yearly = |state: &str| {
+        json!({
+            "basePlanId": "yearly",
+            "state": state,
+            "autoRenewingBasePlanType": {"billingPeriodDuration": "P1Y"},
+            "regionalConfigs": [{
+                "regionCode": "US",
+                "newSubscriberAvailability": true,
+                "price": {"currencyCode": "USD", "units": "40"}
+            }]
+        })
+    };
+    let mut held = held_pro();
+    held["basePlans"][0]["state"] = json!("DRAFT");
+    held["basePlans"].as_array_mut().unwrap().extend([
+        yearly("ACTIVE"),
+        json!({"basePlanId": "old", "state": "ACTIVE"}),
+    ]);
+    let mut trial = held_offer("trial");
+    trial["state"] = json!("DRAFT");
+    let mut promo = held_offer("promo");
+    promo["basePlanId"] = json!("yearly");
+    let mut catalog = holding(held, vec![trial, held_offer("stale")]);
+    catalog
+        .offers
+        .insert(("pro".to_string(), "yearly".to_string()), vec![promo]);
+    catalog
+        .subscriptions
+        .insert("legacy".to_string(), json!({"productId": "legacy"}));
+    catalog
+        .products
+        .insert("gone".to_string(), json!({"productId": "gone"}));
+    let file = format!(
+        "{}  - basePlanId: yearly\n    state: INACTIVE\n    autoRenewingBasePlanType:\n      \
+         billingPeriodDuration: P1Y\n    regionalConfigs:\n      - regionCode: US\n        \
+         newSubscriberAvailability: true\n        price: 40 USD\n    offers:\n      - offerId: \
+         promo\n        state: INACTIVE\n        phases:\n          - duration: P7D\n            \
+         recurrenceCount: 1\n            regionalConfigs:\n              - regionCode: US\n                \
+         free: {{}}\n        regionalConfigs:\n          - regionCode: US\n            \
+         newSubscriberAvailability: true\n",
+        pro_file("ACTIVE", "4.99 USD")
+    );
+    let (_dir, local) = catalog_tree(&[(PRO, &file), ("products/.keep", "")]);
+    // Act
+    let plan = plan_of(&local, catalog, true).unwrap();
+    // Assert
+    let names: Vec<String> = steps(&plan).into_iter().map(step_name).collect();
+    assert_eq!(
+        names,
+        [
+            "on monthly",
+            "on trial",
+            "off promo",
+            "off yearly",
+            "delete offer stale",
+            "delete base plan old",
+            "delete subscription legacy",
+            "delete product gone",
+        ],
+        "{names:?}"
+    );
+    assert_eq!(plan.deactivations(), 2);
+}

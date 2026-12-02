@@ -85,3 +85,12 @@ Task 8: complete (commits 12d71dc..42f5128, review clean)
 Task 9: implementer dispatched (opus), BASE HEAD.
 CI 861ba0c: green on every job; the image job built jdk17, jdk21, node, node-rust and rust kits and each passed the unchanged SDK scan with its self-test, in under 3 minutes on amd64 (well inside the 45-minute limit); sample skipped (D33).
 Task 9: implementer DONE_WITH_CONCERNS (12a8f8e): the shared cargo registry volume is not rechecked on reuse, so one project's build.rs could alter a crate another project compiles (as M7b's shared Gradle volume; noted in code and report; the fix would be a cargo volume per project); react-native and tauri containers only exercised against the fake; ToolContainer gains pack: bool (no empty droidless-sdk volume created); Docker builds go through gradle_step + tool_container_command; one test renamed for test-naming. Review dispatched (opus).
+CI 78c9843: green except system-store (ubuntu-24.04-arm): apt mirror mid-sync (ports.ubuntu.com 'File has unexpected size') — infrastructure; re-run.
+CI 78c9843 (re-run): green on every job; sample skipped (D33).
+Task 9: review ✅ spec, Needs fixes: 0 Critical, 1 Important (I1: for tauri the `rustup target add` step runs in the project dir, but Tauri's cargo runs in src-tauri/, so a src-tauri/rust-toolchain.toml is never installed and later containers, with rustup read-only, fail; set the step's dir to <in_root>/src-tauri and assert -w /work/src-tauri), 10 Minor (deferred).
+Ruling: the shared cargo registry volume stays shared (Minor) — it gives a hostile project nothing M7b's shared read-write droidless-gradle volume does not, and the upload key never enters a build container — cost: one project's build can alter crates another project compiles in Docker; → Task 11's docs say Docker builds share caches across projects.
+Task 9: fix round 1 dispatched (resumed implementer), FIX_BASE 12a8f8e.
+Task 9: fix round 1 returned (bc4e6b0): the tauri rustup step runs in src-tauri (test failed with -w /work first); native prepare has no rustup step (it checks targets); cargo already ran it where cargo ndk runs. Re-review dispatched (sonnet).
+Task 9: fix round 1/5 (1 addressed, 0 open; commits 12a8f8e..bc4e6b0). Out of scope (deferred): the cargo rustup-step test covers only a root-level project.
+Task 9: complete (commits d6134cf..bc4e6b0, review clean)
+Task 10: implementer dispatched (sonnet), BASE HEAD.

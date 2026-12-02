@@ -96,6 +96,38 @@ check_accepts_any_file_when_it_is_under_the_licences_directory() {
   ok "$pkg" --check linux arm64 1.2.3 "$bad"
 }
 
+check_refuses_an_extra_directory_when_the_archive_holds_one() {
+  # Arrange
+  local dest bad
+  dest="$(tmpdir)"
+  ok "$pkg" linux x86_64 1.2.3 "$(stub_binary)" "$(licences_dir t-linux)" "$dest"
+  bad="$dest/bad.tar.gz"
+  tamper "$(cat "$out")" "$bad" adddir empty
+  # Act
+  exits 1 "$pkg" --check linux x86_64 1.2.3 "$bad"
+  # Assert
+  case "$(cat "$err")" in *"unexpected directory: empty"*) ;; *) fail "it said: $(cat "$err")" ;; esac
+}
+
+check_refuses_a_file_whose_name_holds_a_space_when_the_zip_holds_one() {
+  # Arrange
+  local dest bad
+  dest="$(tmpdir)"
+  ok "$pkg" windows x86_64 1.2.3 "$(stub_binary)" "$(licences_dir t-windows)" "$dest"
+  bad="$dest/bad.zip"
+  python3 -I - "$(cat "$out")" "$bad" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2], "w") as b:
+    for i in a.infolist():
+        b.writestr(i, a.read(i.filename))
+    b.writestr("droidless-1.2.3-windows-x86_64/stray file.txt", "x")
+PY
+  # Act
+  exits 1 "$pkg" --check windows x86_64 1.2.3 "$bad"
+  # Assert
+  case "$(cat "$err")" in *"unexpected: stray file.txt"*) ;; *) fail "it said: $(cat "$err")" ;; esac
+}
+
 check_refuses_the_archive_when_its_version_file_differs() {
   # Arrange
   local dest bad
@@ -128,5 +160,7 @@ run_tests \
   package_is_exit_2_when_the_pair_is_windows_arm64 \
   check_refuses_an_extra_file_when_the_archive_holds_one \
   check_accepts_any_file_when_it_is_under_the_licences_directory \
+  check_refuses_an_extra_directory_when_the_archive_holds_one \
+  check_refuses_a_file_whose_name_holds_a_space_when_the_zip_holds_one \
   check_refuses_the_archive_when_its_version_file_differs \
   check_refuses_the_archive_when_an_entry_is_not_owned_by_root

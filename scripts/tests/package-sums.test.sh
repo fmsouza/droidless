@@ -32,6 +32,28 @@ sums_one_prints_the_name_and_the_sum_when_the_directory_holds_that_package() {
   [ "$(cat "$out")" = "macos-arm64=$want" ] || fail "it printed $(cat "$out")"
 }
 
+sums_one_refuses_when_the_extension_is_not_the_platforms() {
+  # Arrange
+  local d
+  d="$(tmpdir)"
+  printf 'bytes\n' > "$d/droidless-1.2.3-macos-arm64.zip"
+  # Act
+  exits 1 "$sums" one macos-arm64 "$d"
+  # Assert
+  case "$(cat "$err")" in *"package-sums: "*) ;; *) fail "it said: $(cat "$err")" ;; esac
+}
+
+sums_one_refuses_when_the_package_is_a_directory() {
+  # Arrange
+  local d
+  d="$(tmpdir)"
+  mkdir "$d/droidless-1.2.3-macos-arm64.tar.gz"
+  # Act
+  exits 1 "$sums" one macos-arm64 "$d"
+  # Assert
+  case "$(cat "$err")" in "package-sums: "*) ;; *) fail "it said: $(cat "$err")" ;; esac
+}
+
 sums_all_is_sorted_when_given_five_packages() {
   # Arrange, Act
   ok "$sums" all 1.2.3 \
@@ -104,6 +126,8 @@ check_refuses_when_a_package_is_absent_or_not_listed() {
 
 run_tests \
   sums_one_prints_the_name_and_the_sum_when_the_directory_holds_that_package \
+  sums_one_refuses_when_the_extension_is_not_the_platforms \
+  sums_one_refuses_when_the_package_is_a_directory \
   sums_all_is_sorted_when_given_five_packages \
   sums_all_refuses_when_a_package_is_repeated_or_malformed \
   check_accepts_the_directory_when_every_package_is_the_one_built \

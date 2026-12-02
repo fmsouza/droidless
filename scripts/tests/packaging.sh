@@ -4,7 +4,7 @@
 #   licences_dir <t>     prints a licences directory like third-party-licenses.py's: README.md and
 #                        one file of crate <t>
 #   package <os> <arch> <version> <out-dir>   packages the stub; prints the archive's path
-#   tamper <src> <dst> add <name> | version <text> | owner <uid>   a tar.gz copied with one change
+#   tamper <src> <dst> add <name> | adddir <name> | version <text> | owner <uid>   a tar.gz copied with one change
 scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 stub_binary() {
@@ -43,6 +43,11 @@ with tarfile.open(src) as a, tarfile.open(dst, "w:gz") as b:
         if what == "owner" and m.name.endswith("bin/droidless"):
             m.uid = int(arg)
         b.addfile(m, io.BytesIO(data) if data is not None else None)
+    if what == "adddir":
+        info = tarfile.TarInfo(top + "/" + arg)
+        info.type = tarfile.DIRTYPE
+        info.mode = 0o755
+        b.addfile(info)
     if what == "add":
         info = tarfile.TarInfo(top + "/" + arg)
         info.size = 2

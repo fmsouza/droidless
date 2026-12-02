@@ -26,7 +26,9 @@ for os in linux macos; do
 done
 want+=("droidless-$version-windows-x86_64.zip")
 got=()
-while IFS= read -r f; do got+=("$f"); done < <(cd "$dist" && find . -maxdepth 1 \( -name '*.tar.gz' -o -name '*.zip' \) | sed 's#^\./##' | sort)
+# Whatever is there, a directory or a dotfile too; only what a first run of this script wrote may be.
+while IFS= read -r f; do got+=("$f"); done < <(cd "$dist" && find . -mindepth 1 -maxdepth 1 \
+  ! -name SHA256SUMS ! -name install.sh ! -name install.ps1 | sed 's#^\./##' | sort)
 [ "${got[*]-}" = "${want[*]}" ] || die "$dist holds [${got[*]-}], expected [${want[*]}]"
 for os in linux macos; do
   for arch in arm64 x86_64; do

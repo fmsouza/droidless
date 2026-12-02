@@ -66,11 +66,14 @@ zip_entries() {
     [ -n "$entry" ] || continue
     case "$entry" in
       "$2/") printf 'd\t.\t0\t0\t0\n' ;;
-      "$2"/*/) printf 'd\t%s\t0\t0\t0\n' "${entry#"$2"/}" ;;
+      "$2"/*/)
+        entry="${entry#"$2"/}"
+        printf 'd\t%s\t0\t0\t0\n' "${entry%/}"
+        ;;
       "$2"/*) printf 'f\t%s\t0\t0\t0\n' "${entry#"$2"/}" ;;
       *) printf 'outside\t%s\t0\t0\t0\n' "$entry" ;;
     esac
-  done < <(printf '%s\n' "$listed" | awk 'NR > 1 { print $1 }')
+  done < <(printf '%s\n' "$listed" | sed -E '1d; s/[[:space:]]+[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}[[:space:]]+[0-9]+$//')
 }
 
 # The text of <member> in <archive>, which holds <top>/<member>.
@@ -107,6 +110,13 @@ check() {
       other) problems="$problems
   not a file or directory: $rel" ;;
       f) printf '%s\n' "$rel" >> "$work/files" ;;
+      d)
+        case "$rel" in
+          . | bin | share | share/droidless | share/droidless/licenses | share/droidless/licenses/*) ;;
+          *) problems="$problems
+  unexpected directory: $rel" ;;
+        esac
+        ;;
     esac
     if [ "$os" != windows ] && { [ "$uid" != 0 ] || [ "$gid" != 0 ]; }; then
       problems="$problems
@@ -159,13 +169,13 @@ trap 'rm -rf "$work"' EXIT
 stage="$work/$name"
 share="$stage/share/droidless"
 mkdir -p "$stage/bin" "$share"
-install -m 755 "$binary" "$stage/bin/droidless$exe"
+install -m 755 -- "$binary" "$stage/bin/droidless$exe"
 for f in LICENSE-MIT LICENSE-APACHE README.md; do
   [ -f "$root/$f" ] || die "no $root/$f"
   cp "$root/$f" "$stage/$f"
 done
 printf '%s\n' "$version" > "$share/VERSION"
-cp -R "$licences" "$share/licenses"
+cp -R -- "$licences" "$share/licenses"
 # Whatever the umask here, and the modes of what was copied.
 chmod -R u=rwX,go=rX "$stage"
 
@@ -184,6 +194,7 @@ else
   COPYFILE_DISABLE=1 tar -czf "$work/$archive" -C "$work" "${tar_opts[@]}"
 fi
 check "$os" "$arch" "$version" "$work/$archive"
-# To its own name only once it is checked.
-cat "$work/$archive" > "$dest/$archive"
+# To its own name only once it is checked, and whole.
+cp -- "$work/$archive" "$dest/$archive.tmp"
+mv -- "$dest/$archive.tmp" "$dest/$archive"
 echo "$dest/$archive"

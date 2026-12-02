@@ -13,7 +13,7 @@ export LC_ALL=C
 die() { echo "package-sums: $*" >&2; exit 1; }
 usage() { sed -n 's/^#   //p' "$0" >&2; exit 2; }
 sum() { if command -v sha256sum > /dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -c1-64; }
-packages() { (cd "$1" && find . -maxdepth 1 \( -name '*.tar.gz' -o -name '*.zip' \) | sed 's#^\./##' | sort); }
+packages() { (cd "$1" && find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.zip' \) | sed 's#^\./##' | sort); }
 file() { # version, name
   case "$2" in
     linux-arm64 | linux-x86_64 | macos-arm64 | macos-x86_64) echo "droidless-$1-$2.tar.gz" ;;
@@ -24,9 +24,10 @@ file() { # version, name
 case "${1:-}" in
   one)
     [[ $# == 3 && -d "$3" ]] || usage
-    file 0.0.0 "$2" > /dev/null
+    ext="$(file 0.0.0 "$2")"
+    ext="${ext#droidless-0.0.0-"$2"}"
     found="$(packages "$3")"
-    [[ "$found" =~ ^droidless-[0-9A-Za-z.-]+-"$2"\.(tar\.gz|zip)$ ]] || die "$3 does not hold the one archive $2: [$found]"
+    [[ "$found" =~ ^droidless-[0-9A-Za-z.-]+-"$2""${ext//./\.}"$ ]] || die "$3 does not hold the one archive $2: [$found]"
     echo "$2=$(sum "$3/$found")"
     ;;
   all)

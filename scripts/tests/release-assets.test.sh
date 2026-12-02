@@ -47,6 +47,33 @@ assets_refuse_when_dist_holds_a_sixth_archive() {
   [ ! -e "$d/SHA256SUMS" ] || fail "it wrote SHA256SUMS"
 }
 
+assets_refuse_when_dist_holds_a_stray_file() {
+  # Arrange
+  local d stray
+  for stray in notes.txt .DS_Store droidless-1.2.3-linux-arm64.tar.gz.sig; do
+    d="$(dist)"
+    : > "$d/$stray"
+    # Act
+    exits 1 "$assets" 1.2.3 "$d" "$installers"
+    # Assert
+    case "$(cat "$err")" in *"$stray"*) ;; *) fail "it said: $(cat "$err")" ;; esac
+    [ ! -e "$d/SHA256SUMS" ] || fail "it wrote SHA256SUMS"
+  done
+  d="$(dist)"
+  mkdir "$d/leftover"
+  exits 1 "$assets" 1.2.3 "$d" "$installers"
+  case "$(cat "$err")" in *leftover*) ;; *) fail "it said: $(cat "$err")" ;; esac
+}
+
+assets_accept_the_second_run_when_dist_holds_the_first_runs_assets() {
+  # Arrange
+  local d
+  d="$(dist)"
+  ok "$assets" 1.2.3 "$d" "$installers"
+  # Act, Assert
+  ok "$assets" 1.2.3 "$d" "$installers"
+}
+
 assets_refuse_when_an_archive_is_missing() {
   # Arrange
   local d
@@ -73,5 +100,7 @@ assets_refuse_when_an_installer_is_missing() {
 run_tests \
   assets_write_seven_sums_and_both_installers_when_dist_is_complete \
   assets_refuse_when_dist_holds_a_sixth_archive \
+  assets_refuse_when_dist_holds_a_stray_file \
+  assets_accept_the_second_run_when_dist_holds_the_first_runs_assets \
   assets_refuse_when_an_archive_is_missing \
   assets_refuse_when_an_installer_is_missing

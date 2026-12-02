@@ -73,3 +73,11 @@ Task 11: complete (commits e4fff5d..ff40f2f, review clean)
 Task 12: implementer dispatched (opus), BASE 3fa9c11
 Task 12: implementer agent a1afcacc91464d236
 Task 12: implementer DONE_WITH_CONCERNS (commit b4ae5b4; 1554 tests pass). getIamPolicy is sent as GET, per Pub/Sub's REST reference; the plan said POST. Reviewer dispatched (opus), package review-3fa9c11..b4ae5b4.diff.
+Task 12: review spec ✅, quality needs fixes (C0 I1 M7). Important 1: the topic is not percent-encoded in the Pub/Sub path.
+Ruling: getIamPolicy is sent as GET (Pub/Sub's REST reference documents GET) — the plan's POST was wrong — cost: none; Task 13 corrects the plan text.
+Ruling: Minor 3 (no settling after Pub/Sub is enabled) is parked — a re-run is idempotent and the first-run error names the cause — cost: one re-run on a new project.
+Task 12: fix round 1/5 dispatched (I1; Minors 1, 2, 4, 5, 7; 6 only if it is one line).
+Task 12: fix round 1/5 (commit 75ecbc3). Re-review: clean.
+Ruling: Minor 6 (check_project formats the project with {:?}, not quoted) is parked for the final review — it is pre-existing bootstrap code reached through the new command — cost: an ID containing " — " gives an error with two separators.
+Task 12: complete (commits b4ae5b4..75ecbc3, review clean)
+Task 13: implementer dispatched (opus, agent a5edbc92c3103956d), BASE 75ecbc3. The plan's getIamPolicy text is corrected to GET.

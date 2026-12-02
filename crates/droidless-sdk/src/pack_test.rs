@@ -635,3 +635,46 @@ fn pack_packages_lists_what_the_volume_holds_when_read() {
         ])
     );
 }
+
+#[test]
+fn pack_exists_keeps_one_dash_in_its_error_when_docker_stderr_holds_one() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(output(0, "linux\n"))
+        .then(Output {
+            status: 2,
+            stdout: Vec::new().into(),
+            stderr: b"error \xe2\x80\x94 the daemon \xe2\x80\x94 went away\nmore\n"
+                .to_vec()
+                .into(),
+        });
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let error = pack_exists(&docker).unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[run] docker could not inspect the SDK pack (exit 2): error; the daemon; went away — \
+         check that Docker is running, then run it again"
+    );
+}
+
+#[test]
+fn read_pack_keeps_one_dash_in_its_error_when_the_manifest_error_quotes_one() {
+    // Arrange
+    let foreign = serde_json::json!({
+        "packages": [],
+        "source": "a \u{2014} b",
+        "createdAt": CREATED,
+        "droidless": "0.0.0",
+    })
+    .to_string();
+    let runner = runner(&[(0, "[]"), (0, &foreign)]);
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let error = read_pack(&docker, IMAGE, Pull::Never).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert_eq!(text.matches(" \u{2014} ").count(), 1, "{text}");
+    assert!(text.contains("unknown variant `a; b`"), "{text}");
+}

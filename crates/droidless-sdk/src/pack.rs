@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use droidless_artifact::extract_zip;
-use droidless_core::{Command, Error, Output, Result, Stage, Streams, fs};
+use droidless_core::{Command, Error, Output, Result, Stage, Streams, fs, quoted};
 use serde::{Deserialize, Serialize};
 
 use crate::docker::ASK_TIMEOUT;
@@ -25,6 +25,8 @@ const MANIFEST: &str = "droidless-pack.json";
 pub const PACK_TOOLS: &str = "cmdline-tools;latest";
 /// The droidless that writes a manifest, as its `droidless` says.
 pub const PACK_DROIDLESS: &str = env!("CARGO_PKG_VERSION");
+/// The most of Docker's or `serde_json`'s words an error quotes.
+const QUOTED_MAX: usize = 200;
 /// How long a short container (a read or a write of the manifest) may take, emulated.
 const SHORT_RUN: Duration = Duration::from_secs(120);
 
@@ -122,7 +124,10 @@ pub fn pack_state(docker: &Docker<'_>, image: &str, pull: Pull) -> Result<PackSt
             .map_err(|e| {
                 Error::new(
                     Stage::Run,
-                    format!("the SDK pack's manifest cannot be read: {e}"),
+                    format!(
+                        "the SDK pack's manifest cannot be read: {}",
+                        quoted(&e.to_string(), QUOTED_MAX)
+                    ),
                 )
                 .with_fix("run droidless setup --docker --download again")
             }),
@@ -479,10 +484,11 @@ fn no_manifest() -> Error {
         .with_fix("run droidless setup --docker --download again")
 }
 
-/// A `docker` command that did not do `what`, with the first line it wrote on stderr.
+/// A `docker` command that did not do `what`, with the first line it wrote on stderr, quoted so
+/// that it can never add a second ` — ` to the error (golden rule 8).
 fn failed(what: &str, status: i32, output: &Output) -> Error {
     let said = String::from_utf8_lossy(&output.stderr);
-    let first = said.lines().next().unwrap_or_default().trim();
+    let first = quoted(said.lines().next().unwrap_or_default(), QUOTED_MAX);
     let cause = if first.is_empty() {
         format!("docker could not {what} (exit {status})")
     } else {

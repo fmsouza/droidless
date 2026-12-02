@@ -3,11 +3,12 @@
 
 use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
-    Commands, DataSafetyCommand, DeveloperCommand, ErrorsCommand, GrantsCommand, ListingCommand,
-    OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, ReleaseCommand, ReportsCommand, ReviewsCommand, RolloutCommand,
-    SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand,
-    TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
+    GrantsCommand, ListingCommand, OffersCommand, OrdersCommand, PricingCommand, ProductsCommand,
+    ProvisionCommand, PurchaseKind, PurchasesCommand, RecoveryCommand, ReleaseCommand,
+    ReportsCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
+    SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand, TracksCommand,
+    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,13 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("purchases revoke", Prompts::MayAsk),
     ("purchases defer", Prompts::MayAsk),
     ("voided list", Prompts::MayAsk),
+    ("recovery list", Prompts::MayAsk),
+    ("recovery create", Prompts::MayAsk),
+    ("recovery deploy", Prompts::MayAsk),
+    ("recovery cancel", Prompts::MayAsk),
+    ("device-tiers list", Prompts::MayAsk),
+    ("device-tiers show", Prompts::MayAsk),
+    ("device-tiers create", Prompts::MayAsk),
     ("vitals query", Prompts::MayAsk),
     ("vitals freshness", Prompts::MayAsk),
     ("vitals anomalies", Prompts::MayAsk),
@@ -249,6 +257,17 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         },
         Commands::Voided(voided) => match voided.command {
             VoidedCommand::List(_) => "voided list",
+        },
+        Commands::Recovery(recovery) => match recovery.command {
+            RecoveryCommand::List(_) => "recovery list",
+            RecoveryCommand::Create(_) => "recovery create",
+            RecoveryCommand::Deploy(_) => "recovery deploy",
+            RecoveryCommand::Cancel(_) => "recovery cancel",
+        },
+        Commands::DeviceTiers(tiers) => match tiers.command {
+            DeviceTiersCommand::List => "device-tiers list",
+            DeviceTiersCommand::Show(_) => "device-tiers show",
+            DeviceTiersCommand::Create(_) => "device-tiers create",
         },
         Commands::Vitals(vitals) => match vitals.command {
             VitalsCommand::Query(_) => "vitals query",

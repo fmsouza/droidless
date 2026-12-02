@@ -68,6 +68,11 @@ pub(crate) enum Commands {
     Purchases(PurchasesArgs),
     /// The purchases Google voided in the last 30 days
     Voided(VoidedArgs),
+    /// The app recovery actions of an app: draft, deploy and cancel
+    Recovery(RecoveryArgs),
+    /// The device tier configs of an app, which can never be deleted
+    #[command(name = "device-tiers")]
+    DeviceTiers(DeviceTiersArgs),
     /// Android vitals: crash, ANR and other quality metrics, read from Google
     Vitals(VitalsArgs),
     /// The error issues and reports Google groups for an app
@@ -1306,6 +1311,108 @@ pub(crate) struct VoidedList {
     /// Include quantity-based partial refunds
     #[arg(long)]
     pub(crate) partial: bool,
+}
+
+/// `droidless recovery …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct RecoveryArgs {
+    #[command(subcommand)]
+    pub(crate) command: RecoveryCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum RecoveryCommand {
+    /// The recovery actions that target a version code
+    List(RecoveryList),
+    /// Draft a remote in-app update for the versions, regions and Android versions given
+    Create(RecoveryCreate),
+    /// Start a drafted recovery action for the users it targets
+    Deploy(RecoveryChange),
+    /// Cancel a recovery action
+    Cancel(RecoveryChange),
+}
+
+/// `droidless recovery list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RecoveryList {
+    /// The version code whose recovery actions to list
+    #[arg(long, value_name = "N")]
+    pub(crate) version_code: String,
+}
+
+/// `droidless recovery create`: exactly one of `--versions` and `--range`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RecoveryCreate {
+    /// The version codes to recover, separated by commas
+    #[arg(
+        long,
+        value_name = "CODE,…",
+        value_delimiter = ',',
+        group = "versions_targeted"
+    )]
+    pub(crate) versions: Vec<String>,
+    /// The version codes to recover, as `<start>-<end>`
+    #[arg(long, value_name = "START-END", group = "versions_targeted")]
+    pub(crate) range: Option<String>,
+    /// Only the users of these regions, as two-letter codes
+    #[arg(long, value_name = "CC,…", value_delimiter = ',')]
+    pub(crate) regions: Vec<String>,
+    /// Only the devices running these Android API levels
+    #[arg(long, value_name = "N,…", value_delimiter = ',')]
+    pub(crate) sdks: Vec<String>,
+    /// Target every user of the versions
+    #[arg(long)]
+    pub(crate) all_users: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless recovery deploy` and `cancel`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RecoveryChange {
+    /// The recovery action ID, as `droidless recovery list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless device-tiers …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeviceTiersArgs {
+    #[command(subcommand)]
+    pub(crate) command: DeviceTiersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum DeviceTiersCommand {
+    /// The device tier configs of the app, newest first
+    List,
+    /// One device tier config as Google sends it
+    Show(DeviceTierId),
+    /// Create a device tier config from a file; it can never be changed or deleted
+    Create(DeviceTierCreate),
+}
+
+/// A device tier config, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeviceTierId {
+    /// The device tier config ID, as `droidless device-tiers list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+}
+
+/// `droidless device-tiers create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeviceTierCreate {
+    /// The config, as JSON (`.json`) or YAML
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: PathBuf,
+    /// Accept device IDs that Play's device catalog does not know
+    #[arg(long)]
+    pub(crate) allow_unknown_devices: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The metric sets of Android vitals that `vitals` reads.

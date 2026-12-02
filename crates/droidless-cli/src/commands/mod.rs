@@ -10,11 +10,12 @@ use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
-    Commands, DataSafetyCommand, DeveloperCommand, ErrorsCommand, GrantsCommand, ListingCommand,
-    OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, ReleaseCommand, ReportsCommand, ReviewsCommand, RolloutCommand,
-    SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand,
-    TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
+    GrantsCommand, ListingCommand, OffersCommand, OrdersCommand, PricingCommand, ProductsCommand,
+    ProvisionCommand, PurchaseKind, PurchasesCommand, RecoveryCommand, ReleaseCommand,
+    ReportsCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
+    SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand, TracksCommand,
+    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 use crate::context::Context;
 
@@ -29,6 +30,7 @@ mod check;
 mod clean;
 mod cloud;
 mod developer;
+mod device_tiers;
 mod errors;
 mod inspect;
 mod live_check;
@@ -40,6 +42,7 @@ mod pricing;
 mod products;
 mod provision;
 mod purchases;
+mod recovery;
 mod release;
 mod reports;
 mod reviews;
@@ -385,6 +388,17 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         },
         Commands::Voided(voided) => match &voided.command {
             VoidedCommand::List(args) => voided::list(context, args),
+        },
+        Commands::Recovery(recovery) => match &recovery.command {
+            RecoveryCommand::List(args) => recovery::list(context, args),
+            RecoveryCommand::Create(args) => recovery::create(context, args),
+            RecoveryCommand::Deploy(args) => recovery::deploy(context, args),
+            RecoveryCommand::Cancel(args) => recovery::cancel(context, args),
+        },
+        Commands::DeviceTiers(tiers) => match &tiers.command {
+            DeviceTiersCommand::List => device_tiers::list(context),
+            DeviceTiersCommand::Show(args) => device_tiers::show(context, args),
+            DeviceTiersCommand::Create(args) => device_tiers::create(context, args),
         },
         Commands::Vitals(vitals) => match &vitals.command {
             VitalsCommand::Query(args) => vitals::query(context, args),

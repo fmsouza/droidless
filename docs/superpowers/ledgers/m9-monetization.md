@@ -45,3 +45,4 @@ Task 5: fix round 1/5 (I1, I2, Minors 1, 2, 4, 6 addressed; Minors 3 and 5 defer
 Task 5: complete (commits 02e68fc..7540e51, review clean)
 Task 6: implementer dispatched (sonnet), BASE 4cd63bb.
 CI 4cd63bb: Windows clippy, with_pro unused there (its tests are unix-only). Controller fix: gated #[cfg(unix)].
+Task 6: review ✅ spec, needs fixes: 0 Critical, 1 Important (I1: pull copies fields Play sends that the pinned schema lacks, so push then refuses the file — breaks D6 once Google adds a field), 4 Minor. Fix round 1/5 dispatched (resume implementer).

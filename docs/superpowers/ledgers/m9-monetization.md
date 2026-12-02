@@ -29,3 +29,6 @@ Task 2: fix round 1/5 (I1, M1–M3 and M5 addressed; M4, the shared YAML refusal
 Task 2: complete (commits a7ee0b4..590dba1, review clean)
 Task 3: implementer dispatched (sonnet), BASE 590dba1.
 Task 3: review ✅ spec, needs fixes: 0 Critical, 1 Important (I1: load(root) reads the catalog for every command, so a broken catalog file fails release, upload, pull, --only text), 8 Minor. Notes for Tasks 5 and 6: never call to_wire on a body that still holds regionsVersion; swap.rs carries catalog files until pull writes them. Fix round 1/5 dispatched (resume implementer).
+Task 3: fix round 1/5 (I1, M1, M4, M8 addressed; Minors 2, 3, 5, 6, 7 deferred; commit 5cbcf2f). Re-review: clean.
+Task 3: complete (commits 590dba1..5cbcf2f, review clean)
+Task 4: implementer dispatched (opus), BASE 2171972.

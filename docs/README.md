@@ -59,5 +59,6 @@ droidless is not released yet, so these pages are for people who work on it.
   [M5, release](superpowers/plans/2026-12-01-m5-release.md),
   [M7a, build and sign](superpowers/plans/2026-12-01-m7a-build-sign.md),
   [M7b, Docker](superpowers/plans/2026-12-01-m7b-docker.md),
-  [M8, project types](superpowers/plans/2026-12-02-m8-project-types.md) and
-  [M9, monetization and operations](superpowers/plans/2026-12-02-m9-monetization.md).
+  [M8, project types](superpowers/plans/2026-12-02-m8-project-types.md),
+  [M9, monetization and operations](superpowers/plans/2026-12-02-m9-monetization.md) and
+  [M10, distribution](superpowers/plans/2026-12-02-m10-distribution.md).

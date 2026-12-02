@@ -28,6 +28,8 @@ unlock:
   maximum: 7d
   lockOnSleep: true
   lockOnScreenLock: true
+reports:
+  bucket: gs://pubsite_prod_rev_01234567890987654321
 ```
 
 ## Keys

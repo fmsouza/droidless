@@ -38,7 +38,7 @@ The areas are in this order, except that `upload-key` is left out when the secre
 | `data-safety` | `play/data-safety.lock` matches `play/data-safety.csv`. Play's form cannot be read, so `checked` is `false` for this reason. | Yes: `send`, as `store data-safety push`. |
 | `declarations` | Only the Console holds them. `[web]`. | No. Manual, with a checklist. |
 | `testing` | The testing tracks and groups of `droidless.yml`. | Yes: `create` a closed track, `add` a group to a track. |
-| `products` | A note: products and subscriptions are managed by a later milestone. | No. |
+| `products` | Each file of `play/products/` and `play/subscriptions/` against Play's item. | Yes: `create` or `send`, as [`store push --only products,subscriptions`](monetization.md#how-push-compares-and-sends) does, without `--prune`. |
 
 A **blocker** ends the plan where the read stopped, so a blocked plan has fewer than eleven steps:
 
@@ -78,6 +78,21 @@ testing:
 - Email lists of the internal track have no API: they are a `manual` `[web]` step.
 - A group that is on the track and not in the file is drift, never removed.
 - When `droidless.yml` names nothing that Play lacks, the area still shows one `none` step.
+
+### Products and subscriptions
+
+`products` reads the [catalog files](monetization.md) whose directory `play/` holds, and Play's
+items of those parts. It is one step per file, with the subject `products/<id>` or
+`subscriptions/<id>`, each `checked`:
+
+- `create`: "Play lacks it";
+- `send`: "3 changes to send", the changes of the item and of its base plans and offers. When they
+  deactivate something, the details add `; it deactivates 1 item(s), which apply refuses: run
+  droidless store push --only products,subscriptions, which asks first`;
+- `none`: "Play matches play/".
+
+Without a file, the area is one `none` step: "no products or subscriptions in play/". An item only
+Play holds is **drift**, with the fix `droidless store push --only products,subscriptions --prune`.
 
 ## `provision plan`
 
@@ -128,7 +143,7 @@ The JSON:
     }
   ],
   "blockers": [],
-  "notes": ["products and subscriptions are managed from milestone 9"]
+  "notes": []
 }
 ```
 
@@ -158,10 +173,15 @@ With `--yes` it does not ask. With `--no-input` and no `--yes` it exits 23. Noth
 `--dry-run`, asks no question of its own and sends nothing: the result says how many steps would be applied. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 Answer no and it prints `Nothing was applied.`
 
-Then it carries out the `listing`, `data-safety` and `testing` steps that `create`, `add` or `send`,
+Then it carries out the `listing`, `data-safety`, `testing` and `products` steps that `create`, `add` or `send`,
 in the plan's order. The testing steps go together in one edit. Each step but the data-safety one
 reads Play again in its own edit before it changes anything, so what it sends is what Play holds
-now; the data-safety form is only written. The first failure
+now; the data-safety form is only written. The products steps go together last, after the
+listing, data-safety and testing steps: one push of the catalog parts `play/` holds a directory of,
+without `--prune`. A push that would now deactivate something sends nothing and stops with
+`[listing] the products area now deactivates 1 item(s) — run droidless store push --only
+products,subscriptions, which asks first` (exit 20): `apply` asks one question, and the question
+about stopping new buyers stays `store push`'s. The first failure
 stops it, and the steps after it are left. The command takes `--hold-review` and
 `--if-in-review error|cancel` for the edits it commits.
 
@@ -200,6 +220,7 @@ that would fix it, and never runs that command, because each of them removes som
 | A group on a track that `droidless.yml` lacks | `droidless testers remove --track <track> <group>` |
 | A language only on Play | `droidless store push --prune` |
 | A screenshot group shorter locally | `droidless store push` |
+| A product, subscription, base plan or offer only on Play | `droidless store push --only products,subscriptions --prune` |
 
 A second `plan` after `apply` shows nothing to do for the steps `apply` made.
 
@@ -209,7 +230,7 @@ A second `plan` after `apply` shows nothing to do for the steps `apply` made.
 |---|---|
 | 0 | `plan` whatever it finds in the account (a blocker is not a failure); `apply` done, declined, dry run or nothing to do. |
 | 10 | `config`: `droidless.yml` or `play/` cannot be read. |
-| 20 | `account`: Google refused a read, or `apply` found a blocker. |
+| 20 | `account`: Google refused a read, or `apply` found a blocker. `listing`: the products steps would now deactivate something. |
 | 23 | `input`: `plan` or `apply` needs the vault's passphrase, or `apply` must ask, and cannot. |
 | 64 | `usage`: no `--app`, or `--config` with `--project`. |
 | the failed step's | `apply` stopped on a step; the code is that of its error. |

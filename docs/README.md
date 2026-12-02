@@ -27,8 +27,17 @@ droidless is not released yet, so these pages are for people who work on it.
   supply it.
 - [The listing as files](listing.md): the `play/` directory, and `store validate`, `pull` and
   `push`.
+- [Products and subscriptions](monetization.md): the catalog files in `play/`, the single-item
+  commands, and `pricing convert`.
+- [Orders and purchases](orders.md): `orders`, `purchases` with the token on standard input, and
+  `voided list`.
+- [Android vitals and errors](vitals.md): `vitals` and `errors`, through the Reporting API.
+- [Play's reports](reports.md): the report bucket, `reports list` and `reports download`.
+- [App recovery and device tiers](recovery.md): `recovery` and `device-tiers`.
+- [Notifications and the Console checklists](notifications.md): `notifications setup`, and
+  `promo-codes`, `integrity` and `inbox`.
 - [Users and grants](users.md): who has access to the developer account, and to which apps.
-- [The generated Play API](generated-api.md): the pin, `just gen-api`, the drift issue and
+- [The generated Play APIs](generated-api.md): the two pins, `just gen-api`, the drift issues and
   `live-check`, for maintainers.
 - [Security](security.md): who droidless defends against, and what each store and the unlock agent
   protect.
@@ -36,6 +45,8 @@ droidless is not released yet, so these pages are for people who work on it.
 - [The design](superpowers/specs/2026-11-30-droidless-design.md): what droidless does and why.
 - [Milestone 8's acceptance run](acceptance-m8.md): what the owner checks for the project types and
   overlays, and the results.
+- [Milestone 9's acceptance run](acceptance-m9.md): what the owner checks for monetization and
+  operations, and the results.
 - [The program](superpowers/program.md): the goal, how the build runs milestone by milestone, where
   it stands, and how an agent resumes it.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:
@@ -46,5 +57,7 @@ droidless is not released yet, so these pages are for people who work on it.
   [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md),
   [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md),
   [M5, release](superpowers/plans/2026-12-01-m5-release.md),
-  [M7a, build and sign](superpowers/plans/2026-12-01-m7a-build-sign.md) and
-  [M7b, Docker](superpowers/plans/2026-12-01-m7b-docker.md).
+  [M7a, build and sign](superpowers/plans/2026-12-01-m7a-build-sign.md),
+  [M7b, Docker](superpowers/plans/2026-12-01-m7b-docker.md),
+  [M8, project types](superpowers/plans/2026-12-02-m8-project-types.md) and
+  [M9, monetization and operations](superpowers/plans/2026-12-02-m9-monetization.md).

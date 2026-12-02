@@ -73,8 +73,10 @@ play/
   the exception above). A name that starts with a dot is
   ignored. A symlink anywhere in `play/` is refused.
 
-`products/` and `subscriptions/` are not managed yet: they arrive with the commands for in-app
-products.
+`products/` and `subscriptions/` hold the app's one-time products and subscriptions, one `.yml`
+file per item: [products and subscriptions](monetization.md). They are read only when `--only`
+names them, or when their directory exists, so the first pull that brings them in is
+`droidless store pull --only products,subscriptions`.
 
 ### Which app
 
@@ -189,8 +191,10 @@ droidless store pull --app com.example.app
 droidless store pull --dry-run
 ```
 
-Writes Play's listing into `play/`: every language's texts, every image, and `app.yml`. Use it to
-start from what Play has, and to take back a change someone made in Play Console.
+Writes Play's listing into `play/`: every language's texts, every image, and `app.yml`, and,
+when those parts are read ([`--only`](#--only)), the products and subscriptions
+([monetization](monetization.md#store-pull)). Use it to start from what Play has, and to take back
+a change someone made in Play Console.
 
 ```text
 ~ play/listings/en-US/full_description.txt
@@ -295,10 +299,16 @@ Sends what differs between `play/` and Play. In this order, it:
 2. opens an [edit](edits.md) and reads Play's side;
 3. works out the plan and shows it as a diff;
 4. with `--dry-run`, deletes the edit and stops. `--dry-run` only reads;
-5. asks, only when the plan deletes something;
+5. asks, only when the plan deletes something, or deactivates a base plan, offer or purchase
+   option;
 6. sends the changes, **in one edit and one commit** ([edits](edits.md)), in this order: the
    listings' texts, the details, the images, the deletions;
-7. then sends `data-safety.csv` when it changed.
+7. then sends `data-safety.csv` when it changed;
+8. then sends the products and subscriptions, which are not part of an edit
+   ([how](monetization.md#what-is-sent)).
+
+Play's products and subscriptions are read in step 2 too, before the edit opens, when those parts
+are read ([`--only`](#--only)).
 
 droidless sends only what differs, so a pull followed by a push sends nothing:
 `Nothing to send.` The exception is a pull that skipped an image (see [`store pull`](#store-pull)): the next
@@ -389,11 +399,15 @@ only protection, and four groups at a time is the most it sends at once.
 | `media` | the images | the Play API |
 | `details` | `app.yml`'s language and contact | the Play API |
 | `data-safety` | `data-safety.csv` | the Play API |
+| `products` | `products/<id>.yml`, the one-time products | the Play API ([monetization](monetization.md)) |
+| `subscriptions` | `subscriptions/<id>.yml`, the subscriptions, base plans and offers | the Play API ([monetization](monetization.md)) |
 | `settings`, `availability`, `pricing`, `declarations`, `custom-listings` | | the Play Console only: [`[web]`](#the-web-parts) |
 
-`--only products` and `--only subscriptions` are `[usage] products is not managed yet — use
-text, media, details, data-safety, settings, availability, pricing, declarations or
-custom-listings`.
+Without `--only`, every part is worked on, but `products` and `subscriptions` only when `play/`
+holds their directory. Name them (`--only products,subscriptions`) to read them without one: that
+is how the first pull brings them in. Another name is `[usage] prices is not a part — use text,
+media, details, data-safety, products, subscriptions, settings, availability, pricing,
+declarations or custom-listings` (exit 64).
 
 ### The two lock files
 
@@ -446,7 +460,9 @@ make `play/` writable and run `droidless store push` again.
   "dryRun": false,
   "committed": true,
   "sentForReview": true,
-  "dataSafetySent": false
+  "dataSafetySent": false,
+  "catalogSent": 0,
+  "notes": []
 }
 ```
 
@@ -457,7 +473,9 @@ nothing in an edit, and when you said no. `sentForReview` is `true` when it comm
 `--hold-review`. `findings` lists what the validation of `play/` found, as `store validate --json`
 does (a push with an error finding stops before it prints, so here they are warnings). `warnings`
 holds the validation warnings first, as `warning  <path>  <message>` lines, then what the uploads
-noticed. `--dry-run` prints the same document, with `dryRun` true and nothing sent.
+noticed. `catalogSent` counts the product and subscription requests sent, and `notes` holds the
+plan's notes ([monetization](monetization.md#the-json)). `--dry-run` prints the same document,
+with `dryRun` true and nothing sent.
 
 ## The `[web]` parts
 
@@ -530,7 +548,7 @@ ask is the vault's passphrase, once, when the API credential is in a
 |---|---|
 | 0 | Done, nothing to do, valid (with or without warnings), or you declined the question. |
 | 10 | `config`: `play/` does not exist (`validate`, `push`), `play/data-safety.csv` does not exist (`data-safety push`), a file of it cannot be read or parsed, a lock is not a hash, or a pull left a directory that needs a person. |
-| 20 | `listing`: validate found errors, `--prune` would delete the default language, `data-safety.csv` has an error, such as text that is not UTF-8 (`data-safety pull --from` and `data-safety push`). `account`: no credential, or Google refused (the edit is then deleted, so nothing is half sent, except the data safety form). |
+| 20 | `listing`: validate found errors, `--prune` would delete the default language, a catalog file sets a `state` Play cannot take, `data-safety.csv` has an error, such as text that is not UTF-8 (`data-safety pull --from` and `data-safety push`). `account`: no credential, or Google refused (the edit is then deleted, so nothing is half sent, except the data safety form). |
 | 23 | `input`: push or pull would ask under `--no-input` or without a terminal. Pass `--yes`. |
 | 24 | `web`: `data-safety pull` without `--from`. |
-| 64 | `usage`: `--config` with `--project`; a part that does not exist or that is not managed yet; an `--app` that differs from `play/app.yml`'s package (`push`, `pull`, `data-safety push`); no app; a data safety export over 1 MiB. |
+| 64 | `usage`: `--config` with `--project`; a part that does not exist; an `--app` that differs from `play/app.yml`'s package (`push`, `pull`, `data-safety push`); no app; a data safety export over 1 MiB. |

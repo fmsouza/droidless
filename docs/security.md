@@ -368,9 +368,11 @@ daemon. They get no token of droidless's.
   host that is not on it is refused:
   - the API hosts of [`droidless api`](api.md#the-hosts): `androidpublisher.googleapis.com`,
     `www.googleapis.com`, `playdeveloperreporting.googleapis.com`, `storage.googleapis.com`;
-  - sign-in and bootstrap: `oauth2.googleapis.com`, `sts.googleapis.com`,
-    `iamcredentials.googleapis.com`, `iam.googleapis.com`, `cloudresourcemanager.googleapis.com`,
-    `serviceusage.googleapis.com`;
+  - sign-in, bootstrap and [`notifications setup`](notifications.md): `oauth2.googleapis.com`,
+    `sts.googleapis.com`, `iamcredentials.googleapis.com`, `iam.googleapis.com`,
+    `cloudresourcemanager.googleapis.com`, `serviceusage.googleapis.com`,
+    `pubsub.googleapis.com`. These are for droidless's own Cloud calls: `droidless api` refuses
+    them (exit 64);
   - GitHub's identity token host, `*.actions.githubusercontent.com`, in a GitHub Actions job. A
     Google token is never sent there;
   - the image hosts, `*.googleusercontent.com`: `store pull` fetches a listing's images from

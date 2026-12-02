@@ -34,6 +34,7 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | An HTTP call: the transport, retry, tracing, paging, the allowed hosts | `crates/droidless-http/src/` (`Transport`) |
 | A token source or the choice of API credential | `crates/droidless-google-auth/src/` |
 | A call to Google Cloud: project, services, IAM | `crates/droidless-cloud/src/` |
+| A Pub/Sub call: the topic and its policy for `notifications setup` | `crates/droidless-cloud/src/pubsub.rs` |
 | A Play Developer API call, a path segment, a wire enum or a secret in a body | `crates/droidless-play/src/{call,wire}.rs` |
 | Sending a Play call: its answer, pages, an upload, a download; the Reporting API | `crates/droidless-play/src/{client,reporting}.rs` (`Play`) |
 | A command's transport, API credential, Play client or `--app` | `crates/droidless-cli/src/context/api.rs` |
@@ -58,7 +59,11 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | Removing a file when killed | `crates/droidless-sys/src/cleanup.rs` |
 | A Play floor or a pinned version | `versions.env`, read by `crates/droidless-core/src/versions.rs` |
 | A vendored definition | `crates/droidless-artifact/proto/`, with its line in `SOURCES.txt` |
-| Anything under `generated/` | Never by hand: `just gen-api` writes it |
+| The catalog files: `play/products/` and `play/subscriptions/` | `crates/droidless-manifest/src/catalog.rs` |
+| The catalog plan: compare, push and pull of products and subscriptions | `crates/droidless-store/src/catalog/` |
+| The report bucket: its Cloud Storage reads | `crates/droidless-play/src/bucket.rs` |
+| A Reporting API call | A generated function under `crates/droidless-play/src/generated/reporting/` |
+| Anything under `generated/` | Never by hand: `just gen-api` writes it from `api/androidpublisher-v3.json` and `api/playdeveloperreporting-v1beta1.json` |
 
 Other crates are planned in `docs/architecture.md`; add one only when a plan says so.
 
@@ -96,7 +101,8 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
     `Transport`; a test scripts it (`ScriptedTransport`) or aims it at the loopback server.
     (lanekeep `http-confined`, `no-restricted-calls`.)
 14. **Generated code is never edited by hand.** Everything under
-    `crates/droidless-play/src/generated/` is written by `just gen-api` from `api/androidpublisher-v3.json`.
+    `crates/droidless-play/src/generated/` is written by `just gen-api` from `api/androidpublisher-v3.json`
+    and `api/playdeveloperreporting-v1beta1.json`.
     (`just gen-api-check`, lanekeep `generated-header`.)
 
 ## Commands

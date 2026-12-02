@@ -566,3 +566,32 @@ fn local_file_is_exit_64_when_the_last_segment_is_not_one_plain_file_name() {
     // Assert
     assert_eq!(codes, [64; 3]);
 }
+
+#[test]
+fn reports_download_refusal_has_one_dash_when_the_out_file_name_holds_one() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let out = home.file("x \u{2014} y.zip", "mine");
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "reports",
+            "download",
+            "sales/salesreport_202611.zip",
+            "--out",
+            out.to_str().unwrap(),
+            "--bucket",
+            BUCKET,
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(ran.messages.contains("x; y.zip exists"), "{}", ran.messages);
+    assert_eq!(
+        ran.messages.matches(" \u{2014} ").count(),
+        1,
+        "{}",
+        ran.messages
+    );
+}

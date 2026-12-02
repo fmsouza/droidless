@@ -394,3 +394,28 @@ fn device_tiers_create_json_names_the_action_when_google_made_the_config() {
         })
     );
 }
+
+#[test]
+fn device_tiers_create_refusal_has_one_dash_when_the_file_name_holds_one() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.file("a \u{2014} b.json", "{");
+    // Act
+    let ran = run(
+        &home,
+        &["device-tiers", "create", "--file", file.to_str().unwrap()],
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("a; b.json is not valid JSON"),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(
+        ran.messages.matches(" \u{2014} ").count(),
+        1,
+        "{}",
+        ran.messages
+    );
+}

@@ -16,6 +16,9 @@ use crate::context::Context;
 /// How much of a typed value an error shows.
 const MAX_SHOWN: usize = 60;
 
+/// How much of a file's path an error shows.
+const MAX_PATH_SHOWN: usize = 200;
+
 /// The longest object name Cloud Storage accepts, in bytes.
 const MAX_NAME: usize = 1024;
 
@@ -231,6 +234,7 @@ pub(crate) fn download(context: &mut Context<'_>, args: &ReportsDownload) -> Res
     // Checked first so no token is minted and nothing is fetched; `Play::download` still refuses
     // a file that appears during the transfer.
     if fs::exists(&out) {
+        let shown = quoted(&shown, MAX_PATH_SHOWN);
         return Err(Error::new(Stage::Config, format!("{shown} exists"))
             .with_fix("choose another --out, or move it away"));
     }

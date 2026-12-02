@@ -26,6 +26,14 @@ const MAX_ID_DIGITS: usize = 20;
 /// How much of a typed ID an error shows.
 const MAX_SHOWN: usize = 60;
 
+/// How much of a file's path an error shows.
+const MAX_PATH_SHOWN: usize = 200;
+
+/// `path` as an error shows it: on one line, without the separator of cause and fix.
+fn shown_path(path: &Path) -> String {
+    quoted(&path.display().to_string(), MAX_PATH_SHOWN)
+}
+
 /// What `create` says before it sends, because nothing can take a config back.
 const FOREVER: &str = "Device tier configs cannot be changed or deleted afterwards.";
 
@@ -137,7 +145,7 @@ fn read_text(path: &Path) -> Result<String> {
     if file.len() > FILE_LIMIT {
         return Err(Error::new(
             Stage::Usage,
-            format!("{} is larger than 1 MiB", path.display()),
+            format!("{} is larger than 1 MiB", shown_path(path)),
         )
         .with_fix("pass the device tier config file"));
     }
@@ -145,7 +153,7 @@ fn read_text(path: &Path) -> Result<String> {
     String::from_utf8(bytes).map_err(|_| {
         Error::new(
             Stage::Config,
-            format!("{} is not UTF-8 text", path.display()),
+            format!("{} is not UTF-8 text", shown_path(path)),
         )
         .with_fix("save the file as UTF-8")
     })
@@ -154,7 +162,7 @@ fn read_text(path: &Path) -> Result<String> {
 /// The file's value: JSON when its name ends `.json`, YAML 1.2 otherwise.
 fn read_value(path: &Path) -> Result<Value> {
     let text = read_text(path)?;
-    let shown = path.display().to_string();
+    let shown = shown_path(path);
     let json = path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
@@ -244,7 +252,7 @@ pub(crate) fn create(context: &mut Context<'_>, args: &DeviceTierCreate) -> Resu
                 Stage::Usage,
                 format!(
                     "{} is not a device tier config Google takes: {} problem(s)",
-                    args.file.display(),
+                    shown_path(&args.file),
                     problems.len()
                 ),
             )

@@ -807,3 +807,30 @@ fn sign_docker_is_exit_2_naming_binfmt_before_any_image_when_amd64_cannot_exec()
     assert_eq!(docker_steps(&home), ["version", "run"]);
     assert!(!signed_dir(&project).exists());
 }
+
+#[test]
+fn sign_docker_is_exit_2_naming_wsl_before_reading_anything_when_the_host_is_windows() {
+    // Arrange
+    let home = docker_home();
+    // Not YAML: a sign that read droidless.yml would fail in the config stage.
+    let project = home.project(&[("droidless.yml", b"package: [\n")]);
+    let home = home.with_runner(ScriptedProcessRunner::new().then(ok(b"linux\n")));
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Windows,
+        arch: Arch::X86_64,
+    };
+    let path = project.display().to_string();
+    // Act
+    let ran = home.run_seams(&["sign", "--docker", "--project", &path], false, "", seams);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[run] --docker runs on Linux and macOS — run droidless in WSL, or leave out --docker"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}

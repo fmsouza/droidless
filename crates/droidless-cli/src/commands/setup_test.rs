@@ -1784,3 +1784,32 @@ fn setup_docker_sdk_names_binfmt_before_any_container_when_arm64_lacks_it() {
     assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
     assert_eq!(first_args(&home), docker_steps(&["version", "run"]));
 }
+
+#[test]
+fn setup_docker_is_exit_2_naming_wsl_before_running_docker_when_the_host_is_windows() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(docker_answers(&[]));
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Windows,
+        arch: Arch::X86_64,
+    };
+    // Act
+    let ran = home.run_seams(
+        &["setup", "--docker", "--project", &shown(&project)],
+        false,
+        "",
+        seams,
+    );
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[run] --docker runs on Linux and macOS — run droidless in WSL, or leave out --docker"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}

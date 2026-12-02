@@ -61,6 +61,10 @@ the environment, or the secret store's answer. The error names the file or varia
   [below](#the-secret-store-is-closed).
 - A wrong vault passphrase, or no vault yet: `droidless secrets status` says which store is in use
   and why ([the secret store](secrets.md)).
+
+A command that calls Play (`apps list`, `tracks list`, `release` and the like) reads its credential
+through the store as an account step, so the same store failures are exit 20 there, not 10: see
+[below](#exit-code-20-account).
 - `this job cannot ask GitHub for an identity token`: add `permissions: id-token: write` to the
   job ([CI](ci.md#reach-play-with-workload-identity)).
 
@@ -71,6 +75,10 @@ Google refused, or droidless found no credential.
 - `there is no API credential`: run `droidless auth service-account import`, or set
   `DROIDLESS_SERVICE_ACCOUNT_FILE` ([get started](get-started.md#3-give-droidless-a-service-account)).
   `droidless auth status` says which credential droidless would use and from where.
+- A store failure, under a command that calls Play: a wrong vault passphrase or a store that
+  does not answer is `[account] …`, exit 20, with the store's own fix. A closed store
+  (`DROIDLESS_NO_SECRET_STORE=1`) reads as `there is no API credential`: give the credential in
+  `DROIDLESS_SERVICE_ACCOUNT_FILE`, or [open the store](#the-secret-store-is-closed).
 - A `403` that names a permission: the service account was not invited, or lacks that permission.
   Fix it in the Play Console's Users and permissions page
   ([checking the invitation](cloud.md#checking-the-invitation)). A new grant can take a while to

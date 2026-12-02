@@ -278,6 +278,7 @@ on: workflow_dispatch
 
 permissions:
   contents: read
+  attestations: read # the install step checks droidless's attestations
   id-token: write # lets the job ask GitHub for an identity token
 
 jobs:
@@ -287,10 +288,7 @@ jobs:
       DROIDLESS_WIF_PROVIDER: projects/123456789012/locations/global/workloadIdentityPools/droidless/providers/github
       DROIDLESS_WIF_SERVICE_ACCOUNT: droidless@my-project.iam.gserviceaccount.com
     steps:
-      - name: Install droidless
-        run: |
-          curl -fsSL https://github.com/fmsouza/droidless/releases/latest/download/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # The "Install droidless" step of ci.md's "Install a pinned version" goes here.
       - name: Open an edit and delete it
         run: |
           set -euo pipefail
@@ -299,6 +297,9 @@ jobs:
           droidless api DELETE "/androidpublisher/v3/applications/$app/edits/$edit" --yes
 ```
 
+- Install droidless with the step of [a pinned version](ci.md#install-a-pinned-version), where
+  the comment is: it pins the release and checks its attestations, which need
+  `attestations: read`. The same goes for the key's workflow below.
 - `permissions: id-token: write` is what lets the job ask GitHub for the token. Without it:
   `[config] this job cannot ask GitHub for an identity token — add "permissions: id-token: write" to it` (exit 10).
 - Setting `DROIDLESS_WIF_PROVIDER` without `DROIDLESS_WIF_SERVICE_ACCOUNT` is exit 10 and says so.
@@ -346,15 +347,13 @@ on: workflow_dispatch
 
 permissions:
   contents: read
+  attestations: read # the install step checks droidless's attestations
 
 jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - name: Install droidless
-        run: |
-          curl -fsSL https://github.com/fmsouza/droidless/releases/latest/download/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # The "Install droidless" step of ci.md's "Install a pinned version" goes here.
       - name: Write the key and use it
         env:
           KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT }}

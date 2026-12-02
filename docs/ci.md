@@ -89,7 +89,9 @@ its `_FILE` variable:
 Prefer the `_FILE` forms: a file shows in fewer places than a variable. Under
 `DROIDLESS_NO_SECRET_STORE=1` a command that would open the store fails, with
 `[config] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — give the secret in its NAME or NAME_FILE variable`
-(exit 10), so a missing variable cannot fall back to a store by accident.
+(exit 10), so a missing variable cannot fall back to a store by accident. A command that calls Play
+and finds no credential in its variables says `[account] there is no API credential …` instead
+(exit 20).
 
 ## Build in one job, sign and upload in another
 

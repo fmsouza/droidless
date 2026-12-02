@@ -23,7 +23,10 @@ droidless apps list --json | jq -r '.apps[].packageName'
 ```json
 {
   "apps": [
-    { "packageName": "com.example.app", "displayName": "Example" }
+    {
+      "displayName": "Example",
+      "packageName": "com.example.app"
+    }
   ]
 }
 ```

@@ -1,0 +1,19 @@
+// Written by droidless: sets the version of the bundle and switches Gradle's own signing off.
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.plugins.withId('com.android.application') {
+            def ac = p.extensions.getByName('androidComponents')
+            ac.finalizeDsl { ext ->
+                ext.defaultConfig.signingConfig = null
+                ext.productFlavors.each { it.signingConfig = null }
+                ext.buildTypes.each { it.signingConfig = null }
+            }
+            ac.onVariants(ac.selector().all()) { v ->
+                v.outputs.each { o ->
+                    o.versionCode.set(42)
+                    o.versionName.set('1.2.3')
+                }
+            }
+        }
+    }
+}

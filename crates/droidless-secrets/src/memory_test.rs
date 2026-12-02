@@ -136,3 +136,18 @@ fn remove_fails_with_a_config_error_and_keeps_the_entry_when_removes_are_made_to
     assert_eq!(error.stage(), Stage::Config);
     assert_eq!(store.list().unwrap().len(), 1);
 }
+
+#[test]
+fn gets_counts_the_values_read_when_get_finds_them() {
+    // Arrange
+    let store = MemoryStore::new(Adapter::Vault);
+    store.put(&entry("A"), &Secret::new(vec![1])).unwrap();
+    let before = store.gets();
+    // Act
+    store.get(&EntryName::parse("A").unwrap()).unwrap();
+    store.get(&EntryName::parse("B").unwrap()).unwrap();
+    store.list().unwrap();
+    // Assert
+    assert_eq!(before, 0);
+    assert_eq!(store.gets(), 1);
+}

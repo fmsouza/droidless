@@ -14,6 +14,13 @@ droidless is not released yet, so these pages are for people who work on it.
   [apps](apps.md), [tracks and testers](tracks.md), [builds](builds.md), [reviews](reviews.md).
 - [Releases](release.md): `next-build`, `upload`, `release create`, `promote`, `notes`, `status`,
   `rollout`, `testing share` and `release submit` with its pre-flight.
+- [The SDK and the JDK](setup.md): which ones a build uses, `setup`, and `setup --download` with
+  Google's licences.
+- [Build and sign in Docker](docker.md): `--docker`, droidless's image, the SDK pack and the two
+  containers; and [the systems](systems.md) droidless builds on.
+- [Build, check and run](build.md): the stages, `prepare`, `build`, `check`, `run`, `inspect` and
+  `clean`.
+- [Signing](signing.md): the upload key, `sign`, and `signing enroll` and `rotate`.
 - [Provision](provision.md): what the Google account lacks for a project, and the steps that
   supply it.
 - [The listing as files](listing.md): the `play/` directory, and `store validate`, `pull` and
@@ -33,5 +40,7 @@ droidless is not released yet, so these pages are for people who work on it.
   [M2a, secrets](superpowers/plans/2026-11-30-m2a-secrets.md),
   [M2b, credentials](superpowers/plans/2026-11-30-m2b-credentials.md),
   [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md),
-  [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md) and
-  [M5, release](superpowers/plans/2026-12-01-m5-release.md).
+  [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md),
+  [M5, release](superpowers/plans/2026-12-01-m5-release.md),
+  [M7a, build and sign](superpowers/plans/2026-12-01-m7a-build-sign.md) and
+  [M7b, Docker](superpowers/plans/2026-12-01-m7b-docker.md).

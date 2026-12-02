@@ -1,7 +1,7 @@
 //! `MemoryStore`: a store in memory, for tests.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use droidless_core::{Error, Result, Secret, Stage};
@@ -17,6 +17,7 @@ pub struct MemoryStore {
     fail_puts: AtomicBool,
     fail_removes: AtomicBool,
     answering: AtomicBool,
+    gets: AtomicUsize,
     /// The most bytes a secret may hold here.
     most: usize,
 }
@@ -30,6 +31,7 @@ impl MemoryStore {
             fail_puts: AtomicBool::new(false),
             fail_removes: AtomicBool::new(false),
             answering: AtomicBool::new(true),
+            gets: AtomicUsize::new(0),
             most: VALUE_MAX,
         }
     }
@@ -59,6 +61,12 @@ impl MemoryStore {
         self.answering.store(on, Ordering::SeqCst);
     }
 
+    /// How many values `get` has returned, so a test can show that a command never read one.
+    #[must_use]
+    pub fn gets(&self) -> usize {
+        self.gets.load(Ordering::SeqCst)
+    }
+
     fn guard(&self) -> Result<MutexGuard<'_, BTreeMap<EntryName, (Entry, Secret)>>> {
         if !self.answering.load(Ordering::SeqCst) {
             return Err(
@@ -76,7 +84,11 @@ impl SecretStore for MemoryStore {
     }
 
     fn get(&self, name: &EntryName) -> Result<Option<(Entry, Secret)>> {
-        Ok(self.guard()?.get(name).cloned())
+        let found = self.guard()?.get(name).cloned();
+        if found.is_some() {
+            self.gets.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(found)
     }
 
     fn put(&self, entry: &Entry, secret: &Secret) -> Result<()> {

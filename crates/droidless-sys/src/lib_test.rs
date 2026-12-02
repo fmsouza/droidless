@@ -50,6 +50,18 @@ fn user_id_is_the_real_user_id_when_on_unix() {
     assert_eq!(id, real);
 }
 
+#[cfg(unix)]
+#[test]
+fn group_id_is_the_real_group_id_when_on_unix() {
+    // Arrange
+    // SAFETY: getgid reads this process's real group id and cannot fail.
+    let real = unsafe { libc::getgid() };
+    // Act
+    let id = group_id();
+    // Assert
+    assert_eq!(id, real);
+}
+
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn deny_attach_is_ok_when_not_on_macos() {
@@ -75,4 +87,44 @@ fn screen_locked_is_none_when_not_on_macos() {
     let locked = screen_locked();
     // Assert
     assert_eq!(locked, None);
+}
+
+#[test]
+fn process_alive_is_true_when_asked_for_itself() {
+    // Arrange
+    let pid = std::process::id();
+    // Act
+    let alive = process_alive(pid);
+    // Assert
+    assert!(alive);
+}
+
+#[test]
+fn process_alive_is_false_when_the_pid_has_ended() {
+    // Arrange
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--list")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    assert!(child.wait().unwrap().success());
+    // Act
+    let alive = process_alive(pid);
+    // Assert
+    assert!(!alive, "the reaped child {pid} is alive");
+    assert!(process_alive(std::process::id()), "this process is alive");
+}
+
+#[test]
+fn process_alive_is_false_when_the_pid_is_0() {
+    // Arrange
+    let pid = 0;
+    // Act
+    let alive = process_alive(pid);
+    // Assert
+    assert!(!alive);
+    assert!(process_alive(std::process::id()));
 }

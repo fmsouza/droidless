@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
 const EDIT: &str = "/androidpublisher/v3/applications/com.example.app/edits/e1";
@@ -354,4 +354,17 @@ fn live_check_is_hidden_from_help_when_commands_are_listed() {
     // Assert
     assert!(ran.out.contains("reviews"), "{}{}", ran.out, ran.messages);
     assert!(!ran.out.contains("live-check"), "{}", ran.out);
+}
+
+#[test]
+fn live_check_is_exit_23_and_sends_nothing_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let commands: [&[&str]; 1] = [&["--app", APP, "--developer", "123", "live-check"]];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
 }

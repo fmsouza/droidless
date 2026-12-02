@@ -239,6 +239,11 @@ The API calls (`api`, and every command that comes after it) take the first of t
 The first three never open the store. The JSON's `type` says what the credential is: a
 `service_account` key, or an `external_account` (workload identity) file.
 
+When the credential is in droidless's own encrypted vault and no
+[`droidless unlock`](secrets.md#staying-unlocked) holds it open, a command that calls Play asks for
+the vault's passphrase once. With `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23
+(`[input]`) instead: run `droidless unlock` first, or give the credential in the environment.
+
 ```text
 [account] there is no API credential for developer 5166846112789481355 — run droidless auth service-account import --developer 5166846112789481355, or set DROIDLESS_SERVICE_ACCOUNT_FILE
 [config] DROIDLESS_SERVICE_ACCOUNT: it is not a service-account key or a workload identity file — download a JSON key for the service account from Google Cloud and import it with droidless auth service-account import

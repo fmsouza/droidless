@@ -4,7 +4,7 @@ use std::path::Path;
 
 use droidless_core::{Result, quoted};
 
-use crate::zip::{Bytes, bad};
+use crate::zip::{Bytes, Refusal};
 
 /// How much of a library is read: its header and its program headers.
 pub(crate) const HEADERS_MAX: usize = 64 * 1024;
@@ -17,9 +17,14 @@ const PROGRAM_HEADER: usize = 56;
 const PT_LOAD: u32 = 1;
 
 /// The smallest `p_align` among the `PT_LOAD` segments of the library in `bytes`, the first
-/// 64 KiB of the entry `name`.
-pub(crate) fn smallest_load_align(path: &Path, name: &str, bytes: &[u8]) -> Result<u64> {
-    let fail = |reason: &str| bad(path, format!("{} {reason}", quoted(name, 80)));
+/// 64 KiB of the entry `name` of the zip at `path`, refused as `refusal` says.
+pub(crate) fn smallest_load_align(
+    refusal: Refusal,
+    path: &Path,
+    name: &str,
+    bytes: &[u8],
+) -> Result<u64> {
+    let fail = |reason: &str| refusal.error(path, format!("{} {reason}", quoted(name, 80)));
     let head = Bytes(bytes);
     let class = head.slice(0, 6);
     let is_elf64_le = class.is_some_and(|ident| {

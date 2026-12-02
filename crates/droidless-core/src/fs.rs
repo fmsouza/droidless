@@ -99,6 +99,14 @@ pub fn exists(path: &Path) -> bool {
     sys::symlink_metadata(path).is_ok()
 }
 
+/// Whether the path itself is a symlink, a dangling one included (on Windows, a symlink or a
+/// junction). A caller that removes or writes under a directory checks each component it does
+/// not want followed: the system follows every component of a path but the last.
+#[must_use]
+pub fn is_symlink(path: &Path) -> bool {
+    sys::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
 /// Whether the path itself, not followed if it is a symlink, is a Unix socket. Always false on
 /// systems without them.
 #[must_use]
@@ -241,6 +249,49 @@ pub fn create_dirs(dir: &Path) -> Result<()> {
 /// Creates a file that must not exist, with the default mode, never through a symlink; synced.
 pub fn create_file(path: &Path, bytes: &[u8]) -> Result<()> {
     create_new(path, bytes, OpenOptions::new())
+}
+
+/// Creates a file that must not exist, for writing, never through a symlink: `mode` on Unix (the
+/// umask still narrows it), ignored on Windows. The caller fills it and removes it again on failure.
+pub fn create_with_mode(path: &Path, mode: u32) -> Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode);
+    #[cfg(not(unix))]
+    let _ = mode;
+    options.open(path).map_err(|e| failure(path, &e))
+}
+
+/// Copies a file to a path that must not exist, streaming it in blocks, never through a symlink at
+/// either end; a copy that fails is removed again. Returns the bytes copied.
+pub fn copy(from: &Path, to: &Path) -> Result<u64> {
+    let meta = sys::symlink_metadata(from).map_err(|e| failure(from, &e))?;
+    if meta.file_type().is_symlink() {
+        return Err(
+            Error::new(Stage::Config, format!("{} is a symlink", from.display()))
+                .with_fix("name the file itself; droidless does not copy through a link"),
+        );
+    }
+    let mut source = File::open(from).map_err(|e| failure(from, &e))?;
+    if !source.metadata().map_err(|e| failure(from, &e))?.is_file() {
+        return Err(
+            Error::new(Stage::Config, format!("{} is not a file", from.display()))
+                .with_fix("name a file, not a directory"),
+        );
+    }
+    let mut target = create_with_mode(to, 0o644)?;
+    let copied = io::copy(&mut source, &mut target)
+        .and_then(|bytes| target.sync_all().map(|()| bytes))
+        .map_err(|e| failure(to, &e));
+    drop(target);
+    match copied {
+        Ok(bytes) => sync_dir(parent_of(to)).map(|()| bytes),
+        Err(e) => {
+            let _ = sys::remove_file(to);
+            Err(e)
+        }
+    }
 }
 
 /// Renames `from` to `to`, which must not exist (checked without following a symlink).

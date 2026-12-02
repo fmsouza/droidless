@@ -30,6 +30,7 @@ fn location(dir: &TempDir) -> VaultLocation {
         config: dir.path().join("config"),
         data: dir.path().join("data"),
         state: dir.path().join("state"),
+        cache: dir.path().join("cache"),
         runtime: None,
     })
 }

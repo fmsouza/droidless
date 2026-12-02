@@ -12,6 +12,8 @@ pub struct Dirs {
     pub config: PathBuf,
     pub data: PathBuf,
     pub state: PathBuf,
+    /// Downloads, and the container build cache: nothing here is the user's own (D38).
+    pub cache: PathBuf,
     pub runtime: Option<PathBuf>,
 }
 
@@ -28,6 +30,7 @@ impl Dirs {
                 config: PathBuf::from(format!("{roaming}\\{APP}")),
                 data: PathBuf::from(&local_app),
                 state: PathBuf::from(&local_app),
+                cache: PathBuf::from(format!("{local_app}\\cache")),
                 runtime: Some(PathBuf::from(format!("{local_app}\\run"))),
             });
         }
@@ -48,6 +51,7 @@ impl Dirs {
             config: xdg("XDG_CONFIG_HOME", ".config"),
             data: xdg("XDG_DATA_HOME", ".local/share"),
             state: xdg("XDG_STATE_HOME", ".local/state"),
+            cache: xdg("XDG_CACHE_HOME", ".cache"),
             runtime: runtime.map(PathBuf::from),
         })
     }
@@ -64,7 +68,7 @@ fn required<'a>(env: &'a Env, name: &str) -> Result<&'a str> {
 
 /// Whether `path` is absolute on `os`, whatever system this program runs on: a root slash on
 /// Linux and macOS; a drive letter and separator, or a `\\` prefix, on Windows.
-fn is_absolute(os: Os, path: &str) -> bool {
+pub(crate) fn is_absolute(os: Os, path: &str) -> bool {
     if os != Os::Windows {
         return path.starts_with('/');
     }

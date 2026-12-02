@@ -43,8 +43,102 @@ fn unreadable(reason: &str) -> Error {
         .with_fix("report this as a bug")
 }
 
+/// The Android SDK and JDK pins `setup` installs and `build` checks (D35).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SdkPins {
+    /// The platform's API level (`platforms;android-<n>`).
+    pub platform: u32,
+    pub build_tools: String,
+    /// The NDK version as `sdkmanager` names it (`ndk;<version>`).
+    pub ndk: String,
+    /// The command-line tools build in the download's file name (D4).
+    pub cmdline_tools_build: String,
+    /// About how large that download is, in megabytes: the licence question names it (D3).
+    pub cmdline_tools_mb: u32,
+    pub cmdline_tools_sha256_linux: String,
+    pub cmdline_tools_sha256_mac_x86_64: String,
+    pub cmdline_tools_sha256_mac_arm64: String,
+    /// The oldest JDK major version droidless accepts.
+    pub jdk_min: u32,
+}
+
+/// The SDK and JDK pins, parsed once.
+///
+/// # Errors
+///
+/// Fails in the `run` stage when `versions.env` cannot be read; a test proves it can, so this
+/// is a bug in droidless.
+pub fn sdk_pins() -> Result<SdkPins> {
+    static PINS: OnceLock<core::result::Result<SdkPins, String>> = OnceLock::new();
+    PINS.get_or_init(|| parse_sdk(TEXT))
+        .clone()
+        .map_err(|reason| unreadable(&reason))
+}
+
+/// The JDK of droidless's build image when `droidless.yml` names none (D1).
+pub const IMAGE_JDK_DEFAULT: u32 = 17;
+
+/// The bases droidless's build image is made from, each pinned by digest (D1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ImageBases {
+    jdk17: String,
+    jdk21: String,
+}
+
+/// The base of droidless's build image for `major`, the `jdk:` of `droidless.yml`; absent means
+/// [`IMAGE_JDK_DEFAULT`]. An `eclipse-temurin` image pinned by the digest of its `linux/amd64`
+/// manifest.
+///
+/// # Errors
+///
+/// Fails in the `config` stage when `major` is neither 17 nor 21, and in the `run` stage when
+/// `versions.env` cannot be read, which a test proves it can.
+pub fn image_base(major: Option<u32>) -> Result<String> {
+    static BASES: OnceLock<core::result::Result<ImageBases, String>> = OnceLock::new();
+    let bases = BASES
+        .get_or_init(|| parse_images(TEXT))
+        .clone()
+        .map_err(|reason| unreadable(&reason))?;
+    match major.unwrap_or(IMAGE_JDK_DEFAULT) {
+        17 => Ok(bases.jdk17),
+        21 => Ok(bases.jdk21),
+        other => Err(Error::new(
+            Stage::Config,
+            format!("jdk: {other} has no droidless image"),
+        )
+        .with_fix("use 17 or 21, or name your own image:")),
+    }
+}
+
+/// An image reference that ends in `@sha256:` and 64 lower-case hex digits.
+fn pinned_image(found: &Found<'_>, key: &str) -> core::result::Result<String, String> {
+    let value = text_of(found, key)?;
+    let (line, _) = get(found, key)?;
+    let pinned = value.split_once("@sha256:").is_some_and(|(name, digest)| {
+        !name.is_empty()
+            && digest.len() == 64
+            && digest
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    });
+    if !pinned {
+        return Err(format!(
+            "line {line}: {key} is not an image pinned by @sha256:<digest>"
+        ));
+    }
+    Ok(value)
+}
+
+fn parse_images(text: &str) -> core::result::Result<ImageBases, String> {
+    let found = lines(text)?;
+    Ok(ImageBases {
+        jdk17: pinned_image(&found, "IMAGE_BASE_17")?,
+        jdk21: pinned_image(&found, "IMAGE_BASE_21")?,
+    })
+}
+
 /// The keys of the file, each once.
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 18] = [
     "PLAY_TARGET_API",
     "PLAY_TARGET_API_WEAR",
     "PLAY_TARGET_API_AUTOMOTIVE",
@@ -52,11 +146,24 @@ const KEYS: [&str; 7] = [
     "PLAY_TARGET_API_XR",
     "PLAY_16KB_TARGET_API",
     "PLAY_16KB_FROM",
+    "SDK_PLATFORM",
+    "SDK_BUILD_TOOLS",
+    "SDK_NDK",
+    "SDK_CMDLINE_TOOLS_BUILD",
+    "SDK_CMDLINE_TOOLS_MB",
+    "SDK_CMDLINE_TOOLS_SHA256_LINUX",
+    "SDK_CMDLINE_TOOLS_SHA256_MAC_X86_64",
+    "SDK_CMDLINE_TOOLS_SHA256_MAC_ARM64",
+    "JDK_MIN",
+    "IMAGE_BASE_17",
+    "IMAGE_BASE_21",
 ];
 
-fn parse(text: &str) -> core::result::Result<PlayFloors, String> {
-    // Each key's line number and value.
-    let mut found: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
+/// Each key's line number and value; a line that is not a known key, or a key twice, is refused.
+type Found<'a> = BTreeMap<&'a str, (usize, &'a str)>;
+
+fn lines(text: &str) -> core::result::Result<Found<'_>, String> {
+    let mut found: Found<'_> = BTreeMap::new();
     for (index, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -74,19 +181,66 @@ fn parse(text: &str) -> core::result::Result<PlayFloors, String> {
             return Err(format!("line {number}: {key} is set twice"));
         }
     }
-    let get = |key: &str| {
-        found
-            .get(key)
-            .copied()
-            .ok_or_else(|| format!("{key} is missing"))
-    };
-    let number = |key: &str| -> core::result::Result<u32, String> {
-        let (line, value) = get(key)?;
-        value
-            .parse()
-            .map_err(|_| format!("line {line}: {key} is not a number"))
-    };
-    let (line, from) = get("PLAY_16KB_FROM")?;
+    Ok(found)
+}
+
+fn get<'a>(found: &Found<'a>, key: &str) -> core::result::Result<(usize, &'a str), String> {
+    found
+        .get(key)
+        .copied()
+        .ok_or_else(|| format!("{key} is missing"))
+}
+
+fn number(found: &Found<'_>, key: &str) -> core::result::Result<u32, String> {
+    let (line, value) = get(found, key)?;
+    value
+        .parse()
+        .map_err(|_| format!("line {line}: {key} is not a number"))
+}
+
+fn text_of(found: &Found<'_>, key: &str) -> core::result::Result<String, String> {
+    let (line, value) = get(found, key)?;
+    if value.is_empty() {
+        return Err(format!("line {line}: {key} is empty"));
+    }
+    Ok(value.to_owned())
+}
+
+/// A SHA-256 as 64 lower-case hex digits.
+fn sha256_of(found: &Found<'_>, key: &str) -> core::result::Result<String, String> {
+    let value = text_of(found, key)?;
+    let (line, _) = get(found, key)?;
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(format!(
+            "line {line}: {key} is not a SHA-256 in lower-case hex"
+        ));
+    }
+    Ok(value)
+}
+
+fn parse_sdk(text: &str) -> core::result::Result<SdkPins, String> {
+    let found = lines(text)?;
+    Ok(SdkPins {
+        platform: number(&found, "SDK_PLATFORM")?,
+        build_tools: text_of(&found, "SDK_BUILD_TOOLS")?,
+        ndk: text_of(&found, "SDK_NDK")?,
+        cmdline_tools_build: text_of(&found, "SDK_CMDLINE_TOOLS_BUILD")?,
+        cmdline_tools_mb: number(&found, "SDK_CMDLINE_TOOLS_MB")?,
+        cmdline_tools_sha256_linux: sha256_of(&found, "SDK_CMDLINE_TOOLS_SHA256_LINUX")?,
+        cmdline_tools_sha256_mac_x86_64: sha256_of(&found, "SDK_CMDLINE_TOOLS_SHA256_MAC_X86_64")?,
+        cmdline_tools_sha256_mac_arm64: sha256_of(&found, "SDK_CMDLINE_TOOLS_SHA256_MAC_ARM64")?,
+        jdk_min: number(&found, "JDK_MIN")?,
+    })
+}
+
+fn parse(text: &str) -> core::result::Result<PlayFloors, String> {
+    let found = lines(text)?;
+    let number = |key: &str| number(&found, key);
+    let (line, from) = get(&found, "PLAY_16KB_FROM")?;
     Ok(PlayFloors {
         phone: number("PLAY_TARGET_API")?,
         wear: number("PLAY_TARGET_API_WEAR")?,

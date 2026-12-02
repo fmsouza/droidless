@@ -200,6 +200,7 @@ impl Home {
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
+            group_id: crate::home::GROUP,
             system_store: Some(
                 Arc::new(MemoryStore::new(system_adapter(Os::current()))) as Arc<dyn SecretStore>
             ),
@@ -211,6 +212,8 @@ impl Home {
             system_keyring: false,
             transport: None,
             media_workers: 1,
+            platform: droidless_core::Platform::current(),
+            sdk_pins: droidless_core::sdk_pins,
         }
     }
 
@@ -229,6 +232,7 @@ impl Home {
                 out: &mut out,
                 messages,
                 terminal,
+                stdout_terminal: terminal,
             },
         );
         Ran {

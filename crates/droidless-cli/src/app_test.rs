@@ -23,6 +23,7 @@ fn run_args(args: &[&str], env: &Env, out: &mut dyn Write) -> (u8, String) {
         out,
         messages,
         terminal: false,
+        stdout_terminal: false,
     };
     (run(argv, env, io), captured.text())
 }

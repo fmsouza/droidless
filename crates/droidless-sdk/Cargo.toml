@@ -1,0 +1,36 @@
+[package]
+name = "droidless-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Finds the Android SDK and the JDK a build uses, and checks them against the project."
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Env`, `Dirs`, `Error`, `Result`, `Stage` and the file reads.
+droidless-core.workspace = true
+# Unpacks the command-line tools zip.
+droidless-artifact.workspace = true
+# The `Transport` the tools are downloaded through.
+droidless-http.workspace = true
+# Hashes the download as it is written.
+sha2.workspace = true
+# Derives the SDK pack's manifest, `droidless-pack.json`.
+serde.workspace = true
+# Reads and writes the SDK pack's manifest.
+serde_json.workspace = true
+
+[dev-dependencies]
+# Builds the SDK and JDK trees the tests look at.
+droidless-testkit.workspace = true
+# The scratch directory a tree is written to.
+tempfile.workspace = true
+# Wraps the scripted `java_home` output.
+zeroize.workspace = true

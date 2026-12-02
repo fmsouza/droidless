@@ -60,15 +60,15 @@ fn alignment_is_compressed_when_uncompressing_is_not_enabled() {
 }
 
 #[test]
-fn alignment_is_an_error_when_the_page_alignment_is_not_one_droidless_knows() {
+fn alignment_is_unknown_when_the_page_alignment_is_not_one_droidless_knows() {
     // Arrange
     let bytes = config(1, 9);
 
     // Act
-    let error = read_alignment(&bytes).unwrap_err();
+    let alignment = read_alignment(&bytes).unwrap();
 
     // Assert
-    assert!(error.contains("alignment 9"), "{error}");
+    assert_eq!(alignment, ZipAlignment::Unknown(9));
 }
 
 #[test]

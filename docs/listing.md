@@ -508,7 +508,10 @@ droidless store data-safety push
 ```
 
 Sends `play/data-safety.csv` to Play as it is (a byte order mark included), always, and records
-its hash in `play/data-safety.lock`. It uses no edit, so it commits nothing and asks nothing.
+its hash in `play/data-safety.lock`. It uses no edit, so it commits nothing and asks no question of its own. The one thing it may
+ask is the vault's passphrase, once, when the API credential is in a
+[locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`,
+`DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 `--dry-run` sends nothing and says `Would send play/data-safety.csv to com.example.app.`
 
 ```json

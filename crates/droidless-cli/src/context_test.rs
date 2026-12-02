@@ -166,12 +166,15 @@ impl Home {
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
+            group_id: crate::home::GROUP,
             system_store: Some(self.system.clone()),
             holder: Some(self.holder.clone()),
             pins_callers: || true,
             system_keyring: false,
             transport: Some(Arc::new(ScriptedTransport::new())),
             media_workers: 1,
+            platform: droidless_core::Platform::current(),
+            sdk_pins: droidless_core::sdk_pins,
         }
     }
 }
@@ -228,7 +231,7 @@ pub(super) fn with_context_seams<T>(
     seams: Seams,
     act: impl FnOnce(&mut Context<'_>) -> T,
 ) -> (T, String) {
-    let settings = Settings::from(global, &home.env, true, prompts_at(path)).unwrap();
+    let settings = Settings::from(global, &home.env, true, true, prompts_at(path)).unwrap();
     let (messages, captured) = Messages::capture();
     let mut out = Vec::new();
     let mut input = Cursor::new(b"y\n".to_vec());
@@ -255,6 +258,52 @@ fn confirm_is_a_run_error_when_the_command_is_registered_as_never_prompting() {
         error.cause(),
         "secrets list is registered as never prompting"
     );
+}
+
+#[test]
+fn accept_licence_is_exit_23_under_json_without_the_flag_when_at_a_terminal() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut json = global();
+    json.json = true;
+    // Act
+    let (answer, shown) = with_context(&home, &json, "secrets init", |context| {
+        context.accept_licence("Accept?", false)
+    });
+    // Assert
+    let error = answer.unwrap_err();
+    assert_eq!(error.exit_code(), 23);
+    assert_eq!(error.stage(), Stage::Input);
+    assert!(!shown.contains("[y/N]"), "{shown}");
+}
+
+#[test]
+fn accept_licence_is_ok_under_json_when_the_flag_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut json = global();
+    json.json = true;
+    // Act
+    let (answer, _) = with_context(&home, &json, "secrets init", |context| {
+        context.accept_licence("Accept?", true)
+    });
+    // Assert
+    assert!(answer.is_ok());
+}
+
+#[test]
+fn accept_licence_takes_a_typed_y_and_ignores_yes_when_at_a_terminal() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut yes = global();
+    yes.yes = true;
+    // Act
+    let (answer, shown) = with_context(&home, &yes, "secrets init", |context| {
+        context.accept_licence("Accept?", false)
+    });
+    // Assert
+    assert!(answer.is_ok());
+    assert!(shown.contains("Accept? [y/N]"), "{shown}");
 }
 
 #[test]
@@ -674,7 +723,8 @@ fn store_chooses_the_systems_by_its_probe_alone_when_nothing_else_decides() {
     let adapter = system_adapter(home.env.os());
     let mut seams = home.seams();
     seams.system_store = Some(Arc::new(ProbeOnly(MemoryStore::new(adapter))));
-    let settings = Settings::from(&global(), &home.env, true, prompts_at("secrets list")).unwrap();
+    let settings =
+        Settings::from(&global(), &home.env, true, true, prompts_at("secrets list")).unwrap();
     let (messages, _) = Messages::capture();
     let mut out = Vec::new();
     let mut input = Cursor::new(Vec::new());
@@ -756,7 +806,7 @@ fn program_is_a_run_error_with_a_fix_when_the_running_program_was_not_found() {
     let home = Home::new(&[]);
     let mut seams = home.seams();
     seams.program = Err("could not find the running program: gone".to_owned());
-    let settings = Settings::from(&global(), &home.env, true, prompts_at("unlock")).unwrap();
+    let settings = Settings::from(&global(), &home.env, true, true, prompts_at("unlock")).unwrap();
     let (messages, _) = Messages::capture();
     let mut out = Vec::new();
     let mut input = Cursor::new(Vec::new());

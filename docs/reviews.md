@@ -59,7 +59,7 @@ byte droidless could not decode as a replacement character (U+FFFD).
 When you already replied, a new reply **replaces** yours. droidless reads the review first and
 asks: `Replace your reply of 2026-12-01T09:00:00Z? [y/N]`. `--yes` answers it. Without a
 terminal, or under `--no-input`, it is exit 23 and nothing is sent. Say no and nothing is
-sent, and the exit code is 0. `--dry-run` reads the review and sends nothing. It asks nothing.
+sent, and the exit code is 0. `--dry-run` reads the review and sends nothing. It asks no question of its own. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 
 Under `--json` every outcome has the same keys. `changed` is `true` only when the reply was sent,
 `dryRun` says whether it was a dry run, and `result` is Google's answer (`null` when nothing was

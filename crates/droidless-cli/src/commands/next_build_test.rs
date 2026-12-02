@@ -4,7 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use droidless_testkit::FakeClock;
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
@@ -145,5 +145,18 @@ fn next_build_is_exit_64_when_a_config_overlay_is_given() {
         "{}",
         ran.messages
     );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn next_build_is_exit_23_and_sends_nothing_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let commands: [&[&str]; 1] = [&["next-build", "--app", APP]];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }

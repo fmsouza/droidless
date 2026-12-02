@@ -24,6 +24,7 @@ fn dirs(state: &Path) -> Dirs {
         config: state.join("config"),
         data: state.join("data"),
         state: state.join("state"),
+        cache: state.join("cache"),
         runtime: None,
     }
 }

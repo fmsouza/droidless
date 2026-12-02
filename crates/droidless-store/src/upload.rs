@@ -34,6 +34,8 @@ pub enum OnPlay {
     Held,
     /// No bundle with its version code.
     Missing,
+    /// A bundle with the file's version code and another SHA-256.
+    Taken,
 }
 
 /// The version code of `bundle`, which must be one Play takes (D3).
@@ -89,10 +91,19 @@ pub fn refuse_other_app(bundle: &BundleInfo, package: &str) -> Result<()> {
     )))
 }
 
+/// Whether a bundle is checked before or after droidless signs it (M7 D24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expect {
+    /// The check stage: Gradle's output, which droidless signs later.
+    Unsigned,
+    /// `upload`: the bundle Play receives.
+    Signed,
+}
+
 /// What is wrong with `bundle` before it goes to `track` of `package`, and what only deserves a
-/// warning: a bundle of another app is a `usage` error (D18); a debuggable or unsigned one, or a
-/// version code Play does not take, a `check` error; a target API below the floor and the 16 KB
-/// rule are the returned warnings (D8).
+/// warning: a bundle of another app is a `usage` error (D18); a debuggable one, a version code
+/// Play does not take, or a signature that is not what `expect` says, a `check` error; a target
+/// API below the floor and the 16 KB rule are the returned warnings (D8).
 ///
 /// # Errors
 ///
@@ -102,6 +113,7 @@ pub fn check_bundle(
     package: &str,
     track: &str,
     now: SystemTime,
+    expect: Expect,
 ) -> Result<Vec<String>> {
     refuse_other_app(bundle, package)?;
     let code = version_code(bundle)?;
@@ -119,6 +131,7 @@ pub fn check_bundle(
         bundle: Some(bundle),
         version_code: code,
         bundle_on_play: false,
+        bundle_taken: false,
         codes_on_play: &none,
         production_codes: &none,
         floors: &floors,
@@ -129,11 +142,22 @@ pub fn check_bundle(
             .iter()
             .find(|check| check.id == id && check.ok == Some(false))
     };
-    for id in ["bundle-debuggable", "bundle-signed"] {
+    let refused: &[&str] = match expect {
+        Expect::Unsigned => &["bundle-debuggable"],
+        Expect::Signed => &["bundle-debuggable", "bundle-signed"],
+    };
+    for id in refused {
         if let Some(check) = failed(id) {
             return Err(Error::new(Stage::Check, check.message.clone())
                 .with_fix(check.fix.clone().unwrap_or_default()));
         }
+    }
+    if expect == Expect::Unsigned && bundle.signer.is_some() {
+        let file = quoted(&bundle.path.display().to_string(), MAX_SHOWN);
+        return Err(
+            Error::new(Stage::Check, format!("{file} is signed already"))
+                .with_fix("droidless signs it in the sign stage; build it with droidless build"),
+        );
     }
     Ok(["bundle-target-api", "bundle-16kb"]
         .into_iter()
@@ -153,8 +177,8 @@ fn warning(check: &Check) -> String {
 ///
 /// # Errors
 ///
-/// Fails in the `check` stage when Play holds the version code with other contents, and in the
-/// `account` stage when Google refuses the list.
+/// Fails in the `account` stage when Google refuses the list. A version code that Play holds with
+/// other contents is `OnPlay::Taken`, which the caller decides on.
 pub fn bundle_on_play(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
     let code = version_code(bundle)?;
     let listed = edit.call(bundles::list(edit.package(), edit.id())?)?;
@@ -172,13 +196,18 @@ pub fn bundle_on_play(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
             .is_some_and(|held| u32::try_from(held) == Ok(code));
     }
     if taken {
-        return Err(Error::new(
-            Stage::Check,
-            format!("version code {code} is on Play with other contents"),
-        )
-        .with_fix("build it with droidless next-build's code"));
+        return Ok(OnPlay::Taken);
     }
     Ok(OnPlay::Missing)
+}
+
+/// The refusal of a version code that Play holds with other contents.
+fn taken_error(code: u32) -> Error {
+    Error::new(
+        Stage::Check,
+        format!("version code {code} is on Play with other contents"),
+    )
+    .with_fix("build it with droidless next-build's code")
 }
 
 /// What `send_bundle` would do, sending nothing: whether Play holds the file, and refusing a
@@ -186,10 +215,14 @@ pub fn bundle_on_play(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
 ///
 /// # Errors
 ///
-/// As `bundle_on_play`, and in the `check` stage when another build or release holds the code.
+/// As `bundle_on_play`, and in the `check` stage when Play holds the code with other contents or
+/// another build or release holds it.
 pub fn would_send(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
     let found = bundle_on_play(edit, bundle)?;
     let code = version_code(bundle)?;
+    if found == OnPlay::Taken {
+        return Err(taken_error(code));
+    }
     if found == OnPlay::Missing && codes_on_play(edit)?.contains(&code) {
         return Err(Error::new(
             Stage::Check,
@@ -205,11 +238,15 @@ pub fn would_send(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
 ///
 /// # Errors
 ///
-/// Fails in the `check` stage as `bundle_on_play` does, and in the `account` stage when Google
-/// refuses the list or the upload, or stored a file whose SHA-256 differs.
+/// Fails in the `check` stage when Play holds the version code with other contents, and in the
+/// `account` stage when Google refuses the list or the upload, or stored a file whose SHA-256 differs.
 pub fn send_bundle(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<SentBundle> {
     let code = version_code(bundle)?;
-    let reused = bundle_on_play(edit, bundle)? == OnPlay::Held;
+    let reused = match bundle_on_play(edit, bundle)? {
+        OnPlay::Held => true,
+        OnPlay::Missing => false,
+        OnPlay::Taken => return Err(taken_error(code)),
+    };
     if !reused {
         let call = bundles::upload(edit.package(), edit.id(), &UploadParams::default())?;
         let stored = edit.upload(call, &bundle.path, CONTENT_TYPE)?;

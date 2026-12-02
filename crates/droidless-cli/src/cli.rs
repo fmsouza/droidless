@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use droidless_core::Result;
+use droidless_build::StageName;
+use droidless_core::{Error, Result, Stage};
 use droidless_manifest::{MAX_VERSION_CODE, ProjectFile};
 use droidless_play::{CommitOptions, IfInReview};
 use droidless_store::{Wanted, parse_status};
@@ -53,8 +54,22 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// Get the project ready for a build
+    Prepare(PrepareArgs),
+    /// Build the unsigned bundle with Gradle, with the version code droidless chooses
+    Build(BuildStageArgs),
+    /// Check the built bundle before it is signed
+    Check(CheckArgs),
+    /// Sign the checked bundle with the upload key
+    Sign(SignArgs),
     /// Upload a signed bundle and release it on a testing track
     Upload(UploadArgs),
+    /// Run the stages from source to Play: prepare, build, check, sign and upload
+    Run(RunArgs),
+    /// Read a bundle or an APK, or report what the project's build has and needs
+    Inspect(InspectArgs),
+    /// Remove what the build made, and with --all droidless's cache
+    Clean(CleanArgs),
     /// Share builds with testers outside the tracks
     Testing(TestingArgs),
     /// Release builds that are on Play: create, promote, annotate
@@ -68,6 +83,10 @@ pub(crate) enum Commands {
     // Named `Listing`: `Store` is `secrets`, and a variant named after secrets trips `secret-fields`.
     #[command(name = "store")]
     Listing(ListingArgs),
+    /// Find, record or download the Android SDK and the JDK a build uses
+    Setup(SetupArgs),
+    /// The upload key that signs the bundles
+    Signing(SigningArgs),
     /// Read from a real account and name what Google answers that droidless does not know
     #[command(name = "live-check", hide = true)]
     LiveCheck,
@@ -651,9 +670,9 @@ pub(crate) struct ReviewReplyArgs {
 /// `droidless upload`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct UploadArgs {
-    /// The signed .aab
+    /// The signed .aab; by default the one droidless sign made
     #[arg(value_name = "FILE")]
-    pub(crate) file: PathBuf,
+    pub(crate) file: Option<PathBuf>,
     /// The track to release on; else release.track of droidless.yml, else internal
     #[arg(long, value_name = "TRACK")]
     pub(crate) track: Option<String>,
@@ -852,7 +871,7 @@ pub(crate) struct RolloutTarget {
 
 /// What a command that writes a release says about it; `upload`, `release create`,
 /// `release promote` and `release submit` share them.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct ReleaseFlags {
     /// draft, inProgress, halted or completed; else release.status of droidless.yml
     #[arg(long, value_name = "STATUS")]
@@ -894,7 +913,7 @@ impl ReleaseFlags {
 }
 
 /// How a command that changes an app commits its edit.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct CommitArgs {
     /// Keep the changes out of review until you send them from Play Console
     #[arg(long)]
@@ -924,7 +943,7 @@ impl CommitArgs {
 }
 
 /// `--dry-run`, for a command that changes something.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(crate) struct DryRun {
     /// Show what would change and change nothing
     #[arg(long)]
@@ -1056,6 +1075,318 @@ pub(crate) struct GlobalArgs {
     /// Configuration overlay file
     #[arg(long, global = true, value_name = "OVERLAY")]
     pub(crate) config: Option<PathBuf>,
+}
+
+/// `droidless setup`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SetupArgs {
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    /// Download Google's command-line tools and install what the project needs; with --docker,
+    /// into the SDK pack
+    #[arg(long)]
+    pub(crate) download: bool,
+    /// Accept Google's SDK licences, which are still shown, without being asked
+    #[arg(long, requires = "download")]
+    pub(crate) accept_licenses: bool,
+    /// Set up building in Docker: droidless's build image and the SDK pack, not this system;
+    /// --sdk then names a Linux SDK to copy into the pack, and excludes --download
+    #[arg(long, conflicts_with = "jdk")]
+    pub(crate) docker: bool,
+    /// Only build droidless's build image when it is not there, then stop
+    #[arg(long, requires = "docker", conflicts_with_all = ["download", "sdk"])]
+    pub(crate) image_only: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless signing …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct SigningArgs {
+    #[command(subcommand)]
+    pub(crate) command: SigningCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum SigningCommand {
+    /// The key that signs the bundles Play receives
+    #[command(name = "upload-key", subcommand)]
+    UploadKey(UploadKeyCommand),
+    /// Enroll the app in Play App Signing with a Google Cloud KMS key you host; this cannot be undone
+    Enroll(SigningEnrollArgs),
+    /// Rotate the app signing key to a new Google Cloud KMS key you host; this cannot be undone
+    Rotate(SigningRotateArgs),
+}
+
+/// Why `signing rotate` rotates the key.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub(crate) enum RotationReason {
+    /// The old key is compromised
+    Compromised,
+    /// The new key is stronger
+    Stronger,
+    /// The new key is one that several apps share
+    MultipleApps,
+    /// A routine upgrade
+    Routine,
+    /// Another reason
+    Other,
+}
+
+/// `droidless signing enroll`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SigningEnrollArgs {
+    /// The Cloud KMS key version: projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/V
+    #[arg(long, value_name = "RESOURCE")]
+    pub(crate) kms_key: String,
+    /// The key's certificate (PEM), for an app that has not published to open testing or
+    /// production; without it the app is enrolled as an existing one
+    #[arg(long, value_name = "PEM")]
+    pub(crate) certificate: Option<PathBuf>,
+    /// The upload key's certificate (PEM); by default the stored upload key's
+    #[arg(long, value_name = "PEM")]
+    pub(crate) upload_certificate: Option<PathBuf>,
+    /// The name the upload keystore is kept under, for the default certificate
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless signing rotate`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SigningRotateArgs {
+    /// The new Cloud KMS key version: projects/P/locations/L/keyRings/R/cryptoKeys/K/cryptoKeyVersions/V
+    #[arg(long, value_name = "RESOURCE")]
+    pub(crate) kms_key: String,
+    /// The new key's certificate (PEM)
+    #[arg(long, value_name = "PEM")]
+    pub(crate) certificate: PathBuf,
+    /// The signing certificate lineage file that proves the rotation (apksigner's)
+    #[arg(long, value_name = "FILE")]
+    pub(crate) lineage: PathBuf,
+    /// Why the key is rotated
+    #[arg(long, value_enum)]
+    pub(crate) reason: RotationReason,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum UploadKeyCommand {
+    /// Make a new upload key and keep it in the secret store
+    Create(UploadKeyCreateArgs),
+    /// Keep an existing keystore (JKS or PKCS #12) as the upload key
+    Import(UploadKeyImportArgs),
+    /// Say where the upload key is and which certificate it has, without opening it
+    Show(UploadKeyShowArgs),
+    /// Write the upload key's certificate, to register it in Play Console
+    Export(UploadKeyExportArgs),
+}
+
+/// `droidless signing upload-key create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyCreateArgs {
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    /// The key's alias; by default `signing.alias` of droidless.yml, else `upload`
+    #[arg(long, value_name = "ALIAS")]
+    pub(crate) alias: Option<String>,
+    /// The certificate's distinguished name; by default CN= and the package name
+    #[arg(long, value_name = "DNAME")]
+    pub(crate) dname: Option<String>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless signing upload-key import`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyImportArgs {
+    /// The keystore file
+    #[arg(value_name = "FILE")]
+    pub(crate) file: PathBuf,
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    /// The key to import, when the file holds more than one; by default `signing.alias`
+    #[arg(long, value_name = "ALIAS")]
+    pub(crate) alias: Option<String>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless signing upload-key show`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyShowArgs {
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+}
+
+/// `droidless signing upload-key export`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct UploadKeyExportArgs {
+    /// The name the keystore is kept under; by default `signing.uploadKey` of droidless.yml, else
+    /// DROIDLESS_UPLOAD_KEYSTORE
+    #[arg(long, value_name = "NAME")]
+    pub(crate) entry: Option<String>,
+    /// Write the certificate to this new file instead of the standard output
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+}
+
+/// `droidless prepare`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PrepareArgs {
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless build`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BuildStageArgs {
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    /// The version code to build with, instead of the one `build` of droidless.yml gives
+    #[arg(
+        long,
+        value_name = "CODE",
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_code: Option<u32>,
+    /// Build in Docker: droidless's build image and the SDK pack, not this system's SDK and JDK
+    #[arg(long, conflicts_with_all = ["jdk", "sdk"])]
+    pub(crate) docker: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless check`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CheckArgs {
+    /// Check this bundle instead of the one droidless build made
+    #[arg(long, value_name = "FILE")]
+    pub(crate) bundle: Option<PathBuf>,
+}
+
+/// `droidless sign`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SignArgs {
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    /// Sign in a container of droidless's image, with no network, not with this system's JDK
+    #[arg(long, conflicts_with_all = ["jdk", "sdk"])]
+    pub(crate) docker: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless inspect`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct InspectArgs {
+    /// An .aab or .apk to read; without one, the project is reported
+    #[arg(value_name = "FILE")]
+    pub(crate) file: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+}
+
+/// `droidless clean`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CleanArgs {
+    /// Also remove droidless's cache (downloads), after one question; never an SDK, a JDK or a
+    /// secret
+    #[arg(long)]
+    pub(crate) all: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless run`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RunArgs {
+    /// The project directory, as --project names it
+    #[arg(value_name = "DIR")]
+    pub(crate) dir: Option<PathBuf>,
+    /// The first stage to run; by default prepare
+    #[arg(long, value_name = "STAGE")]
+    pub(crate) from: Option<StageName>,
+    /// The last stage to run; by default upload
+    #[arg(long, value_name = "STAGE")]
+    pub(crate) to: Option<StageName>,
+    /// With --from check: check this bundle instead of the one droidless build made
+    #[arg(long, value_name = "FILE")]
+    pub(crate) bundle: Option<PathBuf>,
+    /// The version code to build with, instead of the one `build` of droidless.yml gives
+    #[arg(
+        long,
+        value_name = "CODE",
+        value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_VERSION_CODE))
+    )]
+    pub(crate) version_code: Option<u32>,
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
+    /// Build and sign in containers of droidless's image, not with this system's SDK and JDK;
+    /// the version code and the upload stay on this system
+    #[arg(long, conflicts_with_all = ["jdk", "sdk"])]
+    pub(crate) docker: bool,
+    /// The track to release on; else release.track of droidless.yml, else internal
+    #[arg(long, value_name = "TRACK")]
+    pub(crate) track: Option<String>,
+    #[command(flatten)]
+    pub(crate) release: ReleaseFlags,
+    #[command(flatten)]
+    pub(crate) commit: CommitArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+impl Cli {
+    /// Moves `run`'s `<dir>` into `--project`, which every stage reads the project from (D26).
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `usage` stage when both name the project.
+    pub(crate) fn project_from_run(&mut self) -> Result<()> {
+        let Commands::Run(args) = &mut self.command else {
+            return Ok(());
+        };
+        let Some(dir) = args.dir.take() else {
+            return Ok(());
+        };
+        if self.global.project.is_some() {
+            return Err(Error::new(
+                Stage::Usage,
+                "run's <dir> and --project both name the project",
+            )
+            .with_fix("pass only one of them"));
+        }
+        self.global.project = Some(dir);
+        Ok(())
+    }
+}
+
+/// Where the Android SDK and the JDK are, for the commands that build, run or sign.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct ToolFlags {
+    /// The Android SDK to use, instead of the one in the config or the cache
+    #[arg(long, value_name = "PATH")]
+    pub(crate) sdk: Option<PathBuf>,
+    /// The JDK to use, instead of the one in the config or on the path
+    #[arg(long, value_name = "PATH")]
+    pub(crate) jdk: Option<PathBuf>,
 }
 
 #[cfg(test)]

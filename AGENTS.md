@@ -44,8 +44,14 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | A command's test home (its config, store, transport and answers) | `Home` in `crates/droidless-cli/src/home_test.rs`; a Play command's: `with_play`, `edit`, `answer`, `empty`, `calls` |
 | A Play API call | A generated function sent by `Play` (`crates/droidless-play/src/`) |
 | The generator | `crates/droidless-play-gen/src/` |
-| Reading an `.aab`: ZIP, manifest, ELF, signer | `crates/droidless-artifact/src/` |
+| Reading an `.aab` or `.apk`: ZIP, binary manifest, ELF, signer, certificate | `crates/droidless-artifact/src/` |
+| Finding the Android SDK and the JDK, installing SDK packages, and `local.properties` against the SDK | `crates/droidless-sdk/src/` |
+| Docker, the image, the SDK pack | `crates/droidless-sdk/src/{docker,pack}.rs` |
+| The build and sign containers | `crates/droidless-build/src/container.rs` |
+| The upload key, its short-lived keystore file, `keytool` and `jarsigner` | `crates/droidless-sign/src/` |
+| The build stages and their directory, the Gradle init script, the Gradle command, the checks on its bundle | `crates/droidless-build/src/` |
 | A version code, release notes, a rollout change, the pre-flight, provision | `crates/droidless-store/src/` |
+| Removing a file when killed | `crates/droidless-sys/src/cleanup.rs` |
 | A Play floor or a pinned version | `versions.env`, read by `crates/droidless-core/src/versions.rs` |
 | A vendored definition | `crates/droidless-artifact/proto/`, with its line in `SOURCES.txt` |
 | Anything under `generated/` | Never by hand: `just gen-api` writes it |
@@ -62,7 +68,8 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
    (lanekeep `approved-dependencies`.)
 4. **No `unsafe` outside `droidless-sys`.** (Workspace lint `unsafe_code`, lanekeep `unsafe-confined`.)
 5. **No panics, no printing outside `Ui`.** No `unwrap`, `expect`, `panic!`, `todo!`, `dbg!`,
-   `println!` or `eprintln!` outside tests, and the standard streams open only in `main`.
+   `println!` or `eprintln!` outside tests, and the standard streams open only in `main`, and in
+   `process.rs` to hand droidless's stderr to a child, `Streams::Stderr`.
    (clippy; lanekeep `no-restricted-calls`.)
 6. **Secrets are `droidless_core::Secret` and never come from argv.** A field named like a secret,
    password, passphrase, token, cookie, data key, API key, private key, keystore or credential must

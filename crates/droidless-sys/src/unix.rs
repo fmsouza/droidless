@@ -189,6 +189,11 @@ pub(crate) fn user_id() -> u32 {
     unsafe { libc::getuid() }
 }
 
+pub(crate) fn group_id() -> u32 {
+    // SAFETY: getgid touches no memory and cannot fail.
+    unsafe { libc::getgid() }
+}
+
 /// The time on `clock`; zero if it cannot be read.
 pub(crate) fn clock_time(clock: libc::clockid_t) -> Duration {
     let mut now = libc::timespec {

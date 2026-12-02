@@ -1,7 +1,8 @@
 # Releases (`upload`, `release`, `next-build`, `testing share`)
 
 These commands put a build on Play and move it from track to track. They work on bundles
-(`.aab`) that you built and signed yourself; droidless does not build yet.
+(`.aab`) that you built and signed yourself, or on the one droidless made: [`droidless
+run`](build.md#run) builds, checks, signs and calls `upload` for you.
 
 ```bash
 droidless next-build --app com.example.app
@@ -99,7 +100,7 @@ droidless upload app-release.aab --dry-run
 
 | Option | What it does |
 |---|---|
-| `FILE` | The signed `.aab`. Required. |
+| `FILE` | The signed `.aab`. Without it, `upload` takes the one [`sign`](signing.md#sign) made, `.droidless/build/sign/app.aab`. |
 | `--track` | The track. Else `release.track` of `droidless.yml`, else `internal`. |
 | `--status`, `--fraction`, `--name` | The release's status, rollout fraction and name. See [the status of a release](#the-status-of-a-release). |
 
@@ -144,6 +145,32 @@ Uploaded version 13 to com.example.app and released it on internal (completed).
 ```
 
 Under `--dry-run` droidless reads the bundle and Play, sends nothing, and says `Would upload …`.
+
+### The record of `upload` without a file
+
+`droidless upload` with no file takes the bundle of the sign stage: `[upload] no signed bundle in
+.droidless/build/sign — run droidless sign, or pass the .aab file` when it has not finished, and a
+bundle changed since `sign` wrote it is refused (see [the stages](build.md#the-stages)). When the
+edit is committed, it also writes `.droidless/build/upload/upload.json`:
+
+```json
+{
+  "packageName": "com.example.app",
+  "versionCode": 13,
+  "sha256": "9f86d081884c…",
+  "track": "internal",
+  "status": "completed",
+  "userFraction": null,
+  "reused": false,
+  "committed": true,
+  "file": "/work/app/.droidless/build/sign/app.aab",
+  "uploadedAt": "2026-12-01T09:20:11Z"
+}
+```
+
+It is the answer above without `dryRun`, and the bundle's path and the time of the upload; `upload/` holds that and
+`stage.json` only. With a file, `upload` works as before and writes no record, and under `--dry-run`
+nothing is written.
 
 Every refusal by Google during `upload` is `[upload]` (exit 15), not `[account]` (exit 20): an
 upload that fails is an upload that failed, even when Google answers 403.
@@ -331,7 +358,7 @@ droidless release rollout complete --track alpha
 | `complete` | `completed`; the fraction is removed. | Yes: it cannot be undone. |
 
 `halt` and `complete` ask `Halt 13 on alpha?` and `Complete the rollout of 13 on alpha to every
-user?`. In CI use `--yes`; with `--no-input` and no `--yes` they exit 23. `--dry-run` asks nothing.
+user?`. In CI use `--yes`; with `--no-input` and no `--yes` they exit 23. `--dry-run` asks none of these questions. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 `resume` of a halted release that has no fraction is `[usage] 13 on alpha has no fraction to resume
 to — run droidless release rollout complete --track alpha`, before anything is sent.
 

@@ -1,0 +1,34 @@
+[package]
+name = "droidless-sign"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Signs an Android App Bundle with the upload key through keytool and jarsigner, passwords by environment only."
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Secret`, `Command`, `ProcessRunner`, `Random`, `Dirs`, `Error` and the file access.
+droidless-core.workspace = true
+# Removes the keystore file when droidless is killed, and tells which pids are alive.
+droidless-sys.workspace = true
+# The `Resolver` the upload key and its password are found with.
+droidless-secrets.workspace = true
+# Reads the certificate keytool exports and the signer of the signed bundle.
+droidless-artifact.workspace = true
+# Decodes a keystore given in the environment and encodes a new key's password.
+base64.workspace = true
+# Wipes the random bytes a new key's password is made from.
+zeroize.workspace = true
+
+[dev-dependencies]
+# The scripted process runner, the bundle and certificate fixtures and the memory store.
+droidless-testkit.workspace = true
+# The scratch directory a keystore and a bundle are written to.
+tempfile.workspace = true

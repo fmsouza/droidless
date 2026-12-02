@@ -1,0 +1,7 @@
+type: gradle
+build: next
+gradle:
+  module: app
+  variant: release
+release:
+  track: internal

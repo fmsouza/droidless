@@ -207,6 +207,24 @@ fn check_request_refuses_a_bearer_when_the_host_is_an_image_host() {
 }
 
 #[test]
+fn check_request_refuses_a_bearer_token_when_the_host_is_dl_google_com() {
+    // Arrange
+    let hosts = Hosts::google();
+    let address = url("https://dl.google.com/android/repository/tools.zip");
+    let with_token = Request::new(Method::Get, address.clone()).bearer(Secret::new(b"t".to_vec()));
+    let without = Request::new(Method::Get, address);
+    // Act
+    let refused = hosts.check_request(&with_token).unwrap_err();
+    // Assert
+    assert_eq!(refused.exit_code(), 2);
+    assert_eq!(
+        refused.to_string(),
+        "[run] droidless sends no token to dl.google.com — report this as a bug"
+    );
+    assert!(hosts.check_request(&without).is_ok());
+}
+
+#[test]
 fn route_is_the_url_itself_when_no_test_endpoint_is_set() {
     // Arrange
     let target = url("https://oauth2.googleapis.com/token?a=1");

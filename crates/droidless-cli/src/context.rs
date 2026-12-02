@@ -12,11 +12,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use droidless_agent::{AgentSettings, CacheDeps, Places};
 use droidless_core::{
     Backend, Clock, Dirs, Env, Error, Interaction, Messages, OsRandom, OutputMode,
-    PassphraseSource, ProcessRunner, Random, Result, Secret, Sleeper, Stage, SystemClock,
-    SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
+    PassphraseSource, Platform, ProcessRunner, Random, Result, SdkPins, Secret, Sleeper, Stage,
+    SystemClock, SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
+    licence_declined, licence_needed,
 };
 use droidless_http::Transport;
 use droidless_manifest::{ProjectFile, load_project};
+use droidless_sdk::{Docker, Pull};
 use droidless_secrets::{
     Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, StoreStatus,
     choose, remember, remembered, state_file, system_adapter,
@@ -42,6 +44,8 @@ pub(crate) struct Seams {
     /// The running program, or why it could not be found; [`Context::program`] reports it.
     pub(crate) program: std::result::Result<PathBuf, String>,
     pub(crate) user_id: u32,
+    /// The real group id: with `user_id`, whom a Linux build container runs as (M7b D9).
+    pub(crate) group_id: u32,
     pub(crate) system_store: Option<Arc<dyn SecretStore>>,
     pub(crate) holder: Option<Arc<dyn KeyCache>>,
     /// Whether the kernel can pin an agent's callers: [`droidless_agent::kernel_pins_callers`].
@@ -53,19 +57,27 @@ pub(crate) struct Seams {
     pub(crate) transport: Option<Arc<dyn Transport>>,
     /// How many media groups `store push` uploads at once.
     pub(crate) media_workers: usize,
+    /// The system and processor droidless runs on: which tools it downloads, and where it
+    /// refuses to build.
+    pub(crate) platform: Platform,
+    /// The SDK pins of `versions.env`. Tests give pins whose download hash is the fake tools'.
+    pub(crate) sdk_pins: fn() -> Result<SdkPins>,
 }
 
 impl Seams {
     /// The real clock, sleeper, random source and terminal, this program and the real user. On
     /// Unix a tool runs in a session of its own, so it cannot read the terminal, and a timeout
-    /// ends it with everything it started. A program that cannot be found fails only where it is
-    /// used, so `--help` still works.
+    /// ends it with everything it started, as does droidless being killed while `run` waits for
+    /// it (a spawned child, the unlock agent, outlives droidless). A program that cannot be found
+    /// fails only where it is used, so `--help` still works.
     pub(crate) fn real(env: &Env) -> Self {
         let runner = SystemProcessRunner::new(env.clone());
         #[cfg(unix)]
         let runner = runner.with_hooks(droidless_core::ProcessHooks {
             pre_spawn: droidless_sys::unix::own_session,
             kill_tree: droidless_sys::unix::kill_group,
+            started: droidless_sys::cleanup::watch_group,
+            ended: droidless_sys::cleanup::forget_group,
         });
         Self {
             clock: Arc::new(SystemClock),
@@ -75,12 +87,15 @@ impl Seams {
             asker: Arc::new(TtyPassphrase),
             program: Env::current_program().map_err(|e| e.cause().to_owned()),
             user_id: droidless_sys::user_id(),
+            group_id: droidless_sys::group_id(),
             system_store: None,
             holder: None,
             pins_callers: droidless_agent::kernel_pins_callers,
             system_keyring: true,
             transport: None,
             media_workers: droidless_store::MEDIA_WORKERS,
+            platform: Platform::current(),
+            sdk_pins: droidless_core::sdk_pins,
         }
     }
 }
@@ -111,6 +126,9 @@ pub(crate) struct Context<'a> {
     app: OnceCell<String>,
     /// `droidless.yml` of the project, read on the first call of `project_file`.
     project: OnceCell<Option<ProjectFile>>,
+    /// Set once Docker was seen to run `linux/amd64` programs (M7b D12): `run --docker` checks
+    /// once for its two containers.
+    amd64: OnceCell<()>,
     /// The exit code of a command that runs another program and ends with its code.
     pub(crate) exit: u8,
 }
@@ -149,8 +167,22 @@ impl<'a> Context<'a> {
             transport: OnceCell::new(),
             app: OnceCell::new(),
             project: OnceCell::new(),
+            amd64: OnceCell::new(),
             exit: 0,
         })
+    }
+
+    /// Asks for a secret on the terminal, with no echo, through the passphrase seam.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage for a command registered as never prompting, and in the `input`
+    /// stage when asking is not allowed.
+    pub(crate) fn ask_secret(&self, prompt: &str) -> Result<Secret> {
+        may_prompt(self.path)?;
+        self.settings
+            .interaction
+            .passphrase(prompt, &*self.seams.asker)
     }
 
     /// Asks a yes/no question; see [`Ui::confirm`].
@@ -163,6 +195,32 @@ impl<'a> Context<'a> {
         may_prompt(self.path)?;
         self.ui
             .confirm(&self.settings.interaction, question, self.input)
+    }
+
+    /// Asks whether the user accepts Google's SDK licences, which only `accepted` (the user's
+    /// `--accept-licenses`) or a typed `y` answers: never `--yes`. Under `--json` nothing is
+    /// asked, so without `accepted` it is refused.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage for a command registered as never prompting, and in the `input`
+    /// stage when the licence is not accepted.
+    pub(crate) fn accept_licence(&mut self, question: &str, accepted: bool) -> Result<()> {
+        if !accepted {
+            may_prompt(self.path)?;
+            if self.ui.mode() == OutputMode::Json {
+                return Err(licence_needed());
+            }
+        }
+        let interaction = self.settings.interaction;
+        if self
+            .ui
+            .accept_licence(&interaction, question, accepted, self.input)?
+        {
+            Ok(())
+        } else {
+            Err(licence_declined())
+        }
     }
 
     /// The command's own input, to its end.
@@ -207,6 +265,25 @@ impl<'a> Context<'a> {
         }
         let loaded = load_project(&self.project_dir())?;
         Ok(self.project.get_or_init(|| loaded).as_ref())
+    }
+
+    /// M7b D12, once per command and right after `Docker::require`: on a Linux host that is not
+    /// x86-64, fails unless `docker` runs `linux/amd64` programs, before any image is built or
+    /// container run. The base it checks with is that of `droidless.yml`'s `jdk:`, which `pull`
+    /// may let Docker pull first; a `droidless.yml` that cannot be read is reported later, by
+    /// what reads it.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage when Docker cannot run `linux/amd64` programs.
+    pub(crate) fn require_amd64(&self, docker: &Docker<'_>, pull: Pull) -> Result<()> {
+        if self.amd64.get().is_some() {
+            return Ok(());
+        }
+        let jdk = self.project_file().ok().flatten().and_then(|file| file.jdk);
+        docker.require_amd64(self.seams.platform, jdk, pull, &self.ui)?;
+        let _ = self.amd64.set(());
+        Ok(())
     }
 
     /// The store this command uses and why, chosen on the first call. Until something is

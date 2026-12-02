@@ -62,8 +62,9 @@ GitHub's Windows runner after that.
 | M2b, credentials | `m2/credentials` | [plan](plans/2026-11-30-m2b-credentials.md) | [ledger](ledgers/m2b-credentials.md) | merged into `main` ([#3](https://github.com/fmsouza/droidless/pull/3)) |
 | M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
-| M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | in progress: Tasks 0–15 are done and the whole-branch review is next; [pull request #6](https://github.com/fmsouza/droidless/pull/6) (draft) |
-| M7, M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
+| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | complete on the branch, merging: M7a (Tasks 0–19, whole-branch review, fix wave and re-review; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker: Tasks 0–5, whole-branch review, fix wave and re-review; the user docs are [docker](../docker.md) and [systems](../systems.md)) on one branch and pull request; the acceptance runs wait on the owner |
+| M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
@@ -73,10 +74,11 @@ resume. Look at `git log` on its branch for commits made after that line.
 The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-final-review.md),
 [re-review](ledgers/m2a-secrets-final-rereview.md); M2b [review](ledgers/m2b-credentials-final-review.md),
 [re-review](ledgers/m2b-credentials-final-rereview.md); M3 [review](ledgers/m3-play-api-final-review.md),
-[re-review](ledgers/m3-play-api-final-rereview.md); M4 [review](ledgers/m4-listing-final-review.md), [re-review](ledgers/m4-listing-final-rereview.md); M5 [review](ledgers/m5-release-final-review.md), [re-review](ledgers/m5-release-final-rereview.md).
+[re-review](ledgers/m3-play-api-final-rereview.md); M4 [review](ledgers/m4-listing-final-review.md), [re-review](ledgers/m4-listing-final-rereview.md); M5 [review](ledgers/m5-release-final-review.md), [re-review](ledgers/m5-release-final-rereview.md); M7a [review](ledgers/m7a-build-sign-final-review.md), [re-review](ledgers/m7a-build-sign-final-rereview.md); M7b [review](ledgers/m7b-docker-final-review.md), [re-review](ledgers/m7b-docker-final-rereview.md).
 The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
-[M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md), [M5](ledgers/m5-release-preflight.md).
+[M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md), [M5](ledgers/m5-release-preflight.md),
+[M7a](ledgers/m7a-build-sign-preflight.md), [M7b](ledgers/m7b-docker-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md).
 
@@ -216,6 +218,67 @@ Collected here and sent as one message at the very end:
   - Not checked: a real production submission (the test app is not sent to review); the
     `NOT_SENT_FOR_REVIEW` resume (D22) unless it arises; the `[web]` checklists' Console paths
     beyond the ones visited; Windows against the real account (M10).
+- The milestone 7a question (M7a plan, D33): whether GitHub's CI may build the sample with the runner
+  image's preinstalled Android SDK, whose licences the image's maintainers accepted. Using it
+  accepts those licences in the owner's name, so only the owner decides. To say yes, set the
+  repository variable `DROIDLESS_CI_ANDROID_SDK` to `accepted`; until then the `sample` job stays
+  skipped and E5 below is the sample's build proof.
+- The milestone 7a acceptance run (M7a plan, Task 19), recorded by the owner in `docs/acceptance-m7a.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. The commands are in [setup](../setup.md), [build](../build.md) and [signing](../signing.md).
+  On the owner's Mac and the test app only:
+  - E1. CI green, including `real-jdk` on three systems; `sample` too if the owner has set the
+    variable.
+  - E2. `droidless setup` in `samples/hello-gradle`: record the SDK and JDK it finds and their
+    sources against Android Studio's settings.
+  - E3. `droidless setup --download --sdk <a scratch directory>`: the owner reads and accepts both
+    licence gates themself. Record the download link and size, whether the hash matched (D4), what
+    `sdkmanager`'s prompts looked like, and which packages it installed.
+  - E4. `signing upload-key import <the owner's upload keystore>`, typing the passwords; `signing
+    upload-key show`: the SHA-256 against the upload key certificate on the Console's app signing
+    page.
+  - E5. `droidless run samples/hello-gradle` on the owner's own SDK (the sample's build proof while
+    CI's `sample` job waits, D33): a new build on the test app's internal track with the code
+    `next-build` gave. Record whether the sample's release signing config was switched off
+    (D12), the Gradle and AGP versions (the sample uses Gradle 9.6.0 and AGP 9.5.3), whether AGP
+    tried to download anything (D6): run once with a platform missing from the scratch SDK.
+  - E6. Play accepted the bundle signed with SHA256withRSA (D21): record `builds list` afterwards.
+  - E7. The two steps: `run --to check`, then `run --from sign`: one more build (code + 1).
+  - E8. Ctrl-C during `sign` (a slow `jarsigner` is not needed: Ctrl-C right after the "Signing"
+    line): no `droidless-sign-*.p12` left in the runtime directory; then `kill -9` during `sign` and
+    run `sign` again: the sweep removes the stale file.
+  - E9. `inspect` on a bundle from `builds download`, on an APK from the same, and on the bundles of
+    E5: compare with `bundletool dump manifest` / `aapt2 dump badging` run by the owner; record any
+    signer droidless could not parse (D37).
+  - E10. `signing upload-key create --entry DROIDLESS_SCRATCH_KEYSTORE`, `export`, then
+    `keytool -printcert -file` on the export: RSA 4096, validity, alias (D19); then
+    `secrets rm DROIDLESS_SCRATCH_KEYSTORE` and its `_PASSWORD`.
+  - E11. JDK 17 builds AGP 9.5's sample (D10): record the JDK used.
+  - Not checked: `signing enroll` and `rotate` (irreversible, need a Cloud KMS key); Windows
+    `sign` against the real account (CI's `real-jdk` covers the tools); an NDK project (M8's samples).
+- The milestone 7b question (M7b pre-flight 18): whether droidless should mount a container-only
+  `local.properties` over the project's, naming `/opt/android-sdk`, instead of refusing a Docker build
+  whose `local.properties` names an SDK. The spec (lines 605–607) says droidless writes no
+  `local.properties` and stops, so M7b refuses and tells the user to remove `sdk.dir`, which Android
+  Studio writes back whenever it opens the project. An overlay would leave the user's file untouched
+  and spare that round trip, at the cost of a spec change and one more mount. Only the owner decides.
+- The milestone 7b acceptance run (M7b plan, Task 5), recorded by the owner in `docs/acceptance-m7b.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. The commands are in [docker](../docker.md) and [systems](../systems.md). On the owner's Mac
+  (colima or Docker Desktop) and the test app only:
+  - F1. CI's `image` job green, its self-test included, both bases.
+  - F2. `setup --docker --image-only`, then `scripts/check-image-sdk-free.sh` on the owner's image.
+  - F3. `setup --docker --download` in `samples/hello-gradle`: the owner accepts both gates
+    themself; record how Google's prompt looked through Docker's terminal and the time taken under
+    emulation.
+  - F4. `run --docker samples/hello-gradle`: a new build on the internal track. Record whether AGP
+    wrote into the read-only pack or complained (D5), and the build time.
+  - F5. The two steps in Docker: `run --docker --to check`, then `run --docker --from sign`.
+  - F6. During F4's sign container, `docker inspect` of it (from another terminal) shows no password
+    in `Config.Env` or `Args` (D11).
+  - F7. `clean --all` with the pack kept (decline the second question), then `docker volume ls`.
+  - Not checked: a Linux host's `--user` mapping, rootless Docker and Podman (CI's `sample` job is
+    native, not Docker); a user's own `image:`.
 - Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
   numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
   the same name does not inherit it. It needs either a new option where the ID is pasted, or
@@ -236,3 +299,7 @@ What the release milestone leaves for the packaging and release of droidless its
 - `droidless-core` reads `versions.env` with `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))`, which reaches
   outside the crate, so `cargo package` fails. Copy the file into the crate at build time, or move
   it into `droidless-core`, before the first publish (M5 pre-flight N4).
+- `versions.env` now also holds the SDK and JDK pins (`SDK_*`, `JDK_MIN`): the same `include_str!`
+  outside the crate, so the same fix, once.
+- The sample's Gradle wrapper jar (`samples/hello-gradle/gradle/wrapper/gradle-wrapper.jar`) is a
+  third-party binary (Apache-2.0, Gradle Inc.); it goes on the notices list if the sample ships.

@@ -1,0 +1,40 @@
+[package]
+name = "droidless-build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The staged build directory, the Gradle init script and command, and the checks on the bundle Gradle wrote."
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Command`, `Error`, `Stage` and the file access.
+droidless-core.workspace = true
+# The `Sdk` and `Jdk` a Gradle build runs with.
+droidless-sdk.workspace = true
+# Reads the bundle Gradle wrote.
+droidless-artifact.workspace = true
+# The upload key the sign container gets, and the checks of its failure and of what it signed.
+droidless-sign.workspace = true
+# The keystore goes to the sign container in base64, after its two passwords' lines.
+base64.workspace = true
+# `StageName` is a `--from` value.
+clap.workspace = true
+# The stage records.
+serde.workspace = true
+# `stage.json`.
+serde_json.workspace = true
+# Hashes the bundle a stage hands to the next.
+sha2.workspace = true
+
+[dev-dependencies]
+# The bundle fixtures and the scripted clock.
+droidless-testkit.workspace = true
+# The scratch project directory.
+tempfile.workspace = true

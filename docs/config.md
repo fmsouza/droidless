@@ -18,6 +18,10 @@ names the file (exit 10).
 developer: "5166846112789481355"
 secrets:
   backend: auto
+sdk:
+  path: /opt/android-sdk
+jdk:
+  path: /usr/lib/jvm/java-17
 unlock:
   duration: 8h
   idle: 2h
@@ -33,6 +37,8 @@ unlock:
 | `developer` | none | Your developer account ID, 1 to 32 digits, from the Play Console. The `--developer` option wins over it, and then the `developer` key of the project's `droidless.yml` (see [below](#what-droidlessyml-gives-the-commands)). `auth`, `cloud` and `api` use it when the option is absent; the `secrets` commands use the option only. Set it with [`developer use`](credentials.md#one-service-account-per-developer-account). |
 | `secrets.backend` | `auto` | Where the secrets are kept: `auto`, `keychain`, `credential-manager`, `secret-service`, `vault` or `helper`. A system store that is not this system's is refused. See [how `auto` chooses](secrets.md#where-the-secrets-are-kept). |
 | `secrets.helper` | none | The name of the credential helper: the program `droidless-credential-<name>`. Lower-case letters, digits, `.`, `_` and `-`. Required when `secrets.backend` is `helper`. |
+| `sdk.path` | none | The Android SDK to build with, instead of the places [`setup`](setup.md#which-sdk) looks in. An absolute path; a relative one is a `[config]` error (exit 10). `--sdk` wins over it. Set it with `droidless setup --sdk <path>`. |
+| `jdk.path` | none | The JDK to build and sign with, instead of the one on the path. An absolute path, as `sdk.path`. `--jdk` wins over it. Set it with `droidless setup --jdk <path>`. |
 | `unlock.duration` | `8h` | How long an unlock lasts from when you typed the passphrase. Not more than `unlock.maximum`. |
 | `unlock.idle` | `2h` | How long an unlock may go unused before it ends. |
 | `unlock.maximum` | `7d` | The longest any unlock lasts, whatever `--for` says. At most `7d`. |
@@ -47,29 +53,47 @@ The choice of store is remembered, once something is stored, in `secrets-backend
 state directory (`$XDG_STATE_HOME/droidless`, else `~/.local/state/droidless`, and
 `%LOCALAPPDATA%\droidless` on Windows). `secrets.backend` overrides it.
 
+droidless's downloads (the command-line tools of [`setup --download`](setup.md#--download)) are kept
+in a cache directory: `$XDG_CACHE_HOME/droidless` when that is absolute, else `~/.cache/droidless`
+on Linux and macOS, and `%LOCALAPPDATA%\droidless\cache` on Windows. [`clean --all`](build.md#clean)
+empties it, and with Docker running also removes droidless's images and volumes (see
+[docker](docker.md#clean---all)). An SDK that `setup --download` installs is in `~/.local/share/droidless/sdk` unless you say
+`--sdk`.
+
 ## What `droidless.yml` gives the commands
 
 `droidless.yml` is the project's file, next to `play/`. These keys are read by the commands of
-[releases](release.md) and [provision](provision.md); a key that is not listed in its own section
+[releases](release.md), [provision](provision.md), [build and sign](build.md) and
+[setup](setup.md); a key that is not listed in its own section
 is refused.
 
 | Key | Read by | Meaning |
 |---|---|---|
 | `package` | every command with `--app` | The app's package name. `--app` wins. |
 | `developer` | every command that picks a credential | The developer account ID. Order: `--developer`, then this key, then `developer` of `config.yml`. The project's file is nearer than your default, and it chooses the credential. A `droidless.yml` that cannot be read is a `[config]` error (exit 10) for these commands; `auth status` shows it on its `developer` line and goes on. |
-| `build` | [`next-build`](release.md#version-codes) | `next`, `dated` or an integer from 1 to 2100000000. Default `next`. |
+| `type` | `prepare`, `build`, `run` | The kind of project: `gradle` (the default). `react-native`, `tauri` and `cargo` are refused for now. See [prepare](build.md#prepare). |
+| `version` | `build` | The version name to build with. Absent: the project's own. |
+| `build` | [`next-build`](release.md#version-codes), `build` | `next`, `dated` or an integer from 1 to 2100000000. Default `next`. `--version-code` wins for `build`. |
+| `gradle.module` | `setup`, `build`, `inspect` | The Gradle module that builds the app. Default `app`. |
+| `gradle.variant` | `build`, `inspect` | The build variant. Default `release`. |
+| `jdk` | `setup`, `build`, `sign`, `signing` | The oldest JDK major version the project accepts. Default `17`. See [which JDK](setup.md#which-jdk). With `--docker` it picks droidless's image instead: `17` or `21`. |
+| `image` | `build --docker`, `run --docker` | A docker image for the build container, in place of droidless's own. The sign container ignores it. `droidless` and `droidless:latest` mean droidless's own image. See [your own image](docker.md#your-own-image). |
 | `release.track` | `upload`, `release create` | The track when `--track` is absent. Default `internal`. |
 | `release.status` | `upload`, `release create`, `promote`, `submit` | `draft`, `inProgress`, `halted` or `completed`. `--status` wins. |
 | `release.userFraction` | the same | The rollout fraction, above 0 and below 1. Not read when `--status` is given. |
 | `testing.internal.testers`, `testing.internal.groups` | `provision` | The internal track's email lists (a manual step) and Google Groups. |
 | `testing.closed[].track`, `testing.closed[].groups` | `provision` | A closed track and its Google Groups. |
-| `signing.uploadKey` | `provision` | The name of the secret-store entry that holds the upload key. Default `DROIDLESS_UPLOAD_KEYSTORE`. |
+| `signing.uploadKey` | `provision`, `build`, `sign`, `signing` | The name of the secret-store entry that holds the upload key. Default `DROIDLESS_UPLOAD_KEYSTORE`. See [signing](signing.md#where-the-upload-key-lives). |
+| `signing.alias` | `sign`, `signing` | The key's alias in the keystore. Default the entry's own, else `upload`. |
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
 | `DROIDLESS_NO_INPUT` | `1` or `true`: never ask; the same as `--no-input`. `0`, `false` or empty: ask. Anything else is an error. |
+| `DROIDLESS_ANDROID_SDK`, `DROIDLESS_JDK` | The Android SDK and the JDK to use, after `--sdk` and `--jdk`. See [setup](setup.md). |
+| `DROIDLESS_UPLOAD_KEYSTORE`, `…_FILE`, `…_PASSWORD`, `…_PASSWORD_FILE`, `DROIDLESS_UPLOAD_KEY_PASSWORD`, `…_FILE` | The upload key, for CI. Secrets. See [signing](signing.md#in-ci). |
+| `DROIDLESS_IMPORT_STORE_PASSWORD`, `DROIDLESS_IMPORT_KEY_PASSWORD` and their `_FILE` forms | The passwords of the keystore that `signing upload-key import` reads. Secrets. |
 | `DROIDLESS_NO_SECRET_STORE` | `1`: never open a secret store; a secret comes from the environment or a `_FILE` variable. droidless sets it for the tools it starts. |
 | `DROIDLESS_SERVICE_ACCOUNT` | The JSON of a service account key, or of a workload identity file. The first credential the API calls use. It is a secret: prefer the `_FILE` form. See [credentials.md](credentials.md#the-order-a-credential-is-found-in). |
 | `DROIDLESS_SERVICE_ACCOUNT_FILE` | The path of a file that holds it. Second in the order. |
@@ -79,5 +103,5 @@ is refused.
 | `GOOGLE_APPLICATION_CREDENTIALS` | The Google credential file to use for your Cloud login. droidless reads it for your Cloud login only (`cloud bootstrap`, `auth service-account create` and `revoke`), never for `api`. |
 | `CLOUDSDK_CONFIG` | Where `gcloud` keeps its files; `cloud bootstrap`, `auth service-account create` and `revoke` look there for `application_default_credentials.json` when `GOOGLE_APPLICATION_CREDENTIALS` is not set (or names no file). |
 | `DROIDLESS_SESSION` | The lease of a [`droidless session`](secrets.md#one-unlock-for-a-script). Set by `session`; do not set it yourself. |
-| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` | Move the directories, when absolute. On macOS the runtime directory is `$TMPDIR` without `XDG_RUNTIME_DIR`. |
+| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR` | Move the directories, when absolute. On macOS the runtime directory is `$TMPDIR` without `XDG_RUNTIME_DIR`. |
 | `HOME` (Linux, macOS), `APPDATA` and `LOCALAPPDATA` (Windows) | Where the defaults start. They must be set, and absolute. |

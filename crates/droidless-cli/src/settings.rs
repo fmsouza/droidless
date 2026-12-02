@@ -12,12 +12,14 @@ pub(crate) struct Settings {
     pub(crate) mode: OutputMode,
     pub(crate) interaction: Interaction,
     pub(crate) verbose: bool,
+    /// Whether stdout is a terminal: `docker run -t` needs stdin and stdout to be one (M7b D6).
+    pub(crate) stdout_terminal: bool,
 }
 
 impl Settings {
     /// `--json` picks JSON; `--yes` answers yes; `--no-input`, `DROIDLESS_NO_INPUT`
     /// or a command that never asks turns asking off; `terminal` says whether
-    /// stdin is one.
+    /// stdin is one, `stdout_terminal` whether stdout is.
     ///
     /// # Errors
     ///
@@ -27,6 +29,7 @@ impl Settings {
         global: &GlobalArgs,
         env: &Env,
         terminal: bool,
+        stdout_terminal: bool,
         prompts: Prompts,
     ) -> Result<Self> {
         let variable = env.no_input()?;
@@ -42,6 +45,7 @@ impl Settings {
                 terminal,
             },
             verbose: global.verbose,
+            stdout_terminal,
         })
     }
 }

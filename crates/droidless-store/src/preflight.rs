@@ -68,6 +68,8 @@ pub struct Inputs<'a> {
     /// The version code the release is for.
     pub version_code: u32,
     pub bundle_on_play: bool,
+    /// Play holds the version code with other contents than the bundle's.
+    pub bundle_taken: bool,
     pub codes_on_play: &'a BTreeSet<u32>,
     pub production_codes: &'a BTreeSet<u32>,
     pub floors: &'a PlayFloors,
@@ -392,6 +394,13 @@ fn bundle_version_code(inputs: &Inputs<'_>, bundle: &BundleInfo) -> Check {
             "pass the file whose version code the release is for",
         );
     }
+    if inputs.bundle_taken {
+        return Check::fail(
+            ID,
+            format!("version code {code} is on Play with other contents"),
+            "build it with droidless next-build's code",
+        );
+    }
     let (highest, whose) = if inputs.bundle_on_play {
         (inputs.production_codes.last(), "in production")
     } else {
@@ -508,7 +517,7 @@ fn fix_16kb(size: &PageSize) -> String {
     }
     if matches!(
         size.zip,
-        ZipAlignment::Aligned4K | ZipAlignment::Unspecified
+        ZipAlignment::Aligned4K | ZipAlignment::Unspecified | ZipAlignment::Unknown(_)
     ) {
         fixes.push(
             "for the zip alignment, build with Android Gradle Plugin 8.5.1 or later, or set \

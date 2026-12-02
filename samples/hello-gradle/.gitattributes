@@ -1,0 +1,5 @@
+# As Gradle writes them: the wrapper scripts keep their own line endings, and the wrapper jar,
+# whose SHA-256 is checked, is never touched.
+/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

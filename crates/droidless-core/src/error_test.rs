@@ -128,3 +128,25 @@ fn quoted_folds_whitespace_and_dashes_when_googles_text_has_them() {
     }
     assert_eq!(cut, "ééé");
 }
+
+#[test]
+fn quoted_drops_a_leading_dash_when_the_text_starts_with_one() {
+    // Arrange
+    let cases = [
+        ("— no such image", "no such image"),
+        ("— — x", "x"),
+        ("—", ""),
+    ];
+    // Act
+    let shown = cases.map(|(text, _)| quoted(text, 100));
+    // Assert
+    for (shown, (_, expected)) in shown.iter().zip(cases) {
+        assert_eq!(shown, expected);
+    }
+    assert_eq!(
+        format!("[sdk] docker said: {} — fix it", shown[0])
+            .matches(" — ")
+            .count(),
+        1
+    );
+}

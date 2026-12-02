@@ -9,12 +9,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use droidless_core::{Dirs, Env, Interaction, Messages, Os, OsRandom, Secret, fs};
+use droidless_core::{Arch, Dirs, Env, Interaction, Messages, Os, OsRandom, Platform, Secret, fs};
 use droidless_http::{Method, Response};
 use droidless_secrets::{Entry, EntryName, Kind, Metadata, SecretStore, system_adapter};
 use droidless_testkit::{
     FakeClock, MemoryStore, RecordingSleeper, ScriptedPassphrase, ScriptedProcessRunner,
-    ScriptedTransport, service_account_json,
+    ScriptedTransport, fake_jdk, fake_sdk, service_account_json, tools_pins,
 };
 use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
 use serde_json::Value;
@@ -23,6 +23,8 @@ use tempfile::TempDir;
 use crate::app::{Io, run_with};
 use crate::context::Seams;
 
+/// The group id a home's runs have: fixed, never the real one (M7b pre-flight 7).
+pub(crate) const GROUP: u32 = 4242;
 /// The passphrase of the vault `Home::vault` makes.
 pub(crate) const PASS: &str = "correct horse";
 /// Where every token request goes.
@@ -35,7 +37,8 @@ const KDF: KdfParams = KdfParams {
 };
 
 /// A scratch home: its directories, the passphrases the user will type, a system store, the
-/// transport every request goes to and the sleeper every wait goes to.
+/// transport every request goes to, the sleeper every wait goes to and the runner every child
+/// process goes to.
 pub(crate) struct Home {
     pub(crate) dir: TempDir,
     pub(crate) env: Env,
@@ -45,6 +48,8 @@ pub(crate) struct Home {
     pub(crate) system: Arc<MemoryStore>,
     pub(crate) transport: Arc<ScriptedTransport>,
     pub(crate) sleeper: Arc<RecordingSleeper>,
+    /// The runner every child process goes to; [`Home::with_runner`] scripts it.
+    pub(crate) runner: Arc<ScriptedProcessRunner>,
 }
 
 /// What a run wrote.
@@ -59,6 +64,14 @@ pub(crate) struct Ran {
 impl Ran {
     pub(crate) fn json(&self) -> Value {
         serde_json::from_str(&self.out).unwrap()
+    }
+
+    /// Whether the run was refused as a question it may not ask (exit 23, `[input]`), and not as
+    /// a command registered as never prompting.
+    pub(crate) fn refused_to_ask(&self) -> bool {
+        self.code == 23
+            && self.messages.starts_with("[input] ")
+            && !self.messages.contains("registered as never prompting")
     }
 }
 
@@ -87,7 +100,14 @@ impl Home {
             system: Arc::new(MemoryStore::new(system_adapter(Os::current()))),
             transport: Arc::new(ScriptedTransport::new()),
             sleeper: Arc::new(RecordingSleeper::new()),
+            runner: Arc::new(ScriptedProcessRunner::new()),
         }
+    }
+
+    /// The same home, whose child processes answer from `runner`; `runner` then lists what ran.
+    pub(crate) fn with_runner(mut self, runner: ScriptedProcessRunner) -> Self {
+        self.runner = Arc::new(runner);
+        self
     }
 
     /// The same home, with `name` set to `value` in the environment.
@@ -102,6 +122,21 @@ impl Home {
         self
     }
 
+    /// The same home, with an Android SDK at `<home>/sdk` in `ANDROID_HOME` and a JDK 17 at
+    /// `<home>/jdk` in `JAVA_HOME`: what a command that builds needs first.
+    pub(crate) fn with_tools(self) -> Self {
+        let (sdk, jdk) = (self.sdk_dir(), self.dir.path().join("jdk"));
+        fake_sdk(&sdk, &["platforms;android-36", "build-tools;36.0.0"]).unwrap();
+        fake_jdk(&jdk, "17.0.9").unwrap();
+        self.with_env("ANDROID_HOME", &sdk.display().to_string())
+            .with_env("JAVA_HOME", &jdk.display().to_string())
+    }
+
+    /// The SDK [`Home::with_tools`] makes.
+    pub(crate) fn sdk_dir(&self) -> PathBuf {
+        self.dir.path().join("sdk")
+    }
+
     /// The same home, with a service account in `DROIDLESS_SERVICE_ACCOUNT` and the answer to
     /// one token request scripted: what a command that calls Play needs first.
     pub(crate) fn with_play(self) -> Self {
@@ -114,6 +149,34 @@ impl Home {
             serde_json::json!({"access_token": "ya29.play", "expires_in": 3599}),
         );
         home
+    }
+
+    /// The same home, whose API credential is a service account in a locked vault that [`PASS`]
+    /// opens, and the answer to one token request scripted: what a command that calls Play meets
+    /// before the vault is unlocked.
+    pub(crate) fn with_locked_play(self) -> Self {
+        self.config("secrets:\n  backend: vault\n");
+        let vault = self.vault_with(&[PASS, PASS]);
+        vault.init().unwrap();
+        let email = "bot@p1.iam.gserviceaccount.com";
+        let entry = Entry {
+            name: EntryName::parse("DROIDLESS_SERVICE_ACCOUNT").unwrap(),
+            metadata: Metadata {
+                kind: Kind::ServiceAccount,
+                developer: None,
+                created: 1_700_000_000,
+                expires: None,
+                fields: BTreeMap::from([("clientEmail".to_owned(), email.to_owned())]),
+            },
+        };
+        vault
+            .put(&entry, &Secret::from(service_account_json(email)))
+            .unwrap();
+        self.transport.then_json(
+            200,
+            serde_json::json!({"access_token": "ya29.play", "expires_in": 3599}),
+        );
+        self
     }
 
     /// Scripts `edits.insert`'s answer: the edit `id`.
@@ -264,22 +327,42 @@ impl Home {
                 UNIX_EPOCH + Duration::from_secs(1_700_000_000),
             )),
             sleeper: self.sleeper.clone(),
-            runner: Arc::new(ScriptedProcessRunner::new()),
+            runner: self.runner.clone(),
             random: Arc::new(OsRandom),
             asker: self.asker.clone(),
             program: Ok(PathBuf::from("droidless")),
             user_id: self.user,
+            group_id: GROUP,
             system_store: Some(self.system.clone()),
             holder: Some(Arc::new(Held)),
             pins_callers: || true,
             system_keyring: false,
             transport: Some(self.transport.clone()),
             media_workers: 1,
+            // A system droidless builds on, whatever the host: the download tests run on every
+            // CI system.
+            platform: Platform {
+                os: Os::Linux,
+                arch: Arch::X86_64,
+            },
+            sdk_pins: tools_pins,
         }
     }
 
     pub(crate) fn run(&self, args: &[&str], terminal: bool) -> Ran {
         self.run_typing(args, terminal, "")
+    }
+
+    /// Runs each of `commands` at a terminal under `--no-input`, and names each that was not
+    /// refused as a question it may not ask, with its exit code and what it said.
+    pub(crate) fn not_refused_to_ask(&self, commands: &[&[&str]]) -> Vec<String> {
+        commands
+            .iter()
+            .filter_map(|args| {
+                let ran = self.run(&[&["--no-input"], *args].concat(), true);
+                (!ran.refused_to_ask()).then(|| format!("{args:?}: {} {}", ran.code, ran.messages))
+            })
+            .collect()
     }
 
     /// A run whose standard input holds `typed`.
@@ -315,6 +398,7 @@ impl Home {
                 out: &mut out,
                 messages,
                 terminal,
+                stdout_terminal: terminal,
             },
         );
         Ran {

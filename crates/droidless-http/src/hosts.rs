@@ -32,7 +32,11 @@ const OTHER_HOSTS: &[&str] = &[
     "iam.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
+    DOWNLOAD_HOST,
 ];
+
+/// Google's download host, where the Android command-line tools come from. It never gets a token.
+pub const DOWNLOAD_HOST: &str = "dl.google.com";
 
 /// GitHub's identity token host is any host under this suffix.
 pub const GITHUB_SUFFIX: &str = ".actions.githubusercontent.com";
@@ -92,12 +96,13 @@ impl Hosts {
         }
     }
 
-    /// Like [`check`](Self::check), and refuses a request that carries a token to an image host:
+    /// Like [`check`](Self::check), and refuses a request that carries a token to an image host or
+    /// the download host:
     /// `check` admits those hosts for every request, and some of them are servers other people run.
     pub fn check_request(&self, request: &Request) -> Result<()> {
         self.check(&request.url)?;
         let host = request.url.host();
-        if request.bearer.is_some() && host.ends_with(IMAGE_SUFFIX) {
+        if request.bearer.is_some() && (host.ends_with(IMAGE_SUFFIX) || host == DOWNLOAD_HOST) {
             return Err(
                 Error::new(Stage::Run, format!("droidless sends no token to {host}"))
                     .with_fix("report this as a bug"),

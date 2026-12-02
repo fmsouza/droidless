@@ -225,6 +225,8 @@ fn run_applies_the_pre_spawn_hook_when_the_policy_is_tool_and_not_when_trusted()
     let hooks = ProcessHooks {
         pre_spawn: mark,
         kill_tree: |_| {},
+        started: |_| {},
+        ended: |_| {},
     };
     let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
     // Act
@@ -262,6 +264,8 @@ fn run_calls_the_kill_tree_hook_with_the_pid_when_the_child_outlives_its_timeout
     let hooks = ProcessHooks {
         pre_spawn: |_| {},
         kill_tree: |pid| KILLED.store(pid, Ordering::SeqCst),
+        started: |_| {},
+        ended: |_| {},
     };
     let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
     let command = long_command().timeout(Duration::from_millis(200));
@@ -343,6 +347,8 @@ fn spawn_applies_the_pre_spawn_hook_when_the_streams_are_null_and_the_env_empty(
     let hooks = ProcessHooks {
         pre_spawn: |_| SPAWN_HOOKED.store(true, Ordering::SeqCst),
         kill_tree: |_| {},
+        started: |_| {},
+        ended: |_| {},
     };
     let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
     let command = long_command()
@@ -434,4 +440,174 @@ fn debug_hides_values_when_system_process_runner_holds_a_secret() {
     // Assert
     assert!(!shown.contains("s3cr3t-value"), "{shown}");
     assert!(shown.contains("API_TOKEN"), "{shown}");
+}
+
+/// Set in a child that is this test binary again: the role it plays for the test that started it.
+#[cfg(unix)]
+const ROLE: &str = "DROIDLESS_CORE_TEST_ROLE";
+
+#[cfg(unix)]
+#[test]
+fn child_stdout_goes_to_stderr_when_streams_are_stderr() {
+    // Arrange
+    let test = "process::tests::child_stdout_goes_to_stderr_when_streams_are_stderr";
+    if Env::from_process().get(ROLE).is_some() {
+        // The re-run of this test as a child: it only runs the command.
+        let runner = SystemProcessRunner::new(real_parent(&[]));
+        let command = Command::new("sh")
+            .arg("-c")
+            .arg("echo out-from-child")
+            .streams(Streams::Stderr);
+        let output = runner.run(&command).unwrap();
+        assert_eq!(output.status, 0);
+        assert!(output.stdout.is_empty());
+        return;
+    }
+    // Act
+    let runner = SystemProcessRunner::new(Env::from_process());
+    let command = Command::new(Env::current_program().unwrap().to_string_lossy())
+        .arg(test)
+        .arg("--exact")
+        .arg("--nocapture")
+        .env(ROLE, "1")
+        .env_policy(EnvPolicy::Trusted);
+    let output = runner.run(&command).unwrap();
+    // Assert
+    let out = String::from_utf8_lossy(&output.stdout);
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status, 0, "{out}{err}");
+    assert!(err.lines().any(|line| line == "out-from-child"), "{err}");
+    assert!(!out.contains("out-from-child"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn child_reads_the_value_when_the_command_has_a_secret_env() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("printf %s \"$X\"")
+        .secret_env("X", &Secret::from("s3cr3t-value".to_string()));
+    // Act
+    let output = runner.run(&command).unwrap();
+    // Assert
+    assert_eq!(output.status, 0);
+    assert_eq!(&*output.stdout, b"s3cr3t-value");
+}
+
+#[test]
+fn debug_names_secret_env_without_its_value_when_the_command_has_one() {
+    // Arrange
+    let command = Command::new("jarsigner").secret_env(
+        "DROIDLESS_JARSIGNER_STOREPASS",
+        &Secret::from("s3cr3t-value".to_string()),
+    );
+    // Act
+    let shown = format!("{command:?}");
+    // Assert
+    assert!(!shown.contains("s3cr3t-value"), "{shown}");
+    assert!(shown.contains("DROIDLESS_JARSIGNER_STOREPASS"), "{shown}");
+}
+
+#[test]
+fn child_env_leaves_out_secret_env_when_listed() {
+    // Arrange
+    let parent = Env::from_pairs([("PATH", "/bin")]);
+    let command = Command::new("tool")
+        .env("OWN", "1")
+        .secret_env("DROIDLESS_X", &Secret::from("s3cr3t-value".to_string()));
+    // Act
+    let env = child_env(&parent, &command);
+    let secret = child_secret_env(&command);
+    // Assert
+    assert_eq!(names(&env), ["DROIDLESS_NO_SECRET_STORE", "OWN", "PATH"]);
+    assert!(!format!("{env:?}").contains("s3cr3t-value"));
+    assert_eq!(secret, [("DROIDLESS_X", "s3cr3t-value")]);
+}
+
+#[test]
+fn run_starts_the_child_when_streams_are_stderr() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = if cfg!(windows) {
+        Command::new("cmd").arg("/C").arg("exit 3")
+    } else {
+        Command::new("sh").arg("-c").arg("exit 3")
+    };
+    // Act
+    let output = runner.run(&command.streams(Streams::Stderr)).unwrap();
+    // Assert
+    assert_eq!(output.status, 3);
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn spawn_is_an_error_when_streams_are_stderr() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    // Act
+    let error = runner
+        .spawn(&long_command().streams(Streams::Stderr))
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+    assert!(error.to_string().contains("stderr"), "{error}");
+}
+
+static INHERITED_HOOKED: AtomicBool = AtomicBool::new(false);
+
+#[test]
+fn pre_spawn_hook_is_skipped_when_run_starts_an_inherited_child() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| INHERITED_HOOKED.store(true, Ordering::SeqCst),
+        kill_tree: |_| {},
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = if cfg!(windows) {
+        Command::new("cmd").arg("/C").arg("exit 0")
+    } else {
+        Command::new("sh").arg("-c").arg("exit 0")
+    };
+    // Act
+    let inherited = runner
+        .run(&command.clone().streams(Streams::Inherited))
+        .unwrap();
+    let hooked_after_inherited = INHERITED_HOOKED.load(Ordering::SeqCst);
+    let stderr = runner.run(&command.streams(Streams::Stderr)).unwrap();
+    // Assert
+    assert_eq!(inherited.status, 0);
+    assert!(!hooked_after_inherited);
+    assert_eq!(stderr.status, 0);
+    assert!(INHERITED_HOOKED.load(Ordering::SeqCst));
+}
+
+static STARTED: AtomicU32 = AtomicU32::new(0);
+static ENDED: AtomicU32 = AtomicU32::new(0);
+
+#[test]
+fn run_reports_the_pid_to_the_started_and_ended_hooks_when_a_child_runs() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| STARTED.store(pid, Ordering::SeqCst),
+        ended: |pid| ENDED.store(pid, Ordering::SeqCst),
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = if cfg!(windows) {
+        Command::new("cmd").arg("/C").arg("exit 0")
+    } else {
+        Command::new("sh").arg("-c").arg("exit 0")
+    };
+    // Act
+    let output = runner.run(&command).unwrap();
+    // Assert
+    assert_eq!(output.status, 0);
+    assert_ne!(STARTED.load(Ordering::SeqCst), 0);
+    assert_eq!(STARTED.load(Ordering::SeqCst), ENDED.load(Ordering::SeqCst));
 }

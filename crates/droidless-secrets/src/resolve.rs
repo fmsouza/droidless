@@ -37,6 +37,14 @@ impl Resolved {
     }
 }
 
+/// Where a secret is, found without reading it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    pub source: Source,
+    /// The name it is held under: the variable, the `_FILE` variable, or the store entry.
+    pub entry: String,
+}
+
 type Open<'a> = Box<dyn Fn() -> Result<Arc<dyn SecretStore>> + 'a>;
 
 pub struct Resolver<'a> {
@@ -59,6 +67,18 @@ impl<'a> Resolver<'a> {
     }
 
     pub fn resolve(&self, base: &str, developer: Option<&str>) -> Result<Option<Resolved>> {
+        if let Some(resolved) = self.resolve_outside_store(base)? {
+            return Ok(Some(resolved));
+        }
+        if self.env.no_secret_store() {
+            return Ok(None);
+        }
+        self.in_store(base, developer)
+    }
+
+    /// As [`resolve`](Self::resolve) without the store: the variable `base`, then the file its
+    /// `_FILE` twin names. For a secret droidless never stores, so asking for it opens no store.
+    pub fn resolve_outside_store(&self, base: &str) -> Result<Option<Resolved>> {
         if let Some(value) = self.env.get(base).filter(|v| !v.is_empty()) {
             return Ok(Some(Resolved {
                 secret: Secret::new(value.as_bytes().to_vec()),
@@ -67,33 +87,43 @@ impl<'a> Resolver<'a> {
             }));
         }
         let file_variable = format!("{base}_FILE");
+        match self.env.get(&file_variable).filter(|v| !v.is_empty()) {
+            Some(path) => read_file(&file_variable, PathBuf::from(path)).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether `base` is held, and where, without reading its value: the variable, the variable
+    /// `base_FILE` (named, the file not opened), then the store's list. For a command that only
+    /// reports.
+    pub fn locate(&self, base: &str, developer: Option<&str>) -> Result<Option<Located>> {
+        if self.env.get(base).is_some_and(|v| !v.is_empty()) {
+            return Ok(Some(Located {
+                source: Source::Env(base.to_owned()),
+                entry: base.to_owned(),
+            }));
+        }
+        let file_variable = format!("{base}_FILE");
         if let Some(path) = self.env.get(&file_variable).filter(|v| !v.is_empty()) {
-            return read_file(&file_variable, PathBuf::from(path)).map(Some);
+            return Ok(Some(Located {
+                source: Source::File(PathBuf::from(path)),
+                entry: file_variable,
+            }));
         }
         if self.env.no_secret_store() {
             return Ok(None);
         }
-        self.in_store(base, developer)
+        let store = (self.open)()?;
+        let chosen = pick(store.list()?, base, developer)?;
+        Ok(chosen.map(|entry| Located {
+            entry: entry.name.as_str().to_owned(),
+            source: Source::Store(entry.name),
+        }))
     }
 
     fn in_store(&self, base: &str, developer: Option<&str>) -> Result<Option<Resolved>> {
         let store = (self.open)()?;
-        let candidates: Vec<Entry> = store
-            .list()?
-            .into_iter()
-            .filter(|entry| entry.name.base() == base)
-            .collect();
-        let chosen = match developer {
-            Some(developer) => {
-                find(&candidates, Some(developer)).or_else(|| find(&candidates, None))
-            }
-            None => match find(&candidates, None) {
-                Some(bare) => Some(bare),
-                None if candidates.len() > 1 => return Err(several(base, &candidates)),
-                None => candidates.first(),
-            },
-        };
-        let Some(chosen) = chosen else {
+        let Some(chosen) = pick(store.list()?, base, developer)? else {
             return Ok(None);
         };
         Ok(store.get(&chosen.name)?.map(|(entry, secret)| Resolved {
@@ -102,6 +132,24 @@ impl<'a> Resolver<'a> {
             entry: Some(entry),
         }))
     }
+}
+
+/// The entry of `entries` that `base` names: the developer's, else the bare one; with no
+/// developer and no bare one, the only one.
+fn pick(entries: Vec<Entry>, base: &str, developer: Option<&str>) -> Result<Option<Entry>> {
+    let candidates: Vec<Entry> = entries
+        .into_iter()
+        .filter(|entry| entry.name.base() == base)
+        .collect();
+    let chosen = match developer {
+        Some(developer) => find(&candidates, Some(developer)).or_else(|| find(&candidates, None)),
+        None => match find(&candidates, None) {
+            Some(bare) => Some(bare),
+            None if candidates.len() > 1 => return Err(several(base, &candidates)),
+            None => candidates.first(),
+        },
+    };
+    Ok(chosen.cloned())
 }
 
 fn find<'e>(entries: &'e [Entry], developer: Option<&str>) -> Option<&'e Entry> {

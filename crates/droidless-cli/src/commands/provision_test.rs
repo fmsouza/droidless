@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, PASS, Ran};
 
 const EDITS: &str = "POST /androidpublisher/v3/applications/com.example.app/edits";
 const EDIT: &str = "DELETE /androidpublisher/v3/applications/com.example.app/edits/e1";
@@ -526,4 +526,19 @@ fn provision_apply_sends_nothing_and_asks_nothing_when_dry_run_is_set() {
         "{:?}",
         home.calls()
     );
+}
+
+#[test]
+fn provision_plan_is_exit_23_and_sends_nothing_when_the_vault_is_locked_under_no_input() {
+    // Arrange
+    let home = Home::new(&[PASS]).with_locked_play();
+    let project = home.project(&[("droidless.yml", PROJECT_FILE)]);
+    let path = project.display().to_string();
+    let commands: [&[&str]; 1] = [&["provision", "plan", "--project", &path]];
+    // Act
+    let wrong = home.not_refused_to_ask(&commands);
+    // Assert
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(home.asker.asked().is_empty());
+    assert!(home.transport.sent().is_empty());
 }

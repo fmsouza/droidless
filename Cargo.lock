@@ -427,10 +427,28 @@ dependencies = [
 name = "droidless-artifact"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "droidless-core",
  "droidless-testkit",
  "flate2",
  "serde",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "droidless-build"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "clap",
+ "droidless-artifact",
+ "droidless-core",
+ "droidless-sdk",
+ "droidless-sign",
+ "droidless-testkit",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
 ]
@@ -444,13 +462,16 @@ dependencies = [
  "clap",
  "droidless-agent",
  "droidless-artifact",
+ "droidless-build",
  "droidless-cloud",
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",
  "droidless-manifest",
  "droidless-play",
+ "droidless-sdk",
  "droidless-secrets",
+ "droidless-sign",
  "droidless-store",
  "droidless-sys",
  "droidless-testkit",
@@ -554,6 +575,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-sdk"
+version = "0.0.0"
+dependencies = [
+ "droidless-artifact",
+ "droidless-core",
+ "droidless-http",
+ "droidless-testkit",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "droidless-secrets"
 version = "0.0.0"
 dependencies = [
@@ -566,6 +602,20 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
+name = "droidless-sign"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "droidless-artifact",
+ "droidless-core",
+ "droidless-secrets",
+ "droidless-sys",
+ "droidless-testkit",
  "tempfile",
  "zeroize",
 ]
@@ -598,6 +648,7 @@ dependencies = [
 name = "droidless-testkit"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",

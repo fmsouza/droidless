@@ -74,6 +74,18 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "users grants remove" => vec!["a@x.example"],
                 "reviews show" | "reviews reply" => vec!["r1"],
                 "upload" => vec!["app.aab"],
+                "signing upload-key import" => vec!["old.jks"],
+                "signing enroll" => vec!["--kms-key", "k"],
+                "signing rotate" => vec![
+                    "--kms-key",
+                    "k",
+                    "--certificate",
+                    "c",
+                    "--lineage",
+                    "l",
+                    "--reason",
+                    "other",
+                ],
                 "testing share" => vec!["app.aab"],
                 "release create" => vec!["--version-code", "1"],
                 "release promote" => vec!["--from", "a", "--to", "b"],
@@ -93,4 +105,121 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
         .collect();
     // Assert
     assert_eq!(parsed, paths);
+}
+
+#[test]
+fn prompts_of_is_never_when_given_a_stage_that_reads_no_stored_secret() {
+    // Arrange
+    let stages = ["prepare", "check"];
+    // Act
+    let prompts: Vec<Prompts> = stages
+        .iter()
+        .map(|stage| {
+            let cli = <Cli as clap::Parser>::try_parse_from(["droidless", stage]).unwrap();
+            prompts_of(&cli.command)
+        })
+        .collect();
+    // Assert
+    assert_eq!(prompts, [Prompts::Never; 2]);
+}
+
+#[test]
+fn prompts_of_may_ask_when_given_a_stage_that_reads_a_stored_secret() {
+    // Arrange: a locked vault asks its passphrase for the key or the API credential.
+    let stages = ["build", "sign", "run"];
+    // Act
+    let prompts: Vec<Prompts> = stages
+        .iter()
+        .map(|stage| {
+            let cli = <Cli as clap::Parser>::try_parse_from(["droidless", stage]).unwrap();
+            prompts_of(&cli.command)
+        })
+        .collect();
+    // Assert
+    assert_eq!(prompts, [Prompts::MayAsk; 3]);
+}
+
+#[test]
+fn prompts_of_is_never_for_inspect_and_may_ask_for_clean_when_both_are_parsed() {
+    // Arrange
+    let commands = ["inspect", "clean"];
+    // Act
+    let prompts: Vec<Prompts> = commands
+        .iter()
+        .map(|command| {
+            let cli = <Cli as clap::Parser>::try_parse_from(["droidless", command]).unwrap();
+            prompts_of(&cli.command)
+        })
+        .collect();
+    // Assert
+    assert_eq!(prompts, [Prompts::Never, Prompts::MayAsk]);
+}
+
+/// Every command that can read a stored secret's value, and so meet a locked vault: the API
+/// credential of a Play call, or the upload key and its password.
+const READS_THE_STORE: &[&str] = &[
+    "api",
+    "apps list",
+    "apps show",
+    "apps update",
+    "tracks list",
+    "tracks show",
+    "tracks create",
+    "testers list",
+    "testers add",
+    "testers remove",
+    "users list",
+    "users show",
+    "users invite",
+    "users update",
+    "users remove",
+    "users grants set",
+    "users grants remove",
+    "reviews list",
+    "reviews show",
+    "reviews reply",
+    "builds list",
+    "builds show",
+    "builds wait",
+    "builds download",
+    "builds symbols upload",
+    "provision plan",
+    "provision apply",
+    "store push",
+    "store pull",
+    "store data-safety push",
+    "build",
+    "sign",
+    "upload",
+    "run",
+    "testing share",
+    "release create",
+    "release promote",
+    "release notes",
+    "release status",
+    "release submit",
+    "release rollout set",
+    "release rollout halt",
+    "release rollout resume",
+    "release rollout complete",
+    "next-build",
+    "live-check",
+];
+
+#[test]
+fn commands_that_read_the_store_are_may_ask_when_the_registry_is_read() {
+    // Arrange
+    let registered: Vec<&str> = REGISTRY.iter().map(|(path, _)| *path).collect();
+    // Act
+    let never: Vec<&str> = READS_THE_STORE
+        .iter()
+        .copied()
+        .filter(|path| prompts_at(path) == Prompts::Never)
+        .collect();
+    // Assert
+    assert!(
+        READS_THE_STORE.iter().all(|path| registered.contains(path)),
+        "a command of the list is not registered"
+    );
+    assert!(never.is_empty(), "registered as never prompting: {never:?}");
 }

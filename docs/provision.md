@@ -13,8 +13,11 @@ droidless provision apply --dry-run
 Both take `--app`, `--developer` and `--json`. `--config` is refused until a later milestone reads
 overlays.
 
-- **`plan`** only reads. It changes nothing, takes no sign-in, asks nothing and exits 0 whatever it
-  finds. A missing credential or an app that does not open is a blocker in the plan, not a failure.
+- **`plan`** only reads. It changes nothing, takes no sign-in and exits 0 whatever it finds in the
+  account. A missing credential or an app that does not open is a blocker in the plan, not a
+  failure. The one question it may ask is the vault's passphrase, once, when the API credential is
+  in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`,
+  `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 - **`apply`** does the steps droidless can do itself, after one question. Everything else stays
   listed for you.
 
@@ -152,7 +155,7 @@ Apply 3 step(s) to com.example.app?
 ```
 
 With `--yes` it does not ask. With `--no-input` and no `--yes` it exits 23. Nothing to do, or
-`--dry-run`, asks nothing and sends nothing: the result says how many steps would be applied.
+`--dry-run`, asks no question of its own and sends nothing: the result says how many steps would be applied. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 Answer no and it prints `Nothing was applied.`
 
 Then it carries out the `listing`, `data-safety` and `testing` steps that `create`, `add` or `send`,
@@ -204,9 +207,9 @@ A second `plan` after `apply` shows nothing to do for the steps `apply` made.
 
 | Code | When |
 |---|---|
-| 0 | `plan` whatever it finds (a blocker is not a failure); `apply` done, declined, dry run or nothing to do. |
+| 0 | `plan` whatever it finds in the account (a blocker is not a failure); `apply` done, declined, dry run or nothing to do. |
 | 10 | `config`: `droidless.yml` or `play/` cannot be read. |
 | 20 | `account`: Google refused a read, or `apply` found a blocker. |
-| 23 | `input`: `apply` must ask and cannot. |
+| 23 | `input`: `plan` or `apply` needs the vault's passphrase, or `apply` must ask, and cannot. |
 | 64 | `usage`: no `--app`, or `--config`. |
 | the failed step's | `apply` stopped on a step; the code is that of its error. |

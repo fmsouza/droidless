@@ -85,3 +85,24 @@ fn spawn_is_a_run_error_when_the_scripted_command_has_captured_streams() {
     // Assert
     assert_eq!(error.stage(), Stage::Run);
 }
+
+#[test]
+fn then_doing_runs_the_effect_before_answering_when_scripted() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("made");
+    let seen = marker.clone();
+    let answer = output(0, b"done", b"");
+    let runner = ScriptedProcessRunner::new().then_doing(
+        answer.clone(),
+        Box::new(move |command| {
+            assert_eq!(command.program, "gradle");
+            std::fs::write(&seen, b"x")
+        }),
+    );
+    // Act
+    let got = runner.run(&Command::new("gradle")).unwrap();
+    // Assert
+    assert_eq!(got, answer);
+    assert!(marker.exists());
+}

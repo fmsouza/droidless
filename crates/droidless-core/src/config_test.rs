@@ -1,5 +1,6 @@
 use super::*;
 use crate::OsRandom;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const HOUR: u64 = 3_600;
@@ -9,6 +10,7 @@ fn dirs(config: &str) -> Dirs {
         config: config.into(),
         data: "/d".into(),
         state: "/s".into(),
+        cache: "/ca".into(),
         runtime: None,
     }
 }
@@ -295,4 +297,162 @@ fn set_developer_writes_nothing_and_names_the_line_when_the_file_cannot_take_it(
             "{error}"
         );
     }
+}
+
+#[test]
+fn parse_reads_sdk_and_jdk_paths_when_set() {
+    // Arrange
+    let text = "sdk:\n  path: /opt/sdk\njdk:\n  path: /opt/jdk\n";
+    // Act
+    let config = UserConfig::parse(text, "/c/config.yml").unwrap();
+    // Assert
+    assert_eq!(config.sdk_path, Some(PathBuf::from("/opt/sdk")));
+    assert_eq!(config.jdk_path, Some(PathBuf::from("/opt/jdk")));
+}
+
+#[test]
+fn parse_is_a_config_error_when_sdk_path_is_relative() {
+    // Arrange
+    let text = "sdk:\n  path: sdk\n";
+    // Act
+    let error = UserConfig::parse(text, "/c/config.yml").unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] sdk.path in /c/config.yml is not an absolute path — write an absolute path, \
+         or run droidless setup --sdk <path>"
+    );
+}
+
+#[test]
+fn parse_is_a_config_error_when_jdk_path_is_relative() {
+    // Arrange
+    let text = "jdk: { path: ../jdk }";
+    // Act
+    let error = UserConfig::parse(text, "/c/config.yml").unwrap_err();
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[config] jdk.path in /c/config.yml is not an absolute path — write an absolute path, \
+         or run droidless setup --jdk <path>"
+    );
+}
+
+#[test]
+fn set_sdk_path_keeps_the_other_keys_when_written() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let before = "# mine\ndeveloper: \"1\"\nunlock:\n  idle: 1h\n";
+    let dirs = written(&dir, before);
+    // Act
+    UserConfig::set_sdk_path(&dirs, Path::new("/opt/sdk"), &OsRandom).unwrap();
+    // Assert
+    assert_eq!(
+        config_text(&dir),
+        format!("{before}sdk:\n  path: \"/opt/sdk\"\n")
+    );
+    let config = UserConfig::load(&dirs).unwrap();
+    assert_eq!(config.sdk_path, Some(PathBuf::from("/opt/sdk")));
+    assert_eq!(config.developer.as_deref(), Some("1"));
+}
+
+#[test]
+fn set_jdk_path_replaces_the_path_line_when_the_block_has_one() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "jdk:\n  path: /old\nsdk:\n  path: /s\n");
+    // Act
+    UserConfig::set_jdk_path(&dirs, Path::new("/new"), &OsRandom).unwrap();
+    // Assert
+    assert_eq!(
+        config_text(&dir),
+        "jdk:\n  path: \"/new\"\nsdk:\n  path: /s\n"
+    );
+}
+
+#[test]
+fn set_sdk_path_adds_a_path_line_when_the_block_has_none() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "sdk:\nunlock: {}\n");
+    // Act
+    UserConfig::set_sdk_path(&dirs, Path::new("/opt/sdk"), &OsRandom).unwrap();
+    // Assert
+    assert_eq!(
+        config_text(&dir),
+        "sdk:\n  path: \"/opt/sdk\"\nunlock: {}\n"
+    );
+}
+
+#[test]
+fn set_sdk_path_creates_the_file_when_there_is_none() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = dirs(dir.path().join("new").to_str().unwrap());
+    // Act
+    UserConfig::set_sdk_path(&dirs, Path::new("/opt/sdk"), &OsRandom).unwrap();
+    // Assert
+    let text = std::fs::read_to_string(dir.path().join("new/config.yml")).unwrap();
+    assert_eq!(text, "sdk:\n  path: \"/opt/sdk\"\n");
+}
+
+#[test]
+fn set_sdk_path_is_a_config_error_and_writes_nothing_when_the_section_is_inline() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let before = "sdk: { path: /a }\n";
+    let dirs = written(&dir, before);
+    // Act
+    let error = UserConfig::set_sdk_path(&dirs, Path::new("/opt/sdk"), &OsRandom).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(config_text(&dir), before);
+}
+
+#[test]
+fn set_sdk_path_is_a_config_error_when_the_path_is_relative() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "");
+    // Act
+    let error = UserConfig::set_sdk_path(&dirs, Path::new("sdk"), &OsRandom).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(config_text(&dir), "");
+}
+
+#[test]
+fn parse_reads_a_windows_style_path_when_the_host_is_any() {
+    // Arrange
+    let text = "sdk:\n  path: 'C:\\Android\\Sdk'\njdk:\n  path: /opt/jdk\n";
+    // Act
+    let config = UserConfig::parse(text, "/c/config.yml").unwrap();
+    // Assert
+    assert_eq!(config.sdk_path, Some(PathBuf::from("C:\\Android\\Sdk")));
+    assert_eq!(config.jdk_path, Some(PathBuf::from("/opt/jdk")));
+}
+
+#[test]
+fn parse_is_a_config_error_when_a_drive_path_has_no_separator() {
+    // Arrange
+    let text = "sdk:\n  path: 'C:Android'\n";
+    // Act
+    let error = UserConfig::parse(text, "/c/config.yml").unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+}
+
+#[test]
+fn set_sdk_path_writes_a_windows_style_path_escaped_when_it_is_absolute() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = written(&dir, "");
+    // Act
+    UserConfig::set_sdk_path(&dirs, Path::new("C:\\Android\\Sdk"), &OsRandom).unwrap();
+    // Assert
+    assert_eq!(
+        config_text(&dir),
+        "sdk:\n  path: \"C:\\\\Android\\\\Sdk\"\n"
+    );
 }

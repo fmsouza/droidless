@@ -581,11 +581,11 @@ running; `images` and `volumes` are what it listed or removed.
 | 2 | `run`: `--from` comes after `--to`, or `--bundle` without `--from check`; with `--docker`, Docker is not running, there is no SDK pack or it lacks a package, or a container cannot start (see [docker](docker.md#exit-codes)). |
 | 10 | `config`: `droidless.yml` or an overlay cannot be read or is not valid; `env:` names what it may not; `gradle:` in a `cargo` project; a version that holds a control character; `.droidless` or `.droidless/build` is a symlink; something to remove cannot be removed. |
 | 11 | `sdk`: no SDK or JDK, `local.properties` names another SDK (with `--docker`, any but the pack's), the NDK Tauri needs is not in the SDK, the system does not build. See [setup](setup.md#exit-codes). |
-| 12 | `build`: no wrapper, a wrapper that cannot be started (`chmod +x gradlew`), Gradle, Tauri's command or `cargo ndk` failed, the bundle it wrote is not the one asked for, or `prepare` has not finished (for this type, or in this mode). |
+| 12 | `build`: no wrapper, a wrapper that cannot be started (`chmod +x gradlew`), Gradle, Tauri's command or `cargo ndk` failed, the bundle it wrote is not the one asked for, an overlay's work copy does not exist yet, or `prepare` has not finished (for this type, or in this mode). |
 | 13 | `check`: the bundle cannot be read, is debuggable, is signed already, has a wrong version code, or the stage before did not finish or its bundle changed. |
 | 14 | `sign`: see [signing](signing.md#exit-codes). |
-| 19 | `prepare`: a native tool is missing, a step failed, an overlay's source is not in a git checkout or holds a symlink, or another droidless holds the work copy. See [overlays](overlays.md#what-is-checked-and-the-exit-codes). |
 | 15 | `upload`: Google refused a request. |
+| 19 | `prepare`: a native tool is missing, a step failed, an overlay's source is not in a git checkout or holds a symlink, or another droidless holds the work copy. See [overlays](overlays.md#what-is-checked-and-the-exit-codes). |
 | 20 | `account`: no credential, or Google refused (`next` and `dated` read Play). |
 | 23 | `input`: `clean --all` must ask and cannot; `build`, `sign` or `run` needs the passphrase of a locked vault and cannot ask (`--no-input`, `DROIDLESS_NO_INPUT=1`, no terminal). |
-| 64 | `usage`: no `--app`, no `droidless.yml` for `inspect`, `<dir>` with `--project`, a production track. |
+| 64 | `usage`: no `--app`, no `droidless.yml` for `inspect`, `<dir>` with `--project`, `<dir>` with `--config`, `--config` with `--project`, a production track. |

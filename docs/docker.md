@@ -341,8 +341,9 @@ Gradle's output goes to droidless's standard error. The Gradle cache is the name
 `droidless-gradle`, not your `~/.gradle`, which may hold files for another system and credentials.
 The Docker CLI gets only the variables that reach its daemon (`DOCKER_HOST`, `DOCKER_CONTEXT`,
 `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, `SSH_AUTH_SOCK`, `XDG_RUNTIME_DIR`, `PATH`
-and `HOME`), and the container only `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `GRADLE_USER_HOME` and
-`HOME`. A project's path may not hold a comma, which Docker's `--mount` cannot take.
+and `HOME`), plus the values of `env:`; the container only `ANDROID_HOME`, `ANDROID_SDK_ROOT`,
+`GRADLE_USER_HOME` and `HOME`, the names of `env:` and, by the kit, `COREPACK_HOME` and
+`ANDROID_NDK_HOME` and `NDK_HOME`. A project's path may not hold a comma, which Docker's `--mount` cannot take.
 
 On Linux the container runs as your user and group, so the files it writes are yours; not when the
 daemon is rootless, where Docker maps the user itself. On macOS droidless passes no user: Docker
@@ -487,7 +488,7 @@ run droidless clean --all again` (exit 2).
 | 10 | `config`: `image:` is not an image name, or `jdk:` is neither 17 nor 21; `env:` names a variable the `docker` program reads. |
 | 11 | `sdk`: `local.properties` names an SDK but the pack's; `--sdk` is not a Linux SDK; `sdkmanager` did not install a package. |
 | 12 | `build`: no wrapper, a tool or Gradle failed in the container, or `prepare` ran in the other mode. |
-| 19 | `prepare`: a step failed in its container; Tauri's command is not in `node_modules` (`cargo tauri` is not run in Docker). |
 | 14 | `sign`: the daemon is not on this machine; a password with a line break; the sign container failed, or its signer is not the upload key. |
+| 19 | `prepare`: a step failed in its container; Tauri's command is not in `node_modules` (`cargo tauri` is not run in Docker). |
 | 23 | `input`: a licence, or a `clean --all` question, cannot be asked. |
 | 64 | `usage`: `--docker` with `--jdk`, `--sdk` where it is refused, or `--download` with `--sdk`. |

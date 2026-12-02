@@ -164,7 +164,7 @@ How a variable reaches the tools matters:
 - Natively, a tool inherits your shell's environment, minus `DROIDLESS_*`, Google's credential
   variables and the upload key's names. So a variable exported in your shell reaches Gradle, and so would an `EXPO_TOKEN` or a `SENTRY_AUTH_TOKEN` you had exported. Run the build in a
   shell that holds none.
-- `env:` goes to every tool: `prepare`'s steps, the Gradle wrapper, `tauri android build` and
+- `env:` goes to every prepare and build tool: `prepare`'s steps, the Gradle wrapper, `tauri android build` and
   `cargo ndk`, natively and in Docker. In Docker, where a container gets only the variables droidless
   names and none of yours, `env:` is the way in.
 

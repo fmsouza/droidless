@@ -155,6 +155,55 @@ jobs:
       # crates/droidless-play/src/generated is what the pin gives, never edited by hand.
       - run: ./scripts/gen-api-check.sh
 
+  # The release scripts' tests (M10 pre-flight 9). Linux also runs shellcheck (a `#!/bin/sh`
+  # script is checked as sh) and has dash for the sh scripts; macOS runs every test under its own
+  # bash 3.2. The stamp test runs the runner's cargo on a fixture with no dependency.
+  scripts:
+    name: scripts (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck and dash
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck dash
+      - if: runner.os == 'Linux'
+        run: shellcheck scripts/*.sh scripts/tests/*.sh
+      # Windows PowerShell 5.1 reads a BOM-less file as ANSI: every .ps1 is pure ASCII
+      # (pre-flight 7), so the search must print nothing.
+      - name: Every .ps1 is ASCII
+        if: runner.os == 'Linux'
+        run: |
+          found="$(git ls-files 'scripts/*.ps1' | xargs -r env LC_ALL=C grep -nP '[^\x00-\x7F]' || true)"
+          if [ -n "$found" ]; then
+            echo "$found"
+            exit 1
+          fi
+      - name: Use macOS's own bash 3.2
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/bash32"
+          ln -s /bin/bash "$RUNNER_TEMP/bash32/bash"
+          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
+      - name: The shell tests
+        run: |
+          echo "bash $BASH_VERSION"
+          for t in scripts/tests/*.test.sh; do bash "$t"; done
+      - name: The Python tests
+        if: runner.os == 'Linux'
+        run: |
+          if compgen -G 'scripts/tests/test_*.py' > /dev/null; then
+            python3 -I -m unittest discover -s scripts/tests -p 'test_*.py'
+          fi
+
   # The `#[ignore]` tests of droidless-sign against the real keytool and jarsigner on each system.
   # They read only DROIDLESS_TEST_REAL_JDK and JAVA_HOME, which actions/setup-java sets to the
   # Temurin 17 it installs.
@@ -386,7 +435,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [lint, test, system-store, lanekeep, hygiene, real-jdk, image]
+    needs: [lint, test, system-store, lanekeep, hygiene, scripts, real-jdk, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

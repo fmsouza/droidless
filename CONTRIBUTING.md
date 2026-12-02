@@ -11,8 +11,13 @@ code goes and the rules every change follows; coding agents read it too.
   [lanekeep](https://github.com/fmsouza/lanekeep), [typos](https://github.com/crate-ci/typos),
   [committed](https://github.com/crate-ci/committed),
   [cargo-nextest](https://nexte.st), [cargo-deny](https://github.com/EmbarkStudios/cargo-deny),
-  [cargo-machete](https://github.com/bnjbvr/cargo-machete), Python 3 (the doc-link check) and
-  [git-cliff](https://git-cliff.org) (versions and release notes).
+  [cargo-machete](https://github.com/bnjbvr/cargo-machete), Python 3 (the doc-link check and the
+  release scripts) and [git-cliff](https://git-cliff.org) (versions and release notes).
+- For the release scripts under `scripts/`: [ShellCheck](https://www.shellcheck.net), which
+  `just test-scripts` runs when it is installed and CI always runs, and dash, a strict POSIX shell
+  to run `sh` scripts under (`apt-get install shellcheck dash`; `brew install shellcheck dash`).
+  `just test-scripts` runs every `scripts/tests/*.test.sh`; each prints `ok <name>` or
+  `FAIL <name>: <why>`. The scripts and their tests run on bash 3.2, macOS's own.
 - `just setup` installs the git hooks. `just check` runs everything CI runs.
 
 ## How we work

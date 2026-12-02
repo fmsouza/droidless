@@ -12,7 +12,7 @@ fmt:
     cargo fmt --all
 
 # Everything CI checks, in the order a failure is cheapest to find.
-check: fmt-check lint test lanekeep typos deny machete docs gen-api-check package-check
+check: fmt-check lint test test-scripts lanekeep typos deny machete docs gen-api-check package-check
 
 fmt-check:
     cargo fmt --all -- --check
@@ -23,6 +23,13 @@ lint:
 
 test:
     cargo nextest run --workspace --all-features --locked
+
+# The release scripts' tests: every scripts/tests/*.test.sh, the Python tests, and shellcheck when
+# it is installed (CI always runs it).
+test-scripts:
+    for t in scripts/tests/*.test.sh; do bash "$t"; done
+    if compgen -G 'scripts/tests/test_*.py' > /dev/null; then python3 -I -m unittest discover -s scripts/tests -p 'test_*.py'; fi
+    if command -v shellcheck > /dev/null; then shellcheck scripts/*.sh scripts/tests/*.sh; fi
 
 # The contract suite against this machine's real secret store. It writes and removes test entries.
 test-system-store:

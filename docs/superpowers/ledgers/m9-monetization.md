@@ -92,3 +92,5 @@ Final fix wave: DONE_WITH_CONCERNS (18 commits e98f9ac..992c218; just check gree
 Final re-review: all 21 findings addressed; ready to merge. Two doc-comment nits fixed by the controller (commit after 4b4f908). The docs/provision.md half of CLI M5 is 4b4f908.
 CI on c234074: Windows test build failed (with_pro was #[cfg(unix)] but a new ungated test uses it); the gate is removed, since nothing in it is Unix-specific.
 CI on cb1a96a: Windows failed prepare_is_exit_19_when_the_cache_is_inside_the_overlay_source (the test expected XDG_CACHE_HOME; lib Minor 8 made the message name LOCALAPPDATA on Windows). The test now expects the OS's variable.
+CI on 8c19687: every job green except system-store (macos-15), which got no runner (0 steps, cancelled at 15 minutes); failed jobs re-run.
+Merged: squash-merged into main as c14d362 (#9) with every check green (`sample` skipped by D33). The SDD workspace is deleted; this ledger is the record.

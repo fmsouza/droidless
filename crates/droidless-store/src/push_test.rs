@@ -834,7 +834,6 @@ fn push_opens_no_edit_when_a_catalog_body_does_not_fit_the_schema() {
 }
 
 /// As [`local_with`], with `pro`'s subscription file and the catalog files read.
-#[cfg(unix)]
 fn with_pro(files: &[(String, Vec<u8>)]) -> (tempfile::TempDir, PlayDir) {
     let mut files = files.to_vec();
     files.push((

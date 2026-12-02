@@ -217,6 +217,30 @@ function Install_RefusesAndChangesNothing_WhenTheSumDoesNotMatch {
     Assert-That ((Format-UserPath (Get-UserPath)) -ceq $pathBefore) "the user's Path changed: $(Format-UserPath (Get-UserPath))"
 }
 
+function Install_PutsThePreviousFilesBack_WhenAMoveFails {
+    # Arrange
+    Use-Windows
+    New-Release '1.2.3'
+    $prefix = Join-Parts $t 'p'
+    $exe = Join-Parts $prefix 'bin' 'droidless.exe'
+    Write-File $exe "droidless 1.0.0 stub`n"
+    Write-File (Join-Parts $prefix 'share' 'droidless' 'VERSION') "1.0.0`n"
+    Write-File (Join-Parts $prefix 'share' 'droidless' 'licenses' 'README.md') "# Third-party licences`n"
+    $before = Get-Tree $prefix
+    # Held open without FileShare.Delete, the old droidless.exe cannot be moved aside: the moves of
+    # VERSION and licenses\ are made, then that one fails, recorded but never made.
+    $held = [IO.FileStream]::new($exe, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        # Act
+        Invoke-Installer @{ DROIDLESS_VERSION = '1.2.3' } "-Prefix $(Format-Quoted $prefix)"
+    } finally { $held.Close() }
+    # Assert
+    Assert-Exit 1
+    Assert-Said "install.ps1: could not move $exe"
+    Assert-That (-not (Get-Plain $said).Contains((Get-Plain 'could not put the previous'))) "it kept the previous files aside: $(Get-OneLine $said)"
+    Assert-That ((Get-Tree $prefix) -ceq $before) "the prefix changed: $(Get-Tree $prefix)"
+}
+
 function Install_Refuses_WhenElevatedWithoutAllowElevated {
     # Arrange
     Use-Windows
@@ -364,6 +388,7 @@ function Install_RefusesAnHttpBase_WhenOneIsGiven {
 $tests = @(
     'Install_PutsTheProgramAndAddsThePathOnce_WhenRunTwice',
     'Install_RefusesAndChangesNothing_WhenTheSumDoesNotMatch',
+    'Install_PutsThePreviousFilesBack_WhenAMoveFails',
     'Install_Refuses_WhenElevatedWithoutAllowElevated',
     'Install_Warns_WhenAnotherDroidlessComesFirstOnPath',
     'Install_Works_WhenThePrefixHoldsASpaceAndANonAsciiLetter',

@@ -346,15 +346,18 @@ function Install-Droidless([string]$Version, [string]$Prefix, [bool]$Uninstall) 
         }
         if (Test-Entry $exe) { $steps += , @($exe, [IO.Path]::Combine($previous, 'droidless.exe')) }
         $steps += , @([IO.Path]::Combine($new, 'bin', 'droidless.exe'), $exe)
+        # Each move is recorded before it is made, so a Ctrl+C between the two cannot lose it; the
+        # undo skips a move whose target is not there, one that was never made.
         foreach ($step in $steps) {
-            try { Move-Entry $step[0] $step[1] } catch { Stop-Install "could not move $($step[0]) to $($step[1]): $($_.Exception.Message)" }
             [void]$moves.Add([pscustomobject]@{ From = $step[0]; To = $step[1] })
+            try { Move-Entry $step[0] $step[1] } catch { Stop-Install "could not move $($step[0]) to $($step[1]): $($_.Exception.Message)" }
         }
         $done = $true
     } finally {
         [Net.ServicePointManager]::SecurityProtocol = $protocol
         if (-not $done) {
             for ($i = $moves.Count - 1; $i -ge 0; $i--) {
+                if (-not (Test-Entry $moves[$i].To)) { continue }
                 try { Move-Entry $moves[$i].To $moves[$i].From } catch { $kept = $true }
             }
         }

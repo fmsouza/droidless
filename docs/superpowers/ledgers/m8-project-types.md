@@ -107,3 +107,7 @@ Ruling: `env:` goes to Gradle too (native `gradle_command`, Docker `gradle_step`
 Ruling: native tools inherit the shell's environment minus the scrubbed names, per M7a's EnvPolicy::Tool; documented, not changed. Why: M7a's design. Cost if wrong: an exported EXPO_TOKEN reaches native tools; Docker stays clean.
 Routed to the final review: `prepare --jdk` is accepted and never used.
 Task 11: fix round 1 dispatched (resume implementer): env to gradle, then docs.
+Task 11: review spec ✅, quality needs fixes (1 Important: the build.rs wiring has no test; 6 Minor). Fix round 2 dispatched (resume implementer), all 7.
+Task 11: fix round 2/5 (7 addressed, 0 open; commits 2fbf91c..579ea29). Re-review: clean.
+Task 11: complete (commits 1ef6ad2..579ea29, review clean)
+Final review: dispatched (opus), merge base f259139.

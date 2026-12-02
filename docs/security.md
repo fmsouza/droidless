@@ -300,7 +300,7 @@ them with a secret it can avoid giving.
 
 | | Build container | Sign container |
 |---|---|---|
-| The project | Read-write, at `/work` | Only the stage's directory, `.droidless/build/sign.partial` |
+| The project | Read-write, at `/work`; the checkout's `.git` in it read-only | Only the stage's directory, `.droidless/build/sign.partial` |
 | Network | Yes | None |
 | Root file system | Writable | Read-only; a 16 MB `/tmp` that cannot run programs |
 | The upload key | Never (its names are scrubbed) and no other secret | On standard input only, never in an argument, `-e`, the container's configuration or on disk |
@@ -312,6 +312,10 @@ them with a secret it can avoid giving.
   project read-write, has a network, and runs the project's own `gradlew`, `npm` scripts and Cargo
   build scripts; that code can change the project and send what it can read anywhere. That holds for
   a prepare step in a [kit](docker.md#the-kits) too.
+- **The checkout's `.git` is read-only.** When a container's `/work` holds the checkout's `.git`, as
+  it does in place for `tauri` and `cargo` or for a project at the checkout's root, `.git` is bound
+  read-only over itself, so no container can plant hooks or git config that your git would run.
+  The rest of the checkout stays writable, so Docker mode is still not a sandbox.
 - **The caches are shared between projects.** Docker builds share the volumes `droidless-gradle`,
   `droidless-npm` and `droidless-cargo` (and, per kit, the rustup volume and, per JavaScript root, a
   `node_modules` volume; [the list](docker.md#caches-shared-between-projects)). One project's build

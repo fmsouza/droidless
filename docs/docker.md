@@ -316,7 +316,7 @@ prepare made in Docker must be built in Docker, and the reverse ([build](build.m
 | Image | Droidless's, or `image:` | Always droidless's |
 | Network | Yes (Gradle downloads) | None |
 | Root file system | Writable | Read-only, a 16 MB `/tmp` that cannot run programs |
-| Project | Mounted read-write at `/work`: an overlay's work copy; in place, the git checkout's root for `tauri` and `cargo` (a Cargo workspace may be above the project), else the project and its JavaScript root | Not mounted; only `.droidless/build/sign.partial` |
+| Project | Mounted read-write at `/work`: an overlay's work copy; in place, the git checkout's root for `tauri` and `cargo` (a Cargo workspace may be above the project), else the project and its JavaScript root. When that holds the checkout's `.git` (a directory, or a worktree's or submodule's file), `.git` is bound read-only over itself | Not mounted; only `.droidless/build/sign.partial` |
 | SDK pack | Mounted read-only | No |
 | Caches | `droidless-gradle`, and the kit's ([below](#caches-shared-between-projects)) | No |
 | The upload key | Never; its names are scrubbed | On standard input only |
@@ -362,6 +362,11 @@ machine (colima shares only your home directory by default), then run droidless 
 project read-write and has a network, and it runs the project's own `gradlew` (and `npm`, `cargo`
 and the project's `prepare.run`), as a native build does. Only the sign container is isolated.
 Build projects you trust, or build where no upload key is held.
+
+The checkout is writable, but its `.git` is read-only in every build and prepare container that
+mounts it. A container cannot plant a hook or change git's config for your own git to run later.
+It can still change any tracked or untracked file, so read `git status` and `git diff` before you
+commit after a Docker build.
 
 ### Caches shared between projects
 

@@ -604,6 +604,91 @@ fn has_pair(args: &[String], first: &str, second: &str) -> bool {
         .any(|pair| pair[0] == first && pair[1] == second)
 }
 
+/// The `--mount` values of `args` that bind a path read-only.
+fn read_only_binds(args: &[String]) -> Vec<&str> {
+    args.windows(2)
+        .filter(|pair| pair[0] == "--mount" && pair[1].ends_with(",readonly"))
+        .map(|pair| pair[1].as_str())
+        .filter(|mount| mount.contains("target=/work"))
+        .collect()
+}
+
+#[test]
+fn tool_container_binds_git_read_only_when_the_root_holds_a_git_directory() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "repo");
+    std::fs::create_dir_all(root.join(".git/hooks")).unwrap();
+    let install = tool("npm", &["ci"], ".", &[]);
+    // Act
+    let command = tool_command(&tool_container(&root, Kit::Node), &install);
+    // Assert
+    let git = format!(
+        "type=bind,source={},target=/work/.git,readonly",
+        root.join(".git").display()
+    );
+    assert_eq!(read_only_binds(&command.args), [git.as_str()]);
+    let work = command
+        .args
+        .iter()
+        .position(|arg| arg.ends_with("target=/work"));
+    let bound = command.args.iter().position(|arg| *arg == git);
+    assert!(work < bound, "{:?}", command.args);
+}
+
+#[test]
+fn tool_container_binds_git_read_only_when_the_root_holds_a_gitfile() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "worktree");
+    std::fs::write(root.join(".git"), "gitdir: /elsewhere/.git/worktrees/w\n").unwrap();
+    let install = tool("npm", &["ci"], ".", &[]);
+    // Act
+    let command = tool_command(&tool_container(&root, Kit::Node), &install);
+    // Assert
+    let git = format!(
+        "type=bind,source={},target=/work/.git,readonly",
+        root.join(".git").display()
+    );
+    assert_eq!(read_only_binds(&command.args), [git.as_str()]);
+}
+
+#[cfg(unix)]
+#[test]
+fn tool_container_binds_gits_target_read_only_when_git_links_inside_the_root() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "repo");
+    std::fs::create_dir_all(root.join("meta/git")).unwrap();
+    std::os::unix::fs::symlink("meta/git", root.join(".git")).unwrap();
+    let install = tool("npm", &["ci"], ".", &[]);
+    // Act
+    let command = tool_command(&tool_container(&root, Kit::Node), &install);
+    // Assert
+    let git = format!(
+        "type=bind,source={},target=/work/meta/git,readonly",
+        root.join("meta/git").display()
+    );
+    assert_eq!(read_only_binds(&command.args), [git.as_str()]);
+}
+
+#[test]
+fn tool_container_binds_no_git_when_the_root_holds_none() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "work");
+    std::fs::create_dir_all(root.join("app")).unwrap();
+    let install = tool("npm", &["ci"], ".", &[]);
+    // Act
+    let command = tool_command(&tool_container(&root, Kit::Node), &install);
+    // Assert
+    assert!(
+        read_only_binds(&command.args).is_empty(),
+        "{:?}",
+        command.args
+    );
+}
+
 #[test]
 fn tool_container_mounts_npm_and_runs_in_the_steps_dir_when_the_kit_is_node() {
     // Arrange

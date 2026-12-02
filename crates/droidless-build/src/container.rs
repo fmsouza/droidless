@@ -143,8 +143,9 @@ pub struct ToolContainer<'a> {
     pub pack: bool,
 }
 
-/// The `docker run` that runs `tool` in `container` (M8 D17): `container.root` at `/work`, the
-/// tool's directory its working directory, a network, droidless's own image never pulled, the
+/// The `docker run` that runs `tool` in `container` (M8 D17): `container.root` at `/work`, with
+/// the checkout's `.git` in it bound read-only over its own path, the tool's directory its working
+/// directory, a network, droidless's own image never pulled, the
 /// Gradle volume and the kit's volumes (D15), the pack read-only when asked, and `HOME=/tmp`. The
 /// tool's variables, `env:` among them, go as `-e NAME`, their values in the docker CLI's own
 /// environment, so none is on an argument any process listing shows. In place, the host's
@@ -203,6 +204,12 @@ pub fn tool_container_command(
         .arg(bind(&root, WORK)?)
         .arg("-w")
         .arg(dir);
+    if let Some(git) = git_inside(&root) {
+        let target = work_path(git.strip_prefix(&root).unwrap_or(&git))?;
+        command = command
+            .arg("--mount")
+            .arg(format!("{},readonly", bind(&git, &target)?));
+    }
     if container.pack {
         command = command
             .arg("-v")
@@ -803,6 +810,20 @@ fn volume_mount(volume: &str, target: &str) -> Result<String> {
         );
     }
     Ok(format!("type=volume,source={volume},target={target}"))
+}
+
+/// The checkout's `.git` when `root` holds one (a directory, or the file of a worktree or a
+/// submodule), resolved, so a link to a directory under `root` gives that directory; none when it
+/// resolves outside `root`, which the container never sees. Bound read-only over its path, it
+/// keeps a container from planting hooks or config the host's git would run.
+fn git_inside(root: &Path) -> Option<PathBuf> {
+    let git = root.join(".git");
+    if !fs::exists(&git) {
+        return None;
+    }
+    fs::canonicalize(&git)
+        .ok()
+        .filter(|resolved| resolved.starts_with(root) && resolved != root)
 }
 
 /// `--mount`'s value binding `source` at `target`. Docker splits it at `,`, so a path holding one

@@ -1502,6 +1502,43 @@ fn prepare_docker_mounts_the_checkout_when_the_cargo_project_is_a_workspace_memb
     assert_eq!(record["cargo"]["manifestPath"], "Cargo.toml");
 }
 
+#[test]
+fn prepare_docker_binds_the_checkouts_git_read_only_when_it_mounts_the_checkout() {
+    // Arrange: the checkout mounted for `apps/game` holds its `.git`.
+    use droidless_sdk::Kit;
+    let home = with_key(Home::new(&[]));
+    let checkout = home.project(&[
+        ("Cargo.toml", b"[workspace]\nmembers = [\"apps/game\"]\n"),
+        ("Cargo.lock", b"version = 4\n"),
+        (".git/HEAD", b"ref: refs/heads/main\n"),
+        ("apps/game/droidless.yml", CARGO_FILES[0].1),
+        ("apps/game/Cargo.toml", CARGO_FILES[1].1),
+    ]);
+    let canonical = fs::canonicalize(&checkout).unwrap();
+    let runner = ScriptedProcessRunner::new().then(said(&format!("{}\n", canonical.display())));
+    let runner = docker_with(runner, &[Kit::Base, Kit::Rust])
+        .then(status(0))
+        .then(cargo_metadata(Path::new("/work/apps/game")));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = prepare(&home, &checkout.join("apps").join("game"), &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let git = format!(
+        "type=bind,source={},target=/work/.git,readonly",
+        canonical.join(".git").display()
+    );
+    let containers = containers(&home);
+    assert_eq!(containers.len(), 2);
+    for container in &containers {
+        assert!(
+            has_pair(&container.args, "--mount", &git),
+            "{:?}",
+            container.args
+        );
+    }
+}
+
 /// `runner` (git's answers), then a daemon holding the Tauri kit and `pack`, the three steps of a
 /// Tauri prepare in Docker, `tauri android init` making `gen/android` in `<bound>/<dir>`.
 #[cfg(unix)]

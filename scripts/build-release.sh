@@ -28,9 +28,8 @@ case "$target" in
     exit 2
     ;;
 esac
-# <out-dir> will hold the archive alone (Task 3); absolute, as the steps below run at the root.
+# <out-dir> will hold the archive alone; absolute, as the steps below run at the root.
 mkdir -p "$3"
-# shellcheck disable=SC2034 # package-release.sh (Task 3) writes the archive here.
 out="$(cd "$3" && pwd)"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -75,6 +74,7 @@ if [ "$os" = macos ]; then
 fi
 scripts/check-release-binary.sh "$os" "$arch" "$binary"
 
-python3 -I scripts/third-party-licenses.py --target "$target" "target/release-work/$target/licenses"
-# Task 3: scripts/package-release.sh, writing the archive to "$out", then its path printed.
-die "packaging is not written yet"
+licences="target/release-work/$target/licenses"
+python3 -I scripts/third-party-licenses.py --target "$target" "$licences"
+# D8: the archive, checked, and its path printed.
+scripts/package-release.sh "$os" "$arch" "$version" "$binary" "$licences" "$out"

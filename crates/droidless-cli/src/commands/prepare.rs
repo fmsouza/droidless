@@ -207,10 +207,11 @@ fn react_native(
             let app = fs::canonicalize(project)?;
             let stop = checkout_root(&*runner, &app)?.unwrap_or_else(|| app.clone());
             let js = js_project(&app, &stop)?;
-            if js
+            let install = js
                 .as_ref()
-                .is_some_and(|js| !should_install(js, false, docker))
-            {
+                .map(|js| should_install(js, false, docker))
+                .transpose()?;
+            if install == Some(false) {
                 context.ui.message("Using the project's node_modules.");
             }
             let root = js.map_or_else(|| app.clone(), |js| js.root);

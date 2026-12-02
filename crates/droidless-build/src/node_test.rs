@@ -297,7 +297,7 @@ fn should_install_is_false_when_in_place_natively_with_node_modules_present() {
     let found = js(dir.path(), JsManager::Npm, true);
 
     // Act
-    let install = should_install(&found, false, false);
+    let install = should_install(&found, false, false).unwrap();
 
     // Assert
     assert!(!install);
@@ -311,7 +311,7 @@ fn should_install_is_true_when_in_place_with_an_empty_node_modules() {
     let found = js(dir.path(), JsManager::Npm, true);
 
     // Act
-    let install = should_install(&found, false, false);
+    let install = should_install(&found, false, false).unwrap();
 
     // Assert
     assert!(install);
@@ -325,8 +325,8 @@ fn should_install_is_true_when_in_a_work_copy_with_node_modules_present() {
     let found = js(dir.path(), JsManager::Npm, true);
 
     // Act
-    let in_work_copy = should_install(&found, true, false);
-    let in_docker = should_install(&found, false, true);
+    let in_work_copy = should_install(&found, true, false).unwrap();
+    let in_docker = should_install(&found, false, true).unwrap();
 
     // Assert
     assert!(in_work_copy);
@@ -579,4 +579,107 @@ fn react_native_steps_is_exit_19_when_the_project_has_no_package_json() {
             dir.path().display()
         )
     );
+}
+
+#[test]
+fn should_install_is_exit_19_when_node_modules_cannot_be_listed() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "node_modules", "not a directory");
+    let found = js(dir.path(), JsManager::Npm, true);
+
+    // Act
+    let error = should_install(&found, false, false).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert!(
+        error
+            .cause()
+            .starts_with(&dir.path().join("node_modules").display().to_string()),
+        "{error}"
+    );
+    assert_eq!(
+        error.fix(),
+        Some(
+            "check that it is a directory you can read; droidless never installs over a \
+             node_modules it cannot read"
+        )
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("node_modules")).unwrap(),
+        b"not a directory"
+    );
+}
+
+#[test]
+fn needs_prebuild_is_false_when_expo_tracks_android_as_a_submodule() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "android/.git",
+        "gitdir: ../.git/modules/android\n",
+    );
+    let found = js(dir.path(), JsManager::Npm, true);
+    let tracked = [PathBuf::from("app.json"), PathBuf::from("android")];
+
+    // Act
+    let needed = needs_prebuild(Some(&tracked), dir.path(), &found).unwrap();
+
+    // Assert
+    assert!(!needed);
+}
+
+#[test]
+fn needs_prebuild_is_exit_19_when_an_untracked_android_is_a_checkout_of_its_own() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "android/.git",
+        "gitdir: ../.git/modules/android\n",
+    );
+    let found = js(dir.path(), JsManager::Npm, true);
+    let tracked = [PathBuf::from("app.json")];
+
+    // Act
+    let error = needs_prebuild(Some(&tracked), dir.path(), &found).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] {} is a git submodule or a checkout of its own, which expo prebuild \
+             --clean would delete — remove it, or commit a real android/ project",
+            dir.path().join("android").display()
+        )
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn needs_prebuild_is_exit_19_when_an_untracked_android_is_a_symlink() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    write(elsewhere.path(), "build.gradle", "");
+    std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("android")).unwrap();
+    let found = js(dir.path(), JsManager::Npm, true);
+
+    // Act
+    let error = needs_prebuild(Some(&[]), dir.path(), &found).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] {} is a symlink, which expo prebuild --clean would replace — remove it, \
+             or commit a real android/ project",
+            dir.path().join("android").display()
+        )
+    );
+    assert!(elsewhere.path().join("build.gradle").exists());
 }

@@ -204,11 +204,22 @@ pub fn install_step(js: &JsProject, root: &Path) -> Step {
 /// Whether the prepare installs `js`'s packages (D8): always in a work copy and in Docker; in
 /// place on this system only when `node_modules` is absent or empty, so a developer's own is never
 /// wiped.
-#[must_use]
-pub fn should_install(js: &JsProject, in_work_copy: bool, docker: bool) -> bool {
-    in_work_copy
-        || docker
-        || !fs::list(&js.root.join(NODE_MODULES)).is_ok_and(|entries| !entries.is_empty())
+///
+/// # Errors
+///
+/// Fails in the `prepare` stage, in place on this system, when `node_modules` is there but cannot
+/// be listed: an install would remove it.
+pub fn should_install(js: &JsProject, in_work_copy: bool, docker: bool) -> Result<bool> {
+    if in_work_copy || docker {
+        return Ok(true);
+    }
+    let entries = fs::list(&js.root.join(NODE_MODULES)).map_err(|error| {
+        Error::new(Stage::Prepare, error.cause()).with_fix(
+            "check that it is a directory you can read; droidless never installs over a \
+             node_modules it cannot read",
+        )
+    })?;
+    Ok(entries.is_empty())
 }
 
 /// Whether the project at `project` needs `expo prebuild` (D9): an Expo project whose `android/`
@@ -218,7 +229,8 @@ pub fn should_install(js: &JsProject, in_work_copy: bool, docker: bool) -> bool 
 ///
 /// # Errors
 ///
-/// Fails in the `prepare` stage for bare React Native without `android/`.
+/// Fails in the `prepare` stage for bare React Native without `android/`, and when prebuild would
+/// run over an `android` that is a symlink or a checkout of its own.
 pub fn needs_prebuild(tracked: Option<&[PathBuf]>, project: &Path, js: &JsProject) -> Result<bool> {
     let android = project.join(ANDROID);
     if !js.expo {
@@ -234,13 +246,31 @@ pub fn needs_prebuild(tracked: Option<&[PathBuf]>, project: &Path, js: &JsProjec
         )
         .with_fix("add the android project, or add expo and let droidless run expo prebuild"));
     }
-    Ok(match tracked {
-        Some(paths) => !paths.iter().any(|path| {
-            path.strip_prefix(ANDROID)
-                .is_ok_and(|inside| !inside.as_os_str().is_empty())
-        }),
+    let prebuild = match tracked {
+        // A submodule or a symlink is listed as `android` itself.
+        Some(paths) => !paths.iter().any(|path| path.starts_with(ANDROID)),
         None => !fs::exists(&android),
-    })
+    };
+    if prebuild {
+        refuse_foreign_android(&android)?;
+    }
+    Ok(prebuild)
+}
+
+/// Refuses an `android` that `expo prebuild --clean` would remove with what it points to or holds:
+/// a symlink, or a checkout of its own (a submodule's `.git` file, or a repository).
+fn refuse_foreign_android(android: &Path) -> Result<()> {
+    let what = if fs::is_symlink(android) {
+        "a symlink, which expo prebuild --clean would replace"
+    } else if fs::exists(&android.join(".git")) {
+        "a git submodule or a checkout of its own, which expo prebuild --clean would delete"
+    } else {
+        return Ok(());
+    };
+    Err(
+        Error::new(Stage::Prepare, format!("{} is {what}", android.display()))
+            .with_fix("remove it, or commit a real android/ project"),
+    )
 }
 
 /// `expo prebuild` from `js`'s `node_modules`, in the project, `dir` relative to `root` (D9):
@@ -304,7 +334,7 @@ pub fn react_native_steps(
     let app = fs::canonicalize(project)?;
     let in_root = relative(&root, &app);
     let mut steps = Vec::new();
-    if should_install(&js, synced.is_some(), docker) {
+    if should_install(&js, synced.is_some(), docker)? {
         steps.push(install_step(&js, &root));
     }
     steps.extend(prepare_run_steps(prepare_run).into_iter().map(|mut step| {

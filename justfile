@@ -25,9 +25,11 @@ test:
     cargo nextest run --workspace --all-features --locked
 
 # The release scripts' tests: every scripts/tests/*.test.sh, the Python tests, and shellcheck when
-# it is installed (CI always runs it).
+# it is installed (CI always runs it). Where /bin/bash is macOS's bash 3.2, each test also runs under it,
+# as CI's macOS leg does.
 test-scripts:
     for t in scripts/tests/*.test.sh; do bash "$t"; done
+    if [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -lt 4 ]'; then for t in scripts/tests/*.test.sh; do /bin/bash "$t"; done; fi
     if compgen -G 'scripts/tests/test_*.py' > /dev/null; then python3 -I -m unittest discover -s scripts/tests -p 'test_*.py'; fi
     if command -v shellcheck > /dev/null; then shellcheck scripts/*.sh scripts/tests/*.sh; fi
 

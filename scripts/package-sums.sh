@@ -27,7 +27,7 @@ case "${1:-}" in
     ext="$(file 0.0.0 "$2")"
     ext="${ext#droidless-0.0.0-"$2"}"
     found="$(packages "$3")"
-    [[ "$found" =~ ^droidless-[0-9A-Za-z.-]+-"$2""${ext//./\.}"$ ]] || die "$3 does not hold the one archive $2: [$found]"
+    [[ "$found" =~ ^droidless-[0-9A-Za-z.-]+-"$2$ext"$ ]] || die "$3 does not hold the one archive $2: [$found]"
     echo "$2=$(sum "$3/$found")"
     ;;
   all)

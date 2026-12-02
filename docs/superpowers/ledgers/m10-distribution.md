@@ -56,3 +56,7 @@ Task 4: complete (commits 5b180f1..8c42dbe, review clean)
 Task 5: implementer dispatched (opus), BASE d9187ff.
 CI: GitHub Actions major outage (githubstatus.com) — no run created for d9187ff. Local work continues; CI is re-triggered after recovery.
 Task 5: implementer DONE_WITH_CONCERNS (commit 6c9d924). No PowerShell exists on this machine, so the .ps1 files first run in CI's Windows legs (5.1 and 7); Actions is still in an outage. Reviewer dispatched (opus) meanwhile.
+Task 5: review ✅ spec (3 ⚠️), approved on the condition that the two Windows legs pass (C0 I0 M9; the Minors go with the first Windows CI fix round, or to the final review). Routed: Task 6's install legs set DROIDLESS_ALLOW_ELEVATED=1; Task 8's docs say HttpWebRequest (not Invoke-WebRequest) and give the TLS 1.2 prefix for `irm | iex` on Windows PowerShell 5.1.
+Task 5: complete pending CI (commit 6c9d924).
+Task 6: implementer dispatched (opus), BASE 256e720.
+Task 6: implementer DONE_WITH_CONCERNS (commit ae2cb97; actionlint, lanekeep and shellcheck clean; the Alpine step ran in a local container). The first real run waits on Actions. Reviewer dispatched (sonnet).

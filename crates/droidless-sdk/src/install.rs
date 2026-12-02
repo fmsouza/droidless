@@ -9,7 +9,7 @@ use droidless_core::{
     Arch, Command, EnvPolicy, Error, Os, Platform, ProcessRunner, Result, SdkPins, Stage, Streams,
     fs,
 };
-use droidless_http::{Failure, Method, Request, Transport, Url};
+use droidless_http::{Method, Request, Transport, Url};
 use sha2::{Digest, Sha256};
 
 use crate::require_native_build_host;
@@ -129,7 +129,8 @@ pub fn fetch(transport: &dyn Transport, download: &ToolsDownload, cache: &Path) 
         }
     };
     if got != download.sha256 {
-        fs::remove(&partial)?;
+        // Best effort: the mismatch is what the user must hear, whatever the delete did.
+        let _ = fs::remove(&partial);
         return Err(Error::new(
             Stage::Sdk,
             format!(
@@ -155,9 +156,7 @@ fn stream_to(
         inner: file,
         hasher: Sha256::new(),
     };
-    let response = transport
-        .stream(request, &mut sink)
-        .map_err(|failure: Failure| Error::from(failure))?;
+    let response = transport.stream(request, &mut sink).map_err(Error::from)?;
     if !response.ok() {
         return Err(Error::new(
             Stage::Sdk,

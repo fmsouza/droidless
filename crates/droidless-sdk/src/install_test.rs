@@ -124,6 +124,68 @@ fn fetch_deletes_the_file_and_is_exit_11_when_the_hash_differs() {
     assert!(fs::list(&downloads(&cache)).unwrap().is_empty());
 }
 
+/// Writes `body` as a 2xx answer, then makes `directory` read-only, so that the `.partial` in it
+/// cannot be deleted. `ScriptedTransport` has no hook between the stream and the answer.
+#[cfg(unix)]
+#[derive(Debug)]
+struct ReadOnlyAfterStream {
+    body: Vec<u8>,
+    directory: PathBuf,
+}
+
+#[cfg(unix)]
+impl droidless_http::Transport for ReadOnlyAfterStream {
+    fn send(&self, _request: &droidless_http::Request) -> core::result::Result<Response, Failure> {
+        Err(Failure::Network(droidless_core::Error::new(
+            Stage::Run,
+            "fetch streams; it never sends",
+        )))
+    }
+
+    fn stream(
+        &self,
+        _request: &droidless_http::Request,
+        sink: &mut dyn std::io::Write,
+    ) -> core::result::Result<Response, Failure> {
+        use std::os::unix::fs::PermissionsExt;
+        sink.write_all(&self.body).unwrap();
+        std::fs::set_permissions(&self.directory, std::fs::Permissions::from_mode(0o555)).unwrap();
+        Ok(ok(Vec::new()))
+    }
+}
+
+// A read-only directory does not stop root: under root (CI's Linux containers) the delete
+// succeeds, and the failed delete is not exercised there.
+#[cfg(unix)]
+#[test]
+fn fetch_reports_the_hash_mismatch_when_the_partial_cannot_be_deleted() {
+    // Arrange
+    use std::os::unix::fs::PermissionsExt;
+    let cache = tempfile::tempdir().unwrap();
+    fs::create_dirs(&downloads(&cache)).unwrap();
+    let wrong = b"not the tools".to_vec();
+    let transport = ReadOnlyAfterStream {
+        body: wrong.clone(),
+        directory: downloads(&cache),
+    };
+
+    // Act
+    let result = fetch(&transport, &download(), cache.path());
+
+    // Assert
+    std::fs::set_permissions(downloads(&cache), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 11);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[sdk] the download of {FILE} has SHA-256 {}, not the pinned {} — run it again; if it repeats, report it",
+            sha256_hex(&wrong),
+            download().sha256
+        )
+    );
+}
+
 #[test]
 fn fetch_reuses_a_cached_file_when_its_hash_matches() {
     // Arrange

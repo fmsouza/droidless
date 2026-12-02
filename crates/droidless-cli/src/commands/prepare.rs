@@ -303,15 +303,22 @@ fn tauri(
             let stop = checkout_root(&runner, &app)?.unwrap_or_else(|| app.clone());
             let js = js_project(&app, &stop)?;
             let cli = tauri_cli(&runner, js.as_ref(), docker, &app)?;
+            // In Docker the container sees the whole checkout, so a Cargo workspace whose root is
+            // above the project's builds there as it does natively (D17).
+            let root = if docker {
+                stop.clone()
+            } else {
+                js.as_ref()
+                    .map_or_else(|| app.clone(), |js| js.root.clone())
+            };
             let install = match &js {
-                Some(js) if should_install(js, false, docker)? => Some(install_step(js, &js.root)),
+                Some(js) if should_install(js, false, docker)? => Some(install_step(js, &root)),
                 Some(_) => {
                     context.ui.message("Using the project's node_modules.");
                     None
                 }
                 None => None,
             };
-            let root = js.map_or_else(|| app.clone(), |js| js.root);
             let steps = tauri_steps(&cli, &root, &app, commands, install)?;
             Ok((root, steps))
         }
@@ -424,10 +431,18 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
                 &(context.seams.sdk_pins)()?,
                 &shown_file(context)?,
             )?;
-            let root = work
-                .as_ref()
-                .map_or_else(|| project.clone(), |work| work.path.clone());
-            let metadata = metadata_step(&root, &project);
+            // In place in Docker the container sees the whole checkout, so a Cargo workspace whose
+            // root is above the project builds there as it does natively (D17).
+            let (root, project_in) = match &work {
+                Some(work) => (work.path.clone(), project.clone()),
+                None if args.docker => {
+                    let app = fs::canonicalize(&project)?;
+                    let top = checkout_root(&keyless_runner(context), &app)?;
+                    (top.unwrap_or_else(|| app.clone()), app)
+                }
+                None => (project.clone(), project.clone()),
+            };
+            let metadata = metadata_step(&root, &project_in);
             let mut steps = prepare_run_steps(&commands);
             for step in &mut steps {
                 step.tool.dir.clone_from(&metadata.tool.dir);
@@ -525,12 +540,15 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         env: &env,
         scrub: key_variables(context, None),
     };
-    // In place, the JS root's packages are the container's own (D15): the root is that JS root.
+    // In place, the JS root's packages are the container's own (D15): the JS root is at or below
+    // the root, and never above it.
     let modules = match (&work, kind) {
-        (None, ProjectType::ReactNative | ProjectType::Tauri) if args.docker => Some((
-            node_modules_volume(&fs::canonicalize(&root)?),
-            PathBuf::from("."),
-        )),
+        (None, ProjectType::ReactNative | ProjectType::Tauri) if args.docker => {
+            let top = fs::canonicalize(&root)?;
+            let js = js_project(&fs::canonicalize(&project)?, &top)?
+                .map_or_else(|| top.clone(), |js| js.root);
+            Some((node_modules_volume(&js), inside(&top, &js)))
+        }
         _ => None,
     };
     let container = containers.as_ref().map(|containers| ToolContainer {

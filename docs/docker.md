@@ -316,7 +316,7 @@ prepare made in Docker must be built in Docker, and the reverse ([build](build.m
 | Image | Droidless's, or `image:` | Always droidless's |
 | Network | Yes (Gradle downloads) | None |
 | Root file system | Writable | Read-only, a 16 MB `/tmp` that cannot run programs |
-| Project | Mounted read-write at `/work` (an overlay's work copy, or the project and its JavaScript root) | Not mounted; only `.droidless/build/sign.partial` |
+| Project | Mounted read-write at `/work`: an overlay's work copy; in place, the git checkout's root for `tauri` and `cargo` (a Cargo workspace may be above the project), else the project and its JavaScript root | Not mounted; only `.droidless/build/sign.partial` |
 | SDK pack | Mounted read-only | No |
 | Caches | `droidless-gradle`, and the kit's ([below](#caches-shared-between-projects)) | No |
 | The upload key | Never; its names are scrubbed | On standard input only |

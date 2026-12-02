@@ -2260,6 +2260,74 @@ fn build_docker_runs_gradle_in_android_in_the_node_kit_when_the_type_is_react_na
 
 #[test]
 #[cfg(unix)]
+fn build_docker_mounts_the_checkout_when_the_cargo_project_is_a_workspace_member() {
+    // Arrange: `apps/game` inherits from the workspace at the checkout's root, above it.
+    use droidless_sdk::Kit;
+    let home = Home::new(&[])
+        .with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2");
+    let checkout = home.project(&[
+        ("Cargo.toml", b"[workspace]\nmembers = [\"apps/game\"]\n"),
+        ("Cargo.lock", b"version = 4\n"),
+        ("apps/game/Cargo.toml", CARGO[0].1),
+        ("apps/game/droidless.yml", CARGO_YML.as_bytes()),
+    ]);
+    let project = checkout.join("apps").join("game");
+    cargo_prepared(&project, Some(cargo_record()));
+    let record = stage_dir(&project, "prepare").join("stage.json");
+    let mut done = read_json(&record);
+    done["docker"] = json!(true);
+    std::fs::write(&record, done.to_string()).unwrap();
+    let canonical = fs::canonicalize(&checkout).unwrap();
+    let runner = kit_ready(&[Kit::Base, Kit::Rust], &needed_with_native(false))
+        .then(answered(0, ROOTFUL))
+        .then(answered(0, &format!("{}\n", canonical.display())))
+        .then(status(0))
+        .then_doing(
+            status(0),
+            Box::new(|command| {
+                let file = bound_project(command)
+                    .join("apps/game/.droidless/build/prepare/shell")
+                    .join(OUTPUT);
+                std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+                std::fs::write(file, unsigned(43))
+            }),
+        );
+    let home = home.with_runner(runner);
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let runs = docker_runs(&home);
+    let (ndk, gradle) = (&runs[runs.len() - 2], &runs[runs.len() - 1]);
+    for run in [ndk, gradle] {
+        assert_eq!(bound_project(run), canonical);
+    }
+    assert!(
+        has_pair(&ndk.args, "-w", "/work/apps/game"),
+        "{:?}",
+        ndk.args
+    );
+    assert!(
+        ndk.args.contains(
+            &"/work/apps/game/.droidless/build/prepare/shell/app/src/main/jniLibs".to_owned()
+        ),
+        "{:?}",
+        ndk.args
+    );
+    assert!(
+        has_pair(
+            &gradle.args,
+            "-w",
+            "/work/apps/game/.droidless/build/prepare/shell"
+        ),
+        "{:?}",
+        gradle.args
+    );
+}
+
+#[test]
+#[cfg(unix)]
 fn build_docker_accepts_local_properties_naming_the_pack_when_tauri_wrote_it() {
     // Arrange
     use droidless_sdk::Kit;

@@ -1396,9 +1396,13 @@ fn prepare_docker_syncs_on_the_host_and_installs_in_the_node_kit_when_the_type_i
 fn prepare_docker_adds_rust_targets_before_cargo_metadata_when_the_type_is_cargo() {
     // Arrange
     use droidless_sdk::Kit;
-    let runner = docker_with(ScriptedProcessRunner::new(), &[Kit::Base, Kit::Rust])
-        .then(status(0))
-        .then(cargo_metadata(Path::new("/work")));
+    // Not in a git checkout: the project alone is mounted.
+    let runner = docker_with(
+        ScriptedProcessRunner::new().then(status(128)),
+        &[Kit::Base, Kit::Rust],
+    )
+    .then(status(0))
+    .then(cargo_metadata(Path::new("/work")));
     let home = with_key(Home::new(&[]).with_runner(runner));
     let project = home.project(CARGO_FILES);
     // Act
@@ -1446,14 +1450,12 @@ fn prepare_docker_adds_rust_targets_before_cargo_metadata_when_the_type_is_cargo
         ));
         assert_no_secret(&home, container);
     }
-    // No host tool is asked: neither cargo-ndk nor the targets.
+    // No host tool is asked: neither cargo-ndk nor the targets; git only, for the checkout.
+    let programs: Vec<String> = home.runner.ran().iter().map(stem).collect();
+    assert_eq!(programs[0], "git");
     assert!(
-        home.runner
-            .ran()
-            .iter()
-            .all(|command| command.program == "docker"),
-        "{:?}",
-        home.runner.ran()
+        programs[1..].iter().all(|program| program == "docker"),
+        "{programs:?}"
     );
     let done = project.join(".droidless").join("build").join("prepare");
     assert!(done.join("shell").join("app").join("build.gradle").exists());
@@ -1461,6 +1463,152 @@ fn prepare_docker_adds_rust_targets_before_cargo_metadata_when_the_type_is_cargo
     assert_eq!(record["docker"], true);
     assert_eq!(record["cargo"]["package"], "hello-cargo");
     assert_eq!(record["cargo"]["manifestPath"], "Cargo.toml");
+}
+
+#[test]
+#[cfg(unix)]
+fn prepare_docker_mounts_the_checkout_when_the_cargo_project_is_a_workspace_member() {
+    // Arrange: `apps/game` inherits from the workspace at the checkout's root, above it.
+    use droidless_sdk::Kit;
+    let home = with_key(Home::new(&[]));
+    let checkout = home.project(&[
+        ("Cargo.toml", b"[workspace]\nmembers = [\"apps/game\"]\n"),
+        ("Cargo.lock", b"version = 4\n"),
+        ("apps/game/droidless.yml", CARGO_FILES[0].1),
+        ("apps/game/Cargo.toml", CARGO_FILES[1].1),
+    ]);
+    let canonical = fs::canonicalize(&checkout).unwrap();
+    let runner = ScriptedProcessRunner::new().then(said(&format!("{}\n", canonical.display())));
+    let runner = docker_with(runner, &[Kit::Base, Kit::Rust])
+        .then(status(0))
+        .then(cargo_metadata(Path::new("/work/apps/game")));
+    let home = home.with_runner(runner);
+    let project = checkout.join("apps").join("game");
+    // Act
+    let ran = prepare(&home, &project, &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let containers = containers(&home);
+    assert_eq!(containers.len(), 2);
+    for container in &containers {
+        assert_eq!(bound(container), canonical);
+        assert!(
+            has_pair(&container.args, "-w", "/work/apps/game"),
+            "{:?}",
+            container.args
+        );
+    }
+    let record = prepare_record(&project);
+    assert_eq!(record["cargo"]["manifestPath"], "Cargo.toml");
+}
+
+/// `runner` (git's answers), then a daemon holding the Tauri kit and `pack`, the three steps of a
+/// Tauri prepare in Docker, `tauri android init` making `gen/android` in `<bound>/<dir>`.
+#[cfg(unix)]
+fn tauri_in_docker(
+    runner: ScriptedProcessRunner,
+    dir: &'static str,
+    pack: &str,
+) -> ScriptedProcessRunner {
+    use droidless_sdk::Kit;
+    [Kit::Base, Kit::Node, Kit::NodeRust]
+        .iter()
+        .fold(runner.then(said("linux\n")), |runner, kit| {
+            runner.then(said(&format!("{}\n", recipe(*kit))))
+        })
+        .then(said("[]"))
+        .then(said(pack))
+        .then(said(ROOTFUL))
+        .then(status(0))
+        .then(status(0))
+        .then_doing(
+            status(0),
+            Box::new(move |command| {
+                let app = bound(command)
+                    .join(dir)
+                    .join("src-tauri")
+                    .join("gen")
+                    .join("android")
+                    .join("app");
+                std::fs::create_dir_all(&app)?;
+                std::fs::write(app.join("build.gradle.kts"), b"android {}\n")
+            }),
+        )
+}
+
+#[test]
+#[cfg(unix)]
+fn prepare_docker_mounts_the_checkout_when_a_tauri_app_is_below_its_root() {
+    // Arrange: the Cargo workspace is the checkout's, above the app in `apps/desk`.
+    use droidless_sdk::Kit;
+    let pins = droidless_testkit::tools_pins().unwrap();
+    let pack = serde_json::json!({
+        "packages": [
+            "platforms;android-36",
+            format!("build-tools;{}", pins.build_tools),
+            format!("ndk;{}", pins.ndk),
+        ],
+        "source": "download",
+        "createdAt": "2023-01-01T00:00:00Z",
+        "droidless": "0.0.0",
+    })
+    .to_string();
+    let home = with_key(Home::new(&[]));
+    let mut files: Vec<(String, &[u8])> = TAURI
+        .iter()
+        .map(|(name, bytes)| (format!("apps/desk/{name}"), *bytes))
+        .collect();
+    files.push((
+        "Cargo.toml".to_owned(),
+        b"[workspace]\nmembers = [\"apps/desk/src-tauri\"]\n",
+    ));
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+    let checkout = home.project(&files);
+    let canonical = fs::canonicalize(&checkout).unwrap();
+    let git = ScriptedProcessRunner::new().then(said(&format!("{}\n", canonical.display())));
+    let home = home.with_runner(tauri_in_docker(git, "apps/desk", &pack));
+    let project = checkout.join("apps").join("desk");
+    // Act
+    let ran = prepare(&home, &project, &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let kit = kit_tag(Kit::NodeRust);
+    // The steps' containers: rustup, the install and the init; the pack's read binds nothing.
+    let containers: Vec<Command> = containers(&home)
+        .into_iter()
+        .filter(|container| bound(container) != PathBuf::new())
+        .collect();
+    assert_eq!(containers.len(), 3);
+    for container in &containers {
+        assert_eq!(bound(container), canonical);
+    }
+    let node_modules = droidless_sdk::node_modules_volume(&canonical.join("apps").join("desk"));
+    let install = &containers[1];
+    assert_eq!(running(install, &kit)[..2], ["npm", "ci"]);
+    assert!(
+        has_pair(&install.args, "-w", "/work/apps/desk"),
+        "{:?}",
+        install.args
+    );
+    assert!(
+        has_pair(
+            &install.args,
+            "--mount",
+            &format!("type=volume,source={node_modules},target=/work/apps/desk/node_modules")
+        ),
+        "{:?}",
+        install.args
+    );
+    let init = &containers[2];
+    assert_eq!(
+        running(init, &kit)[0],
+        "/work/apps/desk/node_modules/.bin/tauri"
+    );
+    assert!(
+        has_pair(&init.args, "-w", "/work/apps/desk"),
+        "{:?}",
+        init.args
+    );
 }
 
 #[test]
@@ -1481,31 +1629,7 @@ fn prepare_docker_adds_rust_targets_in_src_tauri_when_the_type_is_tauri() {
         "droidless": "0.0.0",
     })
     .to_string();
-    let runner = [Kit::Base, Kit::Node, Kit::NodeRust]
-        .iter()
-        .fold(
-            ScriptedProcessRunner::new()
-                .then(status(128))
-                .then(said("linux\n")),
-            |runner, kit| runner.then(said(&format!("{}\n", recipe(*kit)))),
-        )
-        .then(said("[]"))
-        .then(said(&pack))
-        .then(said(ROOTFUL))
-        .then(status(0))
-        .then(status(0))
-        .then_doing(
-            status(0),
-            Box::new(|command| {
-                let app = bound(command)
-                    .join("src-tauri")
-                    .join("gen")
-                    .join("android")
-                    .join("app");
-                std::fs::create_dir_all(&app)?;
-                std::fs::write(app.join("build.gradle.kts"), b"android {}\n")
-            }),
-        );
+    let runner = tauri_in_docker(ScriptedProcessRunner::new().then(status(128)), "", &pack);
     let home = with_key(Home::new(&[]).with_runner(runner));
     let project = home.project(TAURI);
     // Act

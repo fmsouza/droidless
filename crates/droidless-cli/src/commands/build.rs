@@ -442,24 +442,30 @@ pub(super) fn inside(root: &Path, path: &Path) -> PathBuf {
     }
 }
 
-/// What a build's tool containers mount at `/work` (M8 D5, D15): an overlay's work copy, else the
-/// topmost of the project and its JS root (canonical); and the project's JavaScript side.
+/// What a build's tool containers mount at `/work` (M8 D5, D15, D17): an overlay's work copy; in
+/// place, for `cargo` and `tauri`, the git checkout's root, so a Cargo workspace whose root is
+/// above the project builds as it does natively (the project when it is in no checkout); else the
+/// topmost of the project and its JS root (canonical). And the project's JavaScript side.
 fn mounted(
     context: &Context<'_>,
     project: &Path,
     kind: ProjectType,
 ) -> Result<(PathBuf, Option<JsProject>)> {
     let work = context.work_copy()?;
-    let js = if matches!(kind, ProjectType::ReactNative | ProjectType::Tauri) {
-        let stop = js_stop(context, project)?;
-        js_project(project, &stop)?
-    } else {
-        None
+    // Nothing is looked for or mounted above the work copy, or the checkout's root.
+    let stop = match kind {
+        ProjectType::Gradle => None,
+        _ => Some(js_stop(context, project)?),
     };
-    let root = match (&work, &js) {
-        (Some(work), _) => fs::canonicalize(work)?,
-        (None, Some(js)) => js.root.clone(),
-        (None, None) => project.to_path_buf(),
+    let js = match (&stop, kind) {
+        (Some(stop), ProjectType::ReactNative | ProjectType::Tauri) => js_project(project, stop)?,
+        _ => None,
+    };
+    let root = match (&work, &js, stop) {
+        (Some(work), _, _) => fs::canonicalize(work)?,
+        (None, _, Some(stop)) if matches!(kind, ProjectType::Cargo | ProjectType::Tauri) => stop,
+        (None, Some(js), _) => js.root.clone(),
+        (None, None, _) => project.to_path_buf(),
     };
     Ok((root, js))
 }

@@ -73,7 +73,11 @@ several, qualify:
 ```
 
 (exit 19). The package may be a member of a workspace, whose root may be above the project; the
-package's own `Cargo.toml` must be inside the project.
+package's own `Cargo.toml` must be inside the project. In Docker in place, the containers mount the
+git checkout's root at `/work`, so a workspace root, a `Cargo.lock` or a `path` dependency above the
+project is there as it is natively; never anything above the checkout. A project in no git
+checkout mounts only itself, so its workspace root must be in it. With an
+[overlay](overlays.md), the containers mount the work copy: its `source` must hold the workspace.
 
 `cargo metadata` runs offline, so it asks for no network only when the project's
 `rust-toolchain.toml` names a toolchain that is installed; otherwise rustup downloads it first.

@@ -139,7 +139,9 @@ and is unsigned.
 and `cargo-ndk` ([the kits](docker.md#the-kits)). `prepare` first runs `rustup target add` for the
 four targets in `src-tauri/`, because a `rust-toolchain.toml` may name a toolchain that lacks them;
 the toolchain's volume is droidless's own. The SDK pack gives the NDK, so `prepare` needs the pack
-too. In a work copy nothing of the host's is touched.
+too. In a work copy nothing of the host's is touched. In place, the containers mount the git
+checkout's root at `/work` (the app alone when it is in no checkout), so a Cargo workspace whose
+root is above the JavaScript root builds as it does natively.
 
 **In place, a Docker build writes Linux artifacts into `src-tauri/target`, next to your host's.**
 cargo keeps them apart by hash, so neither breaks the other, but the directory grows by a second

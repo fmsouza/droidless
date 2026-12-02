@@ -357,6 +357,30 @@ fn build_passes_no_credential_or_upload_key_to_gradle_when_both_are_in_the_envir
 
 #[test]
 #[cfg(unix)]
+fn build_hands_env_to_gradle_when_droidless_yml_sets_env() {
+    // Arrange
+    let home = home_building(43);
+    let project = project(
+        &home,
+        "package: com.example.app\nbuild: 43\nenv:\n  SENTRY_DISABLE_AUTO_UPLOAD: \"true\"\n",
+    );
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let ran_commands = home.runner.ran();
+    assert_eq!(ran_commands.len(), 1);
+    let env = child_env(&home.env, &ran_commands[0]);
+    assert_eq!(
+        env.iter()
+            .find(|(name, _)| name == "SENTRY_DISABLE_AUTO_UPLOAD")
+            .map(|(_, value)| value.as_str()),
+        Some("true")
+    );
+}
+
+#[test]
+#[cfg(unix)]
 fn build_runs_gradle_again_when_the_build_stage_finished_before() {
     // Arrange
     let runner = gradle_writing(gradle_writing(ScriptedProcessRunner::new(), 43), 44);
@@ -919,6 +943,36 @@ fn build_container_passes_no_secret_or_credential_when_both_are_in_the_environme
         }
         assert!(command.stdin.is_none());
     }
+}
+
+#[test]
+fn build_docker_hands_env_to_gradle_by_name_when_droidless_yml_sets_env() {
+    // Arrange
+    let home = home_in_docker(43);
+    let project = project(
+        &home,
+        "package: com.example.app\nbuild: 43\nenv:\n  SENTRY_DISABLE_AUTO_UPLOAD: \"true\"\n",
+    );
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let gradle = gradle_container(&home);
+    let at = gradle
+        .args
+        .iter()
+        .position(|arg| arg == "SENTRY_DISABLE_AUTO_UPLOAD")
+        .expect("the name is an argument");
+    assert_eq!(gradle.args[at - 1], "-e");
+    assert!(gradle.args.iter().all(|arg| !arg.contains("true")));
+    assert!(
+        gradle
+            .env
+            .iter()
+            .any(|(name, value)| name == "SENTRY_DISABLE_AUTO_UPLOAD" && value == "true"),
+        "{:?}",
+        gradle.env
+    );
 }
 
 #[test]

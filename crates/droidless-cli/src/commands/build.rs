@@ -659,7 +659,7 @@ pub(crate) fn build_stage(
         .and_then(|file| file.signing.as_ref())
         .and_then(|signing| signing.upload_key.clone())
         .unwrap_or_else(|| DEFAULT_ENTRY.to_owned());
-    // `env:` of droidless.yml, which a Tauri build's CLI gets (M8 D2).
+    // `env:` of droidless.yml, which every build tool gets (M8 D2).
     let env: Vec<(String, String)> = file
         .and_then(|file| file.env.clone())
         .map(|env| env.into_iter().collect())

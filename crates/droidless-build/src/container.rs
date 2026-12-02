@@ -297,6 +297,14 @@ pub fn tool_container_command(
                 bind(&properties, GRADLE_PROPERTIES)?
             ));
     }
+    // The tool's own variables come first, so droidless's own `-e` flags below win, as Docker
+    // takes the last one (`env:` refuses these names as well).
+    for (name, value) in &tool.env {
+        command = command
+            .arg("-e")
+            .arg(name.clone())
+            .env(name.clone(), value.clone());
+    }
     if container.pack {
         command = command
             .arg("-e")
@@ -320,12 +328,6 @@ pub fn tool_container_command(
             .arg(format!("ANDROID_NDK_HOME={ndk}"))
             .arg("-e")
             .arg(format!("NDK_HOME={ndk}"));
-    }
-    for (name, value) in &tool.env {
-        command = command
-            .arg("-e")
-            .arg(name.clone())
-            .env(name.clone(), value.clone());
     }
     if let Some((user, group)) = container.user {
         command = command.arg("--user").arg(format!("{user}:{group}"));

@@ -304,7 +304,7 @@ droidless signing rotate --kms-key <version> --certificate new.pem --lineage lin
 | `enroll --upload-certificate <pem>` | The upload key's certificate. Default: the stored upload key's, when there is one. |
 | `rotate --certificate <pem>`, `--lineage <file>` | The new key's certificate, and the signing certificate lineage file that proves the rotation. Both required. |
 | `rotate --reason` | `compromised`, `stronger`, `multiple-apps`, `routine` or `other`. |
-| `--dry-run` | Print the request and send nothing; it asks nothing. |
+| `--dry-run` | Print the request and send nothing. It asks no question of its own. The one thing it may ask is the vault's passphrase, once, when `enroll` reads the stored upload key's certificate (no `--upload-certificate`) and the key is in droidless's [locked vault](secrets.md#staying-unlocked); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead. Reading that certificate runs `keytool`, so it needs a JDK. |
 
 The answer shows the fingerprints Google reports. Without `--yes`, and without a terminal or under
 `--no-input`, the question is `[input]` (exit 23) before anything is sent. A file over 1 MiB is

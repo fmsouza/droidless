@@ -200,6 +200,21 @@ fn docker_of(command: &Commands) -> bool {
     }
 }
 
+/// `error` with `permission`, the Play Console permission a call needs, added to its fix when
+/// Google answered 403; any other error as it is. Its stage, cause and status are kept.
+pub(super) fn with_403_fix(error: Error, permission: &str) -> Error {
+    if error.status() != Some(403) {
+        return error;
+    }
+    let fix = match error.fix() {
+        Some(fix) => format!("{fix}; {permission}"),
+        None => permission.to_owned(),
+    };
+    Error::new(error.stage(), error.cause())
+        .with_fix(fix)
+        .with_status(403)
+}
+
 /// The options of a run that its resume hints repeat (M9 D28).
 struct Resume<'a> {
     project: Option<&'a Path>,

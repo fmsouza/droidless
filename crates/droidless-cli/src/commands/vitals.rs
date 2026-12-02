@@ -40,16 +40,7 @@ const PERMISSION: &str = "the service account needs View app information in Play
 
 /// `error` with the permission these calls need named in its fix when Google answered 403.
 pub(super) fn reporting(error: Error) -> Error {
-    if error.status() != Some(403) {
-        return error;
-    }
-    let fix = match error.fix() {
-        Some(fix) => format!("{fix}; {PERMISSION}"),
-        None => PERMISSION.to_owned(),
-    };
-    Error::new(error.stage(), error.cause())
-        .with_fix(fix)
-        .with_status(403)
+    super::with_403_fix(error, PERMISSION)
 }
 
 /// A calendar day.

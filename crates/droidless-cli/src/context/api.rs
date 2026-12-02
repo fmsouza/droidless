@@ -123,6 +123,23 @@ impl Context<'_> {
         Ok(self.app.get_or_init(|| found))
     }
 
+    /// The app of `require_app` when one is known; `None` only when there is no `--app` and
+    /// neither `droidless.yml` nor `play/app.yml` names a package. Found once.
+    ///
+    /// # Errors
+    ///
+    /// Fails as `require_app` does, but for the missing app: a package that is not a package
+    /// name, or files that name two packages, are refused.
+    pub(crate) fn known_app(&self) -> Result<Option<&str>> {
+        if let Some(app) = self.app.get() {
+            return Ok(Some(app));
+        }
+        let Some(found) = self.find_known_app()? else {
+            return Ok(None);
+        };
+        Ok(Some(self.app.get_or_init(|| found)))
+    }
+
     /// The app of `require_app`, which must also be the one `play/app.yml` is for: a listing
     /// pushed to the wrong app is the costliest mistake a store command can make.
     ///
@@ -188,9 +205,21 @@ impl Context<'_> {
     }
 
     fn find_app(&self) -> Result<String> {
+        self.find_known_app()?.ok_or_else(|| {
+            Error::new(Stage::Usage, "which app is this for?")
+                .with_fix("pass --app <package>, or set package in droidless.yml or play/app.yml")
+        })
+    }
+
+    /// `--app`, else the package the files name, checked to be a package name; `None` when
+    /// neither gives one.
+    fn find_known_app(&self) -> Result<Option<String>> {
         let found = match self.global.app.as_deref() {
             Some(app) => app.to_owned(),
-            None => self.app_from_files()?,
+            None => match self.app_from_files()? {
+                Some(app) => app,
+                None => return Ok(None),
+            },
         };
         if !is_package(&found) {
             return Err(Error::new(
@@ -199,11 +228,11 @@ impl Context<'_> {
             )
             .with_fix("pass the package name, such as com.example.app"));
         }
-        Ok(found)
+        Ok(Some(found))
     }
 
-    /// The package `droidless.yml` or `play/app.yml` names.
-    fn app_from_files(&self) -> Result<String> {
+    /// The package `droidless.yml` or `play/app.yml` names, if either does.
+    fn app_from_files(&self) -> Result<Option<String>> {
         let project = self.project_file()?;
         let app = load_app(&self.play_dir()?)?;
         if let Some((from_project, from_app)) = package_conflict(project, app.as_ref()) {
@@ -217,14 +246,9 @@ impl Context<'_> {
             )
             .with_fix("make both name the same package"));
         }
-        project
+        Ok(project
             .and_then(|project| project.package.clone())
-            .or_else(|| app.and_then(|app| app.package))
-            .ok_or_else(|| {
-                Error::new(Stage::Usage, "which app is this for?").with_fix(
-                    "pass --app <package>, or set package in droidless.yml or play/app.yml",
-                )
-            })
+            .or_else(|| app.and_then(|app| app.package)))
     }
 
     fn build_transport(&self) -> Result<Arc<dyn Transport>> {

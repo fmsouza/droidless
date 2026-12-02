@@ -2,7 +2,7 @@ use std::path::Path;
 
 use droidless_core::{Error, Stage};
 
-use super::{Resume, resumed_alike, shell_word};
+use super::{Resume, resumed_alike, shell_word, with_403_fix};
 
 fn none() -> Resume<'static> {
     Resume {
@@ -97,5 +97,36 @@ fn resumed_alike_keeps_the_error_when_no_option_was_given() {
     assert_eq!(
         error.fix(),
         Some("read its output, then run droidless run --from sign")
+    );
+}
+
+#[test]
+fn with_403_fix_adds_the_permission_to_the_fix_when_google_answered_403() {
+    // Arrange
+    let error = Error::new(Stage::Account, "GET /x was refused (403)")
+        .with_fix("check the account")
+        .with_status(403);
+    // Act
+    let fixed = with_403_fix(error, "the service account needs P");
+    // Assert
+    assert_eq!(
+        fixed.to_string(),
+        "[account] GET /x was refused (403) \u{2014} check the account; the service account needs P"
+    );
+    assert_eq!(fixed.status(), Some(403));
+}
+
+#[test]
+fn with_403_fix_keeps_the_error_when_the_status_is_not_403() {
+    // Arrange
+    let error = Error::new(Stage::Account, "GET /x failed (500)")
+        .with_fix("try again")
+        .with_status(500);
+    // Act
+    let kept = with_403_fix(error, "the service account needs P");
+    // Assert
+    assert_eq!(
+        kept.to_string(),
+        "[account] GET /x failed (500) \u{2014} try again"
     );
 }

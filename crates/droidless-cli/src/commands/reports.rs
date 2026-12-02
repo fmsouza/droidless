@@ -4,11 +4,12 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use droidless_core::{Error, Result, Stage, quoted};
+use droidless_core::{Error, Result, Stage, fs, quoted};
 use droidless_play::PAGE_LIMIT;
 use droidless_play::bucket::{ReportObject, get_object, list_objects};
 use serde_json::json;
 
+use super::with_403_fix;
 use crate::cli::{ReportKind, ReportsDownload, ReportsList};
 use crate::context::Context;
 
@@ -20,6 +21,9 @@ const MAX_NAME: usize = 1024;
 
 /// What every Play report bucket is named starting with.
 const BUCKET_PREFIX: &str = "pubsite_prod_";
+
+/// How many digits the month (`YYYYMM`) that follows the package in a per-app report's name has.
+const MONTH_DIGITS: usize = 6;
 
 /// The longest part of a bucket's name after its prefix.
 const MAX_BUCKET_REST: usize = 200;
@@ -49,6 +53,15 @@ impl ReportKind {
     /// Whether each report of the kind is for one app, named in the file's name.
     const fn per_app(self) -> bool {
         !matches!(self, Self::Sales | Self::Earnings | Self::Invoices)
+    }
+
+    /// The word a report's file name starts with when a product, not the month, follows its
+    /// package: `subscriptions_<package>_<product>_<YYYYMM>_…`.
+    const fn product_word(self) -> Option<&'static str> {
+        match self {
+            Self::Subscriptions => Some("subscriptions"),
+            _ => None,
+        }
     }
 }
 
@@ -113,40 +126,45 @@ pub(super) fn local_file(name: &str) -> Result<PathBuf> {
             [Component::Normal(_)]
         );
     if plain {
-        Ok(PathBuf::from(last))
-    } else {
-        Err(not_a_name(name))
+        return Ok(PathBuf::from(last));
     }
+    Err(Error::new(
+        Stage::Usage,
+        format!(
+            "{} is not a plain file name",
+            quoted(&last.escape_debug().to_string(), MAX_SHOWN)
+        ),
+    )
+    .with_fix("pass --out <file>"))
 }
 
 /// `error` with the permissions the bucket needs named in its fix when Google answered 403.
 fn refused(error: Error) -> Error {
-    if error.status() != Some(403) {
-        return error;
-    }
-    let fix = match error.fix() {
-        Some(fix) => format!("{fix}; {PERMISSION}"),
-        None => PERMISSION.to_owned(),
-    };
-    Error::new(error.stage(), error.cause())
-        .with_fix(fix)
-        .with_status(403)
+    with_403_fix(error, PERMISSION)
 }
 
-/// The app whose reports a per-app kind keeps: `--app`, else the one the project's files name,
-/// else none, when no file names one.
-fn known_app(context: &Context<'_>) -> Result<Option<String>> {
-    match context.require_app() {
-        Ok(app) => Ok(Some(app.to_owned())),
-        Err(error) if context.global.app.is_none() && error.stage() == Stage::Usage => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-/// Whether the report `object` is for `app`: Play names a per-app report `<kind>_<package>_…`.
-fn is_for(object: &ReportObject, app: &str) -> bool {
+/// Whether the report `object` of `kind` is for `app`. Play names a per-app report
+/// `<kind>_<package>_<YYYYMM>_…`, and a subscriptions report
+/// `subscriptions_<package>_<product>_<YYYYMM>_…`. A package may hold `_` but holds a `.` and
+/// never has a segment that starts with a digit, so the package is `app` only when no `.` comes
+/// before `_<app>_` and the month follows it; for subscriptions, only when the kind's word alone
+/// comes before it.
+fn is_for(object: &ReportObject, kind: ReportKind, app: &str) -> bool {
     let file = object.name.rsplit('/').next().unwrap_or_default();
-    file.contains(&format!("_{app}_"))
+    let needle = format!("_{app}_");
+    if let Some(word) = kind.product_word() {
+        return file
+            .strip_prefix(word)
+            .is_some_and(|rest| rest.starts_with(&needle));
+    }
+    file.match_indices(&needle).any(|(at, _)| {
+        let before = file.get(..at).unwrap_or_default();
+        let month = file
+            .get(at + needle.len()..)
+            .and_then(|rest| rest.get(..MONTH_DIGITS));
+        !before.contains('.')
+            && month.is_some_and(|digits| digits.bytes().all(|byte| byte.is_ascii_digit()))
+    })
 }
 
 /// One line of `reports list`: the report, its size in bytes and when it was last written.
@@ -170,7 +188,7 @@ pub(crate) fn list(context: &mut Context<'_>, args: &ReportsList) -> Result<()> 
     let bucket = bucket(context, args.bucket.as_deref())?;
     let prefix = args.kind.map_or("", ReportKind::prefix);
     let app = match args.kind {
-        Some(kind) if kind.per_app() => known_app(context)?,
+        Some(kind) if kind.per_app() => context.known_app()?.map(|app| (kind, app.to_owned())),
         _ => None,
     };
     let call = list_objects(&bucket, prefix)?;
@@ -178,7 +196,10 @@ pub(crate) fn list(context: &mut Context<'_>, args: &ReportsList) -> Result<()> 
     let objects: Vec<ReportObject> = pages
         .into_iter()
         .flat_map(|page| page.items)
-        .filter(|object| app.as_deref().is_none_or(|app| is_for(object, app)))
+        .filter(|object| {
+            app.as_ref()
+                .is_none_or(|(kind, app)| is_for(object, *kind, app))
+        })
         .collect();
     let human = if objects.is_empty() {
         "No reports found.".to_owned()
@@ -206,9 +227,15 @@ pub(crate) fn download(context: &mut Context<'_>, args: &ReportsDownload) -> Res
         None => local_file(name)?,
     };
     let bucket = bucket(context, args.bucket.as_deref())?;
+    let shown = out.display().to_string();
+    // Checked first so no token is minted and nothing is fetched; `Play::download` still refuses
+    // a file that appears during the transfer.
+    if fs::exists(&out) {
+        return Err(Error::new(Stage::Config, format!("{shown} exists"))
+            .with_fix("choose another --out, or move it away"));
+    }
     let call = get_object(&bucket, name)?;
     let play = context.play()?;
-    let shown = out.display().to_string();
     context
         .ui
         .message(&format!("Downloading to {shown}\u{2026}"));

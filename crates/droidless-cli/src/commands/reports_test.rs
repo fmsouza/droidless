@@ -22,7 +22,12 @@ fn object(name: &str) -> Value {
 
 /// Runs `args` in a project directory with no `droidless.yml`, so no app is known but `--app`.
 fn run(home: &Home, args: &[&str]) -> Ran {
-    let project = home.project(&[]);
+    run_in(home, &[], args)
+}
+
+/// Runs `args` in a project directory holding `files`.
+fn run_in(home: &Home, files: &[(&str, &[u8])], args: &[&str]) -> Ran {
+    let project = home.project(files);
     let mut argv = vec!["--project", project.to_str().unwrap()];
     argv.extend_from_slice(args);
     home.run(&argv, false)
@@ -346,8 +351,8 @@ fn reports_download_is_exit_64_when_the_name_could_leave_the_directory() {
 fn reports_download_is_exit_10_when_the_out_file_exists() {
     // Arrange
     let home = Home::new(&[]).with_play();
-    home.bytes(200, b"new bytes");
     let out = home.file("salesreport_202611.zip", "mine");
+    let shown = out.to_str().unwrap();
     // Act
     let ran = run(
         &home,
@@ -356,20 +361,187 @@ fn reports_download_is_exit_10_when_the_out_file_exists() {
             "download",
             "sales/salesreport_202611.zip",
             "--out",
-            out.to_str().unwrap(),
+            shown,
             "--bucket",
             BUCKET,
         ],
     );
     // Assert
     assert_eq!(ran.code, 10, "{}", ran.messages);
-    assert!(ran.messages.contains("[config] "), "{}", ran.messages);
     assert!(
-        ran.messages.contains(" exists \u{2014} "),
+        ran.messages.contains(&format!(
+            "[config] {shown} exists \u{2014} choose another --out, or move it away"
+        )),
         "{}",
         ran.messages
     );
+    assert!(home.transport.sent().is_empty());
     assert_eq!(std::fs::read(&out).unwrap(), b"mine");
+}
+
+#[test]
+fn reports_download_tells_to_pass_out_when_the_name_cannot_be_a_file_here() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    // Act
+    let ran = run(
+        &home,
+        &["reports", "download", "sales/C:x.zip", "--bucket", BUCKET],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("[usage] ") && ran.messages.contains(" \u{2014} pass --out <file>"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn reports_list_is_exit_64_when_the_project_names_an_invalid_package() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let files: &[(&str, &[u8])] = &[("droidless.yml", b"package: Not A Package\n")];
+    // Act
+    let ran = run_in(
+        &home,
+        files,
+        &["reports", "list", "--kind", "installs", "--bucket", BUCKET],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("Not A Package is not a package name"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn reports_list_uses_the_projects_package_when_no_app_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(
+        200,
+        json!({"items": [
+            object("stats/ratings/ratings_com.a_202611_country.csv"),
+            object("stats/ratings/ratings_com.b_202611_country.csv"),
+        ]}),
+    );
+    let files: &[(&str, &[u8])] = &[("droidless.yml", b"package: com.a\n")];
+    // Act
+    let ran = run_in(
+        &home,
+        files,
+        &[
+            "reports", "list", "--kind", "ratings", "--bucket", BUCKET, "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        names(&ran),
+        ["stats/ratings/ratings_com.a_202611_country.csv"]
+    );
+}
+
+#[test]
+fn reports_list_drops_another_apps_files_when_its_package_extends_the_app() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(
+        200,
+        json!({"items": [
+            object("stats/installs/installs_com.a_b_202611_country.csv"),
+            object("stats/installs/installs_com.a_202611_country.csv"),
+            object("stats/installs/installs_com.a_x_com.a_y_202611_country.csv"),
+            object("stats/installs/installs_com.b_com.a_202611_country.csv"),
+        ]}),
+    );
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "reports", "list", "--kind", "installs", "--app", "com.a", "--bucket", BUCKET, "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        names(&ran),
+        ["stats/installs/installs_com.a_202611_country.csv"]
+    );
+}
+
+#[test]
+fn reports_list_drops_an_underscored_package_when_the_app_is_its_start() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(
+        200,
+        json!({"items": [
+            object("stats/installs/installs_com.example.my_app_202611_overview.csv"),
+            object("stats/installs/installs_com.example.my_202611_overview.csv"),
+        ]}),
+    );
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "reports",
+            "list",
+            "--kind",
+            "installs",
+            "--app",
+            "com.example.my",
+            "--bucket",
+            BUCKET,
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        names(&ran),
+        ["stats/installs/installs_com.example.my_202611_overview.csv"]
+    );
+}
+
+#[test]
+fn reports_list_keeps_the_apps_subscription_files_when_a_product_follows_the_package() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(
+        200,
+        json!({"items": [
+            object("financial-stats/subscriptions/subscriptions_com.a_premium_202611_country.csv"),
+            object("financial-stats/subscriptions/subscriptions_com.ab_premium_202611_country.csv"),
+            object("financial-stats/subscriptions/subscriptions_com.b_com.a_x_202611_country.csv"),
+        ]}),
+    );
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "reports",
+            "list",
+            "--kind",
+            "subscriptions",
+            "--app",
+            "com.a",
+            "--bucket",
+            BUCKET,
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        names(&ran),
+        ["financial-stats/subscriptions/subscriptions_com.a_premium_202611_country.csv"]
+    );
 }
 
 #[test]

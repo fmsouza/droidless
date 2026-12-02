@@ -255,6 +255,70 @@ mod api {
         assert!(stderr.contains("> PUT "), "{stderr}");
         assert!(!stderr.contains("U1"), "{stderr}");
     }
+
+    #[test]
+    fn reports_download_writes_the_last_segment_in_the_working_directory_when_out_is_absent() {
+        // Arrange
+        let home = tempfile::tempdir().unwrap();
+        let work = home.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let server = LoopbackServer::start().unwrap();
+        server.then(
+            200,
+            &[("content-type", "application/json")],
+            br#"{"access_token":"t0k","expires_in":3600}"#,
+        );
+        server.then(200, &[("content-type", "application/zip")], b"PK report");
+        let key = home.path().join("key.json");
+        std::fs::write(
+            &key,
+            droidless_testkit::service_account_json("sa@p1.iam.gserviceaccount.com"),
+        )
+        .unwrap();
+        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        droidless
+            .env_clear()
+            .env("HOME", home.path())
+            .env("APPDATA", home.path())
+            .env("LOCALAPPDATA", home.path())
+            .env("DROIDLESS_SERVICE_ACCOUNT_FILE", &key)
+            .env("DROIDLESS_NO_SECRET_STORE", "1")
+            .env("DROIDLESS_TEST_ENDPOINT", server.endpoint())
+            .current_dir(&work)
+            .args([
+                "reports",
+                "download",
+                "sales/salesreport_202611.zip",
+                "--bucket",
+                "gs://pubsite_prod_rev_1",
+                "--json",
+            ]);
+        if let Some(root) = droidless_core::Env::from_process().get("SystemRoot") {
+            droidless.env("SystemRoot", root);
+        }
+        // Act
+        let output = droidless.output().unwrap();
+        // Assert
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        assert_eq!(
+            std::fs::read(work.join("salesreport_202611.zip")).unwrap(),
+            b"PK report"
+        );
+        let entries: Vec<_> = std::fs::read_dir(&work)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        let received = server.received();
+        assert_eq!(
+            received[1].target,
+            "/storage.googleapis.com/storage/v1/b/pubsite_prod_rev_1/o/sales%2Fsalesreport_202611.zip?alt=media"
+        );
+        let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(document["path"], "salesreport_202611.zip");
+        assert_eq!(document["bytes"], 9);
+    }
 }
 
 #[cfg(unix)]

@@ -11,3 +11,5 @@ Ruling: every proposed amendment (1–12 and the minors) is accepted as the scan
 Ruling (pre-flight 6): `install.ps1 -Uninstall` removes only the files the installer owns (as install.sh owns three paths), never the whole directory — a custom -Prefix can hold user data — cost: an empty directory may stay.
 Ruling (pre-flight 12): get-started documents the service-account path only; Task 9 amends the spec's get-started lines to mark `auth login` (the session path) as M6 — the docs describe what exists — cost: one spec line.
 Ruling (pre-flight 1): droidless-core and droidless-sys are packaged together (`cargo package -p droidless-sys -p droidless-core --locked`), and architecture.md records the edge — verified by the scan — cost: none.
+Pre-flight amendments applied (commit cbbab82). The scan's refusal of an install.ps1 prefix inside droidless's data directory is kept.
+Task 0: implementer dispatched (opus, agent a85051cb83b7d99ab), BASE cbbab82.

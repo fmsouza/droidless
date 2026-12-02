@@ -102,6 +102,7 @@ droidless build --dry-run
 |---|---|
 | `--version-code <n>` | Build with this code, from 1 to 2 100 000 000, instead of the one `build:` gives. |
 | `--sdk`, `--jdk` | Use this SDK or JDK for this run. See [setup](setup.md). |
+| `--docker` | Build in a container of droidless's image, with the SDK pack, not with this system's SDK and JDK. Conflicts with `--sdk` and `--jdk`. See [docker](docker.md). |
 | `--dry-run` | Say what would run. Gradle does not run and nothing is written. |
 
 ### The version code
@@ -115,6 +116,8 @@ The version name is `version:` of `droidless.yml` when it sets one, else the pro
 with a control character is `[config] version in droidless.yml holds a control character — remove it from version`.
 
 ### What is run
+
+(With `--docker` the same Gradle command runs in a container; see [docker](docker.md#the-build-container).)
 
 droidless runs the project's own wrapper, `<project>/gradlew`; it never runs a `gradle` from `PATH`.
 
@@ -185,6 +188,7 @@ Built com.example.app 1.4.2 (120) into .droidless/build/build/app.aab.
   "task": ":app:bundleRelease",
   "sdk": { "path": "/Users/me/Library/Android/sdk", "source": "ANDROID_HOME" },
   "jdk": { "path": "/Library/Java/…/Home", "major": 17, "source": "JAVA_HOME" },
+  "docker": null,
   "packageName": "com.example.app",
   "bundle": ".droidless/build/build/app.aab",
   "dryRun": false
@@ -194,6 +198,12 @@ Built com.example.app 1.4.2 (120) into .droidless/build/build/app.aab.
 Under `--dry-run`, `bundle` is `null`, `packageName` is `droidless.yml`'s when there is one, and
 `versionName` is `version:` of `droidless.yml`, if set. The human line is `Would run <task> with
 version code <n>, the SDK <path> and the JDK <path>.`
+
+With `--docker`, `sdk` and `jdk` are `null` and `docker` is `{ "image": "droidless:0.0.0-jdk17-…",
+"pack": { "volume": "droidless-sdk", "packages": [ … ] } }`; the dry run says `Would run <task> with
+version code <n> in Docker, with the image <image> and the SDK pack droidless-sdk (<packages>).` See
+[docker](docker.md#the-build-container). Docker mode refuses a `local.properties` that names an
+SDK, and is not a sandbox for a repository you do not trust.
 
 ## `check`
 
@@ -266,7 +276,7 @@ droidless run --dry-run
 | `--from <stage>` | The first stage: `prepare` (the default), `build`, `check`, `sign` or `upload`. |
 | `--to <stage>` | The last stage; `upload` by default. |
 | `--bundle <file>` | Only with `--from check`: check this bundle instead of the one `build` made. |
-| `--version-code`, `--sdk`, `--jdk` | As for `build`. |
+| `--version-code`, `--sdk`, `--jdk`, `--docker` | As for `build`. With `--docker`, `sign` runs in its container too; the version code and the upload stay on this system. |
 | `--track`, `--status`, `--fraction`, `--name`, `--hold-review`, `--if-in-review` | As for [`upload`](release.md#upload). |
 | `--dry-run` | Say which stages would run. |
 
@@ -291,12 +301,17 @@ droidless run --from sign      # sign and upload
 
 `run --from sign` reads `.droidless/build/check/`, which holds the bundle and its `stage.json`.
 
+`sign` signs what `.droidless/build/check/` holds; never commit `.droidless/`; in CI, hand `check/`
+from the job that built it as an artifact, never from the checkout.
+
 ### Dry run
 
 `run --dry-run` lists the stages it would run, finds the SDK, the JDK and the upload key (it checks
 that the key and its password are there, and never reads them), and runs, writes and sends nothing.
 Like `build --dry-run` and `sign --dry-run`, it fails with that stage's own error when the SDK, the
-JDK or the key is missing.
+JDK or the key is missing. With `--docker` it needs no SDK or JDK: it finds Docker, says whether
+droidless's image is there or would be built, checks that the SDK pack holds what the build needs,
+and checks that the daemon is on this machine for `sign`. It builds and pulls nothing.
 
 ### The result
 
@@ -333,7 +348,9 @@ stage's document when it ran, and is `null` otherwise or under `--dry-run`.
 
 (exit 11). On Windows run `check`, `sign` and `upload` yourself. On Linux arm64 a range that holds
 `prepare` or `build` is refused before anything is read, with the build-tools message of
-[setup](setup.md#windows-and-linux-on-arm); `run --from check` or `--from sign` works there.
+[setup](setup.md#windows-and-linux-on-arm); `run --from check` or `--from sign` works there. `--docker` builds on Linux arm64, in an amd64
+container, once the system can run those; see [systems](systems.md). On Windows, `--docker` is
+`[run] --docker runs on Linux and macOS — run droidless in WSL, or leave out --docker` (exit 2).
 
 ## `inspect`
 
@@ -422,7 +439,7 @@ droidless clean --all
 
 | Option | What it does |
 |---|---|
-| `--all` | Also remove droidless's cache (`~/.cache/droidless`: the downloaded command-line tools), after one question. |
+| `--all` | Also remove droidless's cache (`~/.cache/droidless`: the downloaded command-line tools), after one question; when Docker runs, also its images and volumes, and the SDK pack after a second question. See [docker](docker.md#clean---all). |
 | `--dry-run` | List what would be removed. Nothing is removed, swept or asked. |
 
 `--all` asks before it removes anything. A no leaves the build directory in place too (`Removed
@@ -437,23 +454,27 @@ Removed /work/app/.droidless/build.
 {
   "removed": ["/work/app/.droidless/build"],
   "wouldRemove": [],
+  "images": [],
+  "volumes": [],
   "staleKeystores": 0,
   "all": false,
+  "docker": false,
   "dryRun": false
 }
 ```
 
 Under `--dry-run`, `wouldRemove` lists the directories, `removed` is empty and nothing is swept. The
-sweep runs on every `clean` that is not a dry run.
+sweep runs on every `clean` that is not a dry run. `docker` is `true` only when `--all` found Docker
+running; `images` and `volumes` are what it listed or removed.
 
 ## Exit codes
 
 | Code | When |
 |---|---|
 | 0 | Done. |
-| 2 | `run`: `--from` comes after `--to`, or `--bundle` without `--from check`. |
+| 2 | `run`: `--from` comes after `--to`, or `--bundle` without `--from check`; with `--docker`, Docker is not running, there is no SDK pack or it lacks a package, or a container cannot start (see [docker](docker.md#exit-codes)). |
 | 10 | `config`: `droidless.yml` cannot be read, or its `type` is not `gradle`; a version that holds a control character; `.droidless` or `.droidless/build` is a symlink; something to remove cannot be removed. |
-| 11 | `sdk`: no SDK or JDK, `local.properties` names another SDK, the system does not build. See [setup](setup.md#exit-codes). |
+| 11 | `sdk`: no SDK or JDK, `local.properties` names another SDK (with `--docker`, any SDK), the system does not build. See [setup](setup.md#exit-codes). |
 | 12 | `build`: no wrapper, a wrapper that cannot be started (`chmod +x gradlew`), Gradle failed, or the bundle it wrote is not the one asked for. |
 | 13 | `check`: the bundle cannot be read, is debuggable, is signed already, has a wrong version code, or the stage before did not finish or its bundle changed. |
 | 14 | `sign`: see [signing](signing.md#exit-codes). |

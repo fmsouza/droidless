@@ -14,7 +14,8 @@ droidless signing enroll --kms-key projects/p/locations/l/keyRings/r/cryptoKeys/
 ```
 
 All of them need a JDK for `keytool` and `jarsigner`, except `show`: see [setup](setup.md#which-jdk).
-`--jdk <path>` chooses one for a run. They work on Windows, Linux arm64 and macOS alike.
+`--jdk <path>` chooses one for a run. They work on Windows, Linux arm64 and macOS alike. `sign
+--docker` needs no JDK on this machine: it signs in a container ([below](#signing-in-docker)).
 
 ## Where the upload key lives
 
@@ -202,6 +203,7 @@ signing* key to Play is Google's own Java tool, which you download from the Cons
 ```bash
 droidless sign
 droidless sign --dry-run
+droidless sign --docker
 ```
 
 1. It sweeps the stale keystore files of a killed run (see [below](#when-droidless-is-killed)).
@@ -232,13 +234,43 @@ Signed the checked bundle with the upload key upload (certificate SHA-256 9F:86:
   "certificateSha256": "9F:86:…",
   "keyOrigin": "the store entry DROIDLESS_UPLOAD_KEYSTORE",
   "bundle": ".droidless/build/sign/app.aab",
+  "docker": null,
   "dryRun": false
 }
 ```
 
+`docker` is `null` for a native `sign`, and `{ "image": "droidless:…" }` for `sign --docker`;
+`sign.json` has it too.
+
 A bundle that is signed already is refused by `check` before it gets here. Under `--dry-run`, `sign`
 finds the key and the JDK, says so (`passwordHeld` says whether the password is found, and neither
 value is read), and signs nothing: `bundle` is `null`.
+
+### Signing in Docker
+
+`sign --docker` (and `run --docker`) signs in a container of droidless's own image instead of with
+this machine's JDK. The container has no network, a read-only file system and none of the Linux
+capabilities; it gets the upload key on its standard input only, never in an argument, an
+environment variable, the container's configuration or on this machine's disk, and it signs a
+copy of exactly the bundle the check stage vouched for. Everything else is as above, and the signed
+bundle is compared with the key's certificate the same way.
+
+- The image is droidless's own, whatever `image:` in `droidless.yml` says: a repository's file never
+  chooses the image that receives your key.
+- The Docker daemon must be on this machine (a `unix://` socket, `DOCKER_HOST` and the current
+  context counted); a `tcp://` or `ssh://` daemon is `[sign] the docker daemon at <host> is not on
+  this machine; droidless sends the upload key only to a local daemon — use a local docker context,
+  or sign without --docker` (exit 14).
+- A password with a line break cannot be sent and is refused before a container starts
+  (exit 14); store the key again with `signing upload-key import`, which gives it a new password.
+- The container has 300 seconds. A key that is neither RSA nor EC is refused as it is natively.
+- With `--dry-run` it finds Docker and the key, names the image and builds nothing: `docker` is
+  `{ "image": "droidless:…", "present": true }`, and `present` says whether the image is built.
+
+`sign` signs what `.droidless/build/check/` holds; never commit `.droidless/`; in CI, hand `check/`
+from the job that built it as an artifact, never from the checkout.
+
+The details, and what the build container does and does not isolate, are in [docker](docker.md).
 
 ### When droidless is killed
 
@@ -282,8 +314,9 @@ refused.
 |---|---|
 | 0 | Done. |
 | 10 | `config`: a keystore to import does not exist, an `--out` that exists. |
+| 2 | `run`: with `--docker`, Docker is not running, or the image cannot be built. See [docker](docker.md#exit-codes). |
 | 11 | `sdk`: no JDK, or one without `keytool` and `jarsigner`. |
-| 14 | `sign`: no upload key or password, an entry that already exists, `keytool` or `jarsigner` failed, the bundle's signer is not the key, the keystore directory is not private, the check stage did not finish. |
+| 14 | `sign`: no upload key or password, an entry that already exists, `keytool` or `jarsigner` failed, the bundle's signer is not the key, the keystore directory is not private, the check stage did not finish; with `--docker`, the daemon is not on this machine, a password has a line break, or the sign container failed. |
 | 20 | `account`: Google refused `enroll` or `rotate`. |
 | 23 | `input`: a question, a password or a confirmation, that cannot be asked. |
 | 64 | `usage`: no `--app` for `enroll` or `rotate`, a `--kms-key` that is not a key version. |

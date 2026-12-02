@@ -16,6 +16,8 @@ droidless is not released yet, so these pages are for people who work on it.
   `rollout`, `testing share` and `release submit` with its pre-flight.
 - [The SDK and the JDK](setup.md): which ones a build uses, `setup`, and `setup --download` with
   Google's licences.
+- [Build and sign in Docker](docker.md): `--docker`, droidless's image, the SDK pack and the two
+  containers; and [the systems](systems.md) droidless builds on.
 - [Build, check and run](build.md): the stages, `prepare`, `build`, `check`, `run`, `inspect` and
   `clean`.
 - [Signing](signing.md): the upload key, `sign`, and `signing enroll` and `rotate`.

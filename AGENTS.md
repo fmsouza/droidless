@@ -46,6 +46,8 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | The generator | `crates/droidless-play-gen/src/` |
 | Reading an `.aab` or `.apk`: ZIP, binary manifest, ELF, signer, certificate | `crates/droidless-artifact/src/` |
 | Finding the Android SDK and the JDK, installing SDK packages, and `local.properties` against the SDK | `crates/droidless-sdk/src/` |
+| Docker, the image, the SDK pack | `crates/droidless-sdk/src/{docker,pack}.rs` |
+| The build and sign containers | `crates/droidless-build/src/container.rs` |
 | The upload key, its short-lived keystore file, `keytool` and `jarsigner` | `crates/droidless-sign/src/` |
 | The build stages and their directory, the Gradle init script, the Gradle command, the checks on its bundle | `crates/droidless-build/src/` |
 | A version code, release notes, a rollout change, the pre-flight, provision | `crates/droidless-store/src/` |

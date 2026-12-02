@@ -69,7 +69,9 @@ droidless users invite new@example.com --permission CAN_VIEW_FINANCIAL_DATA_GLOB
 ```
 
 `--expires` is a day, `YYYY-MM-DD`, and the access ends then. `--dry-run` prints what would be
-sent and sends nothing. `invite` asks nothing.
+sent and sends nothing. `invite` asks no question of its own. The one thing it may ask is the vault's passphrase, once,
+when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in);
+with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 
 ```json
 {

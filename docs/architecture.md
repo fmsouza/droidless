@@ -74,11 +74,12 @@ droidless-cli → droidless-sign → droidless-secrets → droidless-core
                       └→ droidless-sys
 ```
 
-`droidless-sdk` finds the SDK and the JDK and installs SDK packages; it goes to the network only
+`droidless-sdk` finds the SDK and the JDK, installs SDK packages, and holds Docker's side of
+`--docker`: finding the daemon, droidless's build image and the SDK pack volume ([docker](docker.md)); it goes to the network only
 through `droidless-http`, and reads the project's build file and `local.properties`. It also depends
 on `droidless-artifact`, for the zip reader that unpacks the command-line tools. `droidless-build`
-holds the stages and their directory, the init script, the Gradle command and the checks on the
-bundle Gradle made. `droidless-sign` holds the upload key, its short-lived keystore file, `keytool`
+holds the stages and their directory, the init script, the Gradle command, the checks on the
+bundle Gradle made, and the build and sign containers. `droidless-sign` holds the upload key, its short-lived keystore file, `keytool`
 and `jarsigner`, and finds the key through `droidless-secrets`. `droidless-cli` uses all three, and
 none of them depends on `droidless-cli`. In `droidless-sys`, `cleanup.rs` has the one call that
 removes a keystore file when droidless is killed.
@@ -111,8 +112,8 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-store` | yes | `store pull`, `push`, the plan and its diff; version codes, release notes, bundle upload, rollout changes, the release pre-flight and `submit`; `provision`'s plan and apply |
 | `droidless-artifact` | yes | Reads an `.aab` or an `.apk`: manifest, version, SDK levels, permissions, ABIs, 16 KB alignment, signer certificate |
 | `droidless-sign` | yes | The upload key, its short-lived keystore file, `keytool` and `jarsigner`, certificate fingerprints, key export |
-| `droidless-sdk` | yes | JDK and Android SDK discovery, what a project needs, the download and `sdkmanager`; planned: SDK packs, the Docker image |
-| `droidless-build` | yes | The pipeline stages and their directory, the Gradle init script and command, the checks on what Gradle made; planned: the other project types |
+| `droidless-sdk` | yes | JDK and Android SDK discovery, what a project needs, the download and `sdkmanager`; Docker, droidless's build image and the SDK pack (`docker.rs`, `pack.rs`) |
+| `droidless-build` | yes | The pipeline stages and their directory, the Gradle init script and command, the checks on what Gradle made, the build and sign containers (`container.rs`); planned: the other project types |
 | `droidless-cli` | yes | Commands only: argument parsing, calling the crates above, rendering |
 | `droidless-testkit` | yes | Scripted transport, fake clock, sleeper, process runner and browser, a loopback HTTP server for end-to-end tests |
 

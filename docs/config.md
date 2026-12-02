@@ -56,7 +56,8 @@ state directory (`$XDG_STATE_HOME/droidless`, else `~/.local/state/droidless`, a
 droidless's downloads (the command-line tools of [`setup --download`](setup.md#--download)) are kept
 in a cache directory: `$XDG_CACHE_HOME/droidless` when that is absolute, else `~/.cache/droidless`
 on Linux and macOS, and `%LOCALAPPDATA%\droidless\cache` on Windows. [`clean --all`](build.md#clean)
-empties it. An SDK that `setup --download` installs is in `~/.local/share/droidless/sdk` unless you say
+empties it, and with Docker running also removes droidless's images and volumes (see
+[docker](docker.md#clean---all)). An SDK that `setup --download` installs is in `~/.local/share/droidless/sdk` unless you say
 `--sdk`.
 
 ## What `droidless.yml` gives the commands
@@ -75,7 +76,8 @@ is refused.
 | `build` | [`next-build`](release.md#version-codes), `build` | `next`, `dated` or an integer from 1 to 2100000000. Default `next`. `--version-code` wins for `build`. |
 | `gradle.module` | `setup`, `build`, `inspect` | The Gradle module that builds the app. Default `app`. |
 | `gradle.variant` | `build`, `inspect` | The build variant. Default `release`. |
-| `jdk` | `setup`, `build`, `sign`, `signing` | The oldest JDK major version the project accepts. Default `17`. See [which JDK](setup.md#which-jdk). |
+| `jdk` | `setup`, `build`, `sign`, `signing` | The oldest JDK major version the project accepts. Default `17`. See [which JDK](setup.md#which-jdk). With `--docker` it picks droidless's image instead: `17` or `21`. |
+| `image` | `build --docker`, `run --docker` | A docker image for the build container, in place of droidless's own. The sign container ignores it. `droidless` and `droidless:latest` mean droidless's own image. See [your own image](docker.md#your-own-image). |
 | `release.track` | `upload`, `release create` | The track when `--track` is absent. Default `internal`. |
 | `release.status` | `upload`, `release create`, `promote`, `submit` | `draft`, `inProgress`, `halted` or `completed`. `--status` wins. |
 | `release.userFraction` | the same | The rollout fraction, above 0 and below 1. Not read when `--status` is given. |

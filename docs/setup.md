@@ -18,9 +18,11 @@ droidless setup --download --sdk /opt/android-sdk --accept-licenses
 | `--jdk <path>` | The JDK to use. Checked, and recorded as `jdk.path`. |
 | `--download` | Download Google's command-line tools and install the packages the project needs. |
 | `--accept-licenses` | Only with `--download`. You accept Google's licences on the command line. See [the licence](#the-licence-is-yours-to-accept). |
+| `--docker` | Set up building in Docker instead: droidless's image and the SDK pack. See [docker](docker.md). |
 | `--dry-run` | Say what would be done, and write and download nothing. |
 
-Every command that builds or signs takes `--sdk` and `--jdk` too, for that run only.
+Every command that builds or signs takes `--sdk` and `--jdk` too, for that run only. With
+`--docker` they build and sign in containers and need neither: see [docker](docker.md).
 
 ## Which SDK
 
@@ -230,7 +232,8 @@ stop before they read anything:
 
 (exit 11). On Linux aarch64, where Google ships no build-tools, native builds and `setup --download`
 stop with `[sdk] Google ships no Android build-tools for Linux arm64 — use --docker, or build on x86_64
-or macOS`; `--docker` is for a later milestone. `setup` (the report), `check`, `sign`, `upload`,
+or macOS`; `--docker` builds there, in an amd64 container (see [docker](docker.md) and
+[systems](systems.md)). `setup` (the report), `check`, `sign`, `upload`,
 `inspect`, `clean` and `signing` work on Windows and on Linux arm64: build elsewhere, copy the
 bundle, and run the later stages there.
 

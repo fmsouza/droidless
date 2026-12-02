@@ -63,7 +63,7 @@ GitHub's Windows runner after that.
 | M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
 | M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
-| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | in progress: M7a complete (Tasks 0–19, whole-branch review, fix wave and re-review; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)); M7b (Docker) in progress on the same branch and pull request, its plan amended by the pre-flight; the acceptance runs wait on the owner |
+| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | in progress: M7a complete (Tasks 0–19, whole-branch review, fix wave and re-review; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)); M7b (Docker) in progress on the same branch and pull request, its plan amended by the pre-flight: Tasks 0–5 done (the user docs are [docker](../docker.md) and [systems](../systems.md)), the whole-branch review next; the acceptance runs wait on the owner |
 | M8, M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
@@ -256,6 +256,29 @@ Collected here and sent as one message at the very end:
   - E11. JDK 17 builds AGP 9.5's sample (D10): record the JDK used.
   - Not checked: `signing enroll` and `rotate` (irreversible, need a Cloud KMS key); Windows
     `sign` against the real account (CI's `real-jdk` covers the tools); an NDK project (M8's samples).
+- The milestone 7b question (M7b pre-flight 18): whether droidless should mount a container-only
+  `local.properties` over the project's, naming `/opt/android-sdk`, instead of refusing a Docker build
+  whose `local.properties` names an SDK. The spec (lines 605–607) says droidless writes no
+  `local.properties` and stops, so M7b refuses and tells the user to remove `sdk.dir`, which Android
+  Studio writes back whenever it opens the project. An overlay would leave the user's file untouched
+  and spare that round trip, at the cost of a spec change and one more mount. Only the owner decides.
+- The milestone 7b acceptance run (M7b plan, Task 5), recorded by the owner in `docs/acceptance-m7b.md`
+  (the scope line, a `# | Criterion | Result` table, the steps, what was not checked), in its own pull
+  request. The commands are in [docker](../docker.md) and [systems](../systems.md). On the owner's Mac
+  (colima or Docker Desktop) and the test app only:
+  - F1. CI's `image` job green, its self-test included, both bases.
+  - F2. `setup --docker --image-only`, then `scripts/check-image-sdk-free.sh` on the owner's image.
+  - F3. `setup --docker --download` in `samples/hello-gradle`: the owner accepts both gates
+    themself; record how Google's prompt looked through Docker's terminal and the time taken under
+    emulation.
+  - F4. `run --docker samples/hello-gradle`: a new build on the internal track. Record whether AGP
+    wrote into the read-only pack or complained (D5), and the build time.
+  - F5. The two steps in Docker: `run --docker --to check`, then `run --docker --from sign`.
+  - F6. During F4's sign container, `docker inspect` of it (from another terminal) shows no password
+    in `Config.Env` or `Args` (D11).
+  - F7. `clean --all` with the pack kept (decline the second question), then `docker volume ls`.
+  - Not checked: a Linux host's `--user` mapping, rootless Docker and Podman (CI's `sample` job is
+    native, not Docker); a user's own `image:`.
 - Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
   numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
   the same name does not inherit it. It needs either a new option where the ID is pasted, or

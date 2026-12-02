@@ -228,7 +228,8 @@ bundle reaches the terminal only through the output layer, which cleans control 
 
 [`build`](build.md#build), [`sign`](signing.md#sign) and [`signing`](signing.md) start four kinds
 of program: the project's own `gradlew`, `jarsigner`, `keytool` and, for
-[`setup --download`](setup.md#--download), Google's `sdkmanager`. Each is started by path, through
+[`setup --download`](setup.md#--download), Google's `sdkmanager`; with [`--docker`](docker.md),
+`docker`, which starts them in containers ([below](#docker)). Each is started by path, through
 `ProcessRunner`, in the environment [described above](#build-tools). droidless trusts none of
 them with a secret it can avoid giving.
 
@@ -272,8 +273,44 @@ them with a secret it can avoid giving.
   gets a token, and are compared with a pinned SHA-256 before anything is unpacked; the unpacking
   refuses an entry that would leave its directory or is a symlink.
 - **The build does what the project says.** `gradlew` is the project's code, and a malicious
-  project runs as you when you build it. droidless does not sandbox it. Build projects you trust, or
-  build in a place that holds no upload key.
+  project runs as you when you build it. droidless does not sandbox it, and `--docker` does not
+  change that for the build ([why](#docker)). Build projects you trust, or build in a place that
+  holds no upload key.
+
+## Docker
+
+[`--docker`](docker.md) moves the build and the signing into containers. What each gets:
+
+| | Build container | Sign container |
+|---|---|---|
+| The project | Read-write, at `/work` | Only the stage's directory, `.droidless/build/sign.partial` |
+| Network | Yes | None |
+| Root file system | Writable | Read-only; a 16 MB `/tmp` that cannot run programs |
+| The upload key | Never (its names are scrubbed) and no other secret | On standard input only, never in an argument, `-e`, the container's configuration or on disk |
+| Privileges | Docker's defaults, the user's own id on Linux | No capability, no new privileges, 256 processes, no log driver, 300 seconds |
+| The SDK | The pack, read-only | None |
+
+- **Docker mode is not a sandbox for a repository you do not trust.** The build container mounts the
+  project read-write, has a network, and runs the project's own `gradlew`; that code can change the
+  project and send what it can read anywhere. Only the sign container is isolated, and it never
+  sees the project. Build projects you trust, or build where no upload key is held.
+- **The key goes only to a local daemon.** `sign --docker` is refused (exit 14) when the current
+  Docker context's endpoint is not a `unix://` socket, because a `tcp://` daemon would see the key
+  cross a network and an `ssh://` one would land it on another machine. A local daemon is a
+  program that runs as you or as root, as in [who droidless does not defend
+  against](#who-droidless-defends-against).
+- **The sign container always runs droidless's own image.** `image:` in `droidless.yml` serves the
+  build container only, so a repository's file never chooses the image that receives the key.
+- **Nothing of Google's SDK is in droidless's image.** That promise (checked by a test and by CI)
+  is for droidless's own image, not for a project's `image:`.
+- **The SDK pack's licences are yours.** You accept them at `setup --docker --download`, in
+  Google's own prompt through Docker's terminal or with `--accept-licenses`; `--yes` never answers
+  them, and droidless's CI accepts none. `clean --all --yes` removes the pack whose licences you
+  accepted, because `--yes` answers droidless's own second question; filling it again asks you again.
+- **`sign` signs what `.droidless/build/check/` holds; never commit `.droidless/`; in CI, hand
+  `check/` from the job that built it as an artifact, never from the checkout.** droidless
+  cannot tell a committed `check/` from one it made, so a repository that tracked it would choose
+  the bytes that get your key. This holds natively too.
 
 ## What droidless ships
 

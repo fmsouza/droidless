@@ -85,3 +85,6 @@ Task 8: minor (deferred): uninstall.md wording ("Lock an unlock first"; Docker i
 Task 8: minor (deferred): maintainers.md: a release that exists but is wrong — say to delete the release and its tag; the attestation sentence should name the failures that can orphan one (attest, verify, release create).
 Task 8: minor (deferred): README.md puts the install commands before the no-release caveat.
 CI fix 1: DONE_WITH_CONCERNS (ab73270 GNU tar unescapes -C, now cd+stdin; d7c6cd0 Windows python stdout CRLF in the archive readers, now raw bytes; 210 script tests ok). Scoped review dispatched (sonnet). Task 8 fix round 1 dispatched.
+Task 8: fix round 1/5 (1 addressed, 0 open — security.md names the repository ID; commits 5b738cc..105260e)
+Task 8: complete (commits f77ae80..105260e, review clean after 1 fix round)
+Task 9: implementer dispatched (sonnet), BASE 105260e

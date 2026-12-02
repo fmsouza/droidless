@@ -13,3 +13,4 @@ Ruling (pre-flight 12): get-started documents the service-account path only; Tas
 Ruling (pre-flight 1): droidless-core and droidless-sys are packaged together (`cargo package -p droidless-sys -p droidless-core --locked`), and architecture.md records the edge — verified by the scan — cost: none.
 Pre-flight amendments applied (commit cbbab82). The scan's refusal of an install.ps1 prefix inside droidless's data directory is kept.
 Task 0: implementer dispatched (opus, agent a85051cb83b7d99ab), BASE cbbab82.
+Task 0: implementer DONE_WITH_CONCERNS (commits 36f570b, 24f7f53, f54eb95). The docs-index failure it saw was the controller's (M10 plan and ledger unlinked), fixed. Reviewer dispatched (opus), asked to check Google's soft-delete of providers against the drift fix text.

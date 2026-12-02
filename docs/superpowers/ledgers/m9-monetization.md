@@ -59,3 +59,6 @@ Task 9: implementer dispatched (sonnet), BASE ef69b24.
 Task 9: review ✅ spec, approved: 0 Critical, 0 Important, 6 Minor (deferred). Task 13 docs: `--to` is exclusive; the DST rules are US-only, which is correct for America/Los_Angeles.
 Task 9: complete (commits ef69b24..2d3c416, review clean)
 Task 10: implementer dispatched (opus), BASE 8ba3f7b.
+Task 10: review ✅ spec, needs fixes: 0 Critical, 3 Important, 3 Minor. The Important findings: I1, an invalid package lists every app's reports; I2, the `_<package>_` match keeps another app's files, plan-mandated by D12; I3, the 403 fix is duplicated with vitals. The security checks passed: the host is storage.googleapis.com, the scope is read_only, the bucket is checked, object names cannot escape, and downloads stream.
+Ruling: D12's per-app match is amended. Six ASCII digits (YYYYMM) must follow `_<package>_`, because a package segment may contain `_`. Cost if wrong: a report name shape Google uses that this does not match is left out of the per-app list; the acceptance run checks it.
+Task 10: fix round 1/5 dispatched (resume implementer), all 6.

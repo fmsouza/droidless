@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use droidless_core::{Arch, Os, Output, Platform, Streams, UserConfig, child_env};
-use droidless_sdk::tools_download;
+use droidless_sdk::{Kit, tools_download};
 use droidless_testkit::{
     ScriptedProcessRunner, fake_jdk, fake_sdk, sha256_hex, tools_pins, tools_zip,
 };
@@ -1048,8 +1048,13 @@ fn setup_download_records_the_jdk_path_when_given_jdk() {
 
 /// The tag of droidless's own image for `major`, as `setup --docker --image-only` names it.
 fn own_tag(major: u32) -> String {
-    let base = droidless_core::image_base(Some(major)).unwrap();
-    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), major, &base)
+    kit_tag(major, Kit::Base)
+}
+
+/// The tag of droidless's `kit` image for `major`.
+fn kit_tag(major: u32, kit: Kit) -> String {
+    let recipe = droidless_sdk::image_recipe(major, kit).unwrap();
+    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), major, kit, &recipe)
 }
 
 fn answered(status: i32, stdout: &str) -> Output {
@@ -1202,6 +1207,67 @@ fn setup_docker_image_only_dry_run_only_inspects_when_the_image_is_absent() {
     let ran = home.runner.ran();
     assert_eq!(ran.len(), 2, "{ran:?}");
     assert_eq!(ran[1].args[..2], ["image", "inspect"]);
+}
+
+#[test]
+fn setup_docker_image_only_builds_the_cargo_kit_when_the_type_is_cargo() {
+    // Arrange
+    let (home, project) = home();
+    std::fs::write(project.join("droidless.yml"), "type: cargo\n").unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(1, ""))
+        .then(answered(0, ""))
+        .then(answered(0, ""));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--docker",
+            "--image-only",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    let tag = kit_tag(17, Kit::Rust);
+    assert_eq!(json["image"], tag.as_str());
+    assert_eq!(json["kit"], "rust");
+    assert_eq!(json["built"], true);
+    assert!(json.get("tools").is_none(), "{json}");
+    let ran = home.runner.ran();
+    let commands: Vec<(&str, &str)> = ran
+        .iter()
+        .map(|command| (command.program.as_str(), command.args[0].as_str()))
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            ("docker", "version"),
+            ("docker", "image"),
+            ("docker", "image"),
+            ("docker", "build"),
+            ("docker", "build")
+        ]
+    );
+    let base = droidless_core::image_base(Some(17)).unwrap();
+    assert!(ran[3].args.contains(&format!("BASE={base}")), "{ran:?}");
+    assert!(
+        ran[4].args.contains(&format!("BASE={}", own_tag(17))),
+        "{ran:?}"
+    );
+    assert_eq!(ran[4].args[ran[4].args.len() - 2], tag);
+    assert_eq!(
+        ran[4].stdin.as_deref().map(Vec::as_slice),
+        Some(droidless_sdk::RUST_DOCKERFILE.as_bytes())
+    );
+    assert!(home.transport.sent().is_empty());
 }
 
 #[test]

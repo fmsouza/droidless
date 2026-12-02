@@ -112,6 +112,49 @@ fn parse_shell(text: &str) -> core::result::Result<ShellPins, String> {
     })
 }
 
+/// The tools of the kit images droidless builds on its build image (M8 D14): Node.js for a
+/// `react-native` or `tauri` project, Rust and cargo-ndk for a `tauri` or `cargo` one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolPins {
+    /// Node.js's version, whose `linux-x64` tarball the node kit unpacks.
+    pub node: String,
+    /// The SHA-256 of that tarball.
+    pub node_sha256_linux_x64: String,
+    /// rustup's version, whose `x86_64-unknown-linux-gnu` `rustup-init` the rust kit runs.
+    pub rustup: String,
+    /// The SHA-256 of that `rustup-init`.
+    pub rustup_init_sha256_linux_x64: String,
+    /// The rust kit's default toolchain: the workspace's own.
+    pub rust: String,
+    /// The cargo-ndk the rust kit installs with `cargo install --locked`.
+    pub cargo_ndk: String,
+}
+
+/// The kits' pins, parsed once.
+///
+/// # Errors
+///
+/// Fails in the `run` stage when `versions.env` cannot be read; a test proves it can, so this
+/// is a bug in droidless.
+pub fn tool_pins() -> Result<ToolPins> {
+    static PINS: OnceLock<core::result::Result<ToolPins, String>> = OnceLock::new();
+    PINS.get_or_init(|| parse_tools(TEXT))
+        .clone()
+        .map_err(|reason| unreadable(&reason))
+}
+
+fn parse_tools(text: &str) -> core::result::Result<ToolPins, String> {
+    let found = lines(text)?;
+    Ok(ToolPins {
+        node: text_of(&found, "NODE_VERSION")?,
+        node_sha256_linux_x64: sha256_of(&found, "NODE_SHA256_LINUX_X64")?,
+        rustup: text_of(&found, "RUSTUP_VERSION")?,
+        rustup_init_sha256_linux_x64: sha256_of(&found, "RUSTUP_INIT_SHA256_LINUX_X64")?,
+        rust: text_of(&found, "IMAGE_RUST")?,
+        cargo_ndk: text_of(&found, "CARGO_NDK_VERSION")?,
+    })
+}
+
 /// The JDK of droidless's build image when `droidless.yml` names none (D1).
 pub const IMAGE_JDK_DEFAULT: u32 = 17;
 
@@ -175,7 +218,7 @@ fn parse_images(text: &str) -> core::result::Result<ImageBases, String> {
 }
 
 /// The keys of the file, each once.
-const KEYS: [&str; 22] = [
+const KEYS: [&str; 28] = [
     "PLAY_TARGET_API",
     "PLAY_TARGET_API_WEAR",
     "PLAY_TARGET_API_AUTOMOTIVE",
@@ -198,6 +241,12 @@ const KEYS: [&str; 22] = [
     "SHELL_GRADLE",
     "SHELL_GRADLE_SHA256",
     "SHELL_AGP",
+    "NODE_VERSION",
+    "NODE_SHA256_LINUX_X64",
+    "RUSTUP_VERSION",
+    "RUSTUP_INIT_SHA256_LINUX_X64",
+    "IMAGE_RUST",
+    "CARGO_NDK_VERSION",
 ];
 
 /// Each key's line number and value; a line that is not a known key, or a key twice, is refused.

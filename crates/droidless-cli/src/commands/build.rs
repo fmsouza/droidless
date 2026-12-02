@@ -13,7 +13,7 @@ use droidless_artifact::{Attr, BundleInfo, read_bundle};
 use droidless_build::{
     BuildContainer, BuildDir, CargoApp, FileRecord, GradleBuild, HostTools, Layout, Partial,
     StageName, build_container_command, build_container_failed, bundle_task, checkout_root,
-    find_output, gradle_command, gradle_failed, host_command, init_script, js_project, layout,
+    find_output, gradle_command, gradle_failed, host_command, init_script, js_project, kit, layout,
     ndk_step, step_failed, tauri_build_step, tauri_cli, verify_built, write_gradle_home,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
@@ -308,7 +308,7 @@ fn in_docker<'r>(
         layout.requires,
     )?;
     if dry {
-        let choice = docker.image_for(project_image, major)?;
+        let choice = docker.image_for(project_image, major, kit(layout.kind))?;
         let fetched = match &choice {
             ImageChoice::Own(image) => (!image.present).then_some(Fetch::Build),
             ImageChoice::Project(name) => (!docker.has_image(name)?).then_some(Fetch::Pull),
@@ -331,7 +331,7 @@ fn in_docker<'r>(
     // As `ensure_image`, knowing whose image it is: the project's own is pulled by the pack's read
     // when it is not here, as the build container would pull it; droidless's own is built when
     // it is not here, and never pulled.
-    let (image, pull, own_image) = match docker.image_for(project_image, major)? {
+    let (image, pull, own_image) = match docker.image_for(project_image, major, kit(layout.kind))? {
         ImageChoice::Project(name) => {
             context.ui.message(&format!(
                 "Reading the SDK pack with {name}, which docker pulls first if it is not here …"

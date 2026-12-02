@@ -1050,7 +1050,9 @@ fn sign_container_signs_a_fixture_bundle_when_docker_runs() {
     let mut out = Vec::new();
     let messages = droidless_core::Messages::new(Box::new(std::io::sink()));
     let ui = droidless_core::Ui::new(&mut out, messages, droidless_core::OutputMode::Human);
-    let image = docker.ensure_image(None, 17, &ui).unwrap();
+    let image = docker
+        .ensure_image(None, 17, droidless_sdk::Kit::Base, &ui)
+        .unwrap();
     let user = linux_ids(dir.path());
     let name = sign_container_name(&OsRandom).unwrap();
     let command = sign_container_command(&docker, &image, &project, &key, &name, user).unwrap();

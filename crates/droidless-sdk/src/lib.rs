@@ -11,7 +11,9 @@ mod sdk;
 
 pub use build_host::require_native_build_host;
 pub use docker::{
-    DOCKERFILE, Docker, ImageChoice, OwnImage, RUST_ANDROID_TARGETS, cannot_run_amd64,
+    CARGO_VOLUME, DOCKERFILE, Docker, ImageChoice, Kit, NODE_DOCKERFILE, NPM_VOLUME, OwnImage,
+    RUST_ANDROID_TARGETS, RUST_DOCKERFILE, cannot_run_amd64, image_recipe, node_modules_volume,
+    rustup_volume,
 };
 pub use install::{
     CMDLINE_TOOLS_BASE, Licences, ToolsDownload, fetch, install_tools, run_sdkmanager, sdkmanager,

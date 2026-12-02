@@ -252,7 +252,8 @@ jobs:
   # pulled from Docker Hub without signing in, which accepts no terms; nothing is pushed.
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Two bases, three kits (rust compiles cargo-ndk) and the sign test.
+    timeout-minutes: 45
     env:
       DROIDLESS_NO_SECRET_STORE: "1"
     steps:
@@ -278,6 +279,32 @@ jobs:
           printf 'jdk: 21\n' > "$project/droidless.yml"
           target/debug/droidless setup --docker --image-only --project "$project" --json > "$RUNNER_TEMP/image21.json"
           image="$(jq -er .image "$RUNNER_TEMP/image21.json")"
+          scripts/check-image-sdk-free.sh "$image"
+      # M8 D14, D19: each kit built on the JDK 17 image by setup --docker --image-only on a scratch
+      # project of its type, and scanned; the JSON's image is the kit's top layer.
+      - name: Build and scan the node kit (react-native)
+        run: |
+          project="$RUNNER_TEMP/react-native"
+          mkdir -p "$project"
+          printf 'type: react-native\n' > "$project/droidless.yml"
+          target/debug/droidless setup --docker --image-only --project "$project" --json > "$RUNNER_TEMP/node.json"
+          image="$(jq -er .image "$RUNNER_TEMP/node.json")"
+          scripts/check-image-sdk-free.sh "$image"
+      - name: Build and scan the node-rust kit (tauri)
+        run: |
+          project="$RUNNER_TEMP/tauri"
+          mkdir -p "$project"
+          printf 'type: tauri\n' > "$project/droidless.yml"
+          target/debug/droidless setup --docker --image-only --project "$project" --json > "$RUNNER_TEMP/node-rust.json"
+          image="$(jq -er .image "$RUNNER_TEMP/node-rust.json")"
+          scripts/check-image-sdk-free.sh "$image"
+      - name: Build and scan the rust kit (cargo)
+        run: |
+          project="$RUNNER_TEMP/cargo"
+          mkdir -p "$project"
+          printf 'type: cargo\n' > "$project/droidless.yml"
+          target/debug/droidless setup --docker --image-only --project "$project" --json > "$RUNNER_TEMP/rust.json"
+          image="$(jq -er .image "$RUNNER_TEMP/rust.json")"
           scripts/check-image-sdk-free.sh "$image"
       # The `#[ignore]` sign container test (pre-flight 16): a throwaway key made by the Temurin
       # 17 keytool at JAVA_HOME signs a fixture bundle in droidless's JDK 17 image, built above.

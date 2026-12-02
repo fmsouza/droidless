@@ -210,3 +210,37 @@ fn shell_pins_reads_the_three_keys_when_versions_env_has_them() {
     // Assert
     assert_eq!(pins, want);
 }
+
+#[test]
+fn tool_pins_reads_the_six_keys_when_versions_env_has_them() {
+    // Arrange
+    let want = ToolPins {
+        node: "24.23.0".to_owned(),
+        node_sha256_linux_x64: "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
+            .to_owned(),
+        rustup: "1.29.3".to_owned(),
+        rustup_init_sha256_linux_x64:
+            "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55".to_owned(),
+        rust: "1.100.1".to_owned(),
+        cargo_ndk: "4.1.2".to_owned(),
+    };
+    // Act
+    let pins = tool_pins().unwrap();
+    // Assert
+    assert_eq!(pins, want);
+}
+
+#[test]
+fn parse_tools_names_the_line_when_the_node_hash_is_not_a_sha_256() {
+    // Arrange
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))
+        .unwrap()
+        .replace("NODE_SHA256_LINUX_X64=2fc2", "NODE_SHA256_LINUX_X64=2FC2");
+    // Act
+    let error = parse_tools(&text).unwrap_err();
+    // Assert
+    assert!(
+        error.ends_with("NODE_SHA256_LINUX_X64 is not a SHA-256 in lower-case hex"),
+        "{error}"
+    );
+}

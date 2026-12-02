@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use droidless_core::{
-    Arch, Command, Env, EnvPolicy, Messages, Os, Output, OutputMode, Platform, Streams, Ui,
-    child_env, image_base,
+    Arch, Command, Env, EnvPolicy, Messages, Os, Output, OutputMode, Platform, Streams, ToolPins,
+    Ui, child_env, image_base, tool_pins,
 };
 use droidless_testkit::ScriptedProcessRunner;
 use sha2::{Digest, Sha256};
@@ -88,7 +88,7 @@ fn ensure(
     let mut out = Vec::new();
     let ui = Ui::new(&mut out, messages, OutputMode::Human);
     let docker = Docker { runner };
-    let answer = docker.ensure_image(project_image, major, &ui);
+    let answer = docker.ensure_image(project_image, major, Kit::Base, &ui);
     (answer, captured.text())
 }
 
@@ -205,13 +205,14 @@ fn image_tag_changes_when_the_dockerfile_or_the_base_changes() {
     let other = image_base(Some(21)).unwrap();
     let edited = format!("{DOCKERFILE}RUN true\n");
     // Act
-    let tag = Docker::image_tag("1.2.3", 17, &pin);
-    let other_base = Docker::image_tag("1.2.3", 17, &other);
+    let pins = tool_pins().unwrap();
+    let tag = Docker::image_tag("1.2.3", 17, Kit::Base, &recipe(Kit::Base, &pin, &pins));
+    let other_base = Docker::image_tag("1.2.3", 17, Kit::Base, &recipe(Kit::Base, &other, &pins));
     // Assert
     assert_eq!(tag, format!("droidless:1.2.3-jdk17-{}", recipe_of(&pin)));
     assert_ne!(tag, other_base);
-    assert_eq!(recipe(DOCKERFILE, &pin), recipe_of(&pin));
-    assert_ne!(recipe(&edited, &pin), recipe(DOCKERFILE, &pin));
+    assert_eq!(digest(&[DOCKERFILE, &pin]), recipe_of(&pin));
+    assert_ne!(digest(&[&edited, &pin]), digest(&[DOCKERFILE, &pin]));
 }
 
 #[test]
@@ -238,7 +239,9 @@ fn image_for_builds_nothing_and_names_the_absent_image_when_none_is_built() {
     let runner = ScriptedProcessRunner::new().then(output(1, ""));
     let docker = Docker { runner: &runner };
     // Act
-    let choice = docker.image_for(Some("droidless:latest"), 17).unwrap();
+    let choice = docker
+        .image_for(Some("droidless:latest"), 17, Kit::Base)
+        .unwrap();
     // Assert
     let ImageChoice::Own(image) = &choice else {
         panic!("{choice:?}");
@@ -257,7 +260,9 @@ fn image_for_names_the_projects_image_without_asking_docker_when_image_is_set() 
     let runner = ScriptedProcessRunner::new();
     let docker = Docker { runner: &runner };
     // Act
-    let choice = docker.image_for(Some("ghcr.io/me/android:1"), 17).unwrap();
+    let choice = docker
+        .image_for(Some("ghcr.io/me/android:1"), 17, Kit::Base)
+        .unwrap();
     // Assert
     assert_eq!(
         choice,
@@ -307,7 +312,9 @@ fn image_for_is_exit_10_when_the_image_name_starts_with_a_dash() {
     let runner = ScriptedProcessRunner::new();
     let docker = Docker { runner: &runner };
     // Act
-    let error = docker.image_for(Some("--network=host"), 17).unwrap_err();
+    let error = docker
+        .image_for(Some("--network=host"), 17, Kit::Base)
+        .unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 10);
     assert!(runner.ran().is_empty());
@@ -623,7 +630,12 @@ fn image_for_is_exit_10_when_the_image_takes_droidless_s_own_repository_with_a_t
     // Act
     let errors: Vec<(String, String)> = names
         .iter()
-        .map(|name| (name, docker.image_for(Some(name), 17).unwrap_err()))
+        .map(|name| {
+            (
+                name,
+                docker.image_for(Some(name), 17, Kit::Base).unwrap_err(),
+            )
+        })
         .map(|(name, error)| (name.clone(), format!("{} {error}", error.exit_code())))
         .collect();
     // Assert
@@ -656,7 +668,7 @@ fn image_for_names_the_projects_image_when_only_its_name_holds_droidless() {
     // Act
     let choices: Vec<ImageChoice> = names
         .iter()
-        .map(|name| docker.image_for(Some(name), 17).unwrap())
+        .map(|name| docker.image_for(Some(name), 17, Kit::Base).unwrap())
         .collect();
     // Assert
     let want: Vec<ImageChoice> = names
@@ -665,4 +677,468 @@ fn image_for_names_the_projects_image_when_only_its_name_holds_droidless() {
         .collect();
     assert_eq!(choices, want);
     assert!(runner.ran().is_empty());
+}
+
+// M8 D14: the kit images, each layer built FROM the one under it.
+
+/// The first 12 hex digits of SHA-256 of `parts` joined, computed here on their own.
+fn hex12(parts: &[&str]) -> String {
+    let digest = Sha256::digest(parts.concat().as_bytes());
+    digest
+        .iter()
+        .take(6)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The node layer's pins, in the order its recipe hashes them.
+fn node_pins(pins: &ToolPins) -> [String; 2] {
+    [pins.node.clone(), pins.node_sha256_linux_x64.clone()]
+}
+
+/// The rust layer's pins and targets, in the order its recipe hashes them.
+fn rust_pins(pins: &ToolPins) -> [String; 5] {
+    [
+        pins.rustup.clone(),
+        pins.rustup_init_sha256_linux_x64.clone(),
+        pins.rust.clone(),
+        pins.cargo_ndk.clone(),
+        RUST_ANDROID_TARGETS.join(","),
+    ]
+}
+
+/// The tag of droidless's `kit` image for JDK 17 with `pins`, computed here on its own.
+fn kit_tag(kit: &str, parts: &[&str]) -> String {
+    format!(
+        "droidless:{}-jdk17-{kit}-{}",
+        env!("CARGO_PKG_VERSION"),
+        hex12(parts)
+    )
+}
+
+/// The tags of the base, node and node-rust images for JDK 17, computed here on their own.
+fn tauri_tags(pin: &str, pins: &ToolPins) -> [String; 3] {
+    let base = format!(
+        "droidless:{}-jdk17-{}",
+        env!("CARGO_PKG_VERSION"),
+        recipe_of(pin)
+    );
+    let [node, node_sha] = node_pins(pins);
+    let [rustup, rustup_sha, rust, cargo_tool, targets] = rust_pins(pins);
+    let node_tag = kit_tag(
+        "node",
+        &[DOCKERFILE, NODE_DOCKERFILE, pin, &node, &node_sha],
+    );
+    let top = kit_tag(
+        "node-rust",
+        &[
+            DOCKERFILE,
+            NODE_DOCKERFILE,
+            RUST_DOCKERFILE,
+            pin,
+            &node,
+            &node_sha,
+            &rustup,
+            &rustup_sha,
+            &rust,
+            &cargo_tool,
+            &targets,
+        ],
+    );
+    [base, node_tag, top]
+}
+
+/// What `docker build` of a kit layer gets: `BASE` the image below, its recipe, then `pins`.
+fn kit_build_args(below: &str, tag: &str, pins: &[(&str, &str)]) -> Vec<String> {
+    let recipe = tag.rsplit('-').next().unwrap();
+    let mut args = vec![
+        "build".to_owned(),
+        "--platform".to_owned(),
+        "linux/amd64".to_owned(),
+        "--build-arg".to_owned(),
+        format!("BASE={below}"),
+        "--build-arg".to_owned(),
+        format!("RECIPE={recipe}"),
+    ];
+    for (name, value) in pins {
+        args.push("--build-arg".to_owned());
+        args.push(format!("{name}={value}"));
+    }
+    args.extend(["-t".to_owned(), tag.to_owned(), "-".to_owned()]);
+    args
+}
+
+fn node_build_pins(pins: &ToolPins) -> [(&str, &str); 2] {
+    [
+        ("NODE_VERSION", pins.node.as_str()),
+        ("NODE_SHA256_LINUX_X64", pins.node_sha256_linux_x64.as_str()),
+    ]
+}
+
+fn rust_build_pins<'p>(pins: &'p ToolPins, targets: &'p str) -> [(&'static str, &'p str); 5] {
+    [
+        ("RUSTUP_VERSION", pins.rustup.as_str()),
+        (
+            "RUSTUP_INIT_SHA256_LINUX_X64",
+            pins.rustup_init_sha256_linux_x64.as_str(),
+        ),
+        ("IMAGE_RUST", pins.rust.as_str()),
+        ("CARGO_TOOL_VERSION", pins.cargo_ndk.as_str()),
+        ("RUST_TARGETS", targets),
+    ]
+}
+
+/// Runs `ensure_image` for JDK 17 and `kit` against `runner`: its answer and what it said.
+fn ensure_kit(runner: &ScriptedProcessRunner, kit: Kit) -> (Result<String>, String) {
+    let (messages, captured) = Messages::capture();
+    let mut out = Vec::new();
+    let ui = Ui::new(&mut out, messages, OutputMode::Human);
+    let docker = Docker { runner };
+    let answer = docker.ensure_image(None, 17, kit, &ui);
+    (answer, captured.text())
+}
+
+#[test]
+fn kit_dockerfiles_name_no_android_sdk_when_cargo_ndk_is_set_aside() {
+    // Arrange
+    let files = [("node", NODE_DOCKERFILE), ("rust", RUST_DOCKERFILE)];
+    // Act
+    let found: Vec<(&str, &str)> = files
+        .iter()
+        .flat_map(|(name, text)| {
+            let text = text.replace("cargo-ndk", "").to_lowercase();
+            SDK_WORDS
+                .into_iter()
+                .filter(move |word| text.contains(&word.to_lowercase()))
+                .map(move |word| (*name, word))
+        })
+        .collect();
+    // Assert
+    assert!(found.is_empty(), "a kit Dockerfile names {found:?}");
+    for (_, text) in files {
+        assert!(text.contains("ARG BASE\nFROM ${BASE}\n"), "{text}");
+    }
+}
+
+#[test]
+fn node_dockerfile_checks_the_node_tarball_sha256_when_the_kit_dockerfile_is_scanned() {
+    // Arrange
+    let text = NODE_DOCKERFILE;
+    // Act
+    let checks = text.contains("${NODE_SHA256_LINUX_X64}") && text.contains("sha256sum -c");
+    // Assert
+    assert!(checks, "{text}");
+    assert!(
+        text.contains("https://nodejs.org/dist/v${NODE_VERSION}/"),
+        "{text}"
+    );
+    assert!(text.contains("linux-x64.tar.xz"), "{text}");
+    assert!(text.contains("corepack enable"), "{text}");
+    assert!(text.contains("npm_config_cache=/npm"), "{text}");
+    assert!(text.contains("COREPACK_HOME=/npm/corepack"), "{text}");
+    assert!(text.contains("COREPACK_ENABLE_DOWNLOAD_PROMPT=0"), "{text}");
+    assert!(text.contains("mkdir -m 1777 /npm"), "{text}");
+}
+
+#[test]
+fn rust_dockerfile_installs_cargo_ndk_locked_when_the_kit_dockerfile_is_scanned() {
+    // Arrange
+    let text = RUST_DOCKERFILE;
+    // Act
+    let installs =
+        text.contains("cargo install cargo-ndk --version ${CARGO_TOOL_VERSION} --locked");
+    // Assert
+    assert!(installs, "{text}");
+    assert!(text.contains("${RUSTUP_INIT_SHA256_LINUX_X64}"), "{text}");
+    assert!(text.contains("sha256sum -c"), "{text}");
+    assert!(
+        text.contains("https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "--profile minimal --default-toolchain ${IMAGE_RUST} --target ${RUST_TARGETS}"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn rust_dockerfile_leaves_cargo_home_writable_when_the_kit_is_scanned() {
+    // Arrange
+    let text = RUST_DOCKERFILE;
+    // Act
+    let writable = [
+        "RUSTUP_HOME=/usr/local/rustup",
+        "CARGO_HOME=/usr/local/cargo",
+        "mkdir -m 1777 /usr/local/cargo/registry /usr/local/cargo/git",
+        "chmod -R a+rwX /usr/local/rustup",
+        "chmod 1777 /usr/local/cargo",
+    ]
+    .into_iter()
+    .filter(|line| !text.contains(line))
+    .collect::<Vec<_>>();
+    // Assert
+    assert!(writable.is_empty(), "missing {writable:?} in {text}");
+    let removed = text.find("rm -rf /usr/local/cargo/registry").unwrap();
+    let made = text
+        .find("mkdir -m 1777 /usr/local/cargo/registry")
+        .unwrap();
+    assert!(removed < made, "{text}");
+}
+
+#[test]
+fn ensure_image_builds_base_then_node_then_rust_when_tauris_kit_is_absent() {
+    // Arrange
+    let pin = image_base(Some(17)).unwrap();
+    let pins = tool_pins().unwrap();
+    let [base, node, top] = tauri_tags(&pin, &pins);
+    let runner = ScriptedProcessRunner::new()
+        .then(output(1, ""))
+        .then(output(1, ""))
+        .then(output(1, ""))
+        .then(output(0, ""))
+        .then(output(0, ""))
+        .then(output(0, ""));
+    // Act
+    let (answer, said) = ensure_kit(&runner, Kit::NodeRust);
+    // Assert
+    assert_eq!(answer.unwrap(), top);
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 6, "{ran:?}");
+    assert_eq!(ran[0].args, inspect_args(&base));
+    assert_eq!(ran[1].args, inspect_args(&node));
+    assert_eq!(ran[2].args, inspect_args(&top));
+    assert_eq!(ran[3].args, build_args(&pin, &recipe_of(&pin), &base));
+    assert_eq!(
+        ran[4].args,
+        kit_build_args(&base, &node, &node_build_pins(&pins))
+    );
+    let targets = RUST_ANDROID_TARGETS.join(",");
+    assert_eq!(
+        ran[5].args,
+        kit_build_args(&node, &top, &rust_build_pins(&pins, &targets))
+    );
+    let stdins: Vec<Option<&[u8]>> = ran[3..]
+        .iter()
+        .map(|command| command.stdin.as_deref().map(Vec::as_slice))
+        .collect();
+    assert_eq!(
+        stdins,
+        [
+            Some(DOCKERFILE.as_bytes()),
+            Some(NODE_DOCKERFILE.as_bytes()),
+            Some(RUST_DOCKERFILE.as_bytes())
+        ]
+    );
+    assert!(
+        ran[3..]
+            .iter()
+            .all(|command| command.streams == Streams::Stderr)
+    );
+    assert!(
+        said.contains("Building the droidless image (JDK 17) once…"),
+        "{said}"
+    );
+    assert!(
+        said.contains("Building the droidless node image (JDK 17) once…"),
+        "{said}"
+    );
+    assert!(
+        said.contains("Building the droidless node-rust image (JDK 17) once…"),
+        "{said}"
+    );
+}
+
+#[test]
+fn ensure_image_builds_only_the_rust_layer_when_the_base_is_here() {
+    // Arrange
+    let pin = image_base(Some(17)).unwrap();
+    let pins = tool_pins().unwrap();
+    let base = format!(
+        "droidless:{}-jdk17-{}",
+        env!("CARGO_PKG_VERSION"),
+        recipe_of(&pin)
+    );
+    let [rustup, rustup_sha, rust, cargo_tool, targets] = rust_pins(&pins);
+    let top = kit_tag(
+        "rust",
+        &[
+            DOCKERFILE,
+            RUST_DOCKERFILE,
+            &pin,
+            &rustup,
+            &rustup_sha,
+            &rust,
+            &cargo_tool,
+            &targets,
+        ],
+    );
+    let runner = ScriptedProcessRunner::new()
+        .then(output(0, &format!("{}\n", recipe_of(&pin))))
+        .then(output(1, ""))
+        .then(output(0, ""));
+    // Act
+    let (answer, said) = ensure_kit(&runner, Kit::Rust);
+    // Assert
+    assert_eq!(answer.unwrap(), top);
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 3, "{ran:?}");
+    assert_eq!(ran[0].args, inspect_args(&base));
+    assert_eq!(ran[1].args, inspect_args(&top));
+    assert_eq!(
+        ran[2].args,
+        kit_build_args(&base, &top, &rust_build_pins(&pins, &targets))
+    );
+    assert_eq!(
+        ran[2].stdin.as_deref().map(Vec::as_slice),
+        Some(RUST_DOCKERFILE.as_bytes())
+    );
+    assert!(
+        !said.contains("Building the droidless image (JDK 17)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn ensure_image_rebuilds_the_layers_above_when_a_lower_layer_is_stale() {
+    // Arrange
+    let pin = image_base(Some(17)).unwrap();
+    let pins = tool_pins().unwrap();
+    let [base, node, top] = tauri_tags(&pin, &pins);
+    let runner = ScriptedProcessRunner::new()
+        .then(output(0, &format!("{}\n", recipe_of(&pin))))
+        .then(output(0, "000000000000\n"))
+        .then(output(1, ""))
+        .then(output(0, ""))
+        .then(output(0, ""));
+    // Act
+    let (answer, _) = ensure_kit(&runner, Kit::NodeRust);
+    // Assert
+    assert_eq!(answer.unwrap(), top);
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 5, "{ran:?}");
+    assert_eq!(
+        ran[3].args,
+        kit_build_args(&base, &node, &node_build_pins(&pins))
+    );
+    assert_eq!(ran[4].args[4], format!("BASE={node}"));
+}
+
+#[test]
+fn ensure_image_builds_nothing_when_the_kit_is_here_without_its_lower_layers() {
+    // Arrange
+    let pin = image_base(Some(17)).unwrap();
+    let pins = tool_pins().unwrap();
+    let [_, _, top] = tauri_tags(&pin, &pins);
+    let recipe = top.rsplit('-').next().unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(output(1, ""))
+        .then(output(1, ""))
+        .then(output(0, &format!("{recipe}\n")));
+    // Act
+    let (answer, said) = ensure_kit(&runner, Kit::NodeRust);
+    // Assert
+    assert_eq!(answer.unwrap(), top);
+    assert_eq!(runner.ran().len(), 3);
+    assert!(said.is_empty(), "{said}");
+}
+
+#[test]
+fn image_tag_changes_when_a_kit_pin_changes() {
+    // Arrange
+    let pin = image_base(Some(17)).unwrap();
+    let pins = tool_pins().unwrap();
+    let node = ToolPins {
+        node: "24.0.0".to_owned(),
+        ..pins.clone()
+    };
+    let cargo_tool = ToolPins {
+        cargo_ndk: "4.0.0".to_owned(),
+        ..pins.clone()
+    };
+    let tag =
+        |kit: Kit, pins: &ToolPins| Docker::image_tag("1.2.3", 17, kit, &recipe(kit, &pin, pins));
+    // Act
+    let tags = [
+        tag(Kit::Node, &pins),
+        tag(Kit::Node, &node),
+        tag(Kit::Rust, &pins),
+        tag(Kit::Rust, &cargo_tool),
+        tag(Kit::NodeRust, &node),
+        tag(Kit::NodeRust, &cargo_tool),
+    ];
+    // Assert
+    assert_ne!(tags[0], tags[1]);
+    assert_ne!(tags[2], tags[3]);
+    assert_ne!(tags[4], tags[5]);
+    assert_eq!(tag(Kit::Rust, &pins), tag(Kit::Rust, &node));
+    assert_eq!(tag(Kit::Base, &pins), tag(Kit::Base, &cargo_tool));
+}
+
+#[test]
+fn image_tag_holds_the_kit_name_when_the_kit_is_node() {
+    // Arrange
+    let recipe = "0123456789ab";
+    // Act
+    let tags = [Kit::Base, Kit::Node, Kit::Rust, Kit::NodeRust]
+        .map(|kit| Docker::image_tag("1.2.3", 17, kit, recipe));
+    // Assert
+    assert_eq!(
+        tags,
+        [
+            "droidless:1.2.3-jdk17-0123456789ab",
+            "droidless:1.2.3-jdk17-node-0123456789ab",
+            "droidless:1.2.3-jdk17-rust-0123456789ab",
+            "droidless:1.2.3-jdk17-node-rust-0123456789ab",
+        ]
+    );
+    assert!(!tags[0].contains("--"), "{}", tags[0]);
+}
+
+#[test]
+fn image_recipe_is_the_tags_recipe_when_own_image_names_a_kit() {
+    // Arrange
+    let pin = image_base(Some(17)).unwrap();
+    let pins = tool_pins().unwrap();
+    let [_, node, _] = tauri_tags(&pin, &pins);
+    let runner = ScriptedProcessRunner::new()
+        .then(output(1, ""))
+        .then(output(1, ""));
+    let docker = Docker { runner: &runner };
+    // Act
+    let image = docker.own_image(17, Kit::Node).unwrap();
+    // Assert
+    assert_eq!(image.tag, node);
+    assert_eq!(image.kit, Kit::Node);
+    assert_eq!(image.recipe, image_recipe(17, Kit::Node).unwrap());
+    assert_eq!(image.base, image.chain[0].tag);
+    assert_eq!(image.chain.len(), 1);
+    assert_eq!(image.chain[0].kit, Kit::Base);
+    assert_eq!(image.chain[0].base, pin);
+}
+
+#[test]
+fn rustup_volume_names_the_kits_recipe_when_asked() {
+    // Arrange
+    let recipe = "0123456789ab";
+    // Act
+    let volume = rustup_volume(recipe);
+    // Assert
+    assert_eq!(volume, "droidless-rustup-0123456789ab");
+    assert_eq!(NPM_VOLUME, "droidless-npm");
+    assert_eq!(CARGO_VOLUME, "droidless-cargo");
+}
+
+#[test]
+fn node_modules_volume_hashes_the_js_root_when_two_roots_differ() {
+    // Arrange
+    let root = std::path::Path::new("work").join("app");
+    let other = std::path::Path::new("work").join("other");
+    // Act
+    let volumes = [node_modules_volume(&root), node_modules_volume(&other)];
+    // Assert
+    let want = hex12(&[&root.to_string_lossy()]);
+    assert_eq!(volumes[0], format!("droidless-node-{want}"));
+    assert_ne!(volumes[0], volumes[1]);
 }

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use droidless_manifest::{GradleSection, ProjectFile, ProjectType};
-use droidless_sdk::Requires;
+use droidless_sdk::{Kit, Requires};
 
 use super::*;
 
@@ -158,4 +158,19 @@ fn layout_is_exit_10_when_gradle_dir_leaves_the_project() {
     // Assert
     assert_eq!(error.exit_code(), 10);
     assert!(error.cause().contains("gradle.dir"), "{error}");
+}
+
+#[test]
+fn kit_is_each_types_tools_when_the_type_is_named() {
+    // Arrange
+    let kinds = [
+        ProjectType::Gradle,
+        ProjectType::ReactNative,
+        ProjectType::Tauri,
+        ProjectType::Cargo,
+    ];
+    // Act
+    let kits = kinds.map(kit);
+    // Assert
+    assert_eq!(kits, [Kit::Base, Kit::Node, Kit::NodeRust, Kit::Rust]);
 }

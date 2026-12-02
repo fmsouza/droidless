@@ -14,7 +14,7 @@ use droidless_build::{
     sign_container_command, sign_container_name, sign_in_container,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
-use droidless_sdk::{Docker, OwnImage};
+use droidless_sdk::{Docker, Kit, OwnImage};
 use droidless_secrets::{Located, Source};
 use droidless_sign::{
     UploadKey, certificate, keystore_dir, resolve_upload_key, sign_bundle, sweep_stale,
@@ -184,7 +184,8 @@ fn sign_in_docker(
         return Err(changed(input));
     }
     require_local_daemon(docker)?;
-    let image = docker.ensure_image(None, sign_jdk(context)?, &context.ui)?;
+    // The sign container runs droidless's build image, never a kit (M8 D14).
+    let image = docker.ensure_image(None, sign_jdk(context)?, Kit::Base, &context.ui)?;
     let user = if context.seams.platform.os == Os::Linux && !docker.rootless()? {
         Some((context.seams.user_id, context.seams.group_id))
     } else {
@@ -243,7 +244,7 @@ fn sign_jdk(context: &Context<'_>) -> Result<u32> {
 /// `droidless.yml` cannot be read; in the `run` stage when `docker` cannot be run.
 pub(super) fn sign_image(context: &Context<'_>, docker: &Docker<'_>) -> Result<OwnImage> {
     require_local_daemon(docker)?;
-    docker.own_image(sign_jdk(context)?)
+    docker.own_image(sign_jdk(context)?, Kit::Base)
 }
 
 /// `with the image <tag>`, saying when it is built first.

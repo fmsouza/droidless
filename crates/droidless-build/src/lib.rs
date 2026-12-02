@@ -30,7 +30,7 @@ pub use gradle::{
     GradleBuild, bundle_task, find_output, gradle_command, gradle_failed, verify_built,
 };
 pub use init_script::init_script;
-pub use layout::{Layout, SHELL_DIR, layout};
+pub use layout::{Layout, SHELL_DIR, kit, layout};
 pub use node::{
     JsManager, JsProject, checkout_root, install_step, js_project, needs_prebuild, prebuild_step,
     react_native_steps, should_install,

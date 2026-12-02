@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use droidless_core::{Result, fs};
 use droidless_manifest::{PROJECT_FILE, ProjectFile, ProjectType, relative_dir};
-use droidless_sdk::Requires;
+use droidless_sdk::{Kit, Requires};
 
 /// The Cargo-to-Gradle shell's directory under `.droidless/build/prepare` (M8 D11).
 pub const SHELL_DIR: &str = "shell";
@@ -92,6 +92,18 @@ pub fn layout(file: Option<&ProjectFile>, project: &Path) -> Result<Layout> {
             .unwrap_or_else(|| variant.to_owned()),
         requires,
     })
+}
+
+/// The kit of droidless's image a project of `kind` builds in (M8 D14): `gradle` the base,
+/// `react-native` node, `tauri` rust on node, `cargo` rust.
+#[must_use]
+pub fn kit(kind: ProjectType) -> Kit {
+    match kind {
+        ProjectType::Gradle => Kit::Base,
+        ProjectType::ReactNative => Kit::Node,
+        ProjectType::Tauri => Kit::NodeRust,
+        ProjectType::Cargo => Kit::Rust,
+    }
 }
 
 #[cfg(test)]

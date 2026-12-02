@@ -5,9 +5,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use droidless_build::kit;
 use droidless_core::{Arch, Error, IMAGE_JDK_DEFAULT, Os, Platform, Result, Stage, rfc3339};
+use droidless_manifest::ProjectType;
 use droidless_sdk::{
-    Docker, Installed, Licences, Needs, OwnImage, PACK_DROIDLESS, PACK_TOOLS, PACK_VOLUME,
+    Docker, Installed, Kit, Licences, Needs, OwnImage, PACK_DROIDLESS, PACK_TOOLS, PACK_VOLUME,
     PackManifest, PackSource, PackState, Pull, cannot_run_amd64, check_linux_sdk, copy_into_pack,
     fetch, fill_pack, missing, pack_exists, pack_packages, pack_state, run_sdkmanager,
     tools_download, unpack_tools, write_pack_manifest,
@@ -59,15 +61,25 @@ fn image_major(context: &Context<'_>) -> Result<u32> {
         .unwrap_or(IMAGE_JDK_DEFAULT))
 }
 
-/// `setup --docker --image-only`: droidless's build image for the project's `jdk:`, built when it
-/// is not there, and nothing else; under `--dry-run` only the line that says it would be built.
+/// The kit of droidless's image the project's `type:` builds in (M8 D14).
+fn project_kit(context: &Context<'_>) -> Result<Kit> {
+    Ok(kit(context
+        .project_file()?
+        .and_then(|file| file.kind)
+        .unwrap_or(ProjectType::Gradle)))
+}
+
+/// `setup --docker --image-only`: droidless's build image for the project's `jdk:`, with the kit
+/// its `type:` builds in (M8 D14), built when it is not there, and nothing else; under
+/// `--dry-run` only the line that says it would be built. It reads no SDK of this system.
 fn image_only(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
     let dry = args.dry.dry_run;
     context.require_amd64(&docker, pull_unless(dry))?;
     let major = image_major(context)?;
-    let image = docker.own_image(major)?;
+    let kit = project_kit(context)?;
+    let image = docker.own_image(major, kit)?;
     let built = !image.present && !dry;
     if built {
         docker.build_image(&image, &context.ui)?;
@@ -81,6 +93,7 @@ fn image_only(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     };
     let value = json!({
         "image": image.tag,
+        "kit": (kit != Kit::Base).then(|| kit.name()),
         "jdk": major,
         "built": built,
         "dryRun": dry,
@@ -105,7 +118,7 @@ fn pack_named() -> String {
 fn docker_report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
-    let image = docker.own_image(image_major(context)?)?;
+    let image = docker.own_image(image_major(context)?, Kit::Base)?;
     // The report pulls nothing, so it checks with an image that is here: droidless's own when it
     // is, else the base, which a prune may have removed.
     let host = context.seams.platform;
@@ -248,7 +261,7 @@ fn docker_download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
     context.require_amd64(&docker, pull_unless(dry))?;
-    let image = docker.own_image(image_major(context)?)?;
+    let image = docker.own_image(image_major(context)?, Kit::Base)?;
     let pack = pack_named();
     let mut outcome = PackOutcome {
         image: &image,
@@ -430,7 +443,7 @@ fn docker_copy(context: &mut Context<'_>, args: &SetupArgs, sdk: &Path) -> Resul
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
     context.require_amd64(&docker, pull_unless(dry))?;
-    let image = docker.own_image(image_major(context)?)?;
+    let image = docker.own_image(image_major(context)?, Kit::Base)?;
     let pack = pack_named();
     let mut lines = Vec::new();
     let image_built = !image.present && !dry;

@@ -33,6 +33,6 @@ pub use secret::{Secret, looks_secret_name};
 pub use text::{parse_date, parse_duration, parse_rfc3339, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};
 pub use versions::{
-    IMAGE_JDK_DEFAULT, PlayFloors, SdkPins, ShellPins, image_base, play_floors, sdk_pins,
-    shell_pins,
+    IMAGE_JDK_DEFAULT, PlayFloors, SdkPins, ShellPins, ToolPins, image_base, play_floors, sdk_pins,
+    shell_pins, tool_pins,
 };

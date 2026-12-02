@@ -75,6 +75,6 @@ if [ "$os" = macos ]; then
 fi
 scripts/check-release-binary.sh "$os" "$arch" "$binary"
 
-# Task 2: scripts/third-party-licenses.py --target "$target" target/release-work/<target>/licenses
+python3 -I scripts/third-party-licenses.py --target "$target" "target/release-work/$target/licenses"
 # Task 3: scripts/package-release.sh, writing the archive to "$out", then its path printed.
 die "packaging is not written yet"

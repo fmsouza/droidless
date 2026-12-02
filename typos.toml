@@ -1,5 +1,5 @@
 [files]
-extend-exclude = ["target/", "*.lock", "api/", "crates/droidless-play/src/generated/", "crates/droidless-artifact/proto/", "samples/**/gradle-wrapper.jar", "samples/**/package-lock.json", "crates/droidless-build/shell/gradle-wrapper.jar"]
+extend-exclude = ["target/", "*.lock", "api/", "crates/droidless-play/src/generated/", "crates/droidless-artifact/proto/", "samples/**/gradle-wrapper.jar", "samples/**/package-lock.json", "crates/droidless-build/shell/gradle-wrapper.jar", "licenses/vendored/"]
 
 [default]
 # Abbreviated commit hashes in the ledgers (docs/superpowers/ledgers) are not words.

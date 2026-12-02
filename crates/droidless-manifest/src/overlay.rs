@@ -24,9 +24,9 @@ pub struct Overlay {
     pub project: ProjectFile,
 }
 
-/// Reads the overlay at `path`. `home` is the user's home as `Dirs` finds it, which a leading
-/// `~/` in `source` names.
-pub fn load_overlay(path: &Path, home: &Path) -> Result<Overlay> {
+/// Reads the overlay at `path`. `home` gives the user's home, which a leading `~/` in `source`
+/// names; it is asked only then, so an overlay without `~` loads where no home is set.
+pub fn load_overlay(path: &Path, home: impl FnOnce() -> Result<PathBuf>) -> Result<Overlay> {
     let shown = path.display().to_string();
     let bytes = fs::read(path)?;
     let text = String::from_utf8(bytes).map_err(|_| not_utf8(&shown))?;
@@ -44,7 +44,7 @@ pub fn load_overlay(path: &Path, home: &Path) -> Result<Overlay> {
     };
     check_project(&project, &shown)?;
     let dir = relative_dir(project.dir.as_deref().unwrap_or("."), "dir", &shown)?;
-    let source = resolve(source, path, home);
+    let source = resolve(source, path, home)?;
     if !fs::is_dir(&source) {
         return Err(Error::new(
             Stage::Config,
@@ -99,23 +99,23 @@ fn work_copy_name(path: &Path) -> Result<String> {
 
 /// `source` as a path: a leading `~/` (or `~` alone) is `home`; any other relative path is
 /// against the overlay file's directory.
-fn resolve(source: &str, file: &Path, home: &Path) -> PathBuf {
+fn resolve(source: &str, file: &Path, home: impl FnOnce() -> Result<PathBuf>) -> Result<PathBuf> {
     let under_home = if source == "~" {
         Some("")
     } else {
         source.strip_prefix("~/")
     };
     if let Some(rest) = under_home {
-        return rest
+        return Ok(rest
             .split('/')
             .filter(|part| !part.is_empty())
-            .fold(home.to_path_buf(), |path, part| path.join(part));
+            .fold(home()?, |path, part| path.join(part)));
     }
     let base = file
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    base.join(source)
+    Ok(base.join(source))
 }
 
 #[cfg(test)]

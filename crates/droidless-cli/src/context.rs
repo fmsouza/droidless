@@ -263,14 +263,14 @@ impl<'a> Context<'a> {
     ///
     /// # Errors
     ///
-    /// Fails in the `config` stage when the home is unknown or the overlay cannot be read or is
-    /// not valid.
+    /// Fails in the `config` stage when the overlay cannot be read or is not valid, or names its
+    /// source with `~` and the home is unknown.
     pub(crate) fn overlay(&self) -> Result<Option<&Overlay>> {
         if let Some(overlay) = self.overlay.get() {
             return Ok(overlay.as_ref());
         }
         let loaded = match &self.global.config {
-            Some(file) => Some(load_overlay(file, &self.home()?)?),
+            Some(file) => Some(load_overlay(file, || self.home())?),
             None => None,
         };
         Ok(self.overlay.get_or_init(|| loaded).as_ref())

@@ -25,7 +25,7 @@ impl Fixture {
     }
 
     fn load(&self) -> droidless_core::Result<Overlay> {
-        load_overlay(&self.file, &self.home())
+        load_overlay(&self.file, || Ok(self.home()))
     }
 }
 
@@ -205,4 +205,35 @@ fn load_overlay_names_the_work_copy_after_the_file_when_it_ends_in_yml() {
     let overlay = fixture.load().unwrap();
     // Assert
     assert_eq!(overlay.name, "hello-tauri.overlay");
+}
+
+#[test]
+fn load_overlay_asks_for_no_home_when_the_source_has_no_tilde() {
+    // Arrange
+    let fixture = Fixture::new(
+        "hello.yml",
+        "type: gradle\nsource: app\npackage: com.example.hello\n",
+    );
+    let unknown = || Err(Error::new(Stage::Config, "no home").with_fix("set it"));
+    // Act
+    let overlay = load_overlay(&fixture.file, unknown);
+    // Assert
+    assert_eq!(
+        overlay.unwrap().source,
+        fixture.file.parent().unwrap().join("app")
+    );
+}
+
+#[test]
+fn load_overlay_fails_with_the_home_error_when_the_source_starts_with_tilde() {
+    // Arrange
+    let fixture = Fixture::new(
+        "hello.yml",
+        "type: gradle\nsource: ~/app\npackage: com.example.hello\n",
+    );
+    let unknown = || Err(Error::new(Stage::Config, "no home").with_fix("set it"));
+    // Act
+    let error = load_overlay(&fixture.file, unknown).unwrap_err();
+    // Assert
+    assert_eq!(error.to_string(), "[config] no home — set it");
 }

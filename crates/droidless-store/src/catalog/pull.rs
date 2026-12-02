@@ -19,11 +19,12 @@ use crate::plan::Action;
 use crate::pull::{Content, PullItem, PullPlan, TargetText, project_path};
 
 /// The keys of a subscription Play holds that its file leaves out: the file name is the ID (D2).
-const SUBSCRIPTION_OMITTED: [&str; 3] = ["packageName", "productId", "archived"];
+pub(crate) const SUBSCRIPTION_OMITTED: [&str; 3] = ["packageName", "productId", "archived"];
 /// The same for an offer, which the file nests in its base plan.
-const OFFER_OMITTED: [&str; 3] = ["packageName", "productId", "basePlanId"];
+pub(crate) const OFFER_OMITTED: [&str; 3] = ["packageName", "productId", "basePlanId"];
 /// The same for a one-time product; its `regionsVersion` is Play's output (D3).
-const PRODUCT_OMITTED: [&str; 4] = ["packageName", "productId", "archived", "regionsVersion"];
+pub(crate) const PRODUCT_OMITTED: [&str; 4] =
+    ["packageName", "productId", "archived", "regionsVersion"];
 const REGIONS_VERSION: &str = "regionsVersion";
 
 fn without(value: &Value, keys: &[&str]) -> Value {

@@ -82,3 +82,53 @@ fn catalog_findings_finds_nothing_when_the_file_fits() {
     assert!(findings.is_empty(), "{findings:?}");
     assert!(text.contains("regionsVersion"));
 }
+
+#[test]
+fn catalog_findings_refuses_identity_and_output_keys_when_a_subscription_file_holds_them() {
+    // Arrange
+    let text = pro_file("ACTIVE", "4.99 USD")
+        .replacen(
+            "listings:\n",
+            "packageName: com.other\nproductId: pro2\narchived: false\nlistings:\n",
+            1,
+        )
+        .replacen(
+            "      - offerId: trial\n",
+            "      - offerId: trial\n        basePlanId: yearly\n        productId: pro2\n",
+            1,
+        );
+    // Act
+    let findings = findings_of(&text);
+    // Assert
+    let messages: Vec<&str> = findings
+        .iter()
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "packageName is set by the app — remove it",
+            "productId is set by the file name — remove it",
+            "archived is set by Google — remove it",
+            "basePlans[monthly].offers[trial].productId is set by the file name — remove it",
+            "basePlans[monthly].offers[trial].basePlanId is set by its base plan — remove it",
+        ]
+    );
+}
+
+#[test]
+fn catalog_findings_refuses_the_product_id_when_a_product_file_holds_it() {
+    // Arrange
+    let (_dir, local) = catalog_tree(&[(
+        "products/coins.yml",
+        "regionsVersion: \"2022/02\"\nproductId: coins\nlistings:\n  - languageCode: en-US\n    title: Coins\n",
+    )]);
+    // Act
+    let findings = catalog_findings(&local, &Parts::all());
+    // Assert
+    let messages: Vec<&str> = findings
+        .iter()
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(messages, ["productId is set by the file name — remove it"]);
+}

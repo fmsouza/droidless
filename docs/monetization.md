@@ -93,10 +93,11 @@ basePlans:
 
 It is Google's `Subscription` with three changes:
 
-- `packageName`, `productId` and `archived` are left out. The file name is the ID.
+- `packageName`, `productId` and `archived` are left out. The file name is the ID. A file that
+  holds one of them is a validate error (`productId is set by the file name — remove it`).
 - `regionsVersion` is a top-level key ([below](#regionsversion)).
 - Each base plan holds its offers as `offers:`, each Google's `SubscriptionOffer` without
-  `packageName`, `productId` and `basePlanId`.
+  `packageName`, `productId` and `basePlanId`, which are validate errors there too.
 
 A base plan **without an `offers` key** does not manage its offers: Play's stay as they are. A base
 plan with `offers: []` manages them, so an offer that only Play holds is listed under `On Play
@@ -122,7 +123,8 @@ purchaseOptions:
 ```
 
 It is Google's `OneTimeProduct` without `packageName`, `productId` and Play's own `regionsVersion`
-output, plus the top-level `regionsVersion` key. Purchase options are Google's: `buyOption` or
+output, plus the top-level `regionsVersion` key; `packageName` or `productId` in the file is a
+validate error, as for a subscription. Purchase options are Google's: `buyOption` or
 `rentOption`, `regionalPricingAndAvailabilityConfigs`, `newRegionsConfig`, `state`. One-time product
 offers (discounts, pre-orders) are not managed: pull writes none and push never sends one.
 

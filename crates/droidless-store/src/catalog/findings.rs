@@ -12,13 +12,15 @@ use crate::catalog::plan::{
     BASE_PLAN_ID, BASE_PLANS, ITEM_STATES, OFFER, OFFER_ID, PRODUCT, PURCHASE_OPTION_ID,
     PURCHASE_OPTION_STATES, PURCHASE_OPTIONS, REGIONS_VERSION, STATE, SUBSCRIPTION, join, shown,
 };
+use crate::catalog::pull::{OFFER_OMITTED, PRODUCT_OMITTED, SUBSCRIPTION_OMITTED};
 
-/// The keys whose values name an item of a list, for a path.
+/// The keys whose values name an item of a list, for a path. `offerId` comes before
+/// `basePlanId`, so an offer that holds both is named by its own.
 const ID_KEYS: [&str; 5] = [
     "languageCode",
     "regionCode",
-    BASE_PLAN_ID,
     OFFER_ID,
+    BASE_PLAN_ID,
     PURCHASE_OPTION_ID,
 ];
 
@@ -43,6 +45,7 @@ pub fn catalog_findings(local: &PlayDir, parts: &Parts) -> Vec<Finding> {
                 map.remove(REGIONS_VERSION);
             }
             if part == Part::Products {
+                set_elsewhere(&body, &PRODUCT_OMITTED, "", &mut messages);
                 check::<OneTimeProduct>(PRODUCT, &body, "", "", &mut messages);
                 list_states(
                     &body,
@@ -51,6 +54,7 @@ pub fn catalog_findings(local: &PlayDir, parts: &Parts) -> Vec<Finding> {
                     &mut messages,
                 );
             } else {
+                set_elsewhere(&body, &SUBSCRIPTION_OMITTED, "", &mut messages);
                 check::<Subscription>(SUBSCRIPTION, &body, "", "", &mut messages);
                 list_states(&body, BASE_PLANS, &ITEM_STATES, &mut messages);
                 for (base_plan, offers) in &file.offers {
@@ -59,6 +63,7 @@ pub fn catalog_findings(local: &PlayDir, parts: &Parts) -> Vec<Finding> {
                             "{BASE_PLANS}[{base_plan}].offers[{}]",
                             label(offer, position)
                         );
+                        set_elsewhere(offer, &OFFER_OMITTED, &at, &mut messages);
                         check::<SubscriptionOffer>(
                             OFFER,
                             offer,
@@ -82,6 +87,24 @@ pub fn catalog_findings(local: &PlayDir, parts: &Parts) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// Each key of `omitted` that `value` holds: an identity or output key its file leaves out (D2,
+/// D3), which would otherwise be a change and an `updateMask` field that the sent body never
+/// carries. The file's own `regionsVersion` (D4) is not one of them.
+fn set_elsewhere(value: &Value, omitted: &[&str], at: &str, messages: &mut Vec<String>) {
+    for key in omitted {
+        if *key == REGIONS_VERSION || value.get(key).is_none() {
+            continue;
+        }
+        let by = match *key {
+            "packageName" => "the app",
+            "productId" => "the file name",
+            "basePlanId" => "its base plan",
+            _ => "Google",
+        };
+        messages.push(format!("{} is set by {by} — remove it", join(at, key)));
+    }
 }
 
 /// `to_wire`'s problems of `value`, a resource of `schema`; when it has none, each value of its

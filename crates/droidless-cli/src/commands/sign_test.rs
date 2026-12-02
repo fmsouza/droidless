@@ -834,3 +834,35 @@ fn sign_docker_is_exit_2_naming_wsl_before_reading_anything_when_the_host_is_win
     );
     assert!(home.runner.ran().is_empty());
 }
+
+#[test]
+fn sign_docker_signs_with_droidless_s_jdk_21_image_when_droidless_yml_says_jdk_25() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.config(&format!(
+        "secrets:\n  backend: {}\n",
+        system_adapter(Os::current()).label()
+    ));
+    home.system_with(&[
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEYSTORE_PASSWORD",
+    ]);
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(ok(b"linux\n"))
+            .then(ok(LOCAL.as_bytes()))
+            .then(failed()),
+    );
+    let project = home.project(&[(
+        "droidless.yml",
+        b"package: com.example.app\njdk: 25\nimage: ghcr.io/me/android:25\n",
+    )]);
+    checked(&project);
+    // Act
+    let ran = sign(&home, &project, &["--docker", "--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let base = droidless_core::image_base(Some(21)).unwrap();
+    let tag = droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), 21, &base);
+    assert_eq!(ran.json()["docker"]["image"], tag.as_str());
+}

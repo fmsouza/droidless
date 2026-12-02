@@ -48,7 +48,10 @@ and no build context, and droidless never publishes or pulls it.
 
 - **The JDK.** `jdk:` of `droidless.yml` picks it in Docker mode: `17` (the default) or `21`. Any
   other value is `[config] jdk: 19 has no droidless image — use 17 or 21, or name your own image:`
-  (exit 10). Natively, `jdk:` is the oldest JDK accepted; in Docker it names the image's JDK.
+  (exit 10). Natively, `jdk:` is the oldest JDK accepted; in Docker it names the image's JDK. The
+  sign container, which needs only `keytool` and `jarsigner`, runs the JDK 17 image, or the JDK 21
+  one when `jdk:` is above 17, so a project built with its own `image:` and a newer `jdk:` still
+  signs.
 - **The tag.** `droidless:<version>-jdk<major>-<12 hex>`, the digits being a hash of the Dockerfile
   and the base pin, so a droidless with another recipe never trusts an image it did not make. The
   image carries the same digits as a label (`io.github.fmsouza.droidless.recipe`), which is checked

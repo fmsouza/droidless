@@ -30,6 +30,8 @@ use crate::context::Context;
 
 const RECORD: &str = "sign.json";
 const BUNDLE: &str = "app.aab";
+/// The JDK of droidless's other image, which signs for a `jdk:` above 17.
+const NEWER_SIGN_JDK: u32 = 21;
 /// The signed bundle, as the result names it.
 const KEPT: &str = ".droidless/build/sign/app.aab";
 
@@ -218,12 +220,16 @@ fn sign_in_docker(
     Ok((fingerprint, docker_json))
 }
 
-/// The JDK of droidless's image: `jdk:` of `droidless.yml`, else 17.
+/// The JDK of droidless's image the sign container runs: 17, or 21 when `jdk:` of `droidless.yml`
+/// asks for more. Signing needs only `keytool` and `jarsigner`, and the sign container never runs
+/// `image:`, so a `jdk:` with no droidless image of its own (built with a project's `image:`)
+/// still signs.
 fn jdk_major(context: &Context<'_>) -> Result<u32> {
-    Ok(context
-        .project_file()?
-        .and_then(|file| file.jdk)
-        .unwrap_or(IMAGE_JDK_DEFAULT))
+    let wanted = context.project_file()?.and_then(|file| file.jdk);
+    Ok(match wanted {
+        Some(major) if major > IMAGE_JDK_DEFAULT => NEWER_SIGN_JDK,
+        _ => IMAGE_JDK_DEFAULT,
+    })
 }
 
 /// The image a sign in Docker would run, asked and never built: the daemon must be on this

@@ -105,7 +105,7 @@ main() {
     https://*)
       if command -v curl > /dev/null 2>&1; then
         fetcher=curl
-      elif command -v wget > /dev/null 2>&1 && wget --version 2> /dev/null | grep -q 'GNU Wget'; then
+      elif command -v wget > /dev/null 2>&1 && LC_ALL=C wget --version 2> /dev/null | grep -q '^GNU Wget [0-9]'; then
         fetcher=wget
       else
         die "an https:// release base needs curl or GNU wget (BusyBox wget cannot be held to https:// and TLS 1.2)"
@@ -127,11 +127,21 @@ main() {
       curl) curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1" ;;
       # --secure-protocol=TLSv1_2 is a floor on OpenSSL (1.1.0 on) and GnuTLS (3.6.3 on) builds.
       # --https-only guards recursion only, so the redirects of this one download are read from
-      # its -S log and checked before the file is used.
+      # its -S log and checked before the file is used. --no-config (wget 1.17 on) keeps a wgetrc
+      # from silencing that log or changing these options; --tries=1 makes one request per hop, as
+      # curl does; LC_ALL=C keeps the log untranslated.
       wget)
         fetched=0
-        wget --https-only --secure-protocol=TLSv1_2 -S -O "$2" "$1" 2> "$tmp/wget.log" || fetched=$?
-        if ! hops_are_https "$tmp/wget.log"; then
+        LC_ALL=C wget --no-config --tries=1 --https-only --secure-protocol=TLSv1_2 -S -O "$2" "$1" \
+          2> "$tmp/wget.log" || fetched=$?
+        hops=0
+        hops_are_https "$tmp/wget.log" || hops=$?
+        if [ "$hops" = 2 ] && [ "$fetched" != 0 ]; then
+          # Failed before any request: nothing came, so there is nothing to vouch for.
+          rm -f "$2"
+          return 1
+        fi
+        if [ "$hops" != 0 ]; then
           rm -f "$2"
           die "could not confirm that every request wget made for $1 was https://; nothing was installed"
         fi
@@ -143,22 +153,25 @@ main() {
         ;;
     esac
   }
-  # Whether the log <file> shows a request, and every URL wget asked for and every Location it was
-  # sent to is https://. A Location without a scheme stays on the scheme of the URL that sent it.
-  # No request seen (a wgetrc that sets quiet, say) is not taken as safe.
+  # Reads wget's log <file>: 0 when it shows a request and every URL wget asked for and every
+  # Location it was sent to is https://, 1 when one is not, 2 when it shows no request (a wget
+  # that failed before asking, or a log in an unknown shape). A Location without a scheme stays on
+  # the scheme of the URL that sent it. The blanks skipped are wget's own (C isspace).
   hops_are_https() {
-    awk '
-      { line = $0; sub(/^[ \t]+/, "", line) }
+    LC_ALL=C awk '
+      { line = $0; sub(/^[ \t\r\v\f]+/, "", line) }
       tolower(substr(line, 1, 9)) == "location:" {
-        url = substr(line, 10); sub(/^[ \t]+/, "", url); sub(/[ \t].*$/, "", url); url = tolower(url)
+        url = substr(line, 10); sub(/^[ \t\r\v\f]+/, "", url); sub(/[ \t\r\v\f].*$/, "", url); url = tolower(url)
         if (url ~ /^[a-z][a-z0-9+.-]*:/ && url !~ /^https:\/\//) bad = 1
       }
-      line ~ /^--[0-9][0-9-]* [0-9][0-9:]*--[ \t]/ {
-        url = line; sub(/^--[0-9][0-9-]* [0-9][0-9:]*--[ \t]+/, "", url)
+      line ~ /^--[0-9][0-9-]* [0-9][0-9:]*--[ \t\r\v\f]/ {
+        url = line; sub(/^--[0-9][0-9-]* [0-9][0-9:]*--[ \t\r\v\f]+/, "", url)
+        # A second try names itself first, as (try: 2) or (try:12).
+        sub(/^\(try: *[0-9]+\)[ \t\r\v\f]+/, "", url)
         if (tolower(url) !~ /^https:\/\//) bad = 1
         seen = 1
       }
-      END { exit bad || !seen }' "$1"
+      END { if (bad) exit 1; if (!seen) exit 2; exit 0 }' "$1"
   }
   # The sha256 of <file>, read from stdin so that no name is escaped in the output.
   sha256_of() {

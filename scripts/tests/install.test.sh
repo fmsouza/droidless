@@ -562,29 +562,45 @@ cp '$rel'/\"\$u\" \"\$o\""
 }
 
 # A GNU wget, the only fetcher, that serves https://rel.test/ from the release directory, writes
-# down its arguments in $t/wget.log, and logs its requests to stderr as `wget -S` does. An archive
-# reaches it through the redirects <hops> names: none, https (one absolute https:// Location, then a
-# relative one) or http (a Location to http://).
+# down its locale and arguments in $t/wget.log, and logs its requests to stderr as `wget -S` does.
+# <mode> shapes the archive's download: none; https (an absolute https:// Location, then a relative
+# one); http (a Location to http://); retry (a second try, logged as `(try: 2)`); vt (a Location
+# whose http:// hides behind a vertical tab, the request lines all https). Or every download:
+# silent (no request line logged, as under a quiet wgetrc); broken (fails before any request).
 gnu_wget() {
+  local body
   rm -f "$tools/curl"
-  stub wget "[ \"\$*\" != --version ] || { echo 'GNU Wget 1.24.5 built on linux-gnu.'; exit 0; }
-printf '%s\\n' \"\$*\" >> '$t/wget.log'
-o='' u=''
-while [ \$# -gt 0 ]; do case \"\$1\" in -O) o=\"\$2\"; shift 2 ;; https://rel.test/*) u=\"\$1\"; shift ;; *) shift ;; esac; done
-req() { printf -- '--2026-12-02 10:00:00--  %s\\n' \"\$1\" >&2; }
-req \"\$u\"
-case '$1:'\"\$u\" in
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs.
+  body='[ "$*" != --version ] || { echo "GNU Wget 1.24.5 built on linux-gnu."; exit 0; }
+printf "LC_ALL=%s %s\n" "${LC_ALL-unset}" "$*" >> "@LOG@"
+case "@MODE@" in
+  broken) echo "wget: unrecognized option --no-config" >&2; exit 2 ;;
+esac
+o="" u=""
+while [ $# -gt 0 ]; do case "$1" in -O) o="$2"; shift 2 ;; https://rel.test/*) u="$1"; shift ;; *) shift ;; esac; done
+req() { [ "@MODE@" = silent ] || printf -- "--2026-12-02 10:00:00--  %s\n" "$1" >&2; }
+req "$u"
+case "@MODE@:$u" in
   https:*.tar.gz)
-    printf '  HTTP/1.1 302 Found\\n  Location: https://objects.rel.test/a [following]\\n' >&2
+    printf "  HTTP/1.1 302 Found\n  Location: https://objects.rel.test/a [following]\n" >&2
     req https://objects.rel.test/a
-    printf '  HTTP/1.1 302 Found\\n  Location: /b [following]\\n' >&2
+    printf "  HTTP/1.1 302 Found\n  Location: /b [following]\n" >&2
     req https://objects.rel.test/b ;;
   http:*.tar.gz)
-    printf '  HTTP/1.1 302 Found\\n  Location: http://objects.rel.test/a [following]\\n' >&2
+    printf "  HTTP/1.1 302 Found\n  Location: http://objects.rel.test/a [following]\n" >&2
     req http://objects.rel.test/a ;;
+  retry:*.tar.gz)
+    printf "Read error at byte 100 (Connection reset by peer). Retrying.\n\n" >&2
+    req "(try: 2)  $u" ;;
+  vt:*.tar.gz)
+    printf "  HTTP/1.1 302 Found\n  Location:\vhttp://objects.rel.test/a\n" >&2
+    req https://objects.rel.test/a ;;
 esac
-printf '  HTTP/1.1 200 OK\\n' >&2
-cp '$rel'/\"\${u#https://rel.test/}\" \"\$o\""
+printf "  HTTP/1.1 200 OK\n" >&2
+cp "@REL@/${u#https://rel.test/}" "$o"'
+  body="${body//@LOG@/$t/wget.log}"
+  body="${body//@REL@/$rel}"
+  stub wget "${body//@MODE@/$1}"
 }
 
 fetches_with_gnu_wget_when_curl_is_absent_and_the_base_is_https() {
@@ -594,11 +610,12 @@ fetches_with_gnu_wget_when_curl_is_absent_and_the_base_is_https() {
   local p="$t/p"
   gnu_wget none
   # Act
-  ok inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
+  ok inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test LC_ALL=tr_TR.UTF-8 LANG=tr_TR.UTF-8
   # Assert
   installed "$p" 1.2.3
-  [ "$(grep -c -e "--https-only --secure-protocol=TLSv1_2 -S " "$t/wget.log")" = "$(wc -l < "$t/wget.log" | tr -d ' ')" ] \
-    || fail "a fetch is not https only, or not logged: $(cat "$t/wget.log")"
+  [ "$(wc -l < "$t/wget.log" | tr -d ' ')" = 3 ] || fail "not three downloads: $(cat "$t/wget.log")"
+  [ "$(grep -c -e "^LC_ALL=C --no-config --tries=1 --https-only --secure-protocol=TLSv1_2 -S " "$t/wget.log")" = 3 ] \
+    || fail "a fetch is not https only, single-try, configless, in the C locale and logged: $(cat "$t/wget.log")"
 }
 
 installs_when_every_redirect_wget_follows_is_https() {
@@ -607,6 +624,18 @@ installs_when_every_redirect_wget_follows_is_https() {
   release 1.2.3 latest
   local p="$t/p"
   gnu_wget https
+  # Act
+  ok inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
+  # Assert
+  installed "$p" 1.2.3
+}
+
+installs_when_wget_logs_a_second_try_of_an_https_request() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p"
+  gnu_wget retry
   # Act
   ok inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
   # Assert
@@ -623,6 +652,45 @@ refuses_the_download_when_wget_is_redirected_to_http() {
   exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
   # Assert
   said "$err" "install.sh: could not confirm that every request wget made for https://rel.test/download/v1.2.3/droidless-1.2.3-linux-x86_64.tar.gz was https://; nothing was installed"
+  nothing_written "$p"
+}
+
+refuses_the_download_when_a_location_hides_http_behind_a_vertical_tab() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p"
+  gnu_wget vt
+  # Act
+  exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
+  # Assert
+  said "$err" "install.sh: could not confirm that every request wget made for https://rel.test/download/v1.2.3/droidless-1.2.3-linux-x86_64.tar.gz was https://; nothing was installed"
+  nothing_written "$p"
+}
+
+refuses_the_download_when_wget_logs_no_request() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p"
+  gnu_wget silent
+  # Act
+  exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
+  # Assert
+  said "$err" "install.sh: could not confirm that every request wget made for https://rel.test/latest/download/SHA256SUMS was https://; nothing was installed"
+  nothing_written "$p"
+}
+
+says_it_could_not_download_when_wget_fails_before_any_request() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p"
+  gnu_wget broken
+  # Act
+  exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
+  # Assert
+  said "$err" "install.sh: could not download https://rel.test/latest/download/SHA256SUMS"
   nothing_written "$p"
 }
 
@@ -688,6 +756,10 @@ run_tests \
   fetches_over_https_only_when_the_base_is_https \
   fetches_with_gnu_wget_when_curl_is_absent_and_the_base_is_https \
   installs_when_every_redirect_wget_follows_is_https \
+  installs_when_wget_logs_a_second_try_of_an_https_request \
   refuses_the_download_when_wget_is_redirected_to_http \
+  refuses_the_download_when_a_location_hides_http_behind_a_vertical_tab \
+  refuses_the_download_when_wget_logs_no_request \
+  says_it_could_not_download_when_wget_fails_before_any_request \
   refuses_busybox_wget_when_the_base_is_https \
   refuses_when_neither_sha256sum_nor_shasum_is_there

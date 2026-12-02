@@ -28,3 +28,7 @@ Task 1: implementer DONE_WITH_CONCERNS (9091440): four error texts the brief did
 Task 1: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred; see task-1-review in the workspace). Two routed: cargo.res not checked with relative_dir (→ Task 7's dispatch: check it before copying); an unquoted scalar under env: (`RUST_BACKTRACE: 1`) gets serde's generic fix text (can wait).
 Task 1: complete (commits 208b4fa..9091440, review clean)
 Task 2: implementer dispatched (sonnet), BASE 9091440.
+Task 2: implementer DONE_WITH_CONCERNS (8b66d1f): usage error added for run <dir> --config (clap can't see the pair); docs/listing.md:21 still quotes the old refusal (→ Task 11); Context reads HOME/USERPROFILE for ~/ (Dirs has no home); the flaky session test hit the 60 s limit again under other projects' load. Review dispatched (sonnet).
+Task 2: review ✅ spec, approved: 0 Critical, 0 Important, 4 Minor (deferred: HOME required even when the overlay has no ~/; doc wrapping; one test with many assertions; an overlay load error not cached). ⚠️ routed: a gradle overlay's build/check/sign/upload look in a work copy nothing creates until Task 3 (→ Task 3 tests the missing-work-copy error); docs/listing.md:21's old refusal (→ Task 11).
+Task 2: complete (commits 9091440..8b66d1f, review clean)
+Task 3: implementer dispatched (opus), BASE 8b66d1f.

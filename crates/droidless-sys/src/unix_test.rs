@@ -443,3 +443,68 @@ fn core_dumps_are_off_when_the_process_is_hardened() {
     // SAFETY: PR_GET_DUMPABLE takes no argument and touches no memory.
     assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE) }, 0);
 }
+
+/// A source file holding `new` in a fresh directory, and the target path beside it.
+fn rename_pair() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    std::fs::write(&from, b"new").unwrap();
+    (dir, from, to)
+}
+
+#[test]
+fn check_then_rename_moves_the_file_when_the_system_cannot_and_the_target_is_absent() {
+    // Arrange
+    let (_dir, from, to) = rename_pair();
+    let answer = Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+    // Act
+    let result = check_then_rename_when(answer, &[libc::ENOTSUP], &from, &to);
+    // Assert
+    assert!(result.is_ok(), "{result:?}");
+    assert!(std::fs::symlink_metadata(&from).is_err());
+    assert_eq!(std::fs::read(&to).unwrap(), b"new");
+}
+
+#[test]
+fn check_then_rename_is_already_exists_when_the_system_cannot_and_the_target_is_there() {
+    // Arrange
+    let (_dir, from, to) = rename_pair();
+    std::fs::write(&to, b"keep").unwrap();
+    let answer = Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+    // Act
+    let error = check_then_rename_when(answer, &[libc::ENOTSUP], &from, &to).unwrap_err();
+    // Assert
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{error}");
+    assert_eq!(std::fs::read(&from).unwrap(), b"new");
+    assert_eq!(std::fs::read(&to).unwrap(), b"keep");
+}
+
+#[test]
+fn check_then_rename_returns_the_error_and_renames_nothing_when_the_errno_is_another() {
+    // Arrange
+    let (_dir, from, to) = rename_pair();
+    let answer = Err(io::Error::from_raw_os_error(libc::EACCES));
+    // Act
+    let error = check_then_rename_when(answer, &[libc::ENOTSUP], &from, &to).unwrap_err();
+    // Assert
+    assert_eq!(error.raw_os_error(), Some(libc::EACCES));
+    assert_eq!(std::fs::read(&from).unwrap(), b"new");
+    assert!(std::fs::symlink_metadata(&to).is_err());
+}
+
+#[test]
+fn rename_unsupported_names_what_this_system_says_when_it_cannot_rename_without_replacing() {
+    // Arrange
+    #[cfg(target_os = "linux")]
+    let expected = [libc::EINVAL, libc::ENOSYS];
+    #[cfg(target_os = "macos")]
+    let expected = [libc::EINVAL, libc::ENOTSUP];
+    // Act
+    let mut unsupported = os::RENAME_UNSUPPORTED.to_vec();
+    unsupported.sort_unstable();
+    // Assert
+    let mut expected = expected.to_vec();
+    expected.sort_unstable();
+    assert_eq!(unsupported, expected);
+}

@@ -7,6 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 
 use crate::cleanup::native;
+use crate::unix;
 
 /// The clock that counts the time the machine has been awake (it stops during sleep).
 pub(crate) const AWAKE_CLOCK: libc::clockid_t = libc::CLOCK_UPTIME_RAW;
@@ -255,14 +256,22 @@ fn token_word(token: &AuditToken, word: usize) -> io::Result<u32> {
         .ok_or_else(|| io::Error::other("short audit token"))
 }
 
+/// What `renamex_np` says when it cannot rename without replacing: a volume without
+/// `VOL_CAP_INT_RENAME_EXCL`, such as exFAT or FAT (`ENOTSUP`, `man 2 rename`), and `EINVAL` in
+/// case another refuses the flag that way.
+pub(crate) const RENAME_UNSUPPORTED: [libc::c_int; 2] = [libc::ENOTSUP, libc::EINVAL];
+
 /// `renamex_np(from, to, RENAME_EXCL)`: an existing `to` is `EEXIST`, which is `AlreadyExists`.
+/// Where it is unsupported, `to` is checked, then renamed.
 pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     let (source, target) = (native(from)?, native(to)?);
     // SAFETY: both paths are NUL-terminated strings that live across the call; the flag is a
     // plain integer.
-    if unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) } == -1 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    let renamed =
+        if unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) } == -1 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        };
+    unix::check_then_rename_when(renamed, &RENAME_UNSUPPORTED, from, to)
 }

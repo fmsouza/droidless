@@ -6,6 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 
 use crate::cleanup::native;
+use crate::unix;
 
 /// The clock that counts the time the machine has been awake (it stops during suspend).
 pub(crate) const AWAKE_CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
@@ -123,9 +124,12 @@ pub(crate) fn join_new_session_keyring() -> io::Result<()> {
     Ok(())
 }
 
+/// What `renameat2` says when it cannot rename without replacing: a file system without
+/// `RENAME_NOREPLACE` (`EINVAL`) or a kernel without the call (`ENOSYS`).
+pub(crate) const RENAME_UNSUPPORTED: [libc::c_int; 2] = [libc::EINVAL, libc::ENOSYS];
+
 /// `renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE)`: an existing `to` is `EEXIST`,
-/// which is `AlreadyExists`. A file system that cannot do it (`EINVAL`) or a kernel without the
-/// call (`ENOSYS`) gets a check, then a plain rename.
+/// which is `AlreadyExists`. Where it is unsupported, `to` is checked, then renamed.
 pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     let (source, target) = (native(from)?, native(to)?);
     // SAFETY: both paths are NUL-terminated strings that live across the call; AT_FDCWD makes
@@ -140,18 +144,12 @@ pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
             libc::RENAME_NOREPLACE,
         )
     };
-    if renamed == 0 {
-        return Ok(());
-    }
-    let error = io::Error::last_os_error();
-    if !matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) {
-        return Err(error);
-    }
-    match std::fs::symlink_metadata(to) {
-        Ok(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists)),
-        Err(absent) if absent.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
-        Err(other) => Err(other),
-    }
+    let renamed = if renamed == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    };
+    unix::check_then_rename_when(renamed, &RENAME_UNSUPPORTED, from, to)
 }
 
 fn peer_credentials(socket: RawFd) -> io::Result<libc::ucred> {

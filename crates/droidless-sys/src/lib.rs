@@ -104,8 +104,9 @@ pub fn process_alive(pid: u32) -> bool {
 /// (`renamex_np` with `RENAME_EXCL`) and Windows (`MoveFileExW` without
 /// `MOVEFILE_REPLACE_EXISTING`), so nothing that appears at `to` meanwhile is replaced.
 ///
-/// On a Linux file system or kernel without `RENAME_NOREPLACE`, `to` is checked, then renamed, so
-/// a target that appears between the two is replaced.
+/// Where the system cannot do that, `to` is checked, then renamed, so a target that appears
+/// between the two is replaced: a Linux file system or kernel without `RENAME_NOREPLACE`, and a
+/// macOS volume without `RENAME_EXCL` (exFAT, FAT, some network shares).
 pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     return linux::rename_noreplace(from, to);

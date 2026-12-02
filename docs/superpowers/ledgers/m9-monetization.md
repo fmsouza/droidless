@@ -91,3 +91,4 @@ Final fix wave: dispatched (opus, agent a28e81b74449c8849), FIX_BASE 60ad55a. Sc
 Final fix wave: DONE_WITH_CONCERNS (18 commits e98f9ac..992c218; just check green, 3189 tests). 20 of 21 fixed; CLI M5 is partly fixed (the docs/provision.md line is left to the controller). A `.yaml` catalog file is now an error that stops push, like `.YML`.
 Final re-review: all 21 findings addressed; ready to merge. Two doc-comment nits fixed by the controller (commit after 4b4f908). The docs/provision.md half of CLI M5 is 4b4f908.
 CI on c234074: Windows test build failed (with_pro was #[cfg(unix)] but a new ungated test uses it); the gate is removed, since nothing in it is Unix-specific.
+CI on cb1a96a: Windows failed prepare_is_exit_19_when_the_cache_is_inside_the_overlay_source (the test expected XDG_CACHE_HOME; lib Minor 8 made the message name LOCALAPPDATA on Windows). The test now expects the OS's variable.

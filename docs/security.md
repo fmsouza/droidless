@@ -504,7 +504,7 @@ that, in every build:
 - **Workload identity leaves no key to steal.** A GitHub job trades GitHub's token, valid for
   minutes and good for one repository, for an access token of the account. Nothing long-lived is
   stored, so a leaked log or a copied repository gives nothing to reuse. What it trusts is
-  [the repository's name](cloud.md#what-the-github-trust-follows).
+  [the repository's name and its numeric ID](cloud.md#what-the-github-trust-follows).
 
 ## Process hardening
 

@@ -1,5 +1,6 @@
 //! The command handlers.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use droidless_build::{FileRecord, Partial, StageName, StageRecord, WorkCopyLock, lock_work_copy};
@@ -157,12 +158,22 @@ pub(super) fn address(text: &str, refusal: impl FnOnce() -> Error) -> Result<&st
 ///
 /// # Errors
 ///
-/// Fails as the command does, its resume hints naming the command's own `--config` and
-/// `--docker` (see [`resumed_alike`]).
+/// Fails as the command does, its resume hints naming the command's own `--project`, `--app`,
+/// `--config` and `--docker` (see [`resumed_alike`]).
 pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
+    let project = context.global.project.clone();
+    let app = context.global.app.clone();
     let config = context.global.config.clone();
-    dispatch(command, context)
-        .map_err(|error| resumed_alike(error, config.as_deref(), docker_of(command)))
+    let docker = docker_of(command);
+    dispatch(command, context).map_err(|error| {
+        let resume = Resume {
+            project: project.as_deref(),
+            app: app.as_deref(),
+            config: config.as_deref(),
+            docker,
+        };
+        resumed_alike(error, &resume)
+    })
 }
 
 /// Whether `command` runs its tools in Docker.
@@ -176,18 +187,46 @@ fn docker_of(command: &Commands) -> bool {
     }
 }
 
-/// `error` with each resume hint of its fix, `droidless run --from <stage>`, naming the run's
-/// overlay (`--config <file>`) and, when it ran in Docker, `--docker`, so the hint followed as it
-/// is printed resumes the same project in the same mode. The one place a hint gets them: every
-/// hint is written as `droidless run --from <stage>`, or `droidless run --docker --from <stage>`
-/// where a Docker run must be prepared again in Docker (M8 D13). Its stage and status are kept.
-fn resumed_alike(error: Error, config: Option<&Path>, docker: bool) -> Error {
-    let mut options = String::new();
-    if let Some(file) = config {
-        options.push_str(" --config ");
-        options.push_str(&file.display().to_string());
+/// The options of a run that its resume hints repeat (M9 D28).
+struct Resume<'a> {
+    project: Option<&'a Path>,
+    app: Option<&'a str>,
+    config: Option<&'a Path>,
+    docker: bool,
+}
+
+/// `text` as one POSIX shell word: unchanged when every character is in `A-Za-z0-9_@%+=:,./-`,
+/// else in single quotes with each `'` written `'\''`.
+pub(crate) fn shell_word(text: &str) -> Cow<'_, str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(format!("'{}'", text.replace('\'', "'\\''")))
     }
-    if docker {
+}
+
+/// `error` with each resume hint of its fix, `droidless run --from <stage>`, naming the run's
+/// `--project`, `--app`, `--config` and, when it ran in Docker, `--docker` (in that order, each
+/// value a shell word), so the hint followed as it is printed resumes the same project in the
+/// same mode. The one place a hint gets them: every hint is written as
+/// `droidless run --from <stage>`, or `droidless run --docker --from <stage>` where a Docker run
+/// must be prepared again in Docker (M8 D13). Its stage and status are kept.
+fn resumed_alike(error: Error, resume: &Resume<'_>) -> Error {
+    let mut options = String::new();
+    if let Some(dir) = resume.project {
+        options.push_str(" --project ");
+        options.push_str(&shell_word(&dir.display().to_string()));
+    }
+    if let Some(package) = resume.app {
+        options.push_str(" --app ");
+        options.push_str(&shell_word(package));
+    }
+    if let Some(file) = resume.config {
+        options.push_str(" --config ");
+        options.push_str(&shell_word(&file.display().to_string()));
+    }
+    if resume.docker {
         options.push_str(" --docker");
     }
     let Some(fix) = error.fix().filter(|_| !options.is_empty()) else {
@@ -195,7 +234,7 @@ fn resumed_alike(error: Error, config: Option<&Path>, docker: bool) -> Error {
     };
     let resumed = format!("{RESUME}{options} --from ");
     let mut fix = fix.replace(&format!("{RESUME} --from "), &resumed);
-    if docker {
+    if resume.docker {
         fix = fix.replace(&format!("{RESUME} --docker --from "), &resumed);
     }
     error.with_fix(fix)
@@ -333,3 +372,7 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Agent(args) => agent(args),
     }
 }
+
+#[cfg(test)]
+#[path = "mod_test.rs"]
+mod tests;

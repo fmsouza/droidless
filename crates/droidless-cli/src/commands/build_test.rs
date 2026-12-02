@@ -243,10 +243,11 @@ fn build_is_exit_12_when_gradle_fails() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] gradle failed with exit 1 — read its output above, fix the build, then run \
-             droidless run --from build"
-        ),
+             droidless run --project {} --from build",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -503,10 +504,11 @@ fn build_is_exit_12_naming_prepare_when_a_react_native_project_was_not_prepared(
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this react-native project — run \
-             droidless run --from prepare"
-        ),
+             droidless run --project {} --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -524,10 +526,11 @@ fn build_is_exit_12_when_the_prepare_record_is_of_another_type() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this tauri project — run droidless \
-             run --from prepare"
-        ),
+             run --project {} --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -1656,10 +1659,11 @@ fn build_is_exit_12_naming_the_step_when_tauri_fails() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] tauri android build failed with exit 1 — read its output above, fix it, \
-             then run droidless run --from build"
-        ),
+             then run droidless run --project {} --from build",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -1912,10 +1916,11 @@ fn build_is_exit_12_when_cargo_min_sdk_changed_since_the_prepare() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] cargo.minSdk is 28, and droidless prepare wrote the shell for 24 — run \
-             droidless run --from prepare"
-        ),
+             droidless run --project {} --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -1936,10 +1941,11 @@ fn build_is_exit_12_when_the_cargo_prepare_record_names_no_package() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this cargo project — run droidless \
-             run --from prepare"
-        ),
+             run --project {} --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -2163,10 +2169,11 @@ fn build_is_exit_12_when_prepare_ran_in_docker_and_the_build_does_not() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare ran in Docker for this project, and this build does not — \
-             run droidless run --from prepare"
-        ),
+             run droidless run --project {} --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -2186,10 +2193,11 @@ fn build_docker_is_exit_12_when_prepare_ran_natively_for_the_project() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare ran natively for this project, and this build runs in \
-             Docker — run droidless run --docker --from prepare"
-        ),
+             Docker — run droidless run --project {} --docker --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );

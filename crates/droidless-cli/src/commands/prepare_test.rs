@@ -256,10 +256,11 @@ fn prepare_is_exit_19_naming_the_command_when_prepare_run_fails() {
     // Assert
     assert_eq!(ran.code, 19, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[prepare] prepare.run: exit 3 failed with exit 3 — read its output above, fix it, \
-             then run droidless run --from prepare"
-        ),
+             then run droidless run --project {} --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -1176,10 +1177,11 @@ fn prepare_is_exit_19_naming_rustup_toolchain_install_when_cargo_metadata_fails(
     // Assert
     assert_eq!(ran.code, 19, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[prepare] cargo metadata failed with exit 101 — install the project's toolchain \
-             with rustup toolchain install, then run droidless run --from prepare"
-        ),
+             with rustup toolchain install, then run droidless run --project {} --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );
@@ -1708,10 +1710,11 @@ fn prepare_docker_names_the_step_when_its_command_is_not_found() {
     // Assert
     assert_eq!(ran.code, 19, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[prepare] prepare.run: ./gen.sh failed with exit 127 — read its output above, fix \
-             it, then run droidless run --docker --from prepare"
-        ),
+             it, then run droidless run --project {} --docker --from prepare",
+            project.display()
+        )),
         "{}",
         ran.messages
     );

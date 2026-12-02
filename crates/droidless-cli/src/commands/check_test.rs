@@ -153,7 +153,10 @@ fn check_is_exit_13_naming_droidless_build_when_there_is_no_built_bundle() {
     assert_eq!(ran.code, 13, "{}", ran.messages);
     assert!(
         ran.messages
-            .contains("[check] droidless build has not finished — run droidless run --from build"),
+            .contains(&format!(
+            "[check] droidless build has not finished — run droidless run --project {} --from build",
+            project.display()
+        )),
         "{}",
         ran.messages
     );

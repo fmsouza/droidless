@@ -85,3 +85,7 @@ Task 13: implementer DONE_WITH_CONCERNS (commit 0d795d9; just check green, 3162 
 Task 13: review ✅ spec, approved (C0 I0 M4; 27 claims checked against the code, none wrong). Minor 4 is not real: the IDs are placeholders (0123456789…). Minors 1–3 go to the final review.
 Task 13: complete (commits 54c9adb..0d795d9, review clean)
 Final review: dispatched (opus) over 0784ad8..HEAD.
+Final review: split into two opus reviewers (cli: final-review-cli.md; libraries: final-review-lib.md) because the diff is 1 MB. Agents ac855a6746a697d13 and a28a2c6609f440ae5.
+Final review: cli C0 I2 M10 (the known catalog ID " — " and the --only help); libraries C0 I0 M9. Lib Minor 3 (a capital-extension catalog file is deleted on Play under --prune) is promoted into the wave.
+Final fix wave: dispatched (opus, agent a28e81b74449c8849), FIX_BASE 60ad55a. Scope: both Importants, all Minors unless large or risky (each skip justified).
+Final fix wave: DONE_WITH_CONCERNS (18 commits e98f9ac..992c218; just check green, 3189 tests). 20 of 21 fixed; CLI M5 is partly fixed (the docs/provision.md line is left to the controller). A `.yaml` catalog file is now an error that stops push, like `.YML`.

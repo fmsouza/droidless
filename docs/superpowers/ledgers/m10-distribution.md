@@ -22,3 +22,10 @@ Ruling: the older trust fixes that say "remove it in the Cloud console" (another
 Task 0: re-review clean. complete (commits 36f570b..5ef46f4, review clean)
 Task 1: implementer dispatched (opus, agent a6978fd3da22e8d1e), BASE c04d88d.
 CI on 5456a85: every Linux and Windows job green (including the Windows rename and junction tests); the three macos-15 jobs got no runner (0 steps). Re-checked by the next push.
+Task 1: implementer DONE_WITH_CONCERNS (commit b69f5b6; 9/9 script tests on macOS, 10/10 in a Linux container; just check green). CI must show scripts (ubuntu-24.04) and scripts (macos-15) green. Reviewer dispatched (sonnet).
+Task 1: review ✅ spec, needs fixes (C0 I1 M7; I1: stamp-version.sh has no rollback). Fix round 1/5 dispatched.
+CI on 91f95fc: all green except test (macos-15), no runner (0 steps); re-run.
+Task 1: fix round 1/5 (commits 144c9db, 85e8b32; 18/18 macOS, 19/19 Linux script tests). Minor 7 (non-atomic write) left with a reason. Re-review dispatched (sonnet).
+Task 1: re-review clean; three non-blocking notes parked for the final review (the trap is set after the backup cp; restore under set -e with a read-only Cargo.toml; a non-ASCII ellipsis in check-image-sdk-free.sh).
+Task 1: complete (commits b69f5b6..85e8b32, review clean)
+Task 2: implementer dispatched (sonnet), BASE 85e8b32.

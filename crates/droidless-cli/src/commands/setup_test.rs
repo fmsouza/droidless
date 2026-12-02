@@ -302,6 +302,13 @@ fn setup_is_exit_11_when_local_properties_names_another_sdk() {
     );
 }
 
+/// An SDK at `<home>/android` holding [`NEEDED`] and the NDK pin, all a Tauri or Cargo project
+/// needs before its Gradle project exists.
+fn sdk_with_ndk(home: &Home) -> PathBuf {
+    let ndk = format!("ndk;{}", droidless_testkit::tools_pins().unwrap().ndk);
+    sdk(home, "android", &[NEEDED[0], NEEDED[1], &ndk])
+}
+
 /// The packages a React Native project whose module needs [`NEEDED`] asks for: the NDK and CMake
 /// pins too (D7).
 fn react_native_needs() -> Vec<String> {
@@ -2148,7 +2155,10 @@ fn setup_asks_the_source_and_no_missing_directory_when_a_tauri_overlay_was_never
     let runner = ScriptedProcessRunner::new()
         .then(answered(0, "v24.11.1\n"))
         .then(answered(0, TAURI_TARGETS));
-    let home = home.with_runner(runner);
+    let android = sdk_with_ndk(&home);
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(runner);
     home.project(&[
         (
             "package.json",
@@ -2162,6 +2172,7 @@ fn setup_asks_the_source_and_no_missing_directory_when_a_tauri_overlay_was_never
     let ran = home.run(&["--json", "setup", "--config", &shown(&overlay)], false);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["ready"], true, "{}", ran.messages);
     assert_eq!(
         ran.json()["tools"],
         serde_json::json!([
@@ -2181,7 +2192,10 @@ fn setup_asks_no_missing_directory_when_a_cargo_overlay_was_never_prepared() {
     let runner = ScriptedProcessRunner::new()
         .then(answered(0, "cargo-ndk 4.1.2\n"))
         .then(answered(0, TAURI_TARGETS));
-    let home = home.with_runner(runner);
+    let android = sdk_with_ndk(&home);
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(runner);
     home.project(&[("Cargo.toml", b"[package]\nname = \"game\"\n")]);
     let overlay = home.overlay(
         "game",
@@ -2192,6 +2206,7 @@ fn setup_asks_no_missing_directory_when_a_cargo_overlay_was_never_prepared() {
     let ran = home.run(&["--json", "setup", "--config", &shown(&overlay)], false);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["ready"], true, "{}", ran.messages);
     assert_eq!(
         ran.json()["tools"],
         serde_json::json!([

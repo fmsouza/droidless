@@ -288,6 +288,13 @@ On Linux the container runs as your user and group, so the files it writes are y
 daemon is rootless, where Docker maps the user itself. On macOS droidless passes no user: Docker
 Desktop and colima handle the ownership of what a container writes.
 
+On macOS the project must be in a directory Docker shares with its virtual machine: colima shares
+only your home directory by default, Docker Desktop the directories in its file sharing settings.
+Elsewhere the container sees an empty `/work`, and the build is `[run] the build container found no
+./gradlew to run (exit 127) — check that docker shares the project's directory with its virtual
+machine (colima shares only your home directory by default), then run droidless run --from build`
+(exit 2).
+
 **Docker mode is not a sandbox for an untrusted repository.** The build container mounts the
 project read-write and has a network, and it runs the project's own `gradlew`, as a native build
 does. Only the sign container is isolated. Build projects you trust, or build where no upload key

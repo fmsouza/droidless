@@ -338,6 +338,24 @@ fn build_container_failed_is_gradle_s_failure_when_amd64_runs_on_an_arm_host() {
 }
 
 #[test]
+fn build_container_failed_is_exit_2_naming_file_sharing_when_the_container_sees_no_wrapper() {
+    // Arrange
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let error = build_container_failed(&docker, IMAGE, 127, LINUX_ARM);
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[run] the build container found no ./gradlew to run (exit 127) — check that docker \
+         shares the project's directory with its virtual machine (colima shares only your home \
+         directory by default), then run droidless run --from build"
+    );
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(runner.ran().len(), 1);
+}
+
+#[test]
 fn build_container_failed_is_exit_2_when_docker_cannot_start_the_container() {
     // Arrange
     let runner = runner(Vec::new());

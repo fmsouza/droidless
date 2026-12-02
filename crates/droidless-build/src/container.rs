@@ -31,6 +31,8 @@ const GRADLE_HOME: &str = "/gradle";
 const DOCKER_FAILED: i32 = 125;
 /// The container's init's exit when the command it runs cannot be executed.
 const CANNOT_EXECUTE: i32 = 126;
+/// The container's init's exit when the command it runs is not there.
+const NOT_FOUND: i32 = 127;
 
 /// What the build container runs.
 #[derive(Debug)]
@@ -108,11 +110,12 @@ pub fn build_container_command(docker: &Docker<'_>, build: &BuildContainer<'_>) 
 }
 
 /// The error for a build container that exited with `status`: Docker's own failure to start it,
-/// a wrapper the container cannot execute, a Linux system that cannot run `linux/amd64` programs
-/// (D12, pre-flight 32), else Gradle's failure. On a Linux host that is not x86-64 a short
-/// container of `image` tells the third from the fourth, as [`Docker::require_amd64`] did with
-/// the base before anything ran: a project's `image:` may still be one the system cannot run.
-/// macOS's Docker always emulates amd64.
+/// a wrapper the container cannot execute or cannot see (a directory Docker does not share with
+/// its virtual machine is empty in the container), a Linux system that cannot run `linux/amd64`
+/// programs (D12, pre-flight 32), else Gradle's failure. On a Linux host that is not x86-64 a
+/// short container of `image` tells the third from the fourth, as [`Docker::require_amd64`] did
+/// with the base before anything ran: a project's `image:` may still be one the system cannot
+/// run. macOS's Docker always emulates amd64.
 #[must_use]
 pub fn build_container_failed(
     docker: &Docker<'_>,
@@ -135,6 +138,17 @@ pub fn build_container_failed(
         )
         .with_fix(
             "check that gradlew can run (chmod +x gradlew), then run droidless run --from build",
+        );
+    }
+    if status == NOT_FOUND {
+        // The host has a wrapper (the command checked): the container saw another directory.
+        return Error::new(
+            Stage::Run,
+            format!("the build container found no ./gradlew to run (exit {status})"),
+        )
+        .with_fix(
+            "check that docker shares the project's directory with its virtual machine (colima \
+             shares only your home directory by default), then run droidless run --from build",
         );
     }
     if host.os == Os::Linux

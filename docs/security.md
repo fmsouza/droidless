@@ -296,9 +296,11 @@ them with a secret it can avoid giving.
   sees the project. Build projects you trust, or build where no upload key is held.
 - **The key goes only to a local daemon.** `sign --docker` is refused (exit 14) when the current
   Docker context's endpoint is not a `unix://` socket, because a `tcp://` daemon would see the key
-  cross a network and an `ssh://` one would land it on another machine. A local daemon is a
-  program that runs as you or as root, as in [who droidless does not defend
-  against](#who-droidless-defends-against).
+  cross a network and an `ssh://` one would land it on another machine. droidless checks only
+  that the endpoint is `unix://`: it sees only the socket, and a socket that forwards to another
+  machine (an `ssh -L` tunnel, a `socat` relay) sends the key there. Such a socket is your own
+  choice and risk. A local daemon is a program that runs as you or as root, as in [who droidless
+  does not defend against](#who-droidless-defends-against).
 - **The sign container always runs droidless's own image.** `image:` in `droidless.yml` serves the
   build container only, so a repository's file never chooses the image that receives the key. That
   image is never pulled (`--pull never`): it is the one droidless just checked by its recipe label,

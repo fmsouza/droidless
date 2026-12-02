@@ -301,7 +301,9 @@ bundle that is signed already), then:
 1. It requires a **local daemon**. The current Docker context's endpoint (`DOCKER_HOST` counts) must
    be a `unix://` socket; a `tcp://` or `ssh://` daemon is
    `[sign] the docker daemon at <host> is not on this machine; droidless sends the upload key only to a local daemon — use a local docker context, or sign without --docker`
-   (exit 14), because the key would cross a network or land on another machine.
+   (exit 14), because the key would cross a network or land on another machine. droidless checks
+   only that the endpoint is `unix://`: a socket that forwards to another machine sends the key
+   there, and is your own choice and risk.
 2. It copies the checked bundle into the stage's directory and hashes the copy against what the
    check stage vouched for, so the container signs exactly those bytes, and `check/` is never
    mounted.

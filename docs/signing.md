@@ -261,7 +261,8 @@ bundle is compared with the key's certificate the same way.
 - The Docker daemon must be on this machine (a `unix://` socket, `DOCKER_HOST` and the current
   context counted); a `tcp://` or `ssh://` daemon is `[sign] the docker daemon at <host> is not on
   this machine; droidless sends the upload key only to a local daemon — use a local docker context,
-  or sign without --docker` (exit 14).
+  or sign without --docker` (exit 14). droidless checks only that the endpoint is `unix://`: a
+  socket that forwards to another machine sends the key there, and is your own choice and risk.
 - A password with a line break cannot be sent and is refused before a container starts
   (exit 14); store the key again with `signing upload-key import`, which gives it a new password.
 - The container has 300 seconds. A key that is neither RSA nor EC is refused as it is natively.

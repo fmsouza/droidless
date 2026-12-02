@@ -90,3 +90,4 @@ Final review: cli C0 I2 M10 (the known catalog ID " — " and the --only help); 
 Final fix wave: dispatched (opus, agent a28e81b74449c8849), FIX_BASE 60ad55a. Scope: both Importants, all Minors unless large or risky (each skip justified).
 Final fix wave: DONE_WITH_CONCERNS (18 commits e98f9ac..992c218; just check green, 3189 tests). 20 of 21 fixed; CLI M5 is partly fixed (the docs/provision.md line is left to the controller). A `.yaml` catalog file is now an error that stops push, like `.YML`.
 Final re-review: all 21 findings addressed; ready to merge. Two doc-comment nits fixed by the controller (commit after 4b4f908). The docs/provision.md half of CLI M5 is 4b4f908.
+CI on c234074: Windows test build failed (with_pro was #[cfg(unix)] but a new ungated test uses it); the gate is removed, since nothing in it is Unix-specific.

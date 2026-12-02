@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use droidless_core::{Error, Result, Stage, fs, parse_yaml_value};
+use droidless_core::{Error, Result, Stage, fs, parse_yaml_value, quoted};
 use serde_json::{Map, Value};
 
 use crate::parts::Part;
@@ -181,7 +181,7 @@ pub(crate) fn catalog_findings(part: Part, file: &CatalogFile, shown: &str) -> V
     if !is_catalog_id(part, &file.id) {
         messages.push(format!(
             "the file name {:?} is not a {kind} ID — use {rule}",
-            file.id
+            shown_id(&file.id)
         ));
     }
     if file.regions_version.is_none() {
@@ -251,7 +251,16 @@ fn label(item: &Value, position: usize) -> String {
     ID_KEYS
         .iter()
         .find_map(|key| item.get(key).and_then(Value::as_str))
-        .map_or_else(|| position.to_string(), str::to_string)
+        .map_or_else(|| position.to_string(), shown_id)
+}
+
+/// How much of an ID from a file a finding shows: more than any ID Google takes.
+const MAX_SHOWN: usize = 100;
+
+/// `id` as a finding shows it: on one line, bounded, and without the separator of a message and
+/// its fix.
+fn shown_id(id: &str) -> String {
+    quoted(id, MAX_SHOWN)
 }
 
 fn walk(value: &Value, path: &str, messages: &mut Vec<String>) {
@@ -264,7 +273,8 @@ fn walk(value: &Value, path: &str, messages: &mut Vec<String>) {
                     && !is_id(id, "-", 63)
                 {
                     messages.push(format!(
-                        "{here} {id:?} is not an ID — use lower-case letters, digits and hyphens, at most 63 characters"
+                        "{here} {:?} is not an ID — use lower-case letters, digits and hyphens, at most 63 characters",
+                        shown_id(id)
                     ));
                 }
                 walk(child, &here, messages);
@@ -282,7 +292,7 @@ fn walk(value: &Value, path: &str, messages: &mut Vec<String>) {
                 messages.extend(
                     twice
                         .into_iter()
-                        .map(|id| format!("{path} holds {id} twice")),
+                        .map(|id| format!("{path} holds {} twice", shown_id(id))),
                 );
             }
             for (position, item) in items.iter().enumerate() {

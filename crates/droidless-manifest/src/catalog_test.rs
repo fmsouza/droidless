@@ -270,6 +270,37 @@ fn validate_finds_a_bad_id_when_a_base_plan_or_offer_id_has_a_capital() {
 }
 
 #[test]
+fn validate_finding_has_one_dash_when_a_file_name_or_an_id_holds_one() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        "products/x \u{2014} y.yml",
+        "regionsVersion: \"1\"\n",
+    );
+    put(
+        dir.path(),
+        "subscriptions/pro.yml",
+        "regionsVersion: \"1\"\nbasePlans:\n  - basePlanId: \"m \u{2014} n\"\n  - basePlanId: \"m \u{2014} n\"\n",
+    );
+    // Act
+    let found = messages(&findings(dir.path()));
+    // Assert
+    assert_eq!(
+        found,
+        [
+            "play/products/x \u{2014} y.yml: the file name \"x; y\" is not a product ID \u{2014} use \
+             lower-case letters, digits, dots and underscores",
+            "play/subscriptions/pro.yml: basePlans holds m; n twice",
+            "play/subscriptions/pro.yml: basePlans[m; n].basePlanId \"m; n\" is not an ID \u{2014} use \
+             lower-case letters, digits and hyphens, at most 63 characters",
+            "play/subscriptions/pro.yml: basePlans[m; n].basePlanId \"m; n\" is not an ID \u{2014} use \
+             lower-case letters, digits and hyphens, at most 63 characters",
+        ]
+    );
+}
+
+#[test]
 fn validate_finds_a_duplicate_when_a_base_plan_id_appears_twice() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

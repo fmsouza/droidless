@@ -1321,3 +1321,45 @@ fn pull_leaves_out_a_field_the_pin_lacks_when_play_sends_one_and_push_then_sends
     .unwrap();
     assert!(planned.steps.is_empty(), "{:?}", planned.steps);
 }
+
+#[test]
+fn pull_carries_the_old_file_when_play_differs_only_in_array_order() {
+    // Arrange
+    let (_dir, root) = scratch();
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    let mut two = held_product("coins");
+    two["listings"] = json!([
+        {"languageCode": "en-US", "title": "Coins"},
+        {"languageCode": "fr-FR", "title": "Pieces"}
+    ]);
+    script_products(&transport, &[two.clone()]);
+    pulled(&play, &root, &options(&["products"], false), &mut yes).unwrap();
+    let before = get(&root, "products/coins.yml");
+    two["listings"].as_array_mut().unwrap().reverse();
+    script_products(&transport, &[two]);
+    // Act
+    let result = pulled(&play, &root, &options(&["products"], false), &mut yes).unwrap();
+    // Assert
+    assert!(result.plan.items.is_empty());
+    assert!(!result.changed);
+    assert_eq!(get(&root, "products/coins.yml"), before);
+}
+
+#[test]
+fn pull_keeps_a_yaml_file_and_a_nested_file_when_the_part_is_read() {
+    // Arrange
+    let (_dir, root) = scratch();
+    put(&root, "products/a.yaml", b"mine: 1\n");
+    put(&root, "products/sub/x.yml", b"mine: 2\n");
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    script_products(&transport, &[held_product("coins")]);
+    // Act
+    let result = pulled(&play, &root, &options(&["products"], false), &mut yes).unwrap();
+    // Assert
+    assert!(result.changed);
+    assert!(root.join("products").join("coins.yml").is_file());
+    assert_eq!(get(&root, "products/a.yaml"), b"mine: 1\n");
+    assert_eq!(get(&root, "products/sub/x.yml"), b"mine: 2\n");
+}

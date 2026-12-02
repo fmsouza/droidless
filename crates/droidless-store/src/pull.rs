@@ -474,8 +474,50 @@ fn product_file(id: &str, path: PathBuf, held: &Value, unknown: &mut Vec<String>
     }
 }
 
+/// The keys whose values name an item of an array: push matches the items by them (D6).
+const ID_KEYS: [&str; 5] = [
+    "languageCode",
+    "regionCode",
+    "basePlanId",
+    "offerId",
+    "purchaseOptionId",
+];
+
+/// `value` with each array of items that have an ID key put in the order of those IDs, so two
+/// files that differ only in that order are the same.
+fn by_id(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, inner)| (key.clone(), by_id(inner)))
+                .collect(),
+        ),
+        Value::Array(items) => {
+            let mut items: Vec<Value> = items.iter().map(by_id).collect();
+            if let Some(key) = ID_KEYS.into_iter().find(|key| {
+                items
+                    .iter()
+                    .all(|item| item.get(key).is_some_and(Value::is_string))
+            }) {
+                let id = |item: &Value| item.get(key).and_then(Value::as_str).map(str::to_string);
+                items.sort_by_key(id);
+            }
+            Value::Array(items)
+        }
+        other => other.clone(),
+    }
+}
+
 fn same_content(old: &CatalogFile, new: &CatalogFile) -> bool {
-    old.regions_version == new.regions_version && old.body == new.body && old.offers == new.offers
+    let offers = |file: &CatalogFile| {
+        file.offers
+            .iter()
+            .map(|(plan, list)| (plan.clone(), by_id(&Value::Array(list.clone()))))
+            .collect::<BTreeMap<_, _>>()
+    };
+    old.regions_version == new.regions_version
+        && by_id(&old.body) == by_id(&new.body)
+        && offers(old) == offers(new)
 }
 
 /// Adds the pull of the catalog part `part` to `plan`: one file for each item Play holds (D6 of
@@ -818,8 +860,15 @@ pub fn pull(
     } else {
         Remote::default()
     };
-    let local = old.clone().unwrap_or_else(|| empty_play_dir(root));
-    let catalog = read_catalog(play, package, &options.parts, &local)?;
+    let empty;
+    let local = match &old {
+        Some(dir) => dir,
+        None => {
+            empty = empty_play_dir(root);
+            &empty
+        }
+    };
+    let catalog = read_catalog(play, package, &options.parts, local)?;
     let mut plan = pull_plan(package, old.as_ref(), &remote, &options.parts)?;
     plan_catalog_pull(&mut plan, &local, &catalog, &options.parts, &mut || {
         current_regions_version(play, package)

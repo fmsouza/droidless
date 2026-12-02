@@ -178,15 +178,22 @@ jobs:
       - if: runner.os == 'Linux'
         run: shellcheck scripts/*.sh scripts/tests/*.sh
       # Windows PowerShell 5.1 reads a BOM-less file as ANSI: every .ps1 is pure ASCII
-      # (pre-flight 7), so the search must print nothing.
+      # (pre-flight 7), so the search must find nothing. grep's own status is read for each file:
+      # 0 found a line, 1 found none, anything else is an error, which fails the step too.
       - name: Every .ps1 is ASCII
         if: runner.os == 'Linux'
         run: |
-          found="$(git ls-files 'scripts/*.ps1' | xargs -r env LC_ALL=C grep -nP '[^\x00-\x7F]' || true)"
-          if [ -n "$found" ]; then
-            echo "$found"
-            exit 1
-          fi
+          failed=0
+          while IFS= read -r f; do
+            status=0
+            LC_ALL=C grep -HnP '[^\x00-\x7F]' "$f" || status=$?
+            case "$status" in
+              0) failed=1 ;;
+              1) ;;
+              *) echo "grep could not search $f"; exit 1 ;;
+            esac
+          done < <(git ls-files 'scripts/*.ps1')
+          exit "$failed"
       - name: Use macOS's own bash 3.2
         if: runner.os == 'macOS'
         run: |

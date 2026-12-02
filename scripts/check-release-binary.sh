@@ -10,6 +10,8 @@
 # lipo); on Windows no import of the Visual C++ runtime or the UCRT (+crt-static).
 set -euo pipefail
 die() { echo "check-release-binary: $*" >&2; exit 1; }
+# A missing tool is named, not mistaken for a bad binary.
+need() { command -v "$1" > /dev/null || die "$1 is not installed"; }
 usage() {
   echo "usage: scripts/check-release-binary.sh strings <binary> | <linux|macos|windows> <x86_64|arm64> <binary>" >&2
   exit 2
@@ -36,6 +38,7 @@ strings_check() {
 
 linux_check() {
   local arch="$1" bin="$2" headers dynamic machine needed want
+  need readelf
   headers="$(readelf -lW "$bin" 2>/dev/null)" || die "$bin is not an ELF file"
   ! grep -qE '^[[:space:]]*INTERP[[:space:]]' <<< "$headers" || die "$bin is not static: it asks for an interpreter"
   dynamic="$(readelf -dW "$bin" 2>/dev/null)" || die "$bin is not an ELF file"
@@ -51,6 +54,8 @@ linux_check() {
 
 macos_check() {
   local arch="$1" bin="$2" archs
+  need codesign
+  need lipo
   codesign --verify --strict "$bin" 2>/dev/null || die "the signature of $bin does not verify"
   archs="$(lipo -archs "$bin" 2>/dev/null)" || die "$bin is not a Mach-O file"
   archs="$(printf '%s' "$archs" | tr -d '[:space:]')"

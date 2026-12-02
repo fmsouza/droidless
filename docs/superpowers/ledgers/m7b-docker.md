@@ -63,3 +63,6 @@ Task 4: minor (deferred): M4-1 a failed keytool -list is hidden in the script's 
 Task 4: fix round 1/5 (1 addressed, 0 open; commits 70cea8a..d65ddf3). New minors: the leak check is vacuous below 8 bytes; URL-safe base64 not scanned; sign_test's sign_container takes the first docker run.
 Task 4: complete (commits 42e7352..d65ddf3, review clean)
 Task 5: dispatched (sonnet implementer), BASE d65ddf3.
+Task 5: implementer DONE_WITH_CONCERNS (4022480): docker.md, systems.md, nine pages updated; F1–F7 and the local.properties overlay question in Waiting on the owner; other pages' 'dry-run asks nothing' unchecked. Review dispatched (sonnet).
+Task 5: review ✅ spec, Needs fixes: 0 Critical, 2 Important (stale "dry run asks nothing" on pages whose dry runs call context.play(); signing.md says the key is never in an environment variable, though the script exports the jarsigner password variables inside the container), 7 Minor; 36 claims sampled.
+Task 5: fix round 1 dispatched (resumed implementer), FIX_BASE 4022480.

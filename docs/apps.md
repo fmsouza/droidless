@@ -83,7 +83,7 @@ nothing and prints `Nothing to change.`
 Every change is one edit and one commit, and the commit sends the changes to review
 ([the edits page](edits.md)). So `update` takes `--hold-review` and `--if-in-review error|cancel`.
 
-`--dry-run` reads the details and shows what would change. It sends no change and asks nothing.
+`--dry-run` reads the details and shows what would change. It sends no change and asks no question of its own. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 
 ```json
 {

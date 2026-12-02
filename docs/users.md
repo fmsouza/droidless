@@ -107,7 +107,7 @@ sent again; the sending does no harm.
 **It asks before it takes a permission away**: `Remove CAN_MANAGE_PERMISSIONS_GLOBAL from
 "someone@example.com"? [y/N]`. `--yes` answers it. Without a terminal, or under `--no-input`,
 it is exit 23 and nothing is sent. Say no and nothing is sent, the exit code is 0 and
-`changed` is `false`. `--dry-run` shows what would change, asks nothing and sends nothing.
+`changed` is `false`. `--dry-run` shows what would change, asks no question of its own and sends nothing. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 
 ```json
 {
@@ -159,7 +159,7 @@ for "com.example.app"? [y/N]`).
 (`Remove "someone@example.com"'s access to "com.example.app"? [y/N]`). A user with no grant for
 the app is not an error: `someone@example.com has no access to com.example.app.`
 
-Both take `--dry-run`, which asks nothing and sends nothing.
+Both take `--dry-run`, which asks no question of its own and sends nothing. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 
 ```json
 {

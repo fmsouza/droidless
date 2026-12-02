@@ -358,7 +358,7 @@ droidless release rollout complete --track alpha
 | `complete` | `completed`; the fraction is removed. | Yes: it cannot be undone. |
 
 `halt` and `complete` ask `Halt 13 on alpha?` and `Complete the rollout of 13 on alpha to every
-user?`. In CI use `--yes`; with `--no-input` and no `--yes` they exit 23. `--dry-run` asks nothing.
+user?`. In CI use `--yes`; with `--no-input` and no `--yes` they exit 23. `--dry-run` asks none of these questions. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 `resume` of a halted release that has no fraction is `[usage] 13 on alpha has no fraction to resume
 to — run droidless release rollout complete --track alpha`, before anything is sent.
 

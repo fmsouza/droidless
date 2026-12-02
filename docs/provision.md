@@ -155,7 +155,7 @@ Apply 3 step(s) to com.example.app?
 ```
 
 With `--yes` it does not ask. With `--no-input` and no `--yes` it exits 23. Nothing to do, or
-`--dry-run`, asks nothing and sends nothing: the result says how many steps would be applied.
+`--dry-run`, asks no question of its own and sends nothing: the result says how many steps would be applied. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 Answer no and it prints `Nothing was applied.`
 
 Then it carries out the `listing`, `data-safety` and `testing` steps that `create`, `add` or `send`,

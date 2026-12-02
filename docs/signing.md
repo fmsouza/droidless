@@ -250,9 +250,10 @@ value is read), and signs nothing: `bundle` is `null`.
 
 `sign --docker` (and `run --docker`) signs in a container of droidless's own image instead of with
 this machine's JDK. The container has no network, a read-only file system and none of the Linux
-capabilities; it gets the upload key on its standard input only, never in an argument, an
-environment variable, the container's configuration or on this machine's disk, and it signs a
-copy of exactly the bundle the check stage vouched for. Everything else is as above, and the signed
+capabilities; it gets the upload key on its standard input only, never in an argument, in `-e`, in the
+container's configuration or on this machine's disk. Inside the container, as on this machine,
+the script hands the passwords to `jarsigner` and `keytool` in environment variables
+(`-storepass:env`) that exist only there. It signs a copy of exactly the bundle the check stage vouched for. Everything else is as above, and the signed
 bundle is compared with the key's certificate the same way.
 
 - The image is droidless's own, whatever `image:` in `droidless.yml` says: a repository's file never

@@ -131,7 +131,7 @@ with them is sent back as it was, so nothing droidless does not know about is lo
 `remove` asks first: `Remove 1 Google Group from the testers of internal? [y/N]`. `--yes` answers
 it. Without a terminal, or under `--no-input`, it is exit 23 and nothing is sent. Say no and
 nothing is sent, the exit code is 0 and the answer is `Kept the testers of internal.`
-`--dry-run` shows the plan and asks nothing.
+`--dry-run` shows the plan and asks no question of its own. The one thing it may ask is the vault's passphrase, once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 
 ```json
 {

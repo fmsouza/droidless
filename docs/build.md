@@ -15,14 +15,30 @@ droidless clean
 ```
 
 Every command takes `--project <dir>` (the project; default the current directory), `--app`,
-`--json`, `--yes`, `--no-input` and `--dry-run` where it changes something. `--config` is refused.
+`--json`, `--yes`, `--no-input` and `--dry-run` where it changes something. `--config <overlay>`
+instead of `--project` describes an app that is built in a work copy; see [overlays](overlays.md).
 `droidless.yml` says what the project is; see [the keys it reads](config.md#what-droidlessyml-gives-the-commands).
+
+## The project types
+
+`type:` of `droidless.yml` (or of an overlay) says what the project is. It is `gradle` when absent.
+
+| `type` | The Gradle project | `prepare` does | `build` runs | Docker image |
+|---|---|---|---|---|
+| `gradle` | the project, module `app`, variant `release` | `prepare.run` | `gradlew` | the base |
+| `react-native` ([page](react-native.md)) | `android/`, `app`, `release` | the JavaScript install, `prepare.run`, `expo prebuild` for Expo with no `android/` | `gradlew` in `android/` | the node kit |
+| `tauri` ([page](tauri.md)) | `src-tauri/gen/android`, `app`, `universalRelease` | the JavaScript install, `prepare.run`, `tauri android init` | `tauri android build --aab --ci` | the node-rust kit |
+| `cargo` ([page](cargo.md)) | the shell droidless writes in `.droidless/build/prepare/shell`, `app`, `release` | `prepare.run`, `cargo metadata`, the shell | `cargo ndk`, then the shell's `gradlew` | the rust kit |
+
+`gradle.dir` moves the Gradle project (a relative path inside the project; not for `cargo`),
+`gradle.module` and `gradle.variant` change the module and variant. The project's
+`local.properties` is looked for in the Gradle project, and so are the packages it needs.
 
 ## The stages
 
 | Stage | Command | Reads | Writes |
 |---|---|---|---|
-| `prepare` | `prepare` | the project | `.droidless/build/prepare/` |
+| `prepare` | `prepare` | the project (an overlay's source, synced into its work copy) | `.droidless/build/prepare/` and what the type's steps make in the project |
 | `build` | `build` | the project, the SDK, the JDK, Play (for the version code) | `.droidless/build/build/app.aab` (unsigned) |
 | `check` | `check` | the built bundle | `.droidless/build/check/app.aab` |
 | `sign` | `sign` | the checked bundle, the upload key, the JDK | `.droidless/build/sign/app.aab` |
@@ -68,29 +84,90 @@ anything under `.droidless`:
 
 ## `prepare`
 
-For a Gradle project, `prepare` does nothing and marks its stage done:
+`prepare` makes the project ready to build: it syncs an [overlay's work copy](overlays.md#the-work-copy),
+checks the tools the type needs, and runs the type's steps. For a plain Gradle project with no
+`prepare.run` it does nothing and marks its stage done:
 
 ```text
 Nothing to prepare for a gradle project.
 ```
 
-```json
-{ "type": "gradle", "dryRun": false }
+```bash
+droidless prepare
+droidless prepare --config ~/releases/shop/shop.overlay.yml
+droidless prepare --docker
+droidless prepare --dry-run
 ```
 
-`type` of `droidless.yml` is `gradle` when absent. The other types it names, `react-native`,
-`tauri` and `cargo`, are not supported yet:
+| Option | What it does |
+|---|---|
+| `--config <overlay>` | Prepare the overlay's app, in its work copy. A global option, in place of `--project`. |
+| `--sdk <path>` | The SDK a Tauri project's `tauri android init` gets, with its NDK. No other type reads it. |
+| `--jdk <path>` | Accepted, so `run` can pass its options on; `prepare` runs no JDK tool. |
+| `--docker` | Run each step in a container of the type's [kit](docker.md#the-kits), not with this system's tools. Conflicts with `--sdk` and `--jdk`. |
+| `--dry-run` | List the sync and the steps. Nothing runs and nothing is written; no work copy lock is taken. |
+
+The steps of each type, in order:
+
+| `type` | Steps |
+|---|---|
+| `gradle` | each `prepare.run` command |
+| `react-native` | `npm ci` (or pnpm's or yarn's install), `prepare.run`, `expo prebuild` ([when](react-native.md#expo-and-bare-react-native)) |
+| `tauri` | the install, `prepare.run`, `tauri android init --ci --skip-targets-install` when `src-tauri/gen/android` is absent |
+| `cargo` | `prepare.run`, `cargo metadata`, and the shell written from it |
+
+With `--docker`, `tauri` and `cargo` start with `rustup target add` for their targets. `prepare.run`
+and `env:` are described in [overlays](overlays.md#env-and-preparerun); the checks of the native
+tools (Node, corepack, the Tauri command line, `cargo-ndk`, the Rust targets) are the rows
+[`setup`](setup.md#the-report) shows, and a missing one stops `prepare` before any step runs.
+
+A step that fails stops the stage: `[prepare] <step> failed with exit <n> — read its output above, fix
+it, then run droidless run --from prepare` (exit 19). Its output goes to droidless's standard error.
+
+```json
+{
+  "type": "react-native",
+  "dryRun": false,
+  "workCopy": {
+    "path": "/Users/me/.cache/droidless/work/shop.overlay",
+    "source": "/Users/me/code/shop",
+    "copied": 212,
+    "removed": 0,
+    "unchanged": 0
+  },
+  "steps": [
+    { "what": "npm ci", "command": "npm ci --no-audit --no-fund" }
+  ],
+  "gradleDir": "/Users/me/.cache/droidless/work/shop.overlay/android"
+}
+```
+
+`workCopy` is `null` without `--config`. `steps` lists each step's `what` and its program and
+arguments, **never an `env:` value**. A Gradle project with nothing to do has `"steps": []`.
+
+The stage's `stage.json` holds, besides the common fields, the project's `type`, whether it ran in
+Docker (`docker`) and, for `cargo`, the app (`cargo`: `package`, `lib`, `version`, `manifestPath`).
+`build` reads it: a project of any type but `gradle`, and any overlay, needs a finished `prepare` of
+its own type and mode first.
 
 ```text
-[config] droidless.yml's type tauri is not supported yet — use type: gradle and point gradle.module at the Android project
+[build] droidless prepare has not finished for this tauri project — run droidless run --from prepare
+[build] droidless prepare ran in Docker for this project, and this build does not — run droidless run --from prepare
+[build] droidless prepare ran natively for this project, and this build runs in Docker — run droidless run --docker --from prepare
 ```
 
-(exit 10). Point `gradle.module` at the Android project instead.
+(exit 12): the other mode would use the other system's `node_modules` and Tauri binaries. A `gradle`
+project in place keeps its old behaviour: `prepare` is optional there.
+
+On Windows `prepare` is refused like `build` ([where `run` does not run](#where-run-does-not-run));
+on Linux arm64 only `--docker` prepares.
 
 ## `build`
 
 `build` chooses a version code, runs Gradle with an init script of droidless's, and keeps the one
-unsigned bundle Gradle made.
+unsigned bundle Gradle made. For a [`tauri`](tauri.md) or [`cargo`](cargo.md) project the first
+command is the type's own ([below](#what-is-run)), and a project of any type but `gradle`, or an
+overlay, must have been [prepared](#prepare).
 
 ```bash
 droidless build
@@ -102,7 +179,7 @@ droidless build --dry-run
 |---|---|
 | `--version-code <n>` | Build with this code, from 1 to 2 100 000 000, instead of the one `build:` gives. |
 | `--sdk`, `--jdk` | Use this SDK or JDK for this run. See [setup](setup.md). |
-| `--docker` | Build in a container of droidless's image, with the SDK pack, not with this system's SDK and JDK. Conflicts with `--sdk` and `--jdk`. See [docker](docker.md). |
+| `--docker` | Build in a container of droidless's image (the type's [kit](docker.md#the-kits)), with the SDK pack, not with this system's SDK and JDK. Conflicts with `--sdk` and `--jdk`. See [docker](docker.md). |
 | `--dry-run` | Say what would run. Gradle does not run and nothing is written. |
 
 ### The version code
@@ -119,7 +196,8 @@ with a control character is `[config] version in droidless.yml holds a control c
 
 (With `--docker` the same Gradle command runs in a container; see [docker](docker.md#the-build-container).)
 
-droidless runs the project's own wrapper, `<project>/gradlew`; it never runs a `gradle` from `PATH`.
+droidless runs the Gradle project's own wrapper, `<gradle dir>/gradlew`; it never runs a `gradle`
+from `PATH`. (For a `cargo` project the wrapper is the shell's, which droidless embeds.)
 
 ```text
 gradlew --init-script <stage>/droidless.init.gradle --console=plain -Pandroid.builder.sdkDownload=false :app:bundleRelease
@@ -127,8 +205,8 @@ gradlew --init-script <stage>/droidless.init.gradle --console=plain -Pandroid.bu
 
 - The task is `:<module>:bundle<Variant>`: `gradle.module` (default `app`) and `gradle.variant`
   (default `release`). A module path is `:` and segments of letters, digits, `_`, `.` and `-`.
-- The working directory is the project. `ANDROID_HOME` and `ANDROID_SDK_ROOT` are both the SDK
-  chosen, and `JAVA_HOME` the JDK.
+- The working directory is the Gradle project. `ANDROID_HOME` and `ANDROID_SDK_ROOT` are both the
+  SDK chosen, and `JAVA_HOME` the JDK.
 - No wrapper is `[build] <project> has no Gradle wrapper (gradlew) — add one with gradle wrapper`
   (exit 12).
 - Gradle's output goes to droidless's standard error, so `--json` keeps the standard output for
@@ -144,6 +222,18 @@ Gradle gets the environment of droidless without any `DROIDLESS_*` variable, any
 credential, and the names of your upload key (`signing.uploadKey` and its `_PASSWORD`, each with its
 `_FILE` twin). A build script that wants a secret must be given it another way.
 
+Two types run something before, or instead of, that command:
+
+- **`cargo`** runs `cargo ndk -t <abi>… -P <minSdk> -o <shell>/app/src/main/jniLibs build --release
+  --locked --manifest-path <Cargo.toml> -p <package>` first, with `ANDROID_NDK_HOME` set, and then
+  the shell's wrapper as above ([how](cargo.md#what-prepare-and-build-do)).
+- **`tauri`** runs `tauri android build --aab --ci`, which runs Gradle itself; droidless reaches that
+  Gradle with its own Gradle home ([how](tauri.md#the-init-script-reaches-tauris-gradle-through-its-home)).
+  `NDK_HOME`, `ANDROID_HOME` and `JAVA_HOME` are set.
+
+`env:` of `droidless.yml` goes to those two commands and to `prepare`'s steps, not to the wrapper of
+the other types ([why it matters](react-native.md#no-secrets-and-what-a-build-script-reads)).
+
 ### The init script
 
 droidless writes `droidless.init.gradle` into the stage directory, with the values in it, and passes
@@ -152,11 +242,16 @@ it with `--init-script`. For the module it builds, once the project applies
 
 - sets `signingConfig` to nothing on the default config, every product flavor and every build type,
   before Gradle locks the DSL. The project's own release signing, and any keystore it names, are
-  switched off: droidless signs in [its own stage](signing.md#sign).
+  switched off: droidless signs in [its own stage](signing.md#sign). The Android Gradle plugin 9
+  overloads the setter, so assigning `null` is ambiguous in Groovy; the script finds the DSL's own
+  `setSigningConfig` that takes an `ApkSigningConfig`, by reflection, and calls it. If a signing
+  config is still there afterwards, the build stops with a `GradleException`: `droidless could not
+  switch the signing of <name> off`.
 - sets the version code of every output, and the version name when `version:` gives one.
 
-It works for Groovy and Kotlin build files alike, and needs Android Gradle plugin 8.0 or later. The
-app's sources are not edited.
+It works for Groovy and Kotlin build files alike, and needs Android Gradle plugin 8.0 or later (the
+sample builds with 9.5.3; a build on 8.0 itself has not been run yet, [acceptance
+G12](acceptance-m8.md)). The app's sources are not edited. It is the same script for every type.
 
 ### What is checked before it is kept
 
@@ -203,7 +298,8 @@ With `--docker`, `sdk` and `jdk` are `null` and `docker` is `{ "image": "droidle
 "pack": { "volume": "droidless-sdk", "packages": [ … ] } }`; the dry run says `Would run <task> with
 version code <n> in Docker, with the image <image> and the SDK pack droidless-sdk (<packages>).` See
 [docker](docker.md#the-build-container). Docker mode refuses a `local.properties` that names an
-SDK, and is not a sandbox for a repository you do not trust.
+SDK other than the pack's own (`sdk.dir=/opt/android-sdk`, which a tool run in the container may
+write), and is not a sandbox for a repository you do not trust. The JSON carries no `type`.
 
 ## `check`
 
@@ -276,7 +372,8 @@ droidless run --dry-run
 | `--from <stage>` | The first stage: `prepare` (the default), `build`, `check`, `sign` or `upload`. |
 | `--to <stage>` | The last stage; `upload` by default. |
 | `--bundle <file>` | Only with `--from check`: check this bundle instead of the one `build` made. |
-| `--version-code`, `--sdk`, `--jdk`, `--docker` | As for `build`. With `--docker`, `sign` runs in its container too; the version code and the upload stay on this system. |
+| `--version-code`, `--sdk`, `--jdk`, `--docker` | As for `build`. With `--docker`, `prepare`'s steps and `build` run in the type's kit and `sign` in its container too; the version code and the upload stay on this system. |
+| `--config <overlay>` | Run the overlay's app, in its work copy, in place of `--project`. Not with `<dir>`. See [overlays](overlays.md). |
 | `--track`, `--status`, `--fraction`, `--name`, `--hold-review`, `--if-in-review` | As for [`upload`](release.md#upload). |
 | `--dry-run` | Say which stages would run. |
 
@@ -308,6 +405,9 @@ from the job that built it as an artifact, never from the checkout.
 
 `run --dry-run` lists the stages it would run, finds the SDK, the JDK and the upload key (it checks
 that the key and its password are there, and never reads them), and runs, writes and sends nothing.
+`prepare` is listed with its sync and steps. Its `build` is planned only where the build could run:
+an overlay's work copy must exist and a type but `gradle` needs its prepare, so a first `run
+--dry-run` of such a project stops at `build` with the error that says to run `prepare`.
 Like `build --dry-run` and `sign --dry-run`, it fails with that stage's own error when the SDK, the
 JDK or the key is missing. With `--docker` it needs no SDK or JDK: it finds Docker, says whether
 droidless's image is there or would be built, checks that the SDK pack holds what the build needs,
@@ -324,7 +424,7 @@ Ran prepare, build, check, sign and upload.
 ```json
 {
   "stages": [
-    { "stage": "prepare", "type": "gradle", "dryRun": false },
+    { "stage": "prepare", "type": "gradle", "dryRun": false, "workCopy": null, "steps": [], "gradleDir": "/work/app" },
     { "stage": "build", "versionCode": 120, "bundle": ".droidless/build/build/app.aab", "dryRun": false },
     { "stage": "check", "versionCode": 120, "bundle": ".droidless/build/check/app.aab" },
     { "stage": "sign", "alias": "upload", "bundle": ".droidless/build/sign/app.aab", "dryRun": false },
@@ -397,6 +497,7 @@ With no file, `inspect` reports what a build here would use, in a project that h
 SDK: /Users/me/Library/Android/sdk (from Android Studio's directory)
 JDK: /Library/Java/…/Home, JDK 17 (from JAVA_HOME)
 Type: gradle, module app, variant release
+Gradle project: /work/app
 Gradle task: :app:bundleRelease
 Version: next
 Upload key: found, from the store entry DROIDLESS_UPLOAD_KEYSTORE; password found
@@ -411,6 +512,9 @@ Stages complete: prepare, build, check
   "jdk": { "path": "…", "major": 17, "source": "JAVA_HOME" },
   "jdkProblem": null,
   "type": "gradle",
+  "overlay": null,
+  "env": [],
+  "gradleDir": "/work/app",
   "module": "app",
   "variant": "release",
   "task": ":app:bundleRelease",
@@ -421,13 +525,15 @@ Stages complete: prepare, build, check
 }
 ```
 
-A SDK or a JDK it cannot find is `sdkProblem` or `jdkProblem`, not an error. The upload key is found
+`gradleDir` is the type's Gradle project. With `--config`, `overlay` is `{ "file", "source",
+"workCopy" }`, and `env` lists the **names** of `env:`, never its values. A SDK or a JDK it cannot
+find is `sdkProblem` or `jdkProblem`, not an error. The upload key is found
 by name, never opened. Without a `droidless.yml` it is `[usage] no droidless.yml in <dir>` (exit
 64). `--sdk` and `--jdk` apply to the project report, and are ignored when a file is given.
 
 ## `clean`
 
-`clean` removes the project's `.droidless/build/` and sweeps the keystore files that a killed droidless left
+`clean` removes the project's `.droidless/build/` (an overlay's, in its work copy) and sweeps the keystore files that a killed droidless left
 (see [the sweep](signing.md#when-droidless-is-killed)). It does not ask: `build` makes again
 everything it removes. It never removes an SDK, a JDK or a secret.
 
@@ -439,7 +545,7 @@ droidless clean --all
 
 | Option | What it does |
 |---|---|
-| `--all` | Also remove droidless's cache (`~/.cache/droidless`: the downloaded command-line tools), after one question; when Docker runs, also its images and volumes, and the SDK pack after a second question. See [docker](docker.md#clean---all). |
+| `--all` | Also remove droidless's cache (`~/.cache/droidless`: the downloaded command-line tools, the Gradle home Tauri builds use and every overlay's work copy), after one question; when Docker runs, also its images and volumes (the kits, the Gradle, npm, cargo, rustup and `node_modules` volumes), and the SDK pack after a second question. See [docker](docker.md#clean---all). |
 | `--dry-run` | List what would be removed. Nothing is removed, swept or asked. |
 
 `--all` asks before it removes anything. A no leaves the build directory in place too (`Removed
@@ -473,11 +579,12 @@ running; `images` and `volumes` are what it listed or removed.
 |---|---|
 | 0 | Done. |
 | 2 | `run`: `--from` comes after `--to`, or `--bundle` without `--from check`; with `--docker`, Docker is not running, there is no SDK pack or it lacks a package, or a container cannot start (see [docker](docker.md#exit-codes)). |
-| 10 | `config`: `droidless.yml` cannot be read, or its `type` is not `gradle`; a version that holds a control character; `.droidless` or `.droidless/build` is a symlink; something to remove cannot be removed. |
-| 11 | `sdk`: no SDK or JDK, `local.properties` names another SDK (with `--docker`, any SDK), the system does not build. See [setup](setup.md#exit-codes). |
-| 12 | `build`: no wrapper, a wrapper that cannot be started (`chmod +x gradlew`), Gradle failed, or the bundle it wrote is not the one asked for. |
+| 10 | `config`: `droidless.yml` or an overlay cannot be read or is not valid; `env:` names what it may not; `gradle:` in a `cargo` project; a version that holds a control character; `.droidless` or `.droidless/build` is a symlink; something to remove cannot be removed. |
+| 11 | `sdk`: no SDK or JDK, `local.properties` names another SDK (with `--docker`, any but the pack's), the NDK Tauri needs is not in the SDK, the system does not build. See [setup](setup.md#exit-codes). |
+| 12 | `build`: no wrapper, a wrapper that cannot be started (`chmod +x gradlew`), Gradle, Tauri's command or `cargo ndk` failed, the bundle it wrote is not the one asked for, or `prepare` has not finished (for this type, or in this mode). |
 | 13 | `check`: the bundle cannot be read, is debuggable, is signed already, has a wrong version code, or the stage before did not finish or its bundle changed. |
 | 14 | `sign`: see [signing](signing.md#exit-codes). |
+| 19 | `prepare`: a native tool is missing, a step failed, an overlay's source is not in a git checkout or holds a symlink, or another droidless holds the work copy. See [overlays](overlays.md#what-is-checked-and-the-exit-codes). |
 | 15 | `upload`: Google refused a request. |
 | 20 | `account`: no credential, or Google refused (`next` and `dated` read Play). |
 | 23 | `input`: `clean --all` must ask and cannot; `build`, `sign` or `run` needs the passphrase of a locked vault and cannot ask (`--no-input`, `DROIDLESS_NO_INPUT=1`, no terminal). |

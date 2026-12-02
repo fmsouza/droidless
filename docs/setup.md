@@ -2,7 +2,9 @@
 
 A build needs two things on your machine: an Android SDK and a JDK. droidless does not bundle
 either. `droidless setup` shows which ones it would use, records the ones you choose, and, only
-when you ask and only once you have accepted Google's licences, fills an SDK for you. The commands
+when you ask and only once you have accepted Google's licences, fills an SDK for you. For a
+[React Native](react-native.md), [Tauri](tauri.md) or [Rust](cargo.md) project it also reports the
+other tools the type needs. The commands
 that use them are in [build and sign](build.md) and [signing](signing.md).
 
 ```bash
@@ -21,7 +23,9 @@ droidless setup --download --sdk /opt/android-sdk --accept-licenses
 | `--docker` | Set up building in Docker instead: droidless's image and the SDK pack. See [docker](docker.md). |
 | `--dry-run` | Say what would be done, and write and download nothing. |
 
-Every command that builds or signs takes `--sdk` and `--jdk` too, for that run only. With
+`--config <overlay>` reports the overlay's app instead of the project in the current directory
+([overlays](overlays.md)). Every command that builds or signs takes `--sdk` and `--jdk` too, for that
+run only. With
 `--docker` they build and sign in containers and need neither: see [docker](docker.md).
 
 ## Which SDK
@@ -84,8 +88,10 @@ JSON.
 ```text
 SDK: /Users/me/Library/Android/sdk (from Android Studio's directory)
 JDK: /Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home, JDK 17 (from JAVA_HOME)
-Needs: platforms;android-36, build-tools;36.0.0
-Missing: build-tools;36.0.0
+Type: react-native
+Needs: platforms;android-36, build-tools;36.0.0, ndk;30.0.16248370, cmake;3.22.1
+Missing: build-tools;36.0.0, ndk;30.0.16248370, cmake;3.22.1
+Tools: node v24.23.0
 Next: droidless setup --download --sdk /Users/me/Library/Android/sdk
 ```
 
@@ -95,9 +101,13 @@ Next: droidless setup --download --sdk /Users/me/Library/Android/sdk
   "sdkProblem": null,
   "jdk": { "path": "/Library/Java/…/Home", "major": 17, "source": "JAVA_HOME" },
   "jdkProblem": null,
-  "needs": ["platforms;android-36", "build-tools;36.0.0"],
+  "type": "react-native",
+  "needs": ["platforms;android-36", "build-tools;36.0.0", "ndk;30.0.16248370", "cmake;3.22.1"],
   "projectProblem": null,
-  "missing": ["build-tools;36.0.0"],
+  "missing": ["build-tools;36.0.0", "ndk;30.0.16248370", "cmake;3.22.1"],
+  "tools": [
+    { "name": "node", "found": true, "version": "v24.23.0", "fix": null }
+  ],
   "installed": [],
   "downloaded": false,
   "recorded": false,
@@ -110,15 +120,36 @@ Next: droidless setup --download --sdk /Users/me/Library/Android/sdk
 | Field | Meaning |
 |---|---|
 | `sdk`, `jdk` | What was chosen, or `null`. `sdkProblem` and `jdkProblem` say why not. |
+| `type` | The project's [type](build.md#the-project-types), or `null` when it could not be read. |
 | `needs` | The packages the project needs, or `null` outside an Android project. `projectProblem` says why they could not be read. |
 | `missing` | Those of `needs` that the SDK does not hold. |
+| `tools` | The other tools the type needs ([below](#the-tools-a-type-needs)): `name`, `found`, `version` (the first line of its `--version`, or `null`) and `fix` (what to do when it is not found, else `null`). `[]` for a `gradle` project. |
 | `installed`, `downloaded` | What `--download` did. Always empty and `false` in the report. |
 | `recorded` | Whether `--sdk` or `--jdk` wrote the config. |
-| `ready` | `true` when the SDK and the JDK are found and nothing is missing. |
+| `ready` | `true` when the SDK and the JDK are found, every tool is found and nothing is missing. |
 | `next` | The first fix, or the `--download` command, or `null`. |
 
 The report stops with exit 11 in two cases only: a place you named with `--sdk` or `--jdk` that is
 not good, and a `local.properties` that names another SDK (see [below](#localproperties)).
+
+## The tools a type needs
+
+Besides the SDK and the JDK, `setup` reports a `Tools:` line, and `prepare` stops before its first
+step when one is missing, with `[prepare] <cause> — <fix>` (exit 19). droidless never installs one
+for you. The first missing tool is `Next:`.
+
+| `type` | Tools | If one is missing |
+|---|---|---|
+| `gradle` | none | |
+| `react-native` | `node`; `corepack` when the lockfile is pnpm's or yarn's | `node is not on PATH — install Node.js 22 or later`; `corepack is not on PATH — install it with npm install -g corepack, or use Node.js 24` |
+| `tauri` | `node` and `corepack` as above when the project has a `package.json`; `@tauri-apps/cli` (named in `package.json`) or `cargo tauri`; the four Rust targets, when `rustup` answers | `cargo tauri does not answer, and package.json names no @tauri-apps/cli — add @tauri-apps/cli to devDependencies, or run cargo install tauri-cli --locked`; `the Rust targets <t…> are not installed — run rustup target add <t…>` |
+| `cargo` | `cargo-ndk`; the Rust targets of the project's ABIs, when `rustup` answers | `cargo-ndk is not installed — run cargo install cargo-ndk --locked`; as above |
+
+```text
+Tools: node v24.23.0, @tauri-apps/cli, rust targets
+```
+
+With `--docker` they are in the [kit](docker.md#the-kits), and the Docker report has no `tools`.
 
 ## What a project needs
 
@@ -131,7 +162,24 @@ Gradle (running it would need the SDK it is asking about). It looks for these, s
 | `buildToolsVersion "36.0.0"` | `build-tools;36.0.0` |
 | `ndkVersion "30.0.16248370"`, or `externalNativeBuild`, or a `src/main/cpp/` directory | `ndk;<version>` |
 
-The module is `gradle.module` of `droidless.yml`, else `app`. A value droidless cannot read, such as
+Each type adds to this (`setup --download` installs what is listed):
+
+| `type` | Adds |
+|---|---|
+| `gradle` | the NDK only when the build file or `src/main/cpp/` says so, as above |
+| `react-native` | always the NDK, and `cmake;<SDK_CMAKE>` (`3.22.1`): React Native builds its C++ with CMake and names no version, so the Android Gradle plugin's default is used. droidless reads the app module only; a library module that pins its own CMake version is Gradle's to report |
+| `tauri`, `cargo` | always the NDK |
+
+The module is `gradle.module` of `droidless.yml`, else `app`, in the type's Gradle project (`android/`
+for React Native, `src-tauri/gen/android` for Tauri, droidless's own shell for `cargo`; `gradle.dir`
+changes it). When a value in the module's file is not a literal, droidless also reads the Gradle
+root's `build.gradle(.kts)` for `compileSdkVersion`, `buildToolsVersion` and `ndkVersion`: React
+Native's template keeps them in `buildscript.ext`. Before `expo prebuild` or `tauri android init` has
+made the Gradle project, the pins are used and `Needs:` says so (`<dir> does not exist yet; droidless
+uses the pinned packages — run droidless prepare, then droidless setup, for the project's own`), so a
+`setup --download` before `prepare` may install a package the project does not use.
+
+A value droidless cannot read, such as
 one from a variable or a version catalog, falls back to the pinned default and says so:
 
 ```text
@@ -145,7 +193,8 @@ the build file and run `setup --download` again.
 ## `local.properties`
 
 Gradle gets `ANDROID_HOME` and `ANDROID_SDK_ROOT`, both set to the SDK droidless chose. droidless
-never writes `local.properties`. When the project's file names a different SDK than the one chosen,
+never writes `local.properties` (a tool it runs may: see [Tauri](tauri.md#what-is-not-verified)). When
+the Gradle project's file names a different SDK than the one chosen,
 `setup` and every stage that builds stop, because the two would disagree:
 
 ```text
@@ -245,7 +294,8 @@ bundle, and run the later stages there.
 | Key | Meaning |
 |---|---|
 | `SDK_PLATFORM`, `SDK_BUILD_TOOLS` | The platform and build tools used when the build file cannot be read: `36` and `36.0.0`. |
-| `SDK_NDK` | The NDK used when a project has native code and does not say which. |
+| `SDK_NDK` | The NDK used when a project has native code and does not say which; every Tauri and Rust project's. |
+| `SDK_CMAKE` | The CMake a React Native project needs: `3.22.1`, the Android Gradle plugin's default as far as droidless knows (Google's page still says 3.10.2; [acceptance G3](acceptance-m8.md) records what Gradle asks for). |
 | `SDK_CMDLINE_TOOLS_BUILD` | The build number of the command-line tools that are downloaded. |
 | `SDK_CMDLINE_TOOLS_SHA256_LINUX`, `…_MAC_X86_64`, `…_MAC_ARM64` | The SHA-256 of each system's download, from Google's page. |
 | `SDK_CMDLINE_TOOLS_MB` | About how large the download is, for the licence question. |
@@ -256,6 +306,6 @@ bundle, and run the later stages there.
 | Code | When |
 |---|---|
 | 0 | Done, or reported. |
-| 10 | `config`: `droidless.yml` cannot be read, or `sdk.path` or `jdk.path` is not an absolute path. |
+| 10 | `config`: `droidless.yml` or an overlay cannot be read, or `sdk.path` or `jdk.path` is not an absolute path. |
 | 11 | `sdk`: a place you named is not an SDK or a JDK, there is none, the JDK is too old or a JRE, `local.properties` names another SDK, the system does not build, the download or `sdkmanager` failed. |
 | 23 | `input`: the licence was not accepted, or cannot be asked. |

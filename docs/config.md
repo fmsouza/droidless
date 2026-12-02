@@ -53,7 +53,8 @@ The choice of store is remembered, once something is stored, in `secrets-backend
 state directory (`$XDG_STATE_HOME/droidless`, else `~/.local/state/droidless`, and
 `%LOCALAPPDATA%\droidless` on Windows). `secrets.backend` overrides it.
 
-droidless's downloads (the command-line tools of [`setup --download`](setup.md#--download)) are kept
+droidless's downloads (the command-line tools of [`setup --download`](setup.md#--download)), the Gradle
+home its Tauri builds use and the [work copy](overlays.md#the-work-copy) of every overlay are kept
 in a cache directory: `$XDG_CACHE_HOME/droidless` when that is absolute, else `~/.cache/droidless`
 on Linux and macOS, and `%LOCALAPPDATA%\droidless\cache` on Windows. [`clean --all`](build.md#clean)
 empties it, and with Docker running also removes droidless's images and volumes (see
@@ -65,19 +66,25 @@ empties it, and with Docker running also removes droidless's images and volumes 
 `droidless.yml` is the project's file, next to `play/`. These keys are read by the commands of
 [releases](release.md), [provision](provision.md), [build and sign](build.md) and
 [setup](setup.md); a key that is not listed in its own section
-is refused.
+is refused. The same keys are those of an [overlay](overlays.md), a `droidless.yml` kept outside the
+app, which adds `source` and `dir` (refused in `droidless.yml`) and requires `type`.
 
 | Key | Read by | Meaning |
 |---|---|---|
 | `package` | every command with `--app` | The app's package name. `--app` wins. |
 | `developer` | every command that picks a credential | The developer account ID. Order: `--developer`, then this key, then `developer` of `config.yml`. The project's file is nearer than your default, and it chooses the credential. A `droidless.yml` that cannot be read is a `[config]` error (exit 10) for these commands; `auth status` shows it on its `developer` line and goes on. |
-| `type` | `prepare`, `build`, `run` | The kind of project: `gradle` (the default). `react-native`, `tauri` and `cargo` are refused for now. See [prepare](build.md#prepare). |
+| `type` | `prepare`, `build`, `run`, `setup`, `inspect` | The kind of project: `gradle` (the default), `react-native` ([page](react-native.md)), `tauri` ([page](tauri.md)) or `cargo` ([page](cargo.md)). Required in an overlay. See [the project types](build.md#the-project-types). |
+| `source`, `dir` | overlays only | The app's directory, and the project inside it. `[config] source and dir belong to an overlay` in a `droidless.yml`. See [overlays](overlays.md#the-keys). |
+| `env` | `prepare`, `build` | Plain variables for the prepare and build tools: a map, names that are not droidless's own and do not look like a secret, values never printed. See [`env:`](overlays.md#env-and-preparerun). |
+| `prepare.run` | `prepare` | A list of shell commands run in the project after the JavaScript install and before the type's own step. See [`prepare.run`](overlays.md#env-and-preparerun). |
+| `cargo.package`, `cargo.abis`, `cargo.minSdk`, `cargo.label`, `cargo.permissions`, `cargo.res` | `prepare`, `build` | How a pure-Rust app becomes an Android app. See [the keys](cargo.md#the-cargo-keys). |
 | `version` | `build` | The version name to build with. Absent: the project's own. |
 | `build` | [`next-build`](release.md#version-codes), `build` | `next`, `dated` or an integer from 1 to 2100000000. Default `next`. `--version-code` wins for `build`. |
+| `gradle.dir` | `setup`, `prepare`, `build`, `inspect` | The Gradle project's directory, relative to the project; no `..`, and not for `cargo`. Default: the type's own (`.`, `android`, `src-tauri/gen/android`). |
 | `gradle.module` | `setup`, `build`, `inspect` | The Gradle module that builds the app. Default `app`. |
-| `gradle.variant` | `build`, `inspect` | The build variant. Default `release`. |
+| `gradle.variant` | `build`, `inspect` | The build variant. Default `release` (`universalRelease` for `tauri`). |
 | `jdk` | `setup`, `build`, `sign`, `signing` | The oldest JDK major version the project accepts. Default `17`. See [which JDK](setup.md#which-jdk). With `--docker` it picks droidless's image instead: `17` or `21`. |
-| `image` | `build --docker`, `run --docker` | A docker image for the build container, in place of droidless's own. The sign container ignores it. `droidless` and `droidless:latest` mean droidless's own image. See [your own image](docker.md#your-own-image). |
+| `image` | `prepare --docker`, `build --docker`, `run --docker` | A docker image for the build container (and a type's prepare steps), in place of droidless's own base image or kit. The sign container ignores it. `droidless` and `droidless:latest` mean droidless's own image. See [your own image](docker.md#your-own-image). |
 | `release.track` | `upload`, `release create` | The track when `--track` is absent. Default `internal`. |
 | `release.status` | `upload`, `release create`, `promote`, `submit` | `draft`, `inProgress`, `halted` or `completed`. `--status` wins. |
 | `release.userFraction` | the same | The rollout fraction, above 0 and below 1. Not read when `--status` is given. |

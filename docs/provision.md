@@ -10,8 +10,8 @@ droidless provision apply --app com.example.app
 droidless provision apply --dry-run
 ```
 
-Both take `--app`, `--developer` and `--json`. `--config` is refused until a later milestone reads
-overlays.
+Both take `--app`, `--developer` and `--json`, and `--config <overlay>` in place of `--project`
+([overlays](overlays.md)): the listing it reads is the `play/` beside the overlay.
 
 - **`plan`** only reads. It changes nothing, takes no sign-in and exits 0 whatever it finds in the
   account. A missing credential or an app that does not open is a blocker in the plan, not a
@@ -211,5 +211,5 @@ A second `plan` after `apply` shows nothing to do for the steps `apply` made.
 | 10 | `config`: `droidless.yml` or `play/` cannot be read. |
 | 20 | `account`: Google refused a read, or `apply` found a blocker. |
 | 23 | `input`: `plan` or `apply` needs the vault's passphrase, or `apply` must ask, and cannot. |
-| 64 | `usage`: no `--app`, or `--config`. |
+| 64 | `usage`: no `--app`, or `--config` with `--project`. |
 | the failed step's | `apply` stopped on a step; the code is that of its error. |

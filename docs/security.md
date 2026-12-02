@@ -226,10 +226,12 @@ bundle reaches the terminal only through the output layer, which cleans control 
 
 ## What droidless runs, and the upload key
 
-[`build`](build.md#build), [`sign`](signing.md#sign) and [`signing`](signing.md) start four kinds
-of program: the project's own `gradlew`, `jarsigner`, `keytool` and, for
-[`setup --download`](setup.md#--download), Google's `sdkmanager`; with [`--docker`](docker.md),
-`docker`, which starts them in containers ([below](#docker)). Each is started by path, through
+[`prepare`](build.md#prepare), [`build`](build.md#build), [`sign`](signing.md#sign) and
+[`signing`](signing.md) start these programs: the project's own `gradlew`, `jarsigner`, `keytool` and,
+for [`setup --download`](setup.md#--download), Google's `sdkmanager`; and, by the project's type,
+`git`, `npm` (or `corepack`), `expo`, Tauri's command line, `cargo` and `cargo ndk`, and the
+project's own `prepare.run` commands, run with `sh -c`; with [`--docker`](docker.md), `docker`, which
+starts them in containers ([below](#docker)). Each is started by path, through
 `ProcessRunner`, in the environment [described above](#build-tools). droidless trusts none of
 them with a secret it can avoid giving.
 
@@ -272,8 +274,21 @@ them with a secret it can avoid giving.
 - **Downloads are checked.** The command-line tools come from `dl.google.com`, a host that never
   gets a token, and are compared with a pinned SHA-256 before anything is unpacked; the unpacking
   refuses an entry that would leave its directory or is a symlink.
-- **The build does what the project says.** `gradlew` is the project's code, and a malicious
-  project runs as you when you build it. droidless does not sandbox it, and `--docker` does not
+- **A prepare or a build tool gets no secret from droidless.** [`env:` and
+  `prepare.run`](overlays.md#env-and-preparerun) are the project's, run with no upload key, no
+  `DROIDLESS_*` variable and no Google credential, and `env:` refuses a name that looks like a secret
+  (`TOKEN`, `KEY`, `PASSWORD`, `AUTH` and the rest of its list) and the names droidless sets itself.
+  Values are never printed. Natively, a tool still inherits the rest of **your** shell's environment,
+  as Gradle always has, so an `EXPO_TOKEN` or a `SENTRY_AUTH_TOKEN` you exported reaches it; build in
+  a shell that holds none, or with `--docker`, where a container gets only what droidless names.
+- **An overlay's source is never written.** droidless builds an
+  [overlay's](overlays.md#the-work-copy) app in a copy of the files git tracks, under its cache, and
+  every tool runs there. The work copy's own bookkeeping (`.droidless/synced`) can be written by those
+  tools, so each path in it is checked before droidless removes anything, and one that leaves the
+  work copy is refused.
+- **The build does what the project says.** `gradlew` is the project's code, and so are its
+  `package.json` scripts, its Cargo build scripts and its `prepare.run`; a malicious project runs as
+  you when you build it. droidless does not sandbox it, and `--docker` does not
   change that for the build ([why](#docker)). Build projects you trust, or build in a place that
   holds no upload key.
 
@@ -289,10 +304,19 @@ them with a secret it can avoid giving.
 | The upload key | Never (its names are scrubbed) and no other secret | On standard input only, never in an argument, `-e`, the container's configuration or on disk |
 | Privileges | Docker's defaults, the user's own id on Linux | No capability, no new privileges, 256 processes, no log driver, 300 seconds |
 | The SDK | The pack, read-only | None |
+| Caches | Volumes shared with every project (below) | None |
 
 - **Docker mode is not a sandbox for a repository you do not trust.** The build container mounts the
-  project read-write, has a network, and runs the project's own `gradlew`; that code can change the
-  project and send what it can read anywhere. Only the sign container is isolated, and it never
+  project read-write, has a network, and runs the project's own `gradlew`, `npm` scripts and Cargo
+  build scripts; that code can change the project and send what it can read anywhere. That holds for
+  a prepare step in a [kit](docker.md#the-kits) too.
+- **The caches are shared between projects.** Docker builds share the volumes `droidless-gradle`,
+  `droidless-npm` and `droidless-cargo` (and, per kit, the rustup volume and, per JavaScript root, a
+  `node_modules` volume; [the list](docker.md#caches-shared-between-projects)). One project's build
+  can change what another project's build later reads from them: Gradle and cargo trust their cache
+  when they reuse it, npm checks each package's integrity, and the rustup volume is read-only to the
+  tools that run a project's code. A container never holds the upload key, so such a change cannot
+  reach it; it can reach the next bundle. `clean --all` removes them. Only the sign container is isolated, and it never
   sees the project. Build projects you trust, or build where no upload key is held.
 - **The key goes only to a local daemon.** `sign --docker` is refused (exit 14) when the current
   Docker context's endpoint is not a `unix://` socket, because a `tcp://` daemon would see the key
@@ -326,7 +350,10 @@ list of third-party notices of a release must include them.
 
 ## Network
 
-droidless talks to Google over HTTPS, and to nothing else.
+droidless talks to Google over HTTPS, and to nothing else. The programs it starts reach their own
+hosts, which droidless does not filter: `gradlew` its repositories, `npm` and Expo's prebuild the npm
+registry, `cargo` crates.io, a kit's build `nodejs.org` and `static.rust-lang.org`, and `docker` its
+daemon. They get no token of droidless's.
 
 - **TLS is rustls alone.** No system library is linked. The certificate authorities are Mozilla's
   list, compiled into the program (`webpki-roots`), so a certificate authority that something

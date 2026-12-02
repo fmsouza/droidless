@@ -108,12 +108,12 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-secrets` | yes | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |
 | `droidless-vault` | yes | The encrypted file store: the adapter used where the system has no store |
 | `droidless-agent` | yes | The unlock agent of the vault, and its client |
-| `droidless-manifest` | yes | `droidless.yml`, `play/`: model, reader, validator; planned: overlays |
+| `droidless-manifest` | yes | `droidless.yml`, `play/`: model, reader, validator; [overlays](overlays.md) (`overlay.rs`), and the project types' keys: `type`, `env`, `prepare`, `cargo` (`project.rs`) |
 | `droidless-store` | yes | `store pull`, `push`, the plan and its diff; version codes, release notes, bundle upload, rollout changes, the release pre-flight and `submit`; `provision`'s plan and apply |
 | `droidless-artifact` | yes | Reads an `.aab` or an `.apk`: manifest, version, SDK levels, permissions, ABIs, 16 KB alignment, signer certificate |
 | `droidless-sign` | yes | The upload key, its short-lived keystore file, `keytool` and `jarsigner`, certificate fingerprints, key export |
-| `droidless-sdk` | yes | JDK and Android SDK discovery, what a project needs, the download and `sdkmanager`; Docker, droidless's build image and the SDK pack (`docker.rs`, `pack.rs`) |
-| `droidless-build` | yes | The pipeline stages and their directory, the Gradle init script and command, the checks on what Gradle made, the build and sign containers (`container.rs`); planned: the other project types |
+| `droidless-sdk` | yes | JDK and Android SDK discovery, what a project needs, the download and `sdkmanager`; Docker, droidless's build image, its node and rust kits and the SDK pack (`docker.rs`, `pack.rs`) |
+| `droidless-build` | yes | The pipeline stages and their directory, the Gradle init script and command, the checks on what Gradle made, the build, tool and sign containers (`container.rs`); each project type's Gradle project and prepare steps (`layout.rs`, `steps.rs`, `node.rs`, `tauri.rs`, `cargo.rs` with the shell's wrapper in `shell/`), the tools they need (`tools.rs`) and an overlay's work copy (`workcopy.rs`) |
 | `droidless-cli` | yes | Commands only: argument parsing, calling the crates above, rendering |
 | `droidless-testkit` | yes | Scripted transport, fake clock, sleeper, process runner and browser, a loopback HTTP server for end-to-end tests |
 

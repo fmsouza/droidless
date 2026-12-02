@@ -1,10 +1,12 @@
 # Building and signing in Docker (`--docker`)
 
 With `--docker`, the build runs in a container, and so does the signing. Your machine needs Docker
-and nothing else: no Android SDK and no JDK. droidless makes two things in Docker for this, and
-keeps them there:
+and nothing else: no Android SDK and no JDK, and for a [React Native](react-native.md),
+[Tauri](tauri.md) or [Rust](cargo.md) project no Node.js or Rust either. droidless makes two things
+in Docker for this, and keeps them there:
 
-- **an image**: a JDK and nothing of Google's SDK, made on your machine on demand;
+- **an image**: a JDK and nothing of Google's SDK, made on your machine on demand, and on top of it
+  a **kit** with the tools a project type needs ([below](#the-kits));
 - **an SDK pack**: a Docker volume that holds a Linux Android SDK, filled after you accept Google's
   licences, and mounted read-only into the build.
 
@@ -14,6 +16,7 @@ droidless setup --docker --download        # fill the SDK pack from Google
 droidless setup --docker --sdk ~/linux-sdk # or copy a Linux SDK into it
 droidless setup --docker                   # report: Docker, the image and the pack
 droidless run --docker                     # prepare, build, check, sign, upload
+droidless prepare --docker                 # the type's prepare steps, in the kit
 droidless build --docker
 droidless sign --docker
 droidless clean --all                      # also removes the images and volumes
@@ -63,11 +66,45 @@ and no build context, and droidless never publishes or pulls it.
 - **The platform.** Every container is `linux/amd64`, on any host (see [systems](systems.md)).
 
 ```json
-{ "image": "droidless:0.0.0-jdk17-3f2a9c1b7d40", "jdk": 17, "built": true, "dryRun": false }
+{ "image": "droidless:0.0.0-jdk17-3f2a9c1b7d40", "kit": null, "jdk": 17, "built": true, "dryRun": false }
 ```
 
 (`setup --docker --image-only`; `--dry-run` says `Would build the droidless image …` and builds
-nothing.)
+nothing.) `kit` is `null` for the base image, which a `gradle` project uses, and `"node"`,
+`"rust"` or `"node-rust"` for the kit of the project's `type:` (below). `--image-only` makes the
+image of the project it is run in: the base for a `gradle` project, the kit and the layers under it
+otherwise.
+
+### The kits
+
+A project that is not a plain Gradle project needs more than a JDK. Three **kits** are layers built
+on the base image, on demand and on your machine, as the base is:
+
+| Project type | Kit | Holds | Built on |
+|---|---|---|---|
+| `gradle` | none: the base | the JDK | the pinned Temurin |
+| `react-native` | `node` | Node.js (the 24 LTS line) and corepack | the base |
+| `cargo` | `rust` | Rust with the four Android targets, and `cargo-ndk` | the base |
+| `tauri` | `node-rust` | both: the `rust` kit built on the `node` kit | the node kit |
+
+- **The tag** of a kit is `droidless:<version>-jdk<major>-<kit>-<12 hex>`, the digits hashing every
+  Dockerfile of the chain, the base's pin and the kit's own pins, so a pin that moves makes a new tag
+  and the old image is never trusted. The base's tag has no kit segment and is unchanged.
+- **What they download, at build time on your machine.** The node kit installs `ca-certificates`,
+  `curl` and `xz-utils` with `apt`, and Node.js from `nodejs.org`, checked against a pinned SHA-256
+  before it is unpacked (`NODE_VERSION`, `NODE_SHA256_LINUX_X64` in [`versions.env`](setup.md#the-pins)).
+  The rust kit installs `gcc` and `libc6-dev`, `rustup-init` from `static.rust-lang.org` checked
+  against a pinned SHA-256 (`RUSTUP_VERSION`, `RUSTUP_INIT_SHA256_LINUX_X64`), the toolchain
+  `IMAGE_RUST` with the four Android targets, and `cargo-ndk` (`CARGO_NDK_VERSION`) with
+  `cargo install --locked`. The first build of a kit takes minutes; it is once per pin change.
+- **Nothing of Google's SDK is in a kit either.** The proof is the base's: a test that scans every
+  Dockerfile for the SDK's words (with exactly one token removed first, `cargo-ndk`, a tool from
+  crates.io that drives the pack's NDK and holds none of it), and CI's `image` job, which builds the
+  base and the three kits and runs `scripts/check-image-sdk-free.sh` on each.
+- **The sign container never uses a kit.** It always runs the base image.
+- **`image:` replaces the kit** as it replaces the base: a project that names its own image for a
+  React Native build must put Node.js in it, and one for Rust must put Rust and `cargo-ndk` in it.
+  droidless checks nothing in it.
 
 ### The proof that nothing of Google's SDK is inside
 
@@ -159,6 +196,11 @@ Ready to build in Docker.
 When the image is not built yet the pack cannot be read (droidless reads it with its image, and
 reports it `there and unread`), and `Next:` says to run `setup --docker --image-only`.
 
+This report is of the base image and the pack. It names no kit and carries no `type` or `tools`
+(the native `setup` has both): a kit is made when it is first needed, and Node.js and Rust are in it,
+not on your machine. `needs` is what the project's type needs of the pack: the platform and build
+tools, and for a type that builds C++ or Rust the NDK (and, for React Native, CMake).
+
 ```json
 {
   "docker": true,
@@ -247,8 +289,10 @@ says `Would copy <path> into the SDK pack droidless-sdk.`
 
 ## `local.properties`
 
-The container's SDK is the pack. A `local.properties` that names an SDK (`sdk.dir`) is refused, and
-droidless never changes the file or lays another over it:
+The container's SDK is the pack. A `local.properties` in the Gradle project that names an SDK
+(`sdk.dir`) is refused, and droidless never changes the file or lays another over it, **except** one
+that names the pack's own path, `sdk.dir=/opt/android-sdk`: a tool run in the container, such as
+`tauri android init`, may write that, and it is accepted.
 
 ```text
 [sdk] local.properties names the SDK /Users/me/Library/Android/sdk; the container uses the SDK pack — remove sdk.dir from local.properties (Android Studio writes it again when it opens the project)
@@ -259,19 +303,22 @@ The file may exist without `sdk.dir`.
 
 ## The two containers
 
-`run --docker` and the stages `build --docker` and `sign --docker` start one container each. The
-version code is read, and the bundle is uploaded, by droidless on your machine, which holds the API
-credential; no container ever gets it. `prepare` and `check` read files only and run on your
-machine, so they need neither Docker nor a JDK.
+`run --docker` and the stages `build --docker` and `sign --docker` start one container each, and
+`prepare --docker` one for each step of the type's prepare (the JavaScript install, `prepare.run`,
+`expo prebuild`, `tauri android init`, `cargo metadata`). The version code is read, and the bundle
+is uploaded, by droidless on your machine, which holds the API credential; no container ever gets it.
+An [overlay's](overlays.md#the-work-copy) sync stays on your machine: it copies files and runs only
+`git`. `check` reads files only and runs on your machine, so it needs neither Docker nor a JDK. A
+prepare made in Docker must be built in Docker, and the reverse ([build](build.md#prepare)).
 
 | | Build container | Sign container |
 |---|---|---|
 | Image | Droidless's, or `image:` | Always droidless's |
 | Network | Yes (Gradle downloads) | None |
 | Root file system | Writable | Read-only, a 16 MB `/tmp` that cannot run programs |
-| Project | Mounted read-write at `/work` | Not mounted; only `.droidless/build/sign.partial` |
+| Project | Mounted read-write at `/work` (an overlay's work copy, or the project and its JavaScript root) | Not mounted; only `.droidless/build/sign.partial` |
 | SDK pack | Mounted read-only | No |
-| Gradle cache | The volume `droidless-gradle` | No |
+| Caches | `droidless-gradle`, and the kit's ([below](#caches-shared-between-projects)) | No |
 | The upload key | Never; its names are scrubbed | On standard input only |
 | Capabilities | Docker's defaults | None (`--cap-drop ALL`, `no-new-privileges`, 256 processes, no log driver) |
 | Time limit | None | 300 seconds |
@@ -281,6 +328,12 @@ machine, so they need neither Docker nor a JDK.
 ```text
 docker run --rm --init --platform linux/amd64 --network bridge … ./gradlew --no-daemon --init-script … -Pandroid.builder.sdkDownload=false :app:bundleRelease
 ```
+
+For a Tauri project the command is `tauri android build --aab --ci` from `node_modules`, with the
+init script applied through the Gradle home (the volume, with `init.d` and `gradle.properties` mounted
+read-only over it); for a `cargo` project `cargo ndk` runs first. A prepare step is the same `docker
+run` with the step's own program, and a variable of `env:` goes as `-e NAME`, its value in the
+`docker` program's own environment, so no value is on an argument a process list shows.
 
 Everything after Gradle is as on the host: the output is found, read and checked against the
 version code, and kept in `.droidless/build/build/app.aab` (see [build](build.md#what-is-checked-before-it-is-kept)).
@@ -303,9 +356,39 @@ machine (colima shares only your home directory by default), then run droidless 
 (exit 2).
 
 **Docker mode is not a sandbox for an untrusted repository.** The build container mounts the
-project read-write and has a network, and it runs the project's own `gradlew`, as a native build
-does. Only the sign container is isolated. Build projects you trust, or build where no upload key
-is held.
+project read-write and has a network, and it runs the project's own `gradlew` (and `npm`, `cargo`
+and the project's `prepare.run`), as a native build does. Only the sign container is isolated.
+Build projects you trust, or build where no upload key is held.
+
+### Caches shared between projects
+
+A container has no host cache mounted, no `~/.gradle`, `~/.npm` or `~/.cargo`. It has named Docker
+volumes, which **every project built with `--docker` shares**:
+
+| Volume | At | Holds | Used by |
+|---|---|---|---|
+| `droidless-gradle` | `/gradle` | Gradle's home | every type |
+| `droidless-npm` | `/npm` | npm's cache | `react-native`, `tauri` |
+| `droidless-cargo` | `/usr/local/cargo/registry` | cargo's downloaded crates | `cargo`, `tauri` |
+| `droidless-rustup-<12 hex>` | `/usr/local/rustup` | the toolchains, the digits being the kit's recipe, so a new kit gets a new volume and a stale toolchain never shadows the image's | `cargo`, `tauri` |
+| `droidless-node-<12 hex>` | `<JS root>/node_modules` | the container's Linux packages, the digits being the hash of the JS root's canonical path, so one project; in place only (a work copy has its own `node_modules`) | `react-native`, `tauri` |
+
+What that means:
+
+- **One project's build can affect another's cached dependencies.** The Gradle volume and cargo's
+  registry volume are trusted: Gradle and cargo verify a download when they make it, not when they
+  reuse the cache. A build of a project you do not trust can leave a poisoned artifact there for the
+  next project, the same trust a shared `~/.gradle` has natively. npm's cache is checked against each
+  package's integrity when it is read, and corepack's package managers are kept in the container's
+  own `/tmp`, not in the volume. The rustup volume is written only by droidless's own `rustup target
+  add`; it is read-only to every tool that runs the project's code.
+- **The upload key never enters a build container**, whatever it shares: its names are scrubbed and
+  it is on the sign container's standard input only.
+- **The `node_modules` volume keeps your Mac's `node_modules` untouched.** droidless creates
+  `<JS root>/node_modules` as an empty directory first, as you, so Docker does not make it a
+  root-owned mount point; the packages are in the volume. A native run after a Docker run therefore
+  finds an empty directory and installs, as it would for a fresh checkout.
+- [`clean --all`](#clean---all) removes them all.
 
 ### The sign container
 
@@ -355,7 +438,10 @@ a reader needs no other change.
 | `sign` and `sign.json` | `{ "image": "<tag>" }`; under `--dry-run` `{ "image", "present" }` | `null` |
 | `clean` | `true` when Docker answered (`--all` only), else `false` | `false` |
 
-In a Docker `build`, `sdk` and `jdk` are `null`: there is no host SDK or JDK. `packages` is `null` in a dry run that could not read the pack, the image
+`prepare`'s JSON is the same in Docker as natively (`type`, `workCopy`, `steps`, `gradleDir`); whether
+it ran in Docker is in the stage's own `stage.json` (`docker`), and the build reads it. Neither
+`prepare`'s nor `build`'s carries the kit: it is in the image's tag. In a Docker `build`, `sdk` and
+`jdk` are `null`: there is no host SDK or JDK. `packages` is `null` in a dry run that could not read the pack, the image
 not being there yet. `run`'s `stages` entries carry the same fields.
 
 ## `clean --all`
@@ -363,8 +449,10 @@ not being there yet. `run`'s `stages` entries carry the same fields.
 [`clean`](build.md#clean) removes `.droidless/build/`. With `--all` and a Docker that answers, it
 also removes what droidless made in Docker, after questions:
 
-- **First question**: the cache, the droidless images (every `droidless:*` tag) and the volume
-  `droidless-gradle`. A no leaves everything, the build directory too.
+- **First question**: the cache, the droidless images (every `droidless:*` tag, the kits included)
+  and the volumes `droidless-gradle`, `droidless-npm`, `droidless-cargo`, every
+  `droidless-rustup-*` and every `droidless-node-*`. A no leaves everything, the build directory
+  too.
 - **Second question**, asked only when the pack exists: `Remove the SDK pack droidless-sdk? You
   accepted its licences; filling it again downloads 1245 MB.` The size is the volume's size on
   disk, as Docker reports it, not the download. A no keeps the pack; the rest is removed.
@@ -381,8 +469,8 @@ run droidless clean --all again` (exit 2).
 {
   "removed": ["/work/app/.droidless/build"],
   "wouldRemove": [],
-  "images": ["droidless:0.0.0-jdk17-3f2a9c1b7d40"],
-  "volumes": ["droidless-gradle"],
+  "images": ["droidless:0.0.0-jdk17-3f2a9c1b7d40", "droidless:0.0.0-jdk17-node-8c1f0a4d9b27"],
+  "volumes": ["droidless-gradle", "droidless-npm"],
   "staleKeystores": 0,
   "all": true,
   "docker": true,
@@ -396,9 +484,10 @@ run droidless clean --all again` (exit 2).
 |---|---|
 | 0 | Done, or reported. |
 | 2 | `run`: Docker is not running or `--docker` is on Windows; the image cannot be built; no SDK pack, one with no manifest, or one that lacks a package; a container cannot start or cannot run `linux/amd64` programs (see [systems](systems.md)); a volume or image cannot be removed. |
-| 10 | `config`: `image:` is not an image name, or `jdk:` is neither 17 nor 21. |
-| 11 | `sdk`: `local.properties` names an SDK; `--sdk` is not a Linux SDK; `sdkmanager` did not install a package. |
-| 12 | `build`: no wrapper, or Gradle failed in the container. |
+| 10 | `config`: `image:` is not an image name, or `jdk:` is neither 17 nor 21; `env:` names a variable the `docker` program reads. |
+| 11 | `sdk`: `local.properties` names an SDK but the pack's; `--sdk` is not a Linux SDK; `sdkmanager` did not install a package. |
+| 12 | `build`: no wrapper, a tool or Gradle failed in the container, or `prepare` ran in the other mode. |
+| 19 | `prepare`: a step failed in its container; Tauri's command is not in `node_modules` (`cargo tauri` is not run in Docker). |
 | 14 | `sign`: the daemon is not on this machine; a password with a line break; the sign container failed, or its signer is not the upload key. |
 | 23 | `input`: a licence, or a `clean --all` question, cannot be asked. |
 | 64 | `usage`: `--docker` with `--jdk`, `--sdk` where it is refused, or `--download` with `--sdk`. |

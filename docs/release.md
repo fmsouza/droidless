@@ -14,8 +14,9 @@ droidless testing share app-release.aab
 ```
 
 All of them take `--app <package>`, `--developer` and `--json`. Without `--app` the package comes
-from `droidless.yml` or `play/app.yml`, as in [the listing](listing.md#which-app). `--config` is
-refused, as for `store`. Every command that changes Play also takes `--dry-run` (it sends nothing,
+from `droidless.yml` or `play/app.yml`, as in [the listing](listing.md#which-app). `--config <overlay>`
+describes the app from outside, with `play/` beside the overlay, as for `store`
+([overlays](overlays.md)). Every command that changes Play also takes `--dry-run` (it sends nothing,
 and under `--dry-run` no question is asked), and the ones that commit an
 [edit](edits.md) take `--hold-review` and `--if-in-review error|cancel`.
 

@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
-use droidless_core::{EnvPolicy, Output, Stage, Streams, fs};
+#[cfg(unix)]
+use droidless_core::{EnvPolicy, Streams};
+use droidless_core::{Output, Stage, fs};
 use droidless_testkit::ScriptedProcessRunner;
 use tempfile::TempDir;
 

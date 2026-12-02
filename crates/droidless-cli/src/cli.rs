@@ -1342,17 +1342,18 @@ pub(crate) struct RecoveryList {
 
 /// `droidless recovery create`: exactly one of `--versions` and `--range`.
 #[derive(Debug, clap::Args)]
+#[command(group(
+    clap::ArgGroup::new("versions_targeted")
+        .required(true)
+        .multiple(false)
+        .args(["versions", "range"])
+))]
 pub(crate) struct RecoveryCreate {
     /// The version codes to recover, separated by commas
-    #[arg(
-        long,
-        value_name = "CODE,…",
-        value_delimiter = ',',
-        group = "versions_targeted"
-    )]
+    #[arg(long, value_name = "CODE,…", value_delimiter = ',')]
     pub(crate) versions: Vec<String>,
     /// The version codes to recover, as `<start>-<end>`
-    #[arg(long, value_name = "START-END", group = "versions_targeted")]
+    #[arg(long, value_name = "START-END")]
     pub(crate) range: Option<String>,
     /// Only the users of these regions, as two-letter codes
     #[arg(long, value_name = "CC,…", value_delimiter = ',')]

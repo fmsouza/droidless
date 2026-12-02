@@ -115,6 +115,7 @@ fn device_tiers_create_sends_the_file_when_it_fits_the_schema() {
     let ran = run(
         &home,
         &[
+            "--yes",
             "device-tiers",
             "create",
             "--file",
@@ -143,7 +144,13 @@ fn device_tiers_create_reads_yaml_when_the_name_does_not_end_in_json() {
     // Act
     let ran = run(
         &home,
-        &["device-tiers", "create", "--file", file.to_str().unwrap()],
+        &[
+            "--yes",
+            "device-tiers",
+            "create",
+            "--file",
+            file.to_str().unwrap(),
+        ],
     );
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
@@ -243,6 +250,12 @@ fn device_tiers_create_is_exit_64_when_a_value_is_the_wrong_type() {
         "{}",
         ran.messages
     );
+    assert!(
+        ran.messages
+            .contains("deviceTierSet.deviceTiers[].level is not a whole number"),
+        "{}",
+        ran.messages
+    );
     assert!(home.transport.sent().is_empty());
 }
 
@@ -271,4 +284,81 @@ fn device_tiers_create_prints_the_body_and_sends_nothing_when_dry_run() {
     assert_eq!(json["body"], config());
     assert!(ran.messages.contains(FOREVER), "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn device_tiers_create_is_exit_23_when_no_input_and_no_yes() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.file("tiers.json", &config().to_string());
+    // Act
+    let ran = home.run(
+        &[
+            "--app",
+            APP,
+            "--no-input",
+            "device-tiers",
+            "create",
+            "--file",
+            file.to_str().unwrap(),
+        ],
+        true,
+    );
+    // Assert
+    assert!(ran.refused_to_ask(), "{} {}", ran.code, ran.messages);
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn device_tiers_create_asks_then_posts_when_answered_yes() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.file("tiers.json", &config().to_string());
+    home.answer(200, stored("9"));
+    // Act
+    let ran = home.run_typing(
+        &[
+            "--app",
+            APP,
+            "device-tiers",
+            "create",
+            "--file",
+            file.to_str().unwrap(),
+        ],
+        true,
+        "y\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("Create device tier config for com.example.app? It can never be deleted."),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.calls(), [format!("POST {CONFIGS}")]);
+}
+
+#[test]
+fn device_tiers_create_sends_nothing_when_the_answer_is_no() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.file("tiers.json", &config().to_string());
+    // Act
+    let ran = home.run_typing(
+        &[
+            "--app",
+            APP,
+            "device-tiers",
+            "create",
+            "--file",
+            file.to_str().unwrap(),
+        ],
+        true,
+        "n\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.calls().is_empty());
+    assert_eq!(ran.out, "Did not create a device tier config.\n");
 }

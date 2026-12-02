@@ -278,7 +278,6 @@ fn change(context: &mut Context<'_>, args: &RecoveryChange, verb: Verb) -> Resul
     let name = verb.name();
     let mut done = false;
     if !args.dry.dry_run {
-        let play = context.play()?;
         let question = match verb {
             Verb::Deploy => {
                 format!("Deploy recovery action {id} to the users it targets? It cannot be undone.")
@@ -286,6 +285,7 @@ fn change(context: &mut Context<'_>, args: &RecoveryChange, verb: Verb) -> Resul
             Verb::Cancel => format!("Cancel recovery action {id}?"),
         };
         if context.confirm(&question)? {
+            let play = context.play()?;
             match verb {
                 Verb::Deploy => {
                     play.call_value(apprecovery::deploy(
@@ -308,7 +308,7 @@ fn change(context: &mut Context<'_>, args: &RecoveryChange, verb: Verb) -> Resul
     let human = if done {
         format!("{} recovery action {id}.", verb.done())
     } else if args.dry.dry_run {
-        format!("Would {name} recovery action {id}.")
+        format!("Would {name} recovery action {id} (not checked: Play has no read of one action).")
     } else {
         format!("Kept recovery action {id}.")
     };

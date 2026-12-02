@@ -185,6 +185,17 @@ fn level_zero(value: &Value) -> bool {
         .any(|tier| tier.get("level").and_then(Value::as_i64) == Some(0))
 }
 
+/// Whether a tier of `value` has a `level` that is not a whole number.
+fn not_whole_level(value: &Value) -> bool {
+    value
+        .get("deviceTierSet")
+        .and_then(|set| set.get("deviceTiers"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|tier| tier.get("level").is_some_and(|level| !level.is_i64()))
+}
+
 /// The config the file holds as Google takes it, or one line for each way it does not fit.
 fn config_of(value: &Value) -> std::result::Result<(DeviceTierConfig, Value), Vec<String>> {
     let (wire, found) = to_wire("DeviceTierConfig", value, &[]);
@@ -194,6 +205,9 @@ fn config_of(value: &Value) -> std::result::Result<(DeviceTierConfig, Value), Ve
         .collect();
     if value.get("deviceTierConfigId").is_some() {
         problems.push("deviceTierConfigId is set by Google — remove it".to_owned());
+    }
+    if not_whole_level(value) {
+        problems.push("deviceTierSet.deviceTiers[].level is not a whole number".to_owned());
     }
     if level_zero(value) {
         problems.push(
@@ -210,7 +224,7 @@ fn config_of(value: &Value) -> std::result::Result<(DeviceTierConfig, Value), Ve
 }
 
 /// `droidless device-tiers create`: creates a device tier config from a file. It says that the
-/// config can never be changed or deleted, and does not ask. Under `--dry-run` it prints the
+/// config can never be changed or deleted, and asks first (the controller's ruling over D18). Under `--dry-run` it prints the
 /// request and sends nothing.
 ///
 /// # Errors
@@ -220,7 +234,7 @@ fn config_of(value: &Value) -> std::result::Result<(DeviceTierConfig, Value), Ve
 /// `account` stage when Google refuses the config.
 pub(crate) fn create(context: &mut Context<'_>, args: &DeviceTierCreate) -> Result<()> {
     let value = read_value(&args.file)?;
-    let (config, wire) = match config_of(&value) {
+    let (config, _) = match config_of(&value) {
         Ok(found) => found,
         Err(problems) => {
             for problem in &problems {
@@ -242,8 +256,9 @@ pub(crate) fn create(context: &mut Context<'_>, args: &DeviceTierCreate) -> Resu
         allow_unknown_devices: args.allow_unknown_devices.then_some(true),
     };
     let call = device_tier_configs::create(&app, &config, &params)?;
-    context.ui.message(FOREVER);
     if args.dry.dry_run {
+        context.ui.message(FOREVER);
+        let wire = serde_json::to_value(&config).map_err(|_| unreadable())?;
         return context.ui.result(
             &format!("Would create a device tier config:\n{wire:#}"),
             &json!({
@@ -255,6 +270,14 @@ pub(crate) fn create(context: &mut Context<'_>, args: &DeviceTierCreate) -> Resu
             }),
         );
     }
+    let question = format!("Create device tier config for {app}? It can never be deleted.");
+    if !context.confirm(&question)? {
+        return context.ui.result(
+            "Did not create a device tier config.",
+            &json!({"packageName": app, "action": "create", "changed": false, "dryRun": false}),
+        );
+    }
+    context.ui.message(FOREVER);
     let made = context.play()?.call_value(call)?;
     let id = made
         .get("deviceTierConfigId")

@@ -306,7 +306,10 @@ fn recovery_deploy_dry_run_sends_nothing_when_asked() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
-    assert_eq!(ran.out, "Would deploy recovery action 7.\n");
+    assert_eq!(
+        ran.out,
+        "Would deploy recovery action 7 (not checked: Play has no read of one action).\n"
+    );
 }
 
 #[test]
@@ -337,5 +340,16 @@ fn recovery_deploy_is_exit_64_when_the_id_is_not_digits() {
         "{}",
         ran.messages
     );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn recovery_create_is_exit_64_when_no_versions_are_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    // Act
+    let ran = run(&home, &["recovery", "create", "--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }

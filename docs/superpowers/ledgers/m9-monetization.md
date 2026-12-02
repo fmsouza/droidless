@@ -41,3 +41,7 @@ Task 4: fix round 2/5 (absent offers: and basePlans: keys keep Play's; commit 95
 Task 4: complete (commits 2171972..955e0a9, review clean)
 Task 5: implementer dispatched (opus), BASE HEAD.
 Task 5: review ✅ spec, needs fixes: 0 Critical, 2 Important (I1: a lock-write failure after a send stops the push before the catalog without saying so; I2: provision apply sends unvalidated catalog files), 6 Minor. Fix round 1/5 dispatched (resume implementer).
+Task 5: fix round 1/5 (I1, I2, Minors 1, 2, 4, 6 addressed; Minors 3 and 5 deferred; commit 7540e51). Re-review: clean. Minor 3, a 403 on the catalog read failing provision plan, matches store push. It could degrade to an unchecked step later.
+Task 5: complete (commits 02e68fc..7540e51, review clean)
+Task 6: implementer dispatched (sonnet), BASE 4cd63bb.
+CI 4cd63bb: Windows clippy, with_pro unused there (its tests are unix-only). Controller fix: gated #[cfg(unix)].

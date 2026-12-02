@@ -88,3 +88,15 @@ CI fix 1: DONE_WITH_CONCERNS (ab73270 GNU tar unescapes -C, now cd+stdin; d7c6cd
 Task 8: fix round 1/5 (1 addressed, 0 open — security.md names the repository ID; commits 5b738cc..105260e)
 Task 8: complete (commits f77ae80..105260e, review clean after 1 fix round)
 Task 9: implementer dispatched (sonnet), BASE 105260e
+CI fix 1: review ✅ spec, quality approved (C0 I0 M3); Windows leg verified only by the next CI run.
+CI fix 1: minor (deferred): package-release.sh:185 `tar -czf … -C "$work"` would mangle a TMPDIR holding a backslash under GNU tar.
+CI fix 1: minor (deferred): no test of a failed unpack in install.sh (cleanup and exit code in the new subshell; BusyBox ash EXIT trap).
+CI fix 1: minor (deferred): ab73270's subject blames dash; the cause was GNU tar (squash merge rewrites it anyway).
+Task 9: implementer DONE_WITH_CONCERNS (commit ab19706; just check passes: 3211 tests, docs 680 links). Concerns: developer use before the credential step; ci.md verifies before installing (needs GH_TOKEN; permissions unconfirmed); I3 downloads all package artifacts; developer list not registered. Reviewer dispatched (sonnet).
+Task 9: review ✅ spec (1 ⚠️: attestation permissions), quality needs fixes (C0 I1 M3). Fix round 1 dispatched: ci.md's verify jobs need `attestations: read`.
+Task 9: minor (deferred): I3/I4 depend on package-* artifacts that package.yml expires after 3 days; acceptance-m10.md does not say so.
+Task 9: minor (deferred): maintainers.md edited outside the brief's file list (needed for consistency).
+Task 9: minor (deferred): the spec's command table lists `developer list`, which is not registered.
+Task 9: fix round 1/5 (1 addressed, 0 open — ci.md grants attestations read; commits ab19706..f1ba372)
+Task 9: complete (commits 7263c4d..f1ba372, review clean after 1 fix round)
+All tasks complete. Final review next.

@@ -34,8 +34,12 @@ const PURCHASE_OPTION_ID: &str = "purchaseOptionId";
 const PHASES: &str = "phases";
 /// The states a base plan or an offer can hold.
 const ITEM_STATES: [&str; 3] = [ACTIVE, INACTIVE, DRAFT];
+const INACTIVE_PUBLISHED: &str = "INACTIVE_PUBLISHED";
 /// The states a purchase option can hold.
-const PURCHASE_OPTION_STATES: [&str; 4] = [ACTIVE, INACTIVE, DRAFT, "INACTIVE_PUBLISHED"];
+const PURCHASE_OPTION_STATES: [&str; 4] = [ACTIVE, INACTIVE, DRAFT, INACTIVE_PUBLISHED];
+/// The states, other than `INACTIVE`, of an item that is not on sale and that Google cannot
+/// deactivate.
+const NOT_ON_SALE: [&str; 2] = [DRAFT, INACTIVE_PUBLISHED];
 /// The keys whose values name an item of a list, for a path.
 const ID_KEYS: [&str; 5] = [
     "languageCode",
@@ -599,6 +603,11 @@ fn take_state(value: &mut Value) -> Option<Value> {
 /// on Play is `held`; `None` for an item Play does not hold, which it creates as a draft. `None`
 /// when they agree, else the field and whether it activates. A state only Google sets is
 /// refused when Play does not hold it (D6).
+///
+/// `INACTIVE` asks only that the item is not on sale, which a draft and Google's
+/// `INACTIVE_PUBLISHED` already are: Google deactivates only an active item ("Active base plans
+/// can be made inactive"; a draft can only be activated or deleted), so the item is left as it is
+/// and nothing counts as a deactivation (D8). Only `ACTIVE` → `INACTIVE` deactivates.
 fn state_change(
     shown: &str,
     path: &str,
@@ -609,7 +618,7 @@ fn state_change(
     let wanted = leaf_text(wanted);
     let held = held.map(leaf_text);
     let current = held.as_deref().unwrap_or(DRAFT);
-    if wanted == current {
+    if wanted == current || (wanted == INACTIVE && NOT_ON_SALE.contains(&current)) {
         return Ok(None);
     }
     if wanted != ACTIVE && wanted != INACTIVE {
@@ -669,7 +678,12 @@ fn mask(fields: &[FieldChange], order: &[&str]) -> String {
 fn id_key(key: &str) -> Option<&'static str> {
     match key {
         "listings" => Some("languageCode"),
-        "regionalConfigs" | "regionalPricingAndAvailabilityConfigs" => Some("regionCode"),
+        // The last two are not in D6's table: lists keyed by region all the same, so a file
+        // that names one region keeps Play's others (pre-flight 2).
+        "regionalConfigs"
+        | "regionalPricingAndAvailabilityConfigs"
+        | "regionalTaxConfigs"
+        | "regionalProductAgeRatingInfos" => Some("regionCode"),
         BASE_PLANS => Some(BASE_PLAN_ID),
         PURCHASE_OPTIONS => Some(PURCHASE_OPTION_ID),
         _ => None,

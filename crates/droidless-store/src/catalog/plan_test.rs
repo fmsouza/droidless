@@ -612,3 +612,118 @@ fn plan_is_exit_20_when_a_file_says_inactive_published_and_play_holds_active() {
     );
     assert_eq!(error.exit_code(), 20);
 }
+
+#[test]
+fn plan_keeps_a_new_base_plan_a_draft_when_its_file_says_inactive() {
+    // Arrange
+    let (_dir, local) = catalog_tree(&[(PRO, &pro_file("INACTIVE", "4.99 USD"))]);
+    // Act
+    let plan = plan_of(&local, Catalog::default(), false).unwrap();
+    // Assert
+    assert_eq!(plan.deactivations(), 0);
+    assert!(
+        !steps(&plan)
+            .iter()
+            .any(|step| matches!(step, CatalogStep::BasePlanState { .. })),
+        "{:?}",
+        steps(&plan)
+    );
+    assert!(
+        !plan.changes[0]
+            .fields
+            .iter()
+            .any(|field| field.name == "basePlans[monthly].state")
+    );
+    assert_eq!(steps(&plan).len(), 3);
+}
+
+#[test]
+fn plan_sends_nothing_when_a_file_says_inactive_and_play_holds_a_draft() {
+    // Arrange
+    let (_dir, local) = catalog_tree(&[(PRO, &pro_file("INACTIVE", "4.99 USD"))]);
+    let mut held = held_pro();
+    held["basePlans"][0]["state"] = json!("DRAFT");
+    // Act
+    let plan = plan_of(&local, holding(held, vec![held_offer("trial")]), false).unwrap();
+    // Assert
+    assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+    assert!(plan.steps.is_empty());
+    assert_eq!(plan.deactivations(), 0);
+}
+
+#[test]
+fn plan_sends_nothing_when_a_file_says_inactive_and_play_holds_inactive_published() {
+    // Arrange
+    let text = COINS.replace("state: ACTIVE", "state: INACTIVE");
+    let (_dir, local) = catalog_tree(&[("products/coins.yml", &text)]);
+    let mut held = held_coins("Coins");
+    held["purchaseOptions"][0]["state"] = json!("INACTIVE_PUBLISHED");
+    let mut catalog = Catalog::default();
+    catalog.products.insert("coins".to_string(), held);
+    // Act
+    let plan = plan_of(&local, catalog, false).unwrap();
+    // Assert
+    assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+    assert!(plan.steps.is_empty());
+    assert_eq!(plan.deactivations(), 0);
+}
+
+#[test]
+fn pull_then_plan_sends_nothing_when_a_product_was_just_pulled() {
+    // Arrange
+    let mut held = held_coins("Coins");
+    held["purchaseOptions"][0]["regionalPricingAndAvailabilityConfigs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"regionCode": "BR", "price": {"currencyCode": "BRL", "units": "5"}, "availability": "AVAILABLE"}));
+    let mut file = from_wire("OneTimeProduct", &held);
+    for key in ["packageName", "productId", "regionsVersion"] {
+        file.as_object_mut().unwrap().remove(key);
+    }
+    file["purchaseOptions"][0]["buyOption"]
+        .as_object_mut()
+        .unwrap()
+        .remove("multiQuantityEnabled");
+    file["regionsVersion"] = json!("2022/02");
+    reversed(&mut file["purchaseOptions"][0]["regionalPricingAndAvailabilityConfigs"]);
+    let text = serde_json::to_string_pretty(&file).unwrap();
+    let (_dir, local) = catalog_tree(&[("products/coins.yml", &text)]);
+    let mut catalog = Catalog::default();
+    catalog.products.insert("coins".to_string(), held);
+    // Act
+    let plan = plan_of(&local, catalog, true).unwrap();
+    // Assert
+    assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+    assert!(plan.steps.is_empty());
+    assert!(plan.notes.is_empty());
+    assert_eq!(local.products.len(), 1);
+}
+
+#[test]
+fn plan_keeps_a_tax_region_the_file_omits_in_the_body_when_another_changes() {
+    // Arrange
+    let text = format!(
+        "{COINS}taxAndComplianceSettings:\n  regionalTaxConfigs:\n    - regionCode: US\n      eligibleForStreamingServiceTaxRate: true\n"
+    );
+    let (_dir, local) = catalog_tree(&[("products/coins.yml", &text)]);
+    let mut held = held_coins("Coins");
+    let brazil = json!({"regionCode": "BR", "eligibleForStreamingServiceTaxRate": false});
+    held["taxAndComplianceSettings"] = json!({"regionalTaxConfigs": [
+        {"regionCode": "US", "eligibleForStreamingServiceTaxRate": false},
+        brazil.clone()
+    ]});
+    let mut catalog = Catalog::default();
+    catalog.products.insert("coins".to_string(), held);
+    // Act
+    let plan = plan_of(&local, catalog, false).unwrap();
+    // Assert
+    let CatalogStep::PatchProduct { body, mask, .. } = steps(&plan)[0] else {
+        panic!("{:?}", steps(&plan));
+    };
+    assert_eq!(mask.as_deref(), Some("taxAndComplianceSettings"));
+    let regions = body["taxAndComplianceSettings"]["regionalTaxConfigs"]
+        .as_array()
+        .unwrap();
+    assert_eq!(regions.len(), 2);
+    assert!(regions.contains(&brazil));
+}

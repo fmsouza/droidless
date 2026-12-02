@@ -1,7 +1,7 @@
 # Contributing
 
 droidless is developed on GitHub, in [fmsouza/droidless](https://github.com/fmsouza/droidless),
-through pull requests. It is not released yet. [AGENTS.md](AGENTS.md) is the short guide to where
+through pull requests. [AGENTS.md](AGENTS.md) is the short guide to where
 code goes and the rules every change follows; coding agents read it too.
 
 ## Setup
@@ -56,7 +56,8 @@ code goes and the rules every change follows; coding agents read it too.
 - Commit subjects and pull request titles are
   [Conventional Commits](https://www.conventionalcommits.org) (`feat(core): …`,
   `fix(cli): …`), lowercase and imperative, at most 72 characters. `committed` checks them.
-- Versions and release notes are computed from those titles with git-cliff.
+- Versions and release notes are computed from those titles with git-cliff, and the nightly
+  workflow releases them ([how](docs/maintainers.md)).
 - Run `just check` before you push.
 
 ## Documentation

@@ -3,6 +3,10 @@
 droidless is not released yet, so these pages are for people who work on it.
 
 - [The project README](../README.md): what droidless is.
+- Using droidless: [install](install.md) (the installers, the checks, a manual install) and
+  [uninstall](uninstall.md) (what to remove, and what droidless keeps).
+- Releasing droidless: [maintainers](maintainers.md), how the nightly release, the first release
+  and a failed night work.
 - [Architecture](architecture.md): the crates and the direction of their dependencies.
 - [The secret store](secrets.md): where your secrets are kept, the `secrets`, `unlock`, `lock` and
   `session` commands, credential helpers and the vault file.

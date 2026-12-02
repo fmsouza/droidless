@@ -23,6 +23,17 @@ Do not open a public issue. You will get an answer within a week.
 - Production code may not `unwrap`, `expect` or `panic!` (clippy-enforced).
 - Every GitHub Action is pinned to a full commit SHA.
 
+## The samples
+
+The sample apps under `samples/` are not shipped: no release holds them, and no installer
+installs them. They pin the versions of the libraries they demonstrate, so the dependency alerts
+GitHub raises on their manifests are about example code that nobody receives.
+
+## Releases
+
+A release's archives are listed in `SHA256SUMS`, and each asset has a build attestation. How to
+check them is in [docs/security.md](docs/security.md#verifying-a-release).
+
 ## Google software
 
 droidless contains and distributes no Android SDK and no other Google software.

@@ -348,11 +348,47 @@ them with a secret it can avoid giving.
 
 ## What droidless ships
 
+### Verifying a release
+
+A release's assets are the five archives, `SHA256SUMS` (the sum of every archive and of the two
+installers) and the installers `install.sh` and `install.ps1`. The installers check each archive
+against `SHA256SUMS` before they use it. Two things vouch for the assets:
+
+- **`SHA256SUMS`** says which bytes belong to the release. It comes from the same place as the
+  archives, so it guards against a bad download, not against a bad release.
+- **Their attestation** says where the bytes were built. The release workflow attests every asset
+  (SLSA build provenance, signed through Sigstore) and verifies each one before it publishes.
+  Check one yourself with the [GitHub CLI](https://cli.github.com/):
+
+  ```bash
+  gh attestation verify droidless-0.2.0-linux-x86_64.tar.gz --repo fmsouza/droidless --signer-workflow fmsouza/droidless/.github/workflows/nightly.yml
+  ```
+
+  (`0.2.0` is an example.) It passes only for a file built by `nightly.yml` in this repository. To
+  check the installer before you run it, download it and verify it the same way.
+
+How to check the sum by hand is in [install](install.md#install-by-hand-from-an-archive).
+
+### Unsigned binaries
+
+droidless has no signing identity yet, so a release is not signed the way an app store's program is.
+
+- **macOS.** Apple silicon runs only signed code, so every macOS program carries an ad hoc
+  signature, made after the build and checked by it. That is not a Developer ID, so the
+  Keychain asks again after each upgrade
+  ([`keychain`](#keychain)) until a Developer ID exists. `curl` and the installers leave no
+  quarantine mark. A browser does: see
+  [a download made by a browser](install.md#a-download-made-by-a-browser).
+- **Windows.** The program is not signed. SmartScreen may warn about a zip downloaded by a browser,
+  which carries the Mark of the Web. The installer downloads without it.
+
+Until there is a signing identity, what vouches for a release is the sum and the attestation.
+
 The definitions the manifest and `BundleConfig.pb` decoders follow are copied, not compiled, into
 `crates/droidless-artifact/proto/`: `Resources.proto` and `Configuration.proto` from Android's
 `aapt2`, and `config.proto` from `bundletool`. All three are Apache-2.0, kept with their headers,
 the upstream notice and a `SOURCES.txt` that names the address, the revision and the licence. The
-list of third-party notices of a release must include them.
+third-party notices of a release include them, in `share/droidless/licenses/`.
 
 ## Network
 
@@ -432,8 +468,18 @@ of it, never the type as it is. No command prints one today.
 The crate `droidless-http` has a feature, `test-endpoint`, that exists for tests and is not part of
 a release. In a build that has it, `DROIDLESS_TEST_ENDPOINT=http://127.0.0.1:<port>` sends every
 request to a loopback server, in plain HTTP, so that a test of the built program never reaches
-Google. It accepts a loopback address only. A release is built without it. How a release proves
-that is for the distribution milestone to settle.
+Google. It accepts a loopback address only. A release is built without it, and three checks hold
+that, in every build:
+
+1. The build refuses to start when the feature appears in the dependency tree a release build
+   resolves (`cargo tree -p droidless-cli -e normal,build,features -i droidless-http`). It builds
+   with no `--features` and no `--all-features`.
+2. The built program's bytes must not hold the name `DROIDLESS_TEST_ENDPOINT`, and must hold
+   `DROIDLESS_NO_SECRET_STORE`, a name every build has. The second condition means a search that
+   cannot see the program's strings never passes. The same check runs on the installed program on
+   every system the release is installed on.
+3. The check has a test of its own: it must fail on a file that holds both names, and on one that
+   holds neither.
 
 ## Tokens
 

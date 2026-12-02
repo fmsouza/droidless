@@ -12,7 +12,7 @@ a change of mind.
 | Five APIs, switched on | `androidpublisher`, `playdeveloperreporting`, `iam`, `iamcredentials` and `sts`, all `.googleapis.com` |
 | A service account | `--account-id`, by default `droidless`: 6 to 30 lower-case letters, digits and hyphens. Its address is `<id>@<project>.iam.gserviceaccount.com` |
 | A key, stored | Only when [the store](secrets.md) holds no service account for the developer yet. It is kept as `DROIDLESS_SERVICE_ACCOUNT@<developer ID>`. |
-| Or, with `--github OWNER/REPO` | A workload identity pool `droidless`, a provider `github`, and the right for that repository to act as the service account. No key is made. |
+| Or, with `--github OWNER/REPO` and `--github-repository-id ID` | A workload identity pool `droidless`, a provider `github`, and the right for that repository to act as the service account. No key is made. |
 
 It cannot invite the service account to your Play Console: [that is yours to do](#the-play-invitation),
 and the command ends by saying so.
@@ -107,7 +107,7 @@ nothing is made). It asks nothing when there is nothing to change.
 When it will make a key, it first proves the store can keep one: it asks the vault's passphrase
 (once) or checks that the system store answers. Under `DROIDLESS_NO_SECRET_STORE=1` it stops before
 anything, `--dry-run` included, unless `--github` is given (which stores nothing):
-`[account] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — run it where droidless may open the store, or use droidless cloud bootstrap --github`
+`[account] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — run it where droidless may open the store, or use droidless cloud bootstrap --github <OWNER/REPO> --github-repository-id <ID>`
 (exit 20). Google makes no key that would then have nowhere to
 go. The key goes straight into the store. If the store then refuses it, the key is saved to a
 private file and the error names it ([the rescue file](secrets.md#the-rescue-file)).
@@ -257,7 +257,7 @@ A Google Workspace or Cloud organisation can forbid service account keys with th
 says so:
 
 ```text
-[account] POST /v1/projects/my-project/serviceAccounts/droidless@my-project.iam.gserviceaccount.com/keys answered 400 FAILED_PRECONDITION: … — your organisation forbids keys; use --github <owner/repo> for workload identity instead
+[account] POST /v1/projects/my-project/serviceAccounts/droidless@my-project.iam.gserviceaccount.com/keys answered 400 FAILED_PRECONDITION: … — your organisation forbids keys; use --github <OWNER/REPO> --github-repository-id <ID> for workload identity instead
 ```
 
 Workload identity needs no key. Use it for GitHub Actions (below), or ask the owner of the
@@ -271,8 +271,19 @@ account in the console and run it again.
 ## Workload identity for GitHub Actions
 
 ```bash
-droidless cloud bootstrap --project-id my-project --github my-org/my-repo --developer 5166846112789481355
+droidless cloud bootstrap --project-id my-project --github my-org/my-repo --github-repository-id 123456789 --developer 5166846112789481355
 ```
+
+`--github` and `--github-repository-id` go together: each is refused without the other, and the ID
+is a whole number of 1 or more. The ID is GitHub's number for the repository. Find it with the
+[GitHub CLI](https://cli.github.com/):
+
+```bash
+gh api repos/my-org/my-repo --jq .id
+```
+
+or, inside a workflow, `${{ github.repository_id }}`. droidless does not look it up: it makes no
+call to GitHub's API, so the number is yours to paste.
 
 Besides the project, the APIs and the service account, it makes:
 
@@ -283,8 +294,13 @@ Besides the project, the APIs and the service account, it makes:
 ```
 
 The provider trusts GitHub's identity tokens (`https://token.actions.githubusercontent.com`), maps
-`assertion.sub` and `assertion.repository`, and accepts only tokens whose
-`assertion.repository` is `my-org/my-repo`. The grant lets that repository act as the service
+`assertion.sub` and `assertion.repository`, and accepts only tokens that satisfy this condition:
+
+```text
+assertion.repository == "my-org/my-repo" && assertion.repository_id == "123456789"
+```
+
+The grant lets that repository act as the service
 account (`roles/iam.workloadIdentityUser` on the account). It ends with the two values for the
 workflow:
 
@@ -297,17 +313,32 @@ DROIDLESS_WIF_SERVICE_ACCOUNT=droidless@my-project.iam.gserviceaccount.com
 [The whole workflow is in credentials.md](credentials.md#workload-identity-on-github-actions-no-key).
 The invitation step is the same: the service account is what Play knows. If the pool or the
 provider exists and is not what droidless would make (deleted, disabled, another issuer, another
-mapping, another repository), droidless stops and says which, and does not change it:
-`… — remove it in the Cloud console, or use that repository`.
+mapping, another repository), droidless stops and says which, and does not change it.
+
+When the provider is there with a condition that is not the one above, the fix is to update the
+provider, not to delete it. The condition may name the repository without its ID, or with another
+ID, or in another form:
+
+```text
+[account] the provider github trusts my-org/my-repo by name only — run gcloud iam workload-identity-pools providers update-oidc github --workload-identity-pool=droidless --location=global --project=my-project --attribute-condition='assertion.repository == "my-org/my-repo" && assertion.repository_id == "123456789"', then run this again
+```
+
+Do not delete the provider. Google keeps a deleted provider for 30 days and blocks its ID
+meanwhile, so `github` could not be made again. A provider that is deleted already has its own fix,
+`gcloud iam workload-identity-pools providers undelete`. For a provider that is disabled, trusts
+another issuer, has another mapping, no condition, or already serves another repository, the
+fix droidless prints is `remove it in the Cloud console, or use that repository`.
 
 ### What the GitHub trust follows
 
-This is a known limit. The trust follows the repository's **name** (`assertion.repository`), not
-the repository itself. A repository that is deleted and created again under the same name, or
-another provider added to the pool `droidless`, would inherit the grant. Google's guidance is to
-pin `repository_owner_id` or `repository_id`, which are numbers that do not come back. droidless
-does not do this yet. Until it does, keep the repository's name yours, and keep the pool to
-droidless's provider.
+The condition pins two things: the repository's name and its numeric ID. The ID is not reused when
+a repository is deleted. A repository that is deleted and created again under the same name has a
+new ID, so its tokens are refused. That closes the gap of trusting a name alone.
+
+What it does not pin is the pool. The grant is for the principal
+`attribute.repository/my-org/my-repo`, which any provider in the pool `droidless` can produce.
+Another provider added to that pool would inherit the grant. Keep the pool to droidless's
+provider.
 
 ## A project you cannot see
 

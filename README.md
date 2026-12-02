@@ -4,8 +4,17 @@ droidless is one command-line tool for the whole life of an Android app on Googl
 the account and the app, keeps the Play listing as files in your repository, builds and signs,
 manages testing tracks, releases to production, and does all of that in scripts and in CI.
 
-droidless is not released yet. To work on it, read [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[documentation](docs/README.md).
+## Install
+
+```bash
+curl -fsSL https://github.com/fmsouza/droidless/releases/latest/download/install.sh | sh   # Linux, macOS
+irm https://github.com/fmsouza/droidless/releases/latest/download/install.ps1 | iex       # Windows
+droidless --help
+```
+
+The first release waits on the maintainer. [Install](docs/install.md) says how to check a download
+and how to build from source until then. Read the [documentation](docs/README.md), and
+[CONTRIBUTING.md](CONTRIBUTING.md) to work on droidless.
 
 droidless keeps your secrets in your system's secret store or in an encrypted file, never in plain
 files: see [the secret store](docs/secrets.md).

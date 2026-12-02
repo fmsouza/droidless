@@ -135,7 +135,7 @@ names the entry it replaces, as its metadata says: `{"keyId": "3f2a9c0b1d", "typ
 `{"keyId": null, "type": "external_account"}` for a workload identity file,
 `{"keyId": null, "type": null}` for an entry that names neither, and `null` when the store holds no
 entry. `create --github` is refused:
-`[usage] a workload identity has no key to store — use droidless cloud bootstrap --github` (exit 64).
+`[usage] a workload identity has no key to store — use droidless cloud bootstrap --github <OWNER/REPO> --github-repository-id <ID>` (exit 64).
 
 ### Revoking the key
 
@@ -265,11 +265,12 @@ leak into a log.
 Set it up once, from your machine ([the steps](cloud.md#workload-identity-for-github-actions)):
 
 ```bash
-droidless cloud bootstrap --project-id my-project --github my-org/my-repo --developer 5166846112789481355
+droidless cloud bootstrap --project-id my-project --github my-org/my-repo --github-repository-id 123456789 --developer 5166846112789481355
 ```
 
-It prints the two values the job needs. They are not secrets: put them in the workflow, not in
-the repository's secrets.
+`--github-repository-id` is the repository's number: `gh api repos/my-org/my-repo --jq .id`, or
+`${{ github.repository_id }}` in a workflow. The command prints the two values the job needs. They
+are not secrets: put them in the workflow, not in the repository's secrets.
 
 ```yaml
 name: play-access
@@ -287,7 +288,9 @@ jobs:
       DROIDLESS_WIF_SERVICE_ACCOUNT: droidless@my-project.iam.gserviceaccount.com
     steps:
       - name: Install droidless
-        run: ./ci/install-droidless.sh # droidless has no release yet; install it however you ship it
+        run: |
+          curl -fsSL https://github.com/fmsouza/droidless/releases/latest/download/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Open an edit and delete it
         run: |
           set -euo pipefail
@@ -304,8 +307,8 @@ jobs:
   `*.actions.githubusercontent.com` and sends no Google token anywhere else. The one other host
   that is not Google's API is `*.googleusercontent.com`, where `store pull` fetches images with
   no token at all, at most 15 MiB each ([security](security.md#network)).
-- Read the [known limit of the GitHub trust](cloud.md#what-the-github-trust-follows) before you
-  rely on it.
+- Read [what the GitHub trust follows](cloud.md#what-the-github-trust-follows) before you rely on
+  it: it pins the repository's name and ID, and keep the pool to droidless's provider.
 
 ### Another CI system: a token file
 
@@ -349,7 +352,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Install droidless
-        run: ./ci/install-droidless.sh # droidless has no release yet; install it however you ship it
+        run: |
+          curl -fsSL https://github.com/fmsouza/droidless/releases/latest/download/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Write the key and use it
         env:
           KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT }}

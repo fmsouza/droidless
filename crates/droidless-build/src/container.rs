@@ -47,6 +47,9 @@ pub struct BuildContainer<'a> {
     /// The user and group ids the container runs as: Linux's own, so the files Gradle writes are
     /// the user's; `None` elsewhere and under rootless Docker.
     pub user: Option<(u32, u32)>,
+    /// Whether `image` is droidless's own, which is run only when it is here (`--pull never`),
+    /// as the sign container's: never one pulled under its name.
+    pub own_image: bool,
 }
 
 /// The `docker run` that builds the bundle (D9). Docker's CLI gets only the variables that reach
@@ -69,11 +72,11 @@ pub fn build_container_command(docker: &Docker<'_>, build: &BuildContainer<'_>) 
         )
         .with_fix("add one with gradle wrapper"));
     }
-    let mut command = docker
-        .command()
-        .arg("run")
-        .arg("--rm")
-        .arg("--init")
+    let mut command = docker.command().arg("run").arg("--rm").arg("--init");
+    if build.own_image {
+        command = command.arg("--pull").arg("never");
+    }
+    command = command
         .arg("--platform")
         .arg("linux/amd64")
         .arg("--network")
@@ -110,8 +113,8 @@ pub fn build_container_command(docker: &Docker<'_>, build: &BuildContainer<'_>) 
 }
 
 /// The error for a build container that exited with `status`: Docker's own failure to start it,
-/// a wrapper the container cannot execute or cannot see (a directory Docker does not share with
-/// its virtual machine is empty in the container), a Linux system that cannot run `linux/amd64`
+/// a wrapper the container cannot execute or cannot see (on macOS, a directory Docker does not
+/// share with its virtual machine is empty in the container), a Linux system that cannot run `linux/amd64`
 /// programs (D12, pre-flight 32), else Gradle's failure. On a Linux host that is not x86-64 a
 /// short container of `image` tells the third from the fourth, as [`Docker::require_amd64`] did
 /// with the base before anything ran: a project's `image:` may still be one the system cannot
@@ -141,15 +144,20 @@ pub fn build_container_failed(
         );
     }
     if status == NOT_FOUND {
-        // The host has a wrapper (the command checked): the container saw another directory.
+        // The host has a wrapper (the command checked): the container saw another directory, or
+        // could not start the wrapper's shell. Only macOS's Docker runs in a virtual machine.
+        let fix = if host.os == Os::Macos {
+            "check that docker shares the project's directory with its virtual machine (colima \
+             shares only your home directory by default), then run droidless run --from build"
+        } else {
+            "the image has no /bin/sh for gradlew's shebang, or the project directory is not \
+             visible to docker; check both, then run droidless run --from build"
+        };
         return Error::new(
             Stage::Run,
             format!("the build container found no ./gradlew to run (exit {status})"),
         )
-        .with_fix(
-            "check that docker shares the project's directory with its virtual machine (colima \
-             shares only your home directory by default), then run droidless run --from build",
-        );
+        .with_fix(fix);
     }
     if host.os == Os::Linux
         && host.arch != Arch::X86_64

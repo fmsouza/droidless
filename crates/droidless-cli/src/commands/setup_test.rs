@@ -1653,10 +1653,21 @@ fn on_linux_arm64(home: &Home) -> crate::context::Seams {
     seams
 }
 
-/// The `--pull` of the check that Docker runs amd64 programs, the second command that ran.
+/// The check that Docker runs amd64 programs: the one command that runs `true`.
+fn probe(home: &Home) -> droidless_core::Command {
+    let probes: Vec<_> = home
+        .runner
+        .ran()
+        .into_iter()
+        .filter(|command| command.args.last().map(String::as_str) == Some("true"))
+        .collect();
+    assert_eq!(probes.len(), 1);
+    probes[0].clone()
+}
+
+/// The `--pull` of the check that Docker runs amd64 programs.
 fn probe_pull(home: &Home) -> String {
-    let probe = &home.runner.ran()[1];
-    assert_eq!(probe.args.last().map(String::as_str), Some("true"));
+    let probe = probe(home);
     let at = probe.args.iter().position(|arg| arg == "--pull").unwrap();
     probe.args[at + 1].clone()
 }
@@ -1699,8 +1710,8 @@ fn setup_docker_report_names_binfmt_not_a_refill_when_amd64_emulation_is_gone() 
     let home = home.with_runner(
         ScriptedProcessRunner::new()
             .then(answered(0, "linux\n"))
-            .then(exec_format_error(255))
             .then(answered(0, &recipe()))
+            .then(exec_format_error(255))
             .then(answered(0, "[]"))
             .then(exec_format_error(1)),
     );
@@ -1715,8 +1726,47 @@ fn setup_docker_report_names_binfmt_not_a_refill_when_amd64_emulation_is_gone() 
     assert_eq!(ran.code, 2, "{}", ran.messages);
     assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
     assert!(!ran.out.contains("--download"), "{}", ran.out);
-    assert_eq!(first_args(&home), docker_steps(&["version", "run"]));
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "run"])
+    );
     // The report pulls nothing.
+    assert_eq!(probe_pull(&home), "never");
+}
+
+#[test]
+fn setup_docker_report_probes_with_droidless_image_when_it_is_here() {
+    // Arrange
+    let (home, project) = home();
+    let manifest = pack_manifest(&["cmdline-tools;latest", NEEDED[1]]);
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(answered(0, "linux\n"))
+            .then(answered(0, &recipe()))
+            .then(answered(0, ""))
+            .then(answered(0, "[]"))
+            .then(answered(0, &manifest)),
+    );
+    // Act
+    let ran = home.run_seams(
+        &["setup", "--docker", "--project", &shown(&project)],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "run", "volume", "run"])
+    );
+    let probe = probe(&home);
+    assert!(probe.args.contains(&own_tag(17)), "{:?}", probe.args);
+    assert!(
+        !probe.args.iter().any(|arg| arg.contains("eclipse-temurin")),
+        "{:?}",
+        probe.args
+    );
     assert_eq!(probe_pull(&home), "never");
 }
 

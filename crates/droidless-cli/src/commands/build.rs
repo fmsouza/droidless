@@ -148,6 +148,8 @@ struct InDocker<'r> {
     packages: Option<Vec<String>>,
     /// Linux's user and group, unless the daemon is rootless (pre-flight 7, 8).
     user: Option<(u32, u32)>,
+    /// Whether the image is droidless's own, which the build container never pulls.
+    own_image: bool,
 }
 
 /// How an image that is not here comes: droidless builds its own, Docker pulls the project's.
@@ -265,6 +267,7 @@ fn in_docker<'r>(
         };
         return Ok(InDocker {
             image: choice.name().to_owned(),
+            own_image: matches!(choice, ImageChoice::Own(_)),
             docker,
             fetched,
             packages,
@@ -274,18 +277,18 @@ fn in_docker<'r>(
     // As `ensure_image`, knowing whose image it is: the project's own is pulled by the pack's read
     // when it is not here, as the build container would pull it; droidless's own is built when
     // it is not here, and never pulled.
-    let (image, pull) = match docker.image_for(project_image, major)? {
+    let (image, pull, own_image) = match docker.image_for(project_image, major)? {
         ImageChoice::Project(name) => {
             context.ui.message(&format!(
                 "Reading the SDK pack with {name}, which docker pulls first if it is not here …"
             ));
-            (name, Pull::Missing)
+            (name, Pull::Missing, false)
         }
         ImageChoice::Own(own) => {
             if !own.present {
                 docker.build_image(&own, &context.ui)?;
             }
-            (own.tag, Pull::Never)
+            (own.tag, Pull::Never, true)
         }
     };
     let pack = require_pack(&docker, &image, &needs, pull)?;
@@ -300,6 +303,7 @@ fn in_docker<'r>(
         fetched: None,
         packages: Some(pack.packages),
         user,
+        own_image,
     })
 }
 
@@ -480,6 +484,7 @@ pub(crate) fn build_stage(
                         variant: &variant,
                         init_script: &script,
                         user: docker.user,
+                        own_image: docker.own_image,
                     },
                 )?;
                 context

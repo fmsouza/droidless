@@ -44,6 +44,7 @@ mod upload;
 mod users;
 
 pub(crate) use agent::agent;
+pub(crate) use sign::jdk_major;
 
 /// What a stage of the pipeline did: its human line and its JSON, which its own command shows
 /// as its result and `run` gathers.

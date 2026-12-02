@@ -82,6 +82,7 @@ fn container<'a>(
         variant: "release",
         init_script: script,
         user,
+        own_image: false,
     }
 }
 
@@ -160,6 +161,58 @@ fn build_container_runs_as_the_given_ids_when_a_user_is_given() {
     // Assert
     let at = command.args.iter().position(|arg| arg == IMAGE).unwrap();
     assert_eq!(command.args[at - 2..at], strings(&["--user", "1234:5678"]));
+}
+
+#[test]
+fn build_container_runs_only_an_image_that_is_here_when_the_image_is_droidless_own() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let (project, script) = project(&dir, "project");
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    let own = BuildContainer {
+        own_image: true,
+        ..container(&project, &script, None)
+    };
+    // Act
+    let command = build_container_command(&docker, &own).unwrap();
+    // Assert
+    assert_eq!(
+        command.args[..5],
+        strings(&["run", "--rm", "--init", "--pull", "never"])
+    );
+    assert_eq!(
+        command.args.iter().filter(|arg| *arg == "--pull").count(),
+        1
+    );
+    let image = command.args.iter().position(|arg| arg == IMAGE).unwrap();
+    assert_eq!(command.args[image + 1], "./gradlew");
+}
+
+#[test]
+fn build_container_may_pull_when_the_image_is_the_projects_own() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let (project, script) = project(&dir, "project");
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    let theirs = BuildContainer {
+        image: "ghcr.io/example/android:1",
+        ..container(&project, &script, None)
+    };
+    // Act
+    let command = build_container_command(&docker, &theirs).unwrap();
+    // Assert
+    assert!(
+        command
+            .args
+            .contains(&"ghcr.io/example/android:1".to_owned())
+    );
+    assert!(
+        !command.args.contains(&"--pull".to_owned()),
+        "{:?}",
+        command.args
+    );
 }
 
 #[test]
@@ -342,8 +395,12 @@ fn build_container_failed_is_exit_2_naming_file_sharing_when_the_container_sees_
     // Arrange
     let runner = runner(Vec::new());
     let docker = Docker::require(&runner, LINUX).unwrap();
+    let macos = Platform {
+        os: Os::Macos,
+        arch: Arch::Aarch64,
+    };
     // Act
-    let error = build_container_failed(&docker, IMAGE, 127, LINUX_ARM);
+    let error = build_container_failed(&docker, IMAGE, 127, macos);
     // Assert
     assert_eq!(
         error.to_string(),
@@ -351,6 +408,25 @@ fn build_container_failed_is_exit_2_naming_file_sharing_when_the_container_sees_
          shares the project's directory with its virtual machine (colima shares only your home \
          directory by default), then run droidless run --from build"
     );
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(runner.ran().len(), 1);
+}
+
+#[test]
+fn build_container_failed_names_no_virtual_machine_when_the_host_is_linux() {
+    // Arrange
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    // Act
+    let error = build_container_failed(&docker, IMAGE, 127, LINUX_ARM);
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[run] the build container found no ./gradlew to run (exit 127) — the image has no \
+         /bin/sh for gradlew's shebang, or the project directory is not visible to docker; check \
+         both, then run droidless run --from build"
+    );
+    assert!(!error.to_string().contains("virtual machine"), "{error}");
     assert_eq!(error.exit_code(), 2);
     assert_eq!(runner.ran().len(), 1);
 }

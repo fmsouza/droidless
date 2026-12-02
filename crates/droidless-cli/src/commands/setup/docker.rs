@@ -8,9 +8,9 @@ use std::sync::Arc;
 use droidless_core::{Arch, Error, IMAGE_JDK_DEFAULT, Os, Platform, Result, Stage, rfc3339};
 use droidless_sdk::{
     Docker, Installed, Licences, Needs, OwnImage, PACK_DROIDLESS, PACK_TOOLS, PACK_VOLUME,
-    PackManifest, PackSource, PackState, Pull, check_linux_sdk, copy_into_pack, fetch, fill_pack,
-    missing, pack_exists, pack_packages, pack_state, run_sdkmanager, tools_download, unpack_tools,
-    write_pack_manifest,
+    PackManifest, PackSource, PackState, Pull, cannot_run_amd64, check_linux_sdk, copy_into_pack,
+    fetch, fill_pack, missing, pack_exists, pack_packages, pack_state, run_sdkmanager,
+    tools_download, unpack_tools, write_pack_manifest,
 };
 use serde_json::{Value, json};
 
@@ -105,9 +105,18 @@ fn pack_named() -> String {
 fn docker_report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
-    // The report pulls nothing.
-    context.require_amd64(&docker, Pull::Never)?;
     let image = docker.own_image(image_major(context)?)?;
+    // The report pulls nothing, so it checks with an image that is here: droidless's own when it
+    // is, else the base, which a prune may have removed.
+    let host = context.seams.platform;
+    if !image.present {
+        context.require_amd64(&docker, Pull::Never)?;
+    } else if host.os == Os::Linux
+        && host.arch != Arch::X86_64
+        && docker.cannot_exec_amd64(&image.tag, Pull::Never)
+    {
+        return Err(cannot_run_amd64());
+    }
     let state = if image.present {
         Some(pack_state(&docker, &image.tag, Pull::Never)?)
     } else if pack_exists(&docker)? {

@@ -26,6 +26,7 @@ use droidless_secrets::{
 use droidless_vault::{KdfParams, KeyCache, VaultDeps, VaultLocation, VaultStore};
 
 use crate::cli::GlobalArgs;
+use crate::commands::jdk_major;
 use crate::registry::{Prompts, prompts_at};
 use crate::settings::Settings;
 
@@ -269,9 +270,9 @@ impl<'a> Context<'a> {
 
     /// M7b D12, once per command and right after `Docker::require`: on a Linux host that is not
     /// x86-64, fails unless `docker` runs `linux/amd64` programs, before any image is built or
-    /// container run. The base it checks with is that of `droidless.yml`'s `jdk:`, which `pull`
-    /// may let Docker pull first; a `droidless.yml` that cannot be read is reported later, by
-    /// what reads it.
+    /// container run. The base it checks with is the one the sign container's image uses for
+    /// `droidless.yml`'s `jdk:` (17, or 21 above 17), which `pull` may let Docker pull first; a
+    /// `droidless.yml` that cannot be read is reported later, by what reads it.
     ///
     /// # Errors
     ///
@@ -281,7 +282,7 @@ impl<'a> Context<'a> {
             return Ok(());
         }
         let jdk = self.project_file().ok().flatten().and_then(|file| file.jdk);
-        docker.require_amd64(self.seams.platform, jdk, pull, &self.ui)?;
+        docker.require_amd64(self.seams.platform, Some(jdk_major(jdk)), pull, &self.ui)?;
         let _ = self.amd64.set(());
         Ok(())
     }

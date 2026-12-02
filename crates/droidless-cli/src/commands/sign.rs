@@ -185,7 +185,7 @@ fn sign_in_docker(
         return Err(changed(input));
     }
     require_local_daemon(docker)?;
-    let image = docker.ensure_image(None, jdk_major(context)?, &context.ui)?;
+    let image = docker.ensure_image(None, sign_jdk(context)?, &context.ui)?;
     let user = if context.seams.platform.os == Os::Linux && !docker.rootless()? {
         Some((context.seams.user_id, context.seams.group_id))
     } else {
@@ -220,16 +220,19 @@ fn sign_in_docker(
     Ok((fingerprint, docker_json))
 }
 
-/// The JDK of droidless's image the sign container runs: 17, or 21 when `jdk:` of `droidless.yml`
-/// asks for more. Signing needs only `keytool` and `jarsigner`, and the sign container never runs
-/// `image:`, so a `jdk:` with no droidless image of its own (built with a project's `image:`)
-/// still signs.
-fn jdk_major(context: &Context<'_>) -> Result<u32> {
-    let wanted = context.project_file()?.and_then(|file| file.jdk);
-    Ok(match wanted {
+/// The JDK of droidless's image for `jdk:` of `droidless.yml` (`jdk`): 17, or 21 when it asks for
+/// more. Signing needs only `keytool` and `jarsigner`, and the sign container never runs `image:`,
+/// so a `jdk:` with no droidless image of its own (built with a project's `image:`) still signs.
+pub(crate) fn jdk_major(jdk: Option<u32>) -> u32 {
+    match jdk {
         Some(major) if major > IMAGE_JDK_DEFAULT => NEWER_SIGN_JDK,
         _ => IMAGE_JDK_DEFAULT,
-    })
+    }
+}
+
+/// [`jdk_major`] for the project's `droidless.yml`.
+fn sign_jdk(context: &Context<'_>) -> Result<u32> {
+    Ok(jdk_major(context.project_file()?.and_then(|file| file.jdk)))
 }
 
 /// The image a sign in Docker would run, asked and never built: the daemon must be on this
@@ -237,11 +240,11 @@ fn jdk_major(context: &Context<'_>) -> Result<u32> {
 ///
 /// # Errors
 ///
-/// Fails in the `sign` stage when the daemon is elsewhere; in the `config` stage when `jdk:` has
-/// no droidless image; in the `run` stage when `docker` cannot be run.
+/// Fails in the `sign` stage when the daemon is elsewhere; in the `config` stage when
+/// `droidless.yml` cannot be read; in the `run` stage when `docker` cannot be run.
 pub(super) fn sign_image(context: &Context<'_>, docker: &Docker<'_>) -> Result<OwnImage> {
     require_local_daemon(docker)?;
-    docker.own_image(jdk_major(context)?)
+    docker.own_image(sign_jdk(context)?)
 }
 
 /// `with the image <tag>`, saying when it is built first.

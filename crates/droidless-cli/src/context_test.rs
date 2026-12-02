@@ -1004,3 +1004,40 @@ fn account_store_forwards_value_max_when_asked() {
     // Assert
     assert_eq!(max, 64 * 1024);
 }
+
+#[test]
+fn require_amd64_probes_the_21_base_when_jdk_is_25() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = TempDir::new().unwrap();
+    std::fs::write(project.path().join("droidless.yml"), "jdk: 25\n").unwrap();
+    let mut global = global();
+    global.project = Some(project.path().to_path_buf());
+    let answer = |stdout: &[u8]| droidless_core::Output {
+        status: 0,
+        stdout: stdout.to_vec().into(),
+        stderr: Vec::new().into(),
+    };
+    let runner = Arc::new(
+        ScriptedProcessRunner::new()
+            .then(answer(b"linux\n"))
+            .then(answer(b"")),
+    );
+    let mut seams = home.seams();
+    seams.runner = runner.clone();
+    seams.platform = droidless_core::Platform {
+        os: droidless_core::Os::Linux,
+        arch: droidless_core::Arch::Aarch64,
+    };
+    // Act
+    let (result, _) = with_context_seams(&home, &global, "build", seams, |context| {
+        let docker = Docker::require(&*runner, context.seams.platform)?;
+        context.require_amd64(&docker, Pull::Never)
+    });
+    // Assert
+    result.unwrap();
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 2);
+    let base = droidless_core::image_base(Some(21)).unwrap();
+    assert!(ran[1].args.contains(&base), "{:?}", ran[1].args);
+}

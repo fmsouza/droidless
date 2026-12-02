@@ -8,7 +8,7 @@ use droidless_core::{
     Arch, Command, Env, Os, OsRandom, Output, Platform, Secret, Stage, Streams,
     SystemProcessRunner, child_env, fs,
 };
-use droidless_sdk::Docker;
+use droidless_sdk::{Docker, Kit};
 use droidless_sign::UploadKey;
 use droidless_testkit::{
     BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, secrets_outside_stdin,
@@ -17,6 +17,7 @@ use droidless_testkit::{
 use tempfile::TempDir;
 
 use super::*;
+use crate::{StageName, Tool};
 
 const IMAGE: &str = "droidless:0.0.0-jdk17-0123456789ab";
 const LINUX: Platform = Platform {
@@ -480,6 +481,496 @@ fn build_container_failed_is_exit_12_naming_chmod_when_gradlew_cannot_be_execute
     );
     assert_eq!(error.to_string().matches(" — ").count(), 1);
     assert_eq!(runner.ran().len(), 1);
+}
+
+// Tool containers (M8 D15, D17): a prepare's or a build's steps in the type's kit.
+
+const RECIPE: &str = "a1b2c3d4e5f6";
+
+/// A tool run in `dir`, relative to the root.
+fn tool(program: &str, args: &[&str], dir: &str, env: &[(&str, &str)]) -> Tool {
+    Tool {
+        program: program.to_owned(),
+        args: strings(args),
+        dir: dir
+            .split('/')
+            .fold(PathBuf::new(), |path, part| path.join(part)),
+        env: env
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
+        capture: false,
+    }
+}
+
+/// A container of `kit` at `root`, droidless's image, no user, nothing laid over.
+fn tool_container(root: &Path, kit: Kit) -> ToolContainer<'_> {
+    ToolContainer {
+        image: IMAGE,
+        own_image: false,
+        kit,
+        root,
+        user: None,
+        recipe: RECIPE,
+        node_modules: None,
+        gradle_init_d: None,
+        ndk: None,
+        pack: false,
+    }
+}
+
+fn tool_command(container: &ToolContainer<'_>, tool: &Tool) -> Command {
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    tool_container_command(&docker, container, tool).unwrap()
+}
+
+/// A canonical directory `name` under `dir`.
+fn root(dir: &TempDir, name: &str) -> PathBuf {
+    let root = dir.path().join(name);
+    std::fs::create_dir_all(&root).unwrap();
+    fs::canonicalize(&root).unwrap()
+}
+
+/// Whether `args` hold `first` followed by `second`.
+fn has_pair(args: &[String], first: &str, second: &str) -> bool {
+    args.windows(2)
+        .any(|pair| pair[0] == first && pair[1] == second)
+}
+
+#[test]
+fn tool_container_mounts_npm_and_runs_in_the_steps_dir_when_the_kit_is_node() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "repo");
+    let install = tool("npm", &["ci", "--no-audit"], "apps/mobile", &[]);
+    // Act
+    let command = tool_command(&tool_container(&root, Kit::Node), &install);
+    // Assert
+    assert_eq!(command.program, "docker");
+    assert!(
+        command
+            .args
+            .contains(&format!("type=bind,source={},target=/work", root.display())),
+        "{:?}",
+        command.args
+    );
+    assert!(has_pair(&command.args, "-w", "/work/apps/mobile"));
+    assert!(has_pair(&command.args, "-v", "droidless-npm:/npm"));
+    assert!(has_pair(&command.args, "-v", "droidless-gradle:/gradle"));
+    assert!(has_pair(&command.args, "-e", "HOME=/tmp"));
+    // corepack's package managers stay in the container: the npm volume is shared.
+    assert!(has_pair(&command.args, "-e", "COREPACK_HOME=/tmp/corepack"));
+    assert!(
+        !command
+            .args
+            .iter()
+            .any(|arg| arg.contains("droidless-cargo")
+                || arg.contains("droidless-rustup")
+                || arg.contains("droidless-sdk")),
+        "{:?}",
+        command.args
+    );
+    let image = command.args.iter().position(|arg| arg == IMAGE).unwrap();
+    assert_eq!(
+        command.args[image + 1..],
+        strings(&["npm", "ci", "--no-audit"])
+    );
+    assert_eq!(command.args[..3], strings(&["run", "--rm", "--init"]));
+    assert!(has_pair(&command.args, "--platform", "linux/amd64"));
+    assert!(has_pair(&command.args, "--network", "bridge"));
+    assert_eq!(command.streams, Streams::Stderr);
+    assert!(command.cwd.is_none());
+}
+
+#[test]
+fn tool_container_mounts_cargo_and_the_recipes_rustup_volume_when_the_kit_is_rust() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "app");
+    let ndk = tool("cargo", &["ndk", "build"], ".", &[]);
+    let targets = rustup_targets_step(&["aarch64-linux-android", "x86_64-linux-android"]);
+    let container = ToolContainer {
+        ndk: Some("/opt/android-sdk/ndk/30.0.16248370"),
+        pack: true,
+        ..tool_container(&root, Kit::Rust)
+    };
+    // Act
+    let build = tool_command(&container, &ndk);
+    let add = tool_command(&container, &targets.tool);
+    // Assert
+    assert!(has_pair(
+        &build.args,
+        "-v",
+        "droidless-cargo:/usr/local/cargo/registry"
+    ));
+    // A tool that runs the project's code never writes the shared toolchains.
+    assert!(has_pair(
+        &build.args,
+        "-v",
+        &format!("droidless-rustup-{RECIPE}:/usr/local/rustup:ro")
+    ));
+    assert!(has_pair(
+        &add.args,
+        "-v",
+        &format!("droidless-rustup-{RECIPE}:/usr/local/rustup")
+    ));
+    assert!(!build.args.iter().any(|arg| arg.contains("droidless-npm")));
+    assert!(has_pair(
+        &build.args,
+        "-v",
+        "droidless-sdk:/opt/android-sdk:ro"
+    ));
+    assert!(has_pair(&build.args, "-e", "ANDROID_HOME=/opt/android-sdk"));
+    assert!(has_pair(
+        &build.args,
+        "-e",
+        "ANDROID_NDK_HOME=/opt/android-sdk/ndk/30.0.16248370"
+    ));
+    assert!(has_pair(
+        &build.args,
+        "-e",
+        "NDK_HOME=/opt/android-sdk/ndk/30.0.16248370"
+    ));
+    assert_eq!(targets.what, "rustup target add");
+    let image = add.args.iter().position(|arg| arg == IMAGE).unwrap();
+    assert_eq!(
+        add.args[image + 1..],
+        strings(&[
+            "rustup",
+            "target",
+            "add",
+            "aarch64-linux-android",
+            "x86_64-linux-android"
+        ])
+    );
+}
+
+#[test]
+fn tool_container_mounts_no_rustup_volume_when_the_image_is_the_projects_own() {
+    // Arrange: an image the project names keeps its own toolchains.
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "app");
+    let container = ToolContainer {
+        image: "ghcr.io/example/rust:1",
+        recipe: "",
+        ..tool_container(&root, Kit::NodeRust)
+    };
+    // Act
+    let command = tool_command(&container, &tool("cargo", &["metadata"], ".", &[]));
+    // Assert
+    assert!(
+        !command
+            .args
+            .iter()
+            .any(|arg| arg.contains("droidless-rustup")),
+        "{:?}",
+        command.args
+    );
+    assert!(has_pair(
+        &command.args,
+        "-v",
+        "droidless-cargo:/usr/local/cargo/registry"
+    ));
+    assert!(has_pair(&command.args, "-v", "droidless-npm:/npm"));
+}
+
+#[test]
+fn tool_container_lays_a_volume_over_node_modules_when_building_in_place() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "repo");
+    let js = PathBuf::from("web");
+    let container = ToolContainer {
+        node_modules: Some(("droidless-node-0123456789ab", &js)),
+        ..tool_container(&root, Kit::Node)
+    };
+    // Act
+    let command = tool_command(&container, &tool("npm", &["ci"], "web", &[]));
+    // Assert
+    assert!(
+        has_pair(
+            &command.args,
+            "--mount",
+            "type=volume,source=droidless-node-0123456789ab,target=/work/web/node_modules"
+        ),
+        "{:?}",
+        command.args
+    );
+}
+
+#[test]
+fn tool_container_has_no_node_modules_volume_when_building_a_work_copy() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "work");
+    // Act
+    let command = tool_command(
+        &tool_container(&root, Kit::Node),
+        &tool("npm", &["ci"], ".", &[]),
+    );
+    // Assert
+    assert!(
+        !command
+            .args
+            .iter()
+            .any(|arg| arg.contains("node_modules") || arg.contains("droidless-node")),
+        "{:?}",
+        command.args
+    );
+    assert!(!root.join("node_modules").exists());
+}
+
+#[test]
+fn tool_container_creates_node_modules_on_the_host_when_a_volume_is_laid_over_it() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "repo");
+    let js = PathBuf::from("web");
+    let container = ToolContainer {
+        node_modules: Some(("droidless-node-0123456789ab", &js)),
+        ..tool_container(&root, Kit::Node)
+    };
+    assert!(!root.join("web").join("node_modules").exists());
+    // Act
+    tool_command(&container, &tool("npm", &["ci"], "web", &[]));
+    // Assert
+    let made = root.join("web").join("node_modules");
+    assert!(fs::is_dir(&made));
+    assert!(fs::list(&made).unwrap().is_empty());
+}
+
+#[test]
+fn tool_container_binds_init_d_read_only_when_the_type_is_tauri() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "app");
+    let home = crate::write_gradle_home(&dir.path().join("cache")).unwrap();
+    let home = fs::canonicalize(&home).unwrap();
+    let init_d = home.join("init.d");
+    let container = ToolContainer {
+        gradle_init_d: Some(&init_d),
+        ..tool_container(&root, Kit::NodeRust)
+    };
+    // Act
+    let command = tool_command(&container, &tool("tauri", &["android", "build"], ".", &[]));
+    // Assert
+    assert!(
+        has_pair(
+            &command.args,
+            "--mount",
+            &format!(
+                "type=bind,source={},target=/gradle/init.d,readonly",
+                init_d.display()
+            )
+        ),
+        "{:?}",
+        command.args
+    );
+    assert!(
+        has_pair(
+            &command.args,
+            "--mount",
+            &format!(
+                "type=bind,source={},target=/gradle/gradle.properties,readonly",
+                home.join("gradle.properties").display()
+            )
+        ),
+        "{:?}",
+        command.args
+    );
+    assert!(has_pair(&command.args, "-v", "droidless-gradle:/gradle"));
+}
+
+#[test]
+fn tool_container_passes_env_but_no_secret_or_key_name_when_both_are_set() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "app");
+    let parent = Env::from_pairs([
+        ("PATH", "/usr/bin"),
+        ("DOCKER_HOST", "unix:///var/run/docker.sock"),
+        ("MY_KEY", "a2V5c3RvcmUgYnl0ZXM="),
+        ("MY_KEY_PASSWORD", "hunter2-upload"),
+        ("DROIDLESS_UPLOAD_KEYSTORE", "ZHJvaWRsZXNz"),
+        ("DROIDLESS_UPLOAD_KEY_PASSWORD", "hunter2-default"),
+        ("DROIDLESS_SERVICE_ACCOUNT", "{\"private_key\": \"k\"}"),
+        ("SENTRY_DISABLE_AUTO_UPLOAD", "false"),
+    ]);
+    let step = tool(
+        "sh",
+        &["-c", "npm run icons"],
+        ".",
+        &[
+            ("SENTRY_DISABLE_AUTO_UPLOAD", "true"),
+            ("API_BASE_URL", "https://example.test/v1"),
+        ],
+    );
+    // Act
+    let command = tool_command(&tool_container(&root, Kit::Node), &step);
+    let env = child_env(&parent, &command);
+    // Assert
+    assert!(has_pair(&command.args, "-e", "SENTRY_DISABLE_AUTO_UPLOAD"));
+    assert!(has_pair(&command.args, "-e", "API_BASE_URL"));
+    assert!(
+        !command
+            .args
+            .iter()
+            .any(|arg| arg.contains("https://example.test") || arg.ends_with("=true")),
+        "an env: value reached docker's arguments: {:?}",
+        command.args
+    );
+    assert!(env.contains(&("SENTRY_DISABLE_AUTO_UPLOAD".to_owned(), "true".to_owned())));
+    assert!(env.contains(&(
+        "API_BASE_URL".to_owned(),
+        "https://example.test/v1".to_owned()
+    )));
+    let names: Vec<&str> = env.iter().map(|(name, _)| name.as_str()).collect();
+    for name in [
+        "MY_KEY",
+        "MY_KEY_PASSWORD",
+        "DROIDLESS_UPLOAD_KEYSTORE",
+        "DROIDLESS_UPLOAD_KEY_PASSWORD",
+        "DROIDLESS_SERVICE_ACCOUNT",
+    ] {
+        assert!(!names.contains(&name), "{name} reached docker");
+        assert!(
+            !command.args.iter().any(|arg| arg.contains(name)),
+            "{name} reached docker's arguments"
+        );
+    }
+    let droidless: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|name| name.starts_with("DROIDLESS_"))
+        .collect();
+    assert_eq!(droidless, ["DROIDLESS_NO_SECRET_STORE"]);
+    for secret in [
+        "a2V5c3RvcmUgYnl0ZXM=",
+        "hunter2",
+        "ZHJvaWRsZXNz",
+        "private_key",
+    ] {
+        assert!(!command.args.iter().any(|arg| arg.contains(secret)));
+        assert!(!env.iter().any(|(_, value)| value.contains(secret)));
+    }
+}
+
+#[test]
+fn tool_container_is_exit_10_when_env_names_a_variable_of_the_docker_cli() {
+    // Arrange: the CLI would reach another daemon.
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "app");
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    let step = tool(
+        "sh",
+        &["-c", "true"],
+        ".",
+        &[("DOCKER_HOST", "tcp://elsewhere:2375")],
+    );
+    // Act
+    let error =
+        tool_container_command(&docker, &tool_container(&root, Kit::Base), &step).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        "[config] env names DOCKER_HOST, which the docker CLI reads — remove it from env, or \
+         leave out --docker"
+    );
+}
+
+#[test]
+fn tool_container_runs_only_an_image_that_is_here_when_the_image_is_droidless_own() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "app");
+    let own = ToolContainer {
+        own_image: true,
+        ..tool_container(&root, Kit::Node)
+    };
+    let theirs = ToolContainer {
+        image: "ghcr.io/example/node:1",
+        ..tool_container(&root, Kit::Node)
+    };
+    let install = tool("npm", &["ci"], ".", &[]);
+    // Act
+    let own = tool_command(&own, &install);
+    let theirs = tool_command(&theirs, &install);
+    // Assert
+    assert_eq!(
+        own.args[..5],
+        strings(&["run", "--rm", "--init", "--pull", "never"])
+    );
+    assert!(
+        !theirs.args.contains(&"--pull".to_owned()),
+        "{:?}",
+        theirs.args
+    );
+}
+
+#[test]
+fn tool_container_runs_the_program_by_its_container_path_when_it_is_under_the_root() {
+    // Arrange: `expo` and `tauri` are named by their host path under the JS root.
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "repo");
+    let expo = root.join("node_modules").join(".bin").join("expo");
+    let step = tool(&expo.to_string_lossy(), &["prebuild"], ".", &[]);
+    // Act
+    let command = tool_command(&tool_container(&root, Kit::Node), &step);
+    // Assert
+    let image = command.args.iter().position(|arg| arg == IMAGE).unwrap();
+    assert_eq!(
+        command.args[image + 1..],
+        strings(&["/work/node_modules/.bin/expo", "prebuild"])
+    );
+}
+
+#[test]
+fn tool_container_runs_as_the_given_ids_and_captures_when_the_tool_does() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let root = root(&dir, "app");
+    let container = ToolContainer {
+        user: Some((1234, 5678)),
+        ..tool_container(&root, Kit::Rust)
+    };
+    let metadata = Tool {
+        capture: true,
+        ..tool("cargo", &["metadata"], ".", &[])
+    };
+    // Act
+    let command = tool_command(&container, &metadata);
+    // Assert
+    let at = command.args.iter().position(|arg| arg == IMAGE).unwrap();
+    assert_eq!(command.args[at - 2..at], strings(&["--user", "1234:5678"]));
+    assert_eq!(command.streams, Streams::Captured);
+}
+
+#[test]
+fn tool_container_failed_is_exit_2_when_docker_cannot_start_the_container() {
+    // Arrange / Act
+    let error = tool_container_failed(StageName::Prepare, "npm ci", 125);
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[run] docker could not start the prepare container (exit 125) — read docker's output \
+         above, then run it again"
+    );
+    assert_eq!(error.exit_code(), 2);
+}
+
+#[test]
+fn tool_container_failed_names_the_step_when_its_command_is_not_found() {
+    // Arrange / Act
+    let error = tool_container_failed(StageName::Prepare, "prepare.run: ./gen.sh", 127);
+    // Assert
+    assert_eq!(
+        error.to_string(),
+        "[prepare] prepare.run: ./gen.sh failed with exit 127 — read its output above, fix it, \
+         then run droidless run --from prepare"
+    );
 }
 
 // The sign container (M7b D11): every `docker` command is answered by the scripted runner, but

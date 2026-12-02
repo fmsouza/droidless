@@ -4,27 +4,32 @@
 //! `react-native` one the JS install, `prepare.run` and `expo prebuild` (D8, D9), a `tauri` one
 //! the JS install, `prepare.run` and `tauri android init` with the SDK and its NDK (D10), and a
 //! `cargo` one `prepare.run`, then `cargo metadata`, whose app the Gradle shell written into the
-//! stage loads (D11).
+//! stage loads (D11). With `--docker` the sync and git stay on this system and each step runs in
+//! a container of the type's kit, `rustup target add` first for `tauri` and `cargo` (D15, D17).
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_build::{
     Abi, BuildDir, CargoApp, DEFAULT_ABIS, DEFAULT_MIN_SDK, HostTools, SHELL_DIR, Shell, StageName,
-    StageRecord, Step, ToolStatus, cargo_app, cargo_tool_report, check_shell_keys, checkout_root,
-    host_command, install_step, js_project, layout, metadata_step, prepare_run_steps,
-    react_native_steps, require_src_tauri, require_tools, run_steps, should_install, shown,
-    skipped_line, sync, tauri_cli, tauri_steps, tool_report, write_shell,
+    StageRecord, Step, TAURI_TARGETS, ToolContainer, ToolStatus, cargo_app, cargo_tool_report,
+    check_shell_keys, checkout_root, host_command, install_step, js_project, kit, layout,
+    metadata_step, prepare_run_steps, react_native_steps, require_src_tauri, require_tools,
+    run_steps, rustup_targets_step, should_install, shown, skipped_line, sync, tauri_cli,
+    tauri_steps, tool_container_command, tool_container_failed, tool_report, write_shell,
 };
 use droidless_core::{
-    Error, ProcessRunner, Result, SdkPins, Stage, fs, quoted, rfc3339, shell_pins,
+    Error, Os, Output, ProcessRunner, Result, SdkPins, Stage, fs, quoted, rfc3339, shell_pins,
 };
 use droidless_manifest::{PROJECT_FILE, ProjectFile, ProjectType};
-use droidless_sdk::require_native_build_host;
+use droidless_sdk::{
+    Docker, PACK_PATH, Pull, node_modules_volume, project_needs, require_native_build_host,
+    require_pack,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::build::{host_ndk, host_sdk};
+use super::build::{container_user, host_ndk, host_sdk, inside, kit_image};
 use super::signing::key_variables;
 use super::{HeldLock, StageOutcome, in_stage, stage_record};
 use crate::cli::PrepareArgs;
@@ -39,10 +44,18 @@ pub(crate) struct PrepareRecord {
     /// `ProjectType::name`.
     #[serde(rename = "type")]
     pub(crate) kind: String,
+    /// Whether prepare ran in Docker: a build in the other mode is refused (D13).
+    #[serde(default)]
+    pub(crate) docker: bool,
     /// A `cargo` project's app, whose library the shell loads (D11, D13).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) cargo: Option<CargoApp>,
 }
+
+/// Where a tool container mounts the prepare's root.
+const WORK: &str = "/work";
+/// `docker run`'s own exit when it could not start the container.
+const DOCKER_FAILED: i32 = 125;
 
 /// The ABIs a `cargo` project builds: `cargo.abis`, else [`DEFAULT_ABIS`].
 pub(super) fn cargo_abis(file: Option<&ProjectFile>) -> Vec<Abi> {
@@ -79,49 +92,23 @@ pub(super) fn native_tools(
     }
 }
 
-/// The project's `type`: `gradle` when `droidless.yml` names none.
-fn project_type(context: &Context<'_>) -> Result<ProjectType> {
-    Ok(context
-        .project_file()?
-        .and_then(|file| file.kind)
-        .unwrap_or(ProjectType::Gradle))
-}
-
-/// The prepare stage on this system.
+/// The prepare stage, on this system or, with `--docker`, in containers: then no check of this
+/// system, whose steps run in an amd64 container on any Linux or macOS host (M7b D12).
 ///
 /// # Errors
 ///
-/// Fails in the `sdk` stage on a system droidless does not build on (D11); otherwise as
-/// [`prepare_for_docker`] does, but for any type.
+/// Fails in the `sdk` stage on a system droidless does not build on (D11), and with `--docker` in
+/// the `run` stage on Windows; in the `prepare` stage while another droidless holds the work copy,
+/// when the sync is refused (D3), a native tool is missing (D12) or a step fails (D5); in the
+/// `run` stage when Docker cannot run a step or a Tauri project's pack lacks what it needs; in the
+/// `config` stage when `droidless.yml` or the overlay cannot be read.
 pub(crate) fn prepare_stage(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcome> {
-    require_native_build_host(context.seams.platform)?;
-    prepared(context, args)
-}
-
-/// The prepare stage of `run --docker`: no check of this system, whose build runs in an amd64
-/// container on any Linux or macOS host (M7b D12); `run` refuses Windows before it. Until the
-/// types' tools run in containers, only a `gradle` project is prepared, its `prepare.run` on this
-/// system.
-///
-/// # Errors
-///
-/// Fails in the `prepare` stage for a type other than `gradle`, while another droidless holds the
-/// work copy, when the sync is refused (D3) and when a step fails (D5); in the `config` stage when
-/// `droidless.yml` or the overlay cannot be read.
-pub(crate) fn prepare_for_docker(
-    context: &mut Context<'_>,
-    args: &PrepareArgs,
-) -> Result<StageOutcome> {
-    let kind = project_type(context)?;
-    if kind != ProjectType::Gradle {
-        return Err(Error::new(
-            Stage::Prepare,
-            format!(
-                "droidless prepares a {} project in Docker from milestone 8's last step",
-                kind.name()
-            ),
-        )
-        .with_fix("leave out --docker"));
+    if !args.docker {
+        require_native_build_host(context.seams.platform)?;
+    } else if context.seams.platform.os == Os::Windows {
+        // Docker's own refusal, before anything is read.
+        let runner = Arc::clone(&context.seams.runner);
+        Docker::require(&*runner, context.seams.platform)?;
     }
     prepared(context, args)
 }
@@ -211,11 +198,10 @@ fn react_native(
     project: &Path,
     work: Option<(&WorkCopy, &[PathBuf])>,
     commands: &[String],
-    dry_run: bool,
+    args: &PrepareArgs,
 ) -> Result<(PathBuf, Vec<Step>)> {
     let runner = Arc::clone(&context.seams.runner);
-    // A prepare in Docker refuses every type but gradle before this, until Task 9.
-    let docker = false;
+    let (dry_run, docker) = (args.dry.dry_run, args.docker);
     match work {
         Some((work, tracked)) if dry_run => {
             let source = fs::canonicalize(&work.source)?;
@@ -274,11 +260,10 @@ fn tauri(
     project: &Path,
     work: Option<&WorkCopy>,
     commands: &[String],
-    dry_run: bool,
+    args: &PrepareArgs,
 ) -> Result<(PathBuf, Vec<Step>)> {
     let runner = Arc::clone(&context.seams.runner);
-    // A prepare in Docker refuses every type but gradle before this, until Task 9.
-    let docker = false;
+    let (dry_run, docker) = (args.dry.dry_run, args.docker);
     match work {
         Some(work) if dry_run => {
             let source = fs::canonicalize(&work.source)?;
@@ -325,8 +310,53 @@ fn tauri(
     }
 }
 
+/// Where a prepare in Docker runs its steps (D17): the image of the type's kit, whether it is
+/// droidless's own, its recipe, the pack's NDK for Tauri, and whom the containers run as.
+struct Containers<'r> {
+    docker: Docker<'r>,
+    image: String,
+    own: bool,
+    recipe: String,
+    ndk: Option<String>,
+    user: Option<(u32, u32)>,
+}
+
+/// Docker, ready to run a `kind` project's steps: the kit's image, made when it is not here, and
+/// for Tauri the pack, which must hold what `tauri android init` needs (D10).
+fn containers<'r>(
+    context: &Context<'_>,
+    runner: &'r dyn ProcessRunner,
+    layout: &droidless_build::Layout,
+) -> Result<Containers<'r>> {
+    let docker = Docker::require(runner, context.seams.platform)?;
+    context.require_amd64(&docker, Pull::Missing)?;
+    let (image, own, recipe) = kit_image(context, &docker, layout.kind)?;
+    let ndk = if layout.kind == ProjectType::Tauri {
+        let pins = (context.seams.sdk_pins)()?;
+        let needs = project_needs(&layout.gradle_dir, &layout.module, &pins, layout.requires)?;
+        let pull = if own { Pull::Never } else { Pull::Missing };
+        require_pack(&docker, &image, &needs, pull)?;
+        Some(format!(
+            "{PACK_PATH}/ndk/{}",
+            needs.ndk.unwrap_or_else(|| pins.ndk.clone())
+        ))
+    } else {
+        None
+    };
+    let user = container_user(context, &docker)?;
+    Ok(Containers {
+        docker,
+        image,
+        own,
+        recipe,
+        ndk,
+        user,
+    })
+}
+
 /// The prepare stage: the overlay's work copy synced under its lock, the type's native tools
-/// checked, then the type's steps run in the prepare's root, then prepare's record.
+/// checked, then the type's steps run in the prepare's root, on this system or in containers,
+/// then prepare's record.
 fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcome> {
     let dry_run = args.dry.dry_run;
     let project = context.project_dir()?;
@@ -374,9 +404,9 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
             &project,
             work.as_ref().map(|work| (work, tracked.as_slice())),
             &commands,
-            dry_run,
+            args,
         )?,
-        ProjectType::Tauri => tauri(context, &project, work.as_ref(), &commands, dry_run)?,
+        ProjectType::Tauri => tauri(context, &project, work.as_ref(), &commands, args)?,
         ProjectType::Cargo => {
             // The shell's keys are checked before anything runs.
             context.require_app()?;
@@ -398,6 +428,30 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
             (root, steps)
         }
     };
+    // The project, relative to the root, as a tool's `dir`.
+    let in_root = match &work {
+        Some(work) => work.dir.clone(),
+        None => inside(&fs::canonicalize(&root)?, &fs::canonicalize(&project)?),
+    };
+    let mut steps = steps;
+    if args.docker {
+        // In a container a step gets `env:` as its own; `rustup target add` gets none, so no
+        // variable steers what it writes into the shared rustup volume (D15).
+        for step in &mut steps {
+            step.tool.env = env.iter().cloned().chain(step.tool.env.drain(..)).collect();
+        }
+        // A toolchain the project pins may lack the Android targets (D15).
+        let targets: Vec<&str> = match kind {
+            ProjectType::Tauri => TAURI_TARGETS.to_vec(),
+            ProjectType::Cargo => cargo_abis(file).iter().map(|abi| abi.triple()).collect(),
+            ProjectType::Gradle | ProjectType::ReactNative => Vec::new(),
+        };
+        if !targets.is_empty() {
+            let mut add = rustup_targets_step(&targets);
+            add.tool.dir.clone_from(&in_root);
+            steps.insert(0, add);
+        }
+    }
     let json = json!({
         "type": kind.name(),
         "dryRun": dry_run,
@@ -427,9 +481,17 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         });
     }
     let runner = Arc::clone(&context.seams.runner);
-    require_tools(&native_tools(kind, file, &project, &*runner))?;
+    // In Docker the kit holds the tools, and the pack the SDK (D17).
+    let containers = if args.docker && !steps.is_empty() {
+        Some(containers(context, &*runner, &layout)?)
+    } else {
+        None
+    };
+    if !args.docker {
+        require_tools(&native_tools(kind, file, &project, &*runner))?;
+    }
     // `tauri android init` needs the SDK and its NDK (D10), found on this system.
-    let sdk = if kind == ProjectType::Tauri {
+    let sdk = if kind == ProjectType::Tauri && !args.docker {
         let sdk = host_sdk(context, &layout.gradle_dir, &args.tools)?;
         let ndk = host_ndk(context, &sdk, &layout)?;
         Some((sdk, ndk))
@@ -445,6 +507,44 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         env: &env,
         scrub: key_variables(context, None),
     };
+    // In place, the JS root's packages are the container's own (D15): the root is that JS root.
+    let modules = match (&work, kind) {
+        (None, ProjectType::ReactNative | ProjectType::Tauri) if args.docker => Some((
+            node_modules_volume(&fs::canonicalize(&root)?),
+            PathBuf::from("."),
+        )),
+        _ => None,
+    };
+    let container = containers.as_ref().map(|containers| ToolContainer {
+        image: &containers.image,
+        own_image: containers.own,
+        kit: kit(kind),
+        root: &root,
+        user: containers.user,
+        recipe: &containers.recipe,
+        node_modules: modules
+            .as_ref()
+            .map(|(volume, js)| (volume.as_str(), js.as_path())),
+        gradle_init_d: None,
+        ndk: containers.ndk.as_deref(),
+        pack: containers.ndk.is_some(),
+    });
+    // A step on this system, or in a container whose start Docker could not make (125).
+    let run_one = |step: &Step| -> Result<Output> {
+        let (Some(containers), Some(container)) = (&containers, &container) else {
+            return runner.run(&host_command(&root, &step.tool, &host));
+        };
+        let command = tool_container_command(&containers.docker, container, &step.tool)?;
+        let ran = runner.run(&command)?;
+        if ran.status == DOCKER_FAILED {
+            return Err(tool_container_failed(
+                StageName::Prepare,
+                &step.what,
+                ran.status,
+            ));
+        }
+        Ok(ran)
+    };
     let cargo = in_stage(&partial, || {
         // A cargo project's last step is `cargo metadata`, whose output is read.
         let (run, metadata) = match steps.split_last() {
@@ -453,13 +553,13 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         };
         run_steps(run, StageName::Prepare, &mut |step| {
             context.ui.message(&format!("Running {} …", step.what));
-            runner.run(&host_command(&root, &step.tool, &host))
+            run_one(step)
         })?;
         let Some(metadata) = metadata else {
             return Ok(None);
         };
         context.ui.message(&format!("Running {} …", metadata.what));
-        let output = runner.run(&host_command(&root, &metadata.tool, &host))?;
+        let output = run_one(metadata)?;
         if output.status != 0 {
             let said = String::from_utf8_lossy(&output.stderr);
             if !said.trim().is_empty() {
@@ -477,8 +577,17 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         let wanted = file
             .and_then(|file| file.cargo.as_ref())
             .and_then(|cargo| cargo.package.as_deref());
-        // cargo names paths as it found them from the project's own directory: canonical.
-        let app = cargo_app(&output.stdout, wanted, &fs::canonicalize(&project)?)?;
+        // cargo names paths as it found them from the project's own directory: canonical, or in
+        // a container under `/work`.
+        let read_in = if containers.is_some() {
+            in_root
+                .components()
+                .filter(|part| matches!(part, Component::Normal(_)))
+                .fold(PathBuf::from(WORK), |path, part| path.join(part))
+        } else {
+            fs::canonicalize(&project)?
+        };
+        let app = cargo_app(&output.stdout, wanted, &read_in)?;
         let pins = (context.seams.sdk_pins)()?;
         shell_of(
             context,
@@ -498,6 +607,7 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
     let record = PrepareRecord {
         stage: stage_record(context, StageName::Prepare, &started, None, None),
         kind: kind.name().to_owned(),
+        docker: args.docker,
         cargo,
     };
     partial.finish(&record)?;

@@ -38,8 +38,9 @@ pub const RUST_ANDROID_TARGETS: [&str; 4] = [
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The label that holds an image's recipe, checked before an existing tag is trusted.
 const RECIPE_LABEL: &str = "io.github.fmsouza.droidless.recipe";
-/// The parent's variables the Docker CLI gets (D9): where the daemon is and how to reach it.
-const DOCKER_VARIABLES: [&str; 9] = [
+/// The parent's variables the Docker CLI gets (D9): where the daemon is and how to reach it. A
+/// tool container's `env:` may not name one, which would steer the CLI (M8 D17).
+pub const DOCKER_VARIABLES: [&str; 9] = [
     "DOCKER_HOST",
     "DOCKER_CONTEXT",
     "DOCKER_CONFIG",

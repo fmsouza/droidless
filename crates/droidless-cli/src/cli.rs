@@ -1258,6 +1258,10 @@ pub(crate) struct PrepareArgs {
     /// The SDK a Tauri project's `tauri android init` gets, with its NDK (M8 D10)
     #[command(flatten)]
     pub(crate) tools: ToolFlags,
+    /// Run the steps in containers of droidless's image and the SDK pack, not with this system's
+    /// tools
+    #[arg(long, conflicts_with_all = ["jdk", "sdk"])]
+    pub(crate) docker: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use super::StageOutcome;
 use super::build::{build_stage, build_tools, buildable, planned_in_docker};
 use super::check::check_stage;
-use super::prepare::{prepare_for_docker, prepare_stage};
+use super::prepare::prepare_stage;
 use super::setup::{jdk_json, sdk_json};
 use super::sign::{image_described, image_json, located_key, origin, sign_image, sign_stage};
 use super::signing::{jdk, key_variables, names};
@@ -117,13 +117,10 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
         StageName::Prepare => {
             let prepare = PrepareArgs {
                 tools: args.tools.clone(),
+                docker: args.docker,
                 dry,
             };
-            if args.docker {
-                prepare_for_docker(context, &prepare)
-            } else {
-                prepare_stage(context, &prepare)
-            }
+            prepare_stage(context, &prepare)
         }
         StageName::Build => build_stage(
             context,
@@ -193,17 +190,14 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         StageName::Prepare => {
             let dry = PrepareArgs {
                 tools: args.tools.clone(),
+                docker: args.docker,
                 dry: DryRun { dry_run: true },
             };
-            return if args.docker {
-                prepare_for_docker(context, &dry)
-            } else {
-                prepare_stage(context, &dry)
-            };
+            return prepare_stage(context, &dry);
         }
         StageName::Build => {
             require_native_build_host(context.seams.platform)?;
-            let buildable = buildable(context, true)?;
+            let buildable = buildable(context, true, false)?;
             let (sdk, jdk) = build_tools(context, &buildable.layout.gradle_dir, &args.tools)?;
             let human = format!(
                 "Would build with the SDK {} and the JDK {}.",

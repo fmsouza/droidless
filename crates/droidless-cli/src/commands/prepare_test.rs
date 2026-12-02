@@ -442,31 +442,6 @@ fn prepare_registers_the_lock_for_removal_on_a_signal_when_it_runs_steps() {
 }
 
 #[test]
-fn prepare_is_exit_19_in_docker_when_the_type_is_not_gradle() {
-    // Arrange
-    let home = Home::new(&[]);
-    let project = home.project(&[("droidless.yml", b"type: tauri\n")]);
-    let path = project.display().to_string();
-    // Act
-    let ran = home.run(
-        &["run", "--project", &path, "--docker", "--to", "prepare"],
-        false,
-    );
-    // Assert
-    assert_eq!(ran.code, 19, "{}", ran.messages);
-    assert!(
-        ran.messages.contains(
-            "[prepare] droidless prepares a tauri project in Docker from milestone 8's last step \
-             — leave out --docker"
-        ),
-        "{}",
-        ran.messages
-    );
-    assert!(home.runner.ran().is_empty());
-    assert!(!project.join(".droidless").exists());
-}
-
-#[test]
 fn prepare_json_names_the_gradle_dir_when_the_type_is_tauri() {
     // Arrange
     let home = Home::new(&[]).with_runner(ScriptedProcessRunner::new().then(status(128)));
@@ -1209,4 +1184,300 @@ fn prepare_is_exit_10_naming_the_overlay_when_cargo_min_sdk_is_above_the_platfor
     );
     let programs: Vec<String> = home.runner.ran().iter().map(stem).collect();
     assert!(!programs.contains(&"cargo".to_owned()), "{programs:?}");
+}
+
+// `prepare --docker` (M8 D17): the sync and git on this system, each step in a container of the
+// type's kit. Docker is refused on Windows, so these are `#[cfg(unix)]`.
+
+/// What `docker info --format '{{.SecurityOptions}}'` prints for a daemon run as root.
+#[cfg(unix)]
+const ROOTFUL: &str = "[name=seccomp,profile=builtin name=cgroupns]\n";
+
+/// The recipe of droidless's JDK 17 image of `kit`, as its label holds it.
+#[cfg(unix)]
+fn recipe(kit: droidless_sdk::Kit) -> String {
+    droidless_sdk::image_recipe(17, kit).unwrap()
+}
+
+/// The tag of droidless's JDK 17 image of `kit`.
+#[cfg(unix)]
+fn kit_tag(kit: droidless_sdk::Kit) -> String {
+    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), 17, kit, &recipe(kit))
+}
+
+/// `runner`, then a daemon that answers, holds droidless's image of each of `layers` (from the
+/// base up) and runs as root.
+#[cfg(unix)]
+fn docker_with(
+    runner: ScriptedProcessRunner,
+    layers: &[droidless_sdk::Kit],
+) -> ScriptedProcessRunner {
+    let runner = runner.then(said("linux\n"));
+    layers
+        .iter()
+        .fold(runner, |runner, kit| {
+            runner.then(said(&format!("{}\n", recipe(*kit))))
+        })
+        .then(said(ROOTFUL))
+}
+
+/// Each `docker run` that ran.
+#[cfg(unix)]
+fn containers(home: &Home) -> Vec<Command> {
+    home.runner
+        .ran()
+        .into_iter()
+        .filter(|command| {
+            command.program == "docker" && command.args.first().is_some_and(|arg| arg == "run")
+        })
+        .collect()
+}
+
+/// What `container` runs: its arguments after the image `image`.
+#[cfg(unix)]
+fn running(container: &Command, image: &str) -> Vec<String> {
+    let at = container
+        .args
+        .iter()
+        .position(|arg| arg == image)
+        .unwrap_or_else(|| panic!("{image} not in {:?}", container.args));
+    container.args[at + 1..].to_vec()
+}
+
+/// Whether `args` hold `first` followed by `second`.
+#[cfg(unix)]
+fn has_pair(args: &[String], first: &str, second: &str) -> bool {
+    args.windows(2)
+        .any(|pair| pair[0] == first && pair[1] == second)
+}
+
+/// The host directory a container binds at `/work`.
+#[cfg(unix)]
+fn bound(command: &Command) -> PathBuf {
+    command
+        .args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("type=bind,source="))
+        .and_then(|rest| rest.strip_suffix(",target=/work"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// Prepare's record in `project`.
+#[cfg(unix)]
+fn prepare_record(project: &Path) -> serde_json::Value {
+    let file = project
+        .join(".droidless")
+        .join("build")
+        .join("prepare")
+        .join("stage.json");
+    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+}
+
+#[test]
+#[cfg(unix)]
+fn prepare_docker_syncs_on_the_host_and_installs_in_the_node_kit_when_the_type_is_expo() {
+    // Arrange
+    use droidless_sdk::Kit;
+    let runner = docker_with(
+        git(ScriptedProcessRunner::new(), EXPO_TRACKED),
+        &[Kit::Base, Kit::Node],
+    )
+    .then(status(0))
+    .then_doing(
+        status(0),
+        Box::new(|command: &Command| {
+            let android = bound(command).join("mobile").join("android");
+            std::fs::create_dir_all(&android)?;
+            std::fs::write(android.join("settings.gradle"), b"include ':app'\n")
+        }),
+    );
+    let home = with_key(Home::new(&[]).with_runner(runner));
+    let source = expo_source(&home);
+    let before = tree(&source);
+    let overlay = home.overlay("expo", EXPO_OVERLAY, &[]);
+    let work = home.work_copy("expo");
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let programs: Vec<String> = commands.iter().map(stem).collect();
+    assert_eq!(
+        programs,
+        [
+            "git", "git", "docker", "docker", "docker", "docker", "docker", "docker"
+        ]
+    );
+    let containers = containers(&home);
+    assert_eq!(containers.len(), 2);
+    let node = kit_tag(Kit::Node);
+    let install = &containers[0];
+    assert_eq!(bound(install), fs::canonicalize(&work).unwrap());
+    assert_eq!(
+        running(install, &node),
+        ["npm", "ci", "--no-audit", "--no-fund"]
+    );
+    assert!(has_pair(&install.args, "-w", "/work/mobile"));
+    assert!(has_pair(&install.args, "--pull", "never"));
+    assert!(has_pair(&install.args, "-v", "droidless-npm:/npm"));
+    // A work copy's node_modules is never the host's: no volume is laid over it.
+    assert!(
+        !install.args.iter().any(|arg| arg.contains("node_modules")),
+        "{:?}",
+        install.args
+    );
+    let prebuild = &containers[1];
+    assert_eq!(
+        running(prebuild, &node),
+        [
+            "/work/mobile/node_modules/.bin/expo",
+            "prebuild",
+            "--platform",
+            "android",
+            "--no-install",
+            "--clean"
+        ]
+    );
+    assert!(has_pair(&prebuild.args, "-e", "CI"));
+    assert!(prebuild.env.contains(&("CI".to_owned(), "1".to_owned())));
+    for container in &containers {
+        assert_no_secret(&home, container);
+    }
+    assert!(
+        work.join("mobile")
+            .join("android")
+            .join("settings.gradle")
+            .exists()
+    );
+    let record = prepare_record(&work.join("mobile"));
+    assert_eq!(record["type"], "react-native");
+    assert_eq!(record["docker"], true);
+    assert_eq!(tree(&source), before);
+}
+
+#[test]
+#[cfg(unix)]
+fn prepare_docker_adds_rust_targets_before_cargo_metadata_when_the_type_is_cargo() {
+    // Arrange
+    use droidless_sdk::Kit;
+    let runner = docker_with(ScriptedProcessRunner::new(), &[Kit::Base, Kit::Rust])
+        .then(status(0))
+        .then(cargo_metadata(Path::new("/work")));
+    let home = with_key(Home::new(&[]).with_runner(runner));
+    let project = home.project(CARGO_FILES);
+    // Act
+    let ran = prepare(&home, &project, &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let rust = kit_tag(Kit::Rust);
+    let containers = containers(&home);
+    assert_eq!(containers.len(), 2);
+    let targets = &containers[0];
+    assert_eq!(
+        running(targets, &rust),
+        [
+            "rustup",
+            "target",
+            "add",
+            "aarch64-linux-android",
+            "armv7-linux-androideabi",
+            "x86_64-linux-android"
+        ]
+    );
+    let rustup = format!("droidless-rustup-{}:/usr/local/rustup", recipe(Kit::Rust));
+    assert!(has_pair(&targets.args, "-v", &rustup), "{:?}", targets.args);
+    let metadata = &containers[1];
+    assert_eq!(
+        running(metadata, &rust),
+        [
+            "cargo",
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+            "--manifest-path",
+            "Cargo.toml"
+        ]
+    );
+    assert_eq!(metadata.streams, droidless_core::Streams::Captured);
+    for container in &containers {
+        assert!(has_pair(&container.args, "-w", "/work"));
+        assert!(has_pair(
+            &container.args,
+            "-v",
+            "droidless-cargo:/usr/local/cargo/registry"
+        ));
+        assert_no_secret(&home, container);
+    }
+    // No host tool is asked: neither cargo-ndk nor the targets.
+    assert!(
+        home.runner
+            .ran()
+            .iter()
+            .all(|command| command.program == "docker"),
+        "{:?}",
+        home.runner.ran()
+    );
+    let done = project.join(".droidless").join("build").join("prepare");
+    assert!(done.join("shell").join("app").join("build.gradle").exists());
+    let record = prepare_record(&project);
+    assert_eq!(record["docker"], true);
+    assert_eq!(record["cargo"]["package"], "hello-cargo");
+    assert_eq!(record["cargo"]["manifestPath"], "Cargo.toml");
+}
+
+#[test]
+#[cfg(unix)]
+fn prepare_docker_names_the_step_when_its_command_is_not_found() {
+    // Arrange: 127 is the shell's "command not found", not a directory Docker cannot see.
+    use droidless_sdk::Kit;
+    let runner = docker_with(ScriptedProcessRunner::new(), &[Kit::Base]).then(status(127));
+    let home = with_key(Home::new(&[]).with_runner(runner));
+    let project = home.project(&[(
+        "droidless.yml",
+        b"type: gradle\nsigning:\n  uploadKey: MY_KEY\nprepare:\n  run: [\"./gen.sh\"]\n",
+    )]);
+    // Act
+    let ran = prepare(&home, &project, &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[prepare] prepare.run: ./gen.sh failed with exit 127 — read its output above, fix \
+             it, then run droidless run --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    let containers = containers(&home);
+    assert_eq!(containers.len(), 1);
+    assert_eq!(
+        running(&containers[0], &kit_tag(Kit::Base)),
+        ["sh", "-c", "./gen.sh"]
+    );
+    assert_eq!(bound(&containers[0]), fs::canonicalize(&project).unwrap());
+    assert_no_secret(&home, &containers[0]);
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("prepare")
+            .exists()
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn prepare_docker_runs_nothing_in_docker_when_there_is_no_step() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[("droidless.yml", b"type: gradle\n")]);
+    // Act
+    let ran = prepare(&home, &project, &["--docker", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(home.runner.ran().is_empty());
+    assert_eq!(prepare_record(&project)["docker"], true);
 }

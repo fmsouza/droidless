@@ -435,6 +435,11 @@ fn build_reads_play_but_runs_nothing_when_dry_run_and_build_is_next() {
 
 /// The prepare stage of `project`, finished for a project of type `kind`, as `prepare` records it.
 fn prepared(project: &Path, kind: &str) {
+    prepared_as(project, kind, false);
+}
+
+/// As [`prepared`], natively or, when `docker`, in Docker (M8 D13).
+fn prepared_as(project: &Path, kind: &str, docker: bool) {
     let partial = droidless_build::BuildDir::new(project)
         .begin(droidless_build::StageName::Prepare)
         .unwrap();
@@ -447,6 +452,7 @@ fn prepared(project: &Path, kind: &str) {
             "input": null,
             "output": null,
             "type": kind,
+            "docker": docker,
         }))
         .unwrap();
 }
@@ -528,27 +534,6 @@ fn build_runs_gradle_in_android_when_the_type_is_react_native() {
     let kept = std::fs::read(stage_dir(&project, "build").join("app.aab")).unwrap();
     assert_eq!(kept, unsigned(43));
     assert_eq!(ran.json()["bundle"], ".droidless/build/build/app.aab");
-}
-
-#[test]
-fn build_is_exit_12_in_docker_when_the_type_is_not_gradle() {
-    // Arrange
-    let home =
-        Home::new(&[]).with_runner(ScriptedProcessRunner::new().then(answered(0, "linux\n")));
-    let project = react_native(&home);
-    prepared(&project, "react-native");
-    // Act
-    let ran = build_in_docker(&home, &project, &[]);
-    // Assert
-    assert_eq!(ran.code, 12, "{}", ran.messages);
-    assert!(
-        ran.messages.contains(
-            "[build] droidless builds a react-native project in Docker from milestone 8's last \
-             step — leave out --docker"
-        ),
-        "{}",
-        ran.messages
-    );
 }
 
 #[test]
@@ -1916,4 +1901,313 @@ fn build_leaves_the_source_unchanged_when_a_cargo_overlay_is_built() {
     for (name, bytes) in CARGO {
         assert_eq!(std::fs::read(source.join(name)).unwrap(), *bytes, "{name}");
     }
+}
+
+// The types in Docker (M8 D13, D16, D17): each type's build in a container of its kit.
+
+/// The recipe of droidless's JDK 17 image of `kit`, as its label holds it.
+#[cfg(unix)]
+fn kit_recipe(kit: droidless_sdk::Kit) -> String {
+    droidless_sdk::image_recipe(17, kit).unwrap()
+}
+
+/// The tag of droidless's JDK 17 image of `kit`.
+#[cfg(unix)]
+fn kit_tag(kit: droidless_sdk::Kit) -> String {
+    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), 17, kit, &kit_recipe(kit))
+}
+
+/// A daemon that answers and holds droidless's image of each of `layers` (from the base up), and
+/// an SDK pack holding `packages`.
+#[cfg(unix)]
+fn kit_ready(layers: &[droidless_sdk::Kit], packages: &[String]) -> ScriptedProcessRunner {
+    layers
+        .iter()
+        .fold(
+            ScriptedProcessRunner::new().then(answered(0, "linux\n")),
+            |runner, kit| runner.then(answered(0, &format!("{}\n", kit_recipe(*kit)))),
+        )
+        .then(answered(0, "[]"))
+        .then(answered(0, &pack_manifest(packages)))
+}
+
+/// What the project needs, and the pinned NDK and, when `cmake`, CMake.
+#[cfg(unix)]
+fn needed_with_native(cmake: bool) -> Vec<String> {
+    let pins = droidless_testkit::tools_pins().unwrap();
+    let mut packages = needed();
+    packages.push(format!("ndk;{}", pins.ndk));
+    if cmake {
+        packages.push(format!("cmake;{}", pins.cmake));
+    }
+    packages
+}
+
+/// Each `docker run` that ran.
+#[cfg(unix)]
+fn docker_runs(home: &Home) -> Vec<droidless_core::Command> {
+    home.runner
+        .ran()
+        .into_iter()
+        .filter(|command| command.args.first().is_some_and(|arg| arg == "run"))
+        .collect()
+}
+
+/// What `container` runs: its arguments after the image `image`.
+#[cfg(unix)]
+fn running(container: &droidless_core::Command, image: &str) -> Vec<String> {
+    let at = container
+        .args
+        .iter()
+        .position(|arg| arg == image)
+        .unwrap_or_else(|| panic!("{image} not in {:?}", container.args));
+    container.args[at + 1..].to_vec()
+}
+
+/// Whether `args` hold `first` followed by `second`.
+#[cfg(unix)]
+fn has_pair(args: &[String], first: &str, second: &str) -> bool {
+    args.windows(2)
+        .any(|pair| pair[0] == first && pair[1] == second)
+}
+
+/// A React Native project with its JS root, and its Gradle project in `android/`.
+#[cfg(unix)]
+fn react_native_app(home: &Home) -> PathBuf {
+    home.project(&[
+        (
+            "droidless.yml",
+            b"type: react-native\npackage: com.example.app\nbuild: 43\n",
+        ),
+        (
+            "package.json",
+            br#"{"dependencies": {"react-native": "0.82.0"}}"#,
+        ),
+        ("package-lock.json", b"{}\n"),
+        ("android/gradlew", GRADLEW),
+        ("android/app/build.gradle", BUILD_FILE),
+    ])
+}
+
+#[test]
+#[cfg(unix)]
+fn build_is_exit_12_when_prepare_ran_in_docker_and_the_build_does_not() {
+    // Arrange
+    let home = home_building(43);
+    let project = react_native_app(&home);
+    prepared_as(&project, "react-native", true);
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] droidless prepare ran in Docker for this project, and this build does not — \
+             run droidless run --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+#[cfg(unix)]
+fn build_docker_is_exit_12_when_prepare_ran_natively_for_the_project() {
+    // Arrange
+    let home =
+        Home::new(&[]).with_runner(ScriptedProcessRunner::new().then(answered(0, "linux\n")));
+    let project = react_native_app(&home);
+    prepared_as(&project, "react-native", false);
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] droidless prepare ran natively for this project, and this build runs in \
+             Docker — run droidless run --docker --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(docker_steps(&home), ["version"]);
+}
+
+#[test]
+#[cfg(unix)]
+fn build_docker_requires_the_ndk_and_cmake_in_the_pack_when_the_type_is_react_native() {
+    // Arrange
+    use droidless_sdk::Kit;
+    let home = Home::new(&[]).with_runner(kit_ready(&[Kit::Base, Kit::Node], &needed()));
+    let project = react_native_app(&home);
+    prepared_as(&project, "react-native", true);
+    let pins = droidless_testkit::tools_pins().unwrap();
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[run] the SDK pack lacks ndk;{}, cmake;{} — run droidless setup --docker --download",
+            pins.ndk, pins.cmake
+        )),
+        "{}",
+        ran.messages
+    );
+    // The pack is read with the node kit, droidless's own and never pulled.
+    let read = &docker_runs(&home)[0];
+    assert!(read.args.contains(&kit_tag(Kit::Node)), "{:?}", read.args);
+    assert!(has_pair(&read.args, "--pull", "never"));
+}
+
+#[test]
+#[cfg(unix)]
+fn build_docker_runs_gradle_in_android_in_the_node_kit_when_the_type_is_react_native() {
+    // Arrange
+    use droidless_sdk::Kit;
+    let runner = kit_ready(&[Kit::Base, Kit::Node], &needed_with_native(true))
+        .then(answered(0, ROOTFUL))
+        .then(status(128))
+        .then_doing(
+            status(0),
+            Box::new(|command| {
+                let file = bound_project(command).join("android").join(OUTPUT);
+                std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+                std::fs::write(file, unsigned(43))
+            }),
+        );
+    let home = Home::new(&[]).with_runner(runner);
+    let project = react_native_app(&home);
+    prepared_as(&project, "react-native", true);
+    let canonical = fs::canonicalize(&project).unwrap();
+    // Act
+    let ran = build_in_docker(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let runs = docker_runs(&home);
+    let gradle = runs.last().unwrap();
+    assert_eq!(bound_project(gradle), canonical);
+    assert!(has_pair(&gradle.args, "-w", "/work/android"));
+    assert_eq!(
+        running(gradle, &kit_tag(Kit::Node)),
+        [
+            "./gradlew",
+            "--no-daemon",
+            "--init-script",
+            "/work/.droidless/build/build.partial/droidless.init.gradle",
+            "--console=plain",
+            "-Pandroid.builder.sdkDownload=false",
+            ":app:bundleRelease"
+        ]
+    );
+    // The packages prepare installed in the container, never the host's.
+    let volume = droidless_sdk::node_modules_volume(&canonical);
+    assert!(
+        has_pair(
+            &gradle.args,
+            "--mount",
+            &format!("type=volume,source={volume},target=/work/node_modules")
+        ),
+        "{:?}",
+        gradle.args
+    );
+    assert!(has_pair(&gradle.args, "-v", "droidless-npm:/npm"));
+    assert!(has_pair(
+        &gradle.args,
+        "-v",
+        "droidless-sdk:/opt/android-sdk:ro"
+    ));
+    assert!(canonical.join("node_modules").is_dir());
+    assert_eq!(ran.json()["docker"]["image"], kit_tag(Kit::Node));
+    assert_eq!(
+        std::fs::read(stage_dir(&project, "build").join("app.aab")).unwrap(),
+        unsigned(43)
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_docker_accepts_local_properties_naming_the_pack_when_tauri_wrote_it() {
+    // Arrange
+    use droidless_sdk::Kit;
+    let runner = kit_ready(
+        &[Kit::Base, Kit::Node, Kit::NodeRust],
+        &needed_with_native(false),
+    )
+    .then(answered(0, ROOTFUL))
+    .then(status(128))
+    .then_doing(
+        status(0),
+        Box::new(|command| {
+            let file = bound_project(command).join(TAURI_OUTPUT);
+            std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+            std::fs::write(file, unsigned(43))
+        }),
+    );
+    let home = Home::new(&[])
+        .with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2")
+        .with_runner(runner);
+    let mut files = TAURI.to_vec();
+    files.push(("droidless.yml", TAURI_YML.as_bytes()));
+    // What tauri android init writes in the container: the pack's path.
+    files.push((
+        "src-tauri/gen/android/local.properties",
+        b"sdk.dir=/opt/android-sdk\n",
+    ));
+    let project = home.project(&files);
+    prepared_as(&project, "tauri", true);
+    let canonical = fs::canonicalize(&project).unwrap();
+    let pins = droidless_testkit::tools_pins().unwrap();
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let runs = docker_runs(&home);
+    let tauri = runs.last().unwrap();
+    assert_eq!(
+        running(tauri, &kit_tag(Kit::NodeRust)),
+        [
+            "/work/node_modules/.bin/tauri",
+            "android",
+            "build",
+            "--aab",
+            "--ci"
+        ]
+    );
+    assert!(has_pair(&tauri.args, "-w", "/work"));
+    let ndk = format!("/opt/android-sdk/ndk/{}", pins.ndk);
+    assert!(has_pair(&tauri.args, "-e", &format!("NDK_HOME={ndk}")));
+    let init_d = home.dirs.cache.join("gradle").join("init.d");
+    assert!(
+        has_pair(
+            &tauri.args,
+            "--mount",
+            &format!(
+                "type=bind,source={},target=/gradle/init.d,readonly",
+                fs::canonicalize(&init_d).unwrap().display()
+            )
+        ),
+        "{:?}",
+        tauri.args
+    );
+    assert!(has_pair(&tauri.args, "-e", "DROIDLESS_GRADLE_INIT"));
+    let env = env_of(&home, tauri);
+    assert_eq!(
+        value_of(&env, "DROIDLESS_GRADLE_INIT").as_deref(),
+        Some("/work/.droidless/build/build.partial/droidless.init.gradle")
+    );
+    assert_eq!(
+        value_of(&env, "GRADLE_USER_HOME").as_deref(),
+        Some("/gradle")
+    );
+    for secret in ["MY_KEY", "MY_KEY_PASSWORD"] {
+        assert_eq!(value_of(&env, secret), None, "{secret}");
+    }
+    assert!(!tauri.args.iter().any(|arg| arg.contains("hunter2")));
+    assert_eq!(
+        std::fs::read(stage_dir(&canonical, "build").join("app.aab")).unwrap(),
+        unsigned(43)
+    );
 }

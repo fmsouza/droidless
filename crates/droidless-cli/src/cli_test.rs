@@ -76,7 +76,9 @@ fn session_command_is_everything_after_the_separator_when_it_has_options_of_its_
 #[test]
 fn docker_conflicts_with_jdk_when_both_are_given() {
     // Arrange
-    let lines: [&[&str]; 7] = [
+    let lines: [&[&str]; 9] = [
+        &["droidless", "prepare", "--docker", "--jdk", "/jdk"],
+        &["droidless", "prepare", "--docker", "--sdk", "/sdk"],
         &["droidless", "build", "--docker", "--jdk", "/jdk"],
         &["droidless", "sign", "--docker", "--jdk", "/jdk"],
         &["droidless", "run", "--docker", "--jdk", "/jdk"],
@@ -94,9 +96,10 @@ fn docker_conflicts_with_jdk_when_both_are_given() {
         })
         .collect();
     // Assert
-    assert_eq!(refused, [true; 7]);
+    assert_eq!(refused, [true; 9]);
     for line in [
-        &["droidless", "sign", "--docker"][..],
+        &["droidless", "prepare", "--docker"][..],
+        &["droidless", "sign", "--docker"],
         &["droidless", "run", "--docker"],
     ] {
         assert!(

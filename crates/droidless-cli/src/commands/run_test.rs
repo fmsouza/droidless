@@ -1026,3 +1026,146 @@ fn run_docker_builds_when_the_platform_is_linux_arm64() {
     assert_eq!(probes.len(), 1);
     assert_eq!(probes[0].args, home.runner.ran()[1].args);
 }
+
+/// A Tauri app whose CLI is in `node_modules` and whose Gradle project `tauri android init` makes.
+#[cfg(unix)]
+const TAURI_APP: &[(&str, &[u8])] = &[
+    (
+        "droidless.yml",
+        b"type: tauri\npackage: com.example.app\nbuild: 42\n",
+    ),
+    (
+        "package.json",
+        br#"{"devDependencies": {"@tauri-apps/cli": "^2"}}"#,
+    ),
+    ("package-lock.json", b"{}\n"),
+    ("src-tauri/Cargo.toml", b"[package]\nname = \"app\"\n"),
+];
+
+/// Where Tauri's Gradle writes the universal release bundle, under the project.
+#[cfg(unix)]
+const TAURI_OUTPUT: &str =
+    "src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab";
+
+/// The recipe label of droidless's JDK 17 image of `kit`.
+#[cfg(unix)]
+fn kit_recipe(kit: droidless_sdk::Kit) -> String {
+    format!("{}\n", droidless_sdk::image_recipe(17, kit).unwrap())
+}
+
+/// `runner`, then a daemon that answers, droidless's Tauri kit with the images under it, a pack
+/// holding what a Tauri app needs, and root.
+#[cfg(unix)]
+fn tauri_kit_ready(runner: ScriptedProcessRunner) -> ScriptedProcessRunner {
+    use droidless_sdk::Kit;
+    let pins = droidless_testkit::tools_pins().unwrap();
+    let pack = json!({
+        "packages": [
+            "platforms;android-36",
+            format!("build-tools;{}", pins.build_tools),
+            format!("ndk;{}", pins.ndk),
+        ],
+        "source": "download",
+        "createdAt": "2023-01-01T00:00:00Z",
+        "droidless": "0.0.0",
+    })
+    .to_string();
+    runner
+        .then(exit(0, b"linux\n"))
+        .then(exit(0, kit_recipe(Kit::Base).as_bytes()))
+        .then(exit(0, kit_recipe(Kit::Node).as_bytes()))
+        .then(exit(0, kit_recipe(Kit::NodeRust).as_bytes()))
+        .then(exit(0, b"[]"))
+        .then(exit(0, pack.as_bytes()))
+        .then(exit(0, ROOTFUL.as_bytes()))
+}
+
+#[test]
+#[cfg(unix)]
+fn run_docker_prepares_builds_and_signs_in_containers_when_the_type_is_tauri() {
+    // Arrange
+    use droidless_sdk::Kit;
+    let prepare = tauri_kit_ready(ScriptedProcessRunner::new().then(exit(128, b"")))
+        .then(exit(0, b""))
+        .then(exit(0, b""))
+        .then_doing(
+            exit(0, b""),
+            Box::new(|command| {
+                let app = bound(command, "/work")
+                    .join("src-tauri")
+                    .join("gen")
+                    .join("android")
+                    .join("app");
+                std::fs::create_dir_all(&app)?;
+                std::fs::write(app.join("build.gradle.kts"), BUILD_FILE)
+            }),
+        );
+    let build = tauri_kit_ready(prepare).then(exit(128, b"")).then_doing(
+        exit(0, b""),
+        Box::new(|command| {
+            let file = bound(command, "/work").join(TAURI_OUTPUT);
+            std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+            std::fs::write(file, unsigned(42).bytes())
+        }),
+    );
+    let sign = build
+        .then(exit(0, b"linux\n"))
+        .then(exit(0, LOCAL.as_bytes()))
+        .then(exit(0, recipe().as_bytes()))
+        .then(exit(0, ROOTFUL.as_bytes()))
+        .then_doing(
+            exit(
+                0,
+                format!("{}droidless-sigalg: SHA256withRSA\n", pem()).as_bytes(),
+            ),
+            Box::new(|command| {
+                unsigned(42)
+                    .signed(&der())
+                    .write(&bound(command, "/out").join("app.aab"))
+                    .map_err(|e| std::io::Error::other(e.to_string()))
+            }),
+        );
+    let home = docker_home().with_runner(sign);
+    let project = home.project(TAURI_APP);
+    // Act
+    let ran = run(&home, &project, &["--docker", "--to", "sign"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let tauri = "/work/node_modules/.bin/tauri";
+    assert_eq!(
+        containers(&home),
+        ["cat", "rustup", "npm", tauri, "cat", tauri, "sh"]
+    );
+    let kit = droidless_sdk::Docker::image_tag(
+        env!("CARGO_PKG_VERSION"),
+        17,
+        Kit::NodeRust,
+        kit_recipe(Kit::NodeRust).trim(),
+    );
+    let runs: Vec<Command> = home
+        .runner
+        .ran()
+        .into_iter()
+        .filter(|command| command.args.first().is_some_and(|arg| arg == "run"))
+        .collect();
+    for container in &runs[..6] {
+        assert!(container.args.contains(&kit), "{:?}", container.args);
+    }
+    // The sign container runs droidless's base image, never the project's kit.
+    let signer = sign_container(&home);
+    assert!(signer.args.contains(&own_tag()), "{:?}", signer.args);
+    assert!(!signer.args.contains(&kit));
+    assert_no_secret_outside_stdin(&signer);
+    assert!(
+        home.runner
+            .ran()
+            .iter()
+            .all(|command| command.program == "docker" || command.program == "git"),
+        "{:?}",
+        home.runner.ran()
+    );
+    let document = ran.json();
+    assert_eq!(stages(&document), ["prepare", "build", "check", "sign"]);
+    assert_eq!(document["stages"][1]["docker"]["image"], kit.as_str());
+    assert_eq!(document["stages"][3]["docker"]["image"], own_tag().as_str());
+}

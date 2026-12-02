@@ -1,6 +1,6 @@
 //! `droidless clean`: the build directory removed, and with `--all` droidless's cache too
-//! (D29), and droidless's Docker images and volumes when Docker runs (M7b D13), the SDK pack only
-//! after a question of its own. It never removes an SDK, a JDK or a secret; the keystore files a
+//! (D29), and droidless's Docker images and volumes when Docker runs (M7b D13, M8 D15), the SDK
+//! pack only after a question of its own. It never removes an SDK, a JDK or a secret; the keystore files a
 //! killed droidless left are swept (D18).
 
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use droidless_build::{BuildDir, GRADLE_VOLUME};
 use droidless_core::{Error, Result, Stage, fs};
-use droidless_sdk::{Docker, PACK_VOLUME, pack_exists};
+use droidless_sdk::{CARGO_VOLUME, Docker, NPM_VOLUME, PACK_VOLUME};
 use droidless_sign::{keystore_dir, sweep_stale};
 use serde_json::json;
 
@@ -19,26 +19,68 @@ use crate::context::Context;
 /// How long a question to the daemon, or a removal, may take.
 const DOCKER_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// What of droidless's is in Docker: its images, and whether each of its volumes is there.
+/// The volumes of droidless's whose name has a part of its own after this: a kit's rustup home
+/// per recipe, and a JS root's packages per root (M8 D15).
+const HASHED_VOLUMES: [&str; 2] = ["droidless-rustup-", "droidless-node-"];
+
+/// What of droidless's is in Docker: its images, its volumes but the pack in the order Docker
+/// lists them, and whether the pack is there.
 #[derive(Debug, Default)]
 struct InDocker {
     images: Vec<String>,
-    gradle: bool,
+    volumes: Vec<String>,
     pack: bool,
 }
 
 impl InDocker {
     /// The volumes there, the pack last.
-    fn volumes(&self) -> Vec<&'static str> {
-        let mut volumes = Vec::new();
-        if self.gradle {
-            volumes.push(GRADLE_VOLUME);
-        }
+    fn volumes(&self) -> Vec<String> {
+        let mut volumes = self.volumes.clone();
         if self.pack {
-            volumes.push(PACK_VOLUME);
+            volumes.push(PACK_VOLUME.to_owned());
         }
         volumes
     }
+
+    /// Whether the Gradle volume is there.
+    fn gradle(&self) -> bool {
+        self.volumes.iter().any(|volume| volume == GRADLE_VOLUME)
+    }
+
+    /// The volumes there but the Gradle volume and the pack.
+    fn others(&self) -> Vec<String> {
+        self.volumes
+            .iter()
+            .filter(|volume| *volume != GRADLE_VOLUME)
+            .cloned()
+            .collect()
+    }
+
+    /// `the Gradle volume droidless-gradle`, then `the volume a` or `the volumes a, b and c` for
+    /// the others; nothing for the pack, which has a question of its own.
+    fn volume_parts(&self) -> Vec<String> {
+        let mut parts = Vec::new();
+        if self.gradle() {
+            parts.push(format!("the Gradle volume {GRADLE_VOLUME}"));
+        }
+        match self.others().as_slice() {
+            [] => {}
+            [volume] => parts.push(format!("the volume {volume}")),
+            others => parts.push(format!("the volumes {}", joined(others))),
+        }
+        parts
+    }
+}
+
+/// Whether Docker's volume `name` is droidless's: one of M7b's or M8 D15's by its whole name.
+/// `--filter name=` matches a part of a name, so `my-droidless-cache` is listed too and left.
+fn is_droidless_volume(name: &str) -> bool {
+    [GRADLE_VOLUME, NPM_VOLUME, CARGO_VOLUME, PACK_VOLUME].contains(&name)
+        || HASHED_VOLUMES.iter().any(|prefix| {
+            name.strip_prefix(prefix).is_some_and(|rest| {
+                !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+        })
 }
 
 /// `droidless clean [--all]`.
@@ -138,13 +180,13 @@ pub(crate) fn clean(context: &mut Context<'_>, args: &CleanArgs) -> Result<()> {
                 &format!("the image {image}"),
             )?;
         }
-        if found.gradle {
+        for volume in &found.volumes {
             remove(
                 docker,
-                &["volume", "rm", GRADLE_VOLUME],
-                &format!("the volume {GRADLE_VOLUME}"),
+                &["volume", "rm", volume],
+                &format!("the volume {volume}"),
             )?;
-            volumes.push(GRADLE_VOLUME);
+            volumes.push(volume.clone());
         }
         if remove_pack {
             remove(
@@ -152,7 +194,7 @@ pub(crate) fn clean(context: &mut Context<'_>, args: &CleanArgs) -> Result<()> {
                 &["volume", "rm", PACK_VOLUME],
                 &format!("the SDK pack {PACK_VOLUME}"),
             )?;
-            volumes.push(PACK_VOLUME);
+            volumes.push(PACK_VOLUME.to_owned());
         }
     }
     let stale = sweep_stale(&keystore_dir(&context.dirs)?)?;
@@ -182,8 +224,8 @@ pub(crate) fn clean(context: &mut Context<'_>, args: &CleanArgs) -> Result<()> {
     )
 }
 
-/// droidless's images, listed by their name (`docker image rm` takes no wildcard), and whether
-/// each of its volumes is there; nothing is created or removed.
+/// droidless's images, listed by their name (`docker image rm` takes no wildcard), and its
+/// volumes, listed in one question; nothing is created or removed.
 fn in_docker(docker: &Docker<'_>) -> Result<InDocker> {
     let list = docker
         .command()
@@ -204,26 +246,38 @@ fn in_docker(docker: &Docker<'_>) -> Result<InDocker> {
         .filter(|line| line.starts_with("droidless:"))
         .map(str::to_owned)
         .collect();
-    let inspect = docker
+    let list = docker
         .command()
         .arg("volume")
-        .arg("inspect")
-        .arg(GRADLE_VOLUME)
+        .arg("ls")
+        .arg("--filter")
+        .arg("name=droidless-")
+        .arg("--format")
+        .arg("{{.Name}}")
         .timeout(DOCKER_TIMEOUT);
-    let gradle = match docker.runner().run(&inspect)?.status {
-        0 => true,
-        1 => false,
-        status => return Err(docker_failed("inspect the Gradle volume", status)),
-    };
+    let output = docker.runner().run(&list)?;
+    if output.status != 0 {
+        return Err(docker_failed("list droidless's volumes", output.status));
+    }
+    let listed = String::from_utf8_lossy(&output.stdout);
+    let mine: Vec<&str> = listed
+        .lines()
+        .map(str::trim)
+        .filter(|name| is_droidless_volume(name))
+        .collect();
     Ok(InDocker {
         images,
-        gradle,
-        pack: pack_exists(docker)?,
+        volumes: mine
+            .iter()
+            .filter(|name| **name != PACK_VOLUME)
+            .map(|name| (*name).to_owned())
+            .collect(),
+        pack: mine.contains(&PACK_VOLUME),
     })
 }
 
-/// The question before the cache, the images and the Gradle volume go; `None` when none of them
-/// is there.
+/// The question before the cache, the images and the volumes but the pack go; `None` when none of
+/// them is there.
 fn first_question(targets: &[PathBuf], cache: &Path, found: &InDocker) -> Option<String> {
     let mut parts = Vec::new();
     if targets.iter().any(|target| target == cache) {
@@ -234,9 +288,7 @@ fn first_question(targets: &[PathBuf], cache: &Path, found: &InDocker) -> Option
         ));
     }
     parts.extend(images_part(&found.images));
-    if found.gradle {
-        parts.push(format!("the Gradle volume {GRADLE_VOLUME}"));
-    }
+    parts.extend(found.volume_parts());
     (!parts.is_empty()).then(|| format!("Remove {}?", joined(&parts)))
 }
 
@@ -330,9 +382,7 @@ fn docker_failed(what: &str, status: i32) -> Error {
 fn would_remove(listed: &[String], found: &InDocker) -> String {
     let mut parts = listed.to_vec();
     parts.extend(images_part(&found.images));
-    if found.gradle {
-        parts.push(format!("the Gradle volume {GRADLE_VOLUME}"));
-    }
+    parts.extend(found.volume_parts());
     if found.pack {
         parts.push(format!(
             "after a question of its own, the SDK pack {PACK_VOLUME}"

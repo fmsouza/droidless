@@ -138,7 +138,7 @@ The last is a fill that was interrupted. What the project needs is read from its
 
 ### `setup --docker`
 
-Alone it reports and changes nothing; it exits 0 whatever it finds.
+Alone it reports and changes nothing; it exits 0 whatever it finds of the image and the pack.
 
 ```text
 Docker: running

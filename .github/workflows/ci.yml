@@ -157,15 +157,22 @@ jobs:
 
   # The release scripts' tests (M10 pre-flight 9). Linux also runs shellcheck (a `#!/bin/sh`
   # script is checked as sh) and has dash for the sh scripts; macOS runs every test under its own
-  # bash 3.2. The stamp test runs the runner's cargo on a fixture with no dependency.
+  # bash 3.2. The stamp test runs the runner's cargo on a fixture with no dependency. Windows runs
+  # install.ps1's test under Windows PowerShell 5.1 and under PowerShell 7, one leg each, with
+  # DROIDLESS_TEST_REAL_PATH=1: the runner is thrown away, so the test may change its user's Path
+  # (it puts it back). The runner's only user is an administrator, so its elevated case runs.
   scripts:
-    name: scripts (${{ matrix.os }})
+    name: scripts (${{ matrix.leg }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        include:
+          - { leg: ubuntu-24.04, os: ubuntu-24.04 }
+          - { leg: macos-15, os: macos-15 }
+          - { leg: windows-2025 powershell, os: windows-2025, shell: powershell }
+          - { leg: windows-2025 pwsh, os: windows-2025, shell: pwsh }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,6 +208,7 @@ jobs:
           ln -s /bin/bash "$RUNNER_TEMP/bash32/bash"
           echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
       - name: The shell tests
+        if: runner.os != 'Windows'
         run: |
           echo "bash $BASH_VERSION"
           for t in scripts/tests/*.test.sh; do bash "$t"; done
@@ -210,6 +218,18 @@ jobs:
           if compgen -G 'scripts/tests/test_*.py' > /dev/null; then
             python3 -I -m unittest discover -s scripts/tests -p 'test_*.py'
           fi
+      - name: install.ps1's test (Windows PowerShell 5.1)
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        env:
+          DROIDLESS_TEST_REAL_PATH: '1'
+        run: scripts/tests/install.test.ps1
+      - name: install.ps1's test (PowerShell 7)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        env:
+          DROIDLESS_TEST_REAL_PATH: '1'
+        run: scripts/tests/install.test.ps1
 
   # The `#[ignore]` tests of droidless-sign against the real keytool and jarsigner on each system.
   # They read only DROIDLESS_TEST_REAL_JDK and JAVA_HOME, which actions/setup-java sets to the

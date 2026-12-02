@@ -18,6 +18,12 @@ code goes and the rules every change follows; coding agents read it too.
   to run `sh` scripts under (`apt-get install shellcheck dash`; `brew install shellcheck dash`).
   `just test-scripts` runs every `scripts/tests/*.test.sh`; each prints `ok <name>` or
   `FAIL <name>: <why>`. The scripts and their tests run on bash 3.2, macOS's own.
+- For the Windows installer: PowerShell. `scripts/tests/install.test.ps1` runs under Windows
+  PowerShell 5.1 and PowerShell 7 (`powershell -NoProfile -File scripts/tests/install.test.ps1`,
+  then `pwsh` alike); elsewhere `pwsh` runs only the cases that need no Windows. The cases that
+  change your user `Path` run only with `DROIDLESS_TEST_REAL_PATH=1` and put it back; CI's
+  Windows legs set it. Every `.ps1` is ASCII only, because Windows PowerShell 5.1 reads a file
+  without a BOM as ANSI.
 - `just setup` installs the git hooks. `just check` runs everything CI runs.
 
 ## How we work

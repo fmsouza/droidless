@@ -4,7 +4,7 @@
 //! step that builds the library of each ABI into the shell's `jniLibs`.
 
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use droidless_core::{Error, Result, SdkPins, ShellPins, Stage, fs};
 use droidless_manifest::PROJECT_FILE;
@@ -142,6 +142,36 @@ fn listed(names: &[&str], word: &str) -> String {
     }
 }
 
+/// `path` relative to `dir`, when it is inside it. Compared part by part, never as text, and a
+/// prefix by its plain form: Windows' canonical `\\?\C:\w` holds cargo's `C:\w\Cargo.toml`.
+fn within(path: &Path, dir: &Path) -> Option<PathBuf> {
+    let mut parts = path.components();
+    for want in dir.components() {
+        let same = match (parts.next()?, want) {
+            (Component::Prefix(got), Component::Prefix(want)) => {
+                plain_prefix(got.kind()) == plain_prefix(want.kind())
+            }
+            (got, want) => got == want,
+        };
+        if !same {
+            return None;
+        }
+    }
+    Some(parts.as_path().to_path_buf())
+}
+
+/// `prefix` without its verbatim form, its drive letter in upper case: the prefix as it is
+/// compared.
+fn plain_prefix(prefix: Prefix<'_>) -> Prefix<'_> {
+    match prefix {
+        Prefix::VerbatimDisk(drive) | Prefix::Disk(drive) => {
+            Prefix::Disk(drive.to_ascii_uppercase())
+        }
+        Prefix::VerbatimUNC(server, share) => Prefix::UNC(server, share),
+        other => other,
+    }
+}
+
 /// The package of `metadata` (`cargo metadata`'s output) the app is (D11): `wanted`, the
 /// `cargo.package` of `droidless.yml`, else the only package with a `cdylib` target; its
 /// library is that target's name. Its `Cargo.toml` is given relative to `project`, the canonical
@@ -194,27 +224,22 @@ pub fn cargo_app(metadata: &[u8], wanted: Option<&str>, project: &Path) -> Resul
             }
         },
     };
-    // Compared part by part, never as text.
-    let manifest_path = package
-        .manifest_path
-        .strip_prefix(project)
-        .map(Path::to_path_buf)
-        .map_err(|_| {
-            let dir = package
-                .manifest_path
-                .parent()
-                .unwrap_or(&package.manifest_path);
-            Error::new(
-                Stage::Prepare,
-                format!(
-                    "the package {} is outside the project {}, in {}",
-                    package.name,
-                    project.display(),
-                    dir.display()
-                ),
-            )
-            .with_fix("point dir: at a directory that holds it, or build it from there")
-        })?;
+    let manifest_path = within(&package.manifest_path, project).ok_or_else(|| {
+        let dir = package
+            .manifest_path
+            .parent()
+            .unwrap_or(&package.manifest_path);
+        Error::new(
+            Stage::Prepare,
+            format!(
+                "the package {} is outside the project {}, in {}",
+                package.name,
+                project.display(),
+                dir.display()
+            ),
+        )
+        .with_fix("point dir: at a directory that holds it, or build it from there")
+    })?;
     Ok(CargoApp {
         package: package.name.clone(),
         lib: target.name.clone(),

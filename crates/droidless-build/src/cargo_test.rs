@@ -210,6 +210,73 @@ fn cargo_app_is_exit_19_naming_dir_when_the_package_is_outside_the_project() {
     );
 }
 
+/// `cargo metadata` holding one `cdylib` package, `game`, whose `Cargo.toml` is `manifest`.
+#[cfg(windows)]
+fn game_at(manifest: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "packages": [{
+            "name": "game",
+            "version": "0.1.0",
+            "manifest_path": manifest,
+            "targets": [{"name": "game", "kind": ["cdylib"], "crate_types": ["cdylib"]}],
+        }],
+        "workspace_root": r"C:\w",
+    }))
+    .unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn cargo_app_takes_a_plain_disk_manifest_when_the_project_is_verbatim() {
+    // Arrange
+    let metadata = game_at(r"c:\w\game\Cargo.toml");
+    let project = PathBuf::from(r"\\?\C:\w");
+    // Act
+    let app = cargo_app(&metadata, None, &project).unwrap();
+    // Assert
+    assert_eq!(app.manifest_path, Path::new("game").join("Cargo.toml"));
+}
+
+#[cfg(windows)]
+#[test]
+fn cargo_app_takes_a_plain_unc_manifest_when_the_project_is_verbatim() {
+    // Arrange
+    let metadata = game_at(r"\\server\share\game\Cargo.toml");
+    let project = PathBuf::from(r"\\?\UNC\server\share\game");
+    // Act
+    let app = cargo_app(&metadata, None, &project).unwrap();
+    // Assert
+    assert_eq!(app.manifest_path, PathBuf::from("Cargo.toml"));
+}
+
+#[test]
+fn plain_prefix_drops_verbatim_and_uppercases_the_drive_when_the_prefix_is_a_disk_or_unc() {
+    // Arrange
+    let (server, share) = (
+        std::ffi::OsStr::new("server"),
+        std::ffi::OsStr::new("share"),
+    );
+    // Act
+    let plain = [
+        plain_prefix(Prefix::VerbatimDisk(b'c')),
+        plain_prefix(Prefix::Disk(b'c')),
+        plain_prefix(Prefix::VerbatimUNC(server, share)),
+        plain_prefix(Prefix::UNC(server, share)),
+        plain_prefix(Prefix::Verbatim(server)),
+    ];
+    // Assert
+    assert_eq!(
+        plain,
+        [
+            Prefix::Disk(b'C'),
+            Prefix::Disk(b'C'),
+            Prefix::UNC(server, share),
+            Prefix::UNC(server, share),
+            Prefix::Verbatim(server),
+        ]
+    );
+}
+
 #[test]
 fn cargo_app_takes_the_targets_name_as_lib_when_lib_name_differs_from_the_package() {
     // Arrange

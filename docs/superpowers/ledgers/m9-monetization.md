@@ -68,3 +68,5 @@ Task 11: implementer dispatched (sonnet), BASE e4fff5d.
 Task 11: review ❌ spec, needs fixes: 0 Critical, 2 Important, 5 Minor. I1: recovery create runs with neither --versions nor --range. I2: device-tiers create never asks.
 Ruling: device-tiers create asks first, and --yes skips the question. The text is "Create device tier config for <package>? It can never be deleted." Why: the create is irreversible, and the spec's anti-goal ranks above D18's "does not ask". Cost if wrong: one question per create.
 Task 11: fix round 1/5 dispatched (resume implementer).
+Task 11: fix round 1/5 (I1, I2 and Minors 3, 4, 6, 7 addressed; commit ff40f2f). Re-review: clean. Minor 8 is deferred: --all-users combined with --regions/--sdks only makes a draft, and deploy asks. D18 in the plan is amended to match the ruling.
+Task 11: complete (commits e4fff5d..ff40f2f, review clean)

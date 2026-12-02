@@ -78,20 +78,48 @@ fn load_reads_offers_by_base_plan_when_a_subscription_nests_them() {
 }
 
 #[test]
-fn load_gives_a_base_plan_without_offers_an_empty_list_when_it_has_none() {
+fn load_leaves_out_a_base_plan_without_an_offers_key_when_it_has_none() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();
     put(
         dir.path(),
         "subscriptions/pro.yml",
-        "regionsVersion: \"1\"\nbasePlans:\n  - basePlanId: yearly\n",
+        "regionsVersion: \"1\"\nbasePlans:\n  - basePlanId: yearly\n  - basePlanId: monthly\n    offers:\n",
     );
     // Act
     let play = load_dir(dir.path());
     // Assert
+    let file = &play.subscriptions["pro"];
+    assert!(file.offers.is_empty(), "{:?}", file.offers);
+    assert_eq!(file.body["basePlans"][0]["basePlanId"], "yearly");
+}
+
+#[test]
+fn load_keeps_an_empty_offers_list_when_the_key_is_present() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        "subscriptions/pro.yml",
+        "regionsVersion: \"1\"\nbasePlans:\n  - basePlanId: yearly\n    offers: []\n",
+    );
+    let play = load_dir(dir.path());
+    let again = tempfile::tempdir().unwrap();
+    put(
+        again.path(),
+        "subscriptions/pro.yml",
+        &play.subscriptions["pro"].to_yaml().unwrap(),
+    );
+    // Act
+    let back = load_dir(again.path());
+    // Assert
     assert_eq!(
         play.subscriptions["pro"].offers["yearly"],
         Vec::<serde_json::Value>::new()
+    );
+    assert_eq!(
+        back.subscriptions["pro"].offers,
+        play.subscriptions["pro"].offers
     );
 }
 

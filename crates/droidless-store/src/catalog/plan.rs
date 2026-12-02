@@ -362,6 +362,7 @@ impl Planner<'_> {
             held.is_none(),
             fields,
         );
+        // Only a base plan whose file has an `offers` key manages its offers (D6).
         for (base_plan, offers) in &file.offers {
             let held_offers = catalog
                 .offers
@@ -404,8 +405,11 @@ impl Planner<'_> {
                 );
             }
         }
+        // A file without `basePlans` does not manage them, so none of Play's is Play-only (D6).
+        let managed = file.body.get(BASE_PLANS).is_some_and(Value::is_array);
         let in_file = ids(&file.body, BASE_PLANS, BASE_PLAN_ID);
         for base_plan in held
+            .filter(|_| managed)
             .map(|held| ids(held, BASE_PLANS, BASE_PLAN_ID))
             .unwrap_or_default()
         {

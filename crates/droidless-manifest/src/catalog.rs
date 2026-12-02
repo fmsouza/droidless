@@ -41,8 +41,10 @@ pub struct CatalogFile {
     pub regions_version: Option<String>,
     /// The mapping without `regionsVersion` and without each `basePlans[].offers`.
     pub body: Value,
-    /// Each base plan's ID with its offers (subscriptions only); a base plan with none has an
-    /// empty list.
+    /// Each base plan's ID with its offers (subscriptions only), for each base plan whose file
+    /// has an `offers` key: an empty list manages the base plan's offers (Play's are then
+    /// remote-only), while a base plan without the key (or with a null one) is left out and its
+    /// offers are not managed (D6).
     pub offers: BTreeMap<String, Vec<Value>>,
 }
 
@@ -100,8 +102,7 @@ impl CatalogFile {
                 let list = plan
                     .get(BASE_PLAN_ID)
                     .and_then(Value::as_str)
-                    .and_then(|id| self.offers.get(id))
-                    .filter(|list| !list.is_empty());
+                    .and_then(|id| self.offers.get(id));
                 if let Some(list) = list {
                     plan.insert(OFFERS.to_string(), Value::Array(list.clone()));
                 }
@@ -136,8 +137,9 @@ impl CatalogFile {
     }
 }
 
-/// Removes each base plan's `offers` from `map`, giving them by base plan ID. A base plan with no
-/// ID, or whose `offers` is not a list, keeps what it holds.
+/// Removes each base plan's `offers` from `map`, giving them by base plan ID. A base plan without
+/// the key, or with a null one, is left out; one with no ID, or whose `offers` is not a list,
+/// keeps what it holds.
 fn take_offers(map: &mut Map<String, Value>) -> BTreeMap<String, Vec<Value>> {
     let mut offers: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let Some(Value::Array(plans)) = map.get_mut(BASE_PLANS) else {
@@ -151,15 +153,13 @@ fn take_offers(map: &mut Map<String, Value>) -> BTreeMap<String, Vec<Value>> {
         else {
             continue;
         };
-        let list = match plan.remove(OFFERS) {
-            None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(list)) => list,
+        match plan.remove(OFFERS) {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(list)) => offers.entry(id).or_default().extend(list),
             Some(other) => {
                 plan.insert(OFFERS.to_string(), other);
-                Vec::new()
             }
-        };
-        offers.entry(id).or_default().extend(list);
+        }
     }
     offers
 }

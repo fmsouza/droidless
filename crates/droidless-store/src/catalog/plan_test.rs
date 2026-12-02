@@ -649,3 +649,66 @@ fn plan_keeps_a_tax_region_the_file_omits_in_the_body_when_another_changes() {
     assert_eq!(regions.len(), 2);
     assert!(regions.contains(&brazil));
 }
+
+/// [`pro_file`] with `monthly`'s offers written as `offers` (`None`: no key).
+fn pro_with_offers(offers: Option<&str>) -> String {
+    let full = pro_file("ACTIVE", "4.99 USD");
+    let head = &full[..full.find("    offers:").unwrap()];
+    match offers {
+        Some(offers) => format!("{head}    offers: {offers}\n"),
+        None => head.to_string(),
+    }
+}
+
+#[test]
+fn plan_keeps_plays_offers_when_a_base_plan_has_no_offers_key() {
+    // Arrange
+    let (_dir, local) = catalog_tree(&[(PRO, &pro_with_offers(None))]);
+    let offers = vec![held_offer("trial"), held_offer("intro")];
+    // Act
+    let plan = plan_of(&local, holding(held_pro(), offers), true).unwrap();
+    // Assert
+    assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+    assert!(plan.remote_only.is_empty(), "{:?}", plan.remote_only);
+    assert!(plan.steps.is_empty());
+    assert_eq!(local.subscriptions.len(), 1);
+}
+
+#[test]
+fn plan_lists_plays_offers_as_remote_only_when_offers_is_empty() {
+    // Arrange
+    let (_dir, local) = catalog_tree(&[(PRO, &pro_with_offers(Some("[]")))]);
+    let offers = vec![held_offer("trial")];
+    // Act
+    let kept = plan_of(&local, holding(held_pro(), offers.clone()), false).unwrap();
+    let pruned = plan_of(&local, holding(held_pro(), offers), true).unwrap();
+    // Assert
+    assert_eq!(
+        kept.remote_only,
+        [RemoteOnly {
+            part: Part::Subscriptions,
+            subject: "subscriptions/pro/monthly/trial".to_string(),
+        }]
+    );
+    assert_eq!(
+        steps(&pruned),
+        [&CatalogStep::DeleteOffer {
+            subscription: "pro".to_string(),
+            base_plan: "monthly".to_string(),
+            offer: "trial".to_string(),
+        }]
+    );
+}
+
+#[test]
+fn plan_keeps_plays_base_plans_when_a_file_has_no_base_plans_key() {
+    // Arrange
+    let text = "regionsVersion: \"2022/02\"\nlistings:\n  - languageCode: en-US\n    title: Pro\n";
+    let (_dir, local) = catalog_tree(&[(PRO, text)]);
+    // Act
+    let plan = plan_of(&local, holding(held_pro(), vec![held_offer("trial")]), true).unwrap();
+    // Assert
+    assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+    assert!(plan.remote_only.is_empty(), "{:?}", plan.remote_only);
+    assert!(plan.steps.is_empty());
+}

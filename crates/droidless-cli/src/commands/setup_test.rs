@@ -1625,3 +1625,162 @@ fn setup_docker_is_a_usage_error_when_given_download_and_sdk() {
     assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(home.runner.ran().is_empty());
 }
+
+// D12: on Linux arm64, every form of `setup --docker` checks that Docker runs amd64 programs
+// before it builds an image or runs a container.
+
+/// D12's error on a Linux system whose Docker cannot run amd64 programs.
+const BINFMT: &str = "[run] this system's docker cannot run linux/amd64 programs (exec format \
+                      error) — install amd64 emulation for docker with binfmt (docker run \
+                      --privileged --rm tonistiigi/binfmt --install amd64), then run it again";
+
+/// A container that cannot start its amd64 program.
+fn exec_format_error(status: i32) -> Output {
+    Output {
+        status,
+        stdout: Default::default(),
+        stderr: b"exec /usr/bin/true: exec format error\n".to_vec().into(),
+    }
+}
+
+/// The home's seams on Linux arm64.
+fn on_linux_arm64(home: &Home) -> crate::context::Seams {
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Linux,
+        arch: Arch::Aarch64,
+    };
+    seams
+}
+
+/// The `--pull` of the check that Docker runs amd64 programs, the second command that ran.
+fn probe_pull(home: &Home) -> String {
+    let probe = &home.runner.ran()[1];
+    assert_eq!(probe.args.last().map(String::as_str), Some("true"));
+    let at = probe.args.iter().position(|arg| arg == "--pull").unwrap();
+    probe.args[at + 1].clone()
+}
+
+#[test]
+fn setup_docker_image_only_names_binfmt_before_building_when_a_fresh_arm64_host_lacks_it() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(answered(0, "linux\n"))
+            .then(exec_format_error(255))
+            .then(answered(1, ""))
+            .then(answered(1, "")),
+    );
+    // Act
+    let ran = home.run_seams(
+        &[
+            "setup",
+            "--docker",
+            "--image-only",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
+    assert_eq!(first_args(&home), docker_steps(&["version", "run"]));
+    assert_eq!(probe_pull(&home), "missing");
+}
+
+#[test]
+fn setup_docker_report_names_binfmt_not_a_refill_when_amd64_emulation_is_gone() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(answered(0, "linux\n"))
+            .then(exec_format_error(255))
+            .then(answered(0, &recipe()))
+            .then(answered(0, "[]"))
+            .then(exec_format_error(1)),
+    );
+    // Act
+    let ran = home.run_seams(
+        &["setup", "--docker", "--project", &shown(&project)],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
+    assert!(!ran.out.contains("--download"), "{}", ran.out);
+    assert_eq!(first_args(&home), docker_steps(&["version", "run"]));
+    // The report pulls nothing.
+    assert_eq!(probe_pull(&home), "never");
+}
+
+#[test]
+fn setup_docker_download_names_binfmt_before_any_container_when_arm64_lacks_it() {
+    // Arrange
+    let (home, project) = home();
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(answered(0, "linux\n"))
+            .then(exec_format_error(255))
+            .then(answered(0, &recipe()))
+            .then(answered(0, "[]"))
+            .then(exec_format_error(1)),
+    );
+    // Act
+    let ran = home.run_seams(
+        &[
+            "setup",
+            "--docker",
+            "--download",
+            "--accept-licenses",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
+    assert_eq!(first_args(&home), docker_steps(&["version", "run"]));
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn setup_docker_sdk_names_binfmt_before_any_container_when_arm64_lacks_it() {
+    // Arrange
+    let (home, project) = home();
+    let linux = linux_sdk(&home, "linux-sdk");
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(answered(0, "linux\n"))
+            .then(exec_format_error(255))
+            .then(answered(0, &recipe()))
+            .then(answered(1, "")),
+    );
+    // Act
+    let ran = home.run_seams(
+        &[
+            "setup",
+            "--docker",
+            "--sdk",
+            &shown(&linux),
+            "--project",
+            &shown(&project),
+        ],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
+    assert_eq!(first_args(&home), docker_steps(&["version", "run"]));
+}

@@ -10,7 +10,7 @@ mod places;
 mod sdk;
 
 pub use build_host::require_native_build_host;
-pub use docker::{DOCKERFILE, Docker, ImageChoice, OwnImage};
+pub use docker::{DOCKERFILE, Docker, ImageChoice, OwnImage, cannot_run_amd64};
 pub use install::{
     CMDLINE_TOOLS_BASE, Licences, ToolsDownload, fetch, install_tools, run_sdkmanager, sdkmanager,
     tools_download,

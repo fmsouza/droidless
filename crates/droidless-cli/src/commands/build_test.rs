@@ -852,37 +852,96 @@ fn build_docker_is_exit_2_when_the_pack_lacks_the_platform() {
     assert!(!project.join(".droidless").exists());
 }
 
+/// D12's error on a Linux system whose Docker cannot run amd64 programs.
+const BINFMT: &str = "[run] this system's docker cannot run linux/amd64 programs (exec format \
+                      error) — install amd64 emulation for docker with binfmt (docker run \
+                      --privileged --rm tonistiigi/binfmt --install amd64), then run it again";
+const LINUX_ARM: droidless_core::Platform = droidless_core::Platform {
+    os: droidless_core::Os::Linux,
+    arch: droidless_core::Arch::Aarch64,
+};
+
+/// A container that cannot start its amd64 program.
+fn exec_format_error(status: i32) -> Output {
+    Output {
+        status,
+        stdout: Default::default(),
+        stderr: b"exec /usr/bin/true: exec format error\n".to_vec().into(),
+    }
+}
+
+/// The `--pull` of the check that Docker runs amd64 programs, the second command that ran.
+fn probe_pull(home: &Home) -> String {
+    let probe = &home.runner.ran()[1];
+    assert_eq!(probe.args.last().map(String::as_str), Some("true"));
+    let at = probe.args.iter().position(|arg| arg == "--pull").unwrap();
+    probe.args[at + 1].clone()
+}
+
+#[test]
+fn build_docker_names_binfmt_before_building_the_image_when_a_fresh_arm64_host_lacks_it() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(exec_format_error(255))
+        .then(status(1))
+        .then(status(1));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build_on(&home, &project, LINUX_ARM);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
+    assert_eq!(docker_steps(&home), ["version", "run"]);
+    assert_eq!(probe_pull(&home), "missing");
+    assert!(!project.join(".droidless").exists());
+}
+
+#[test]
+fn build_docker_names_binfmt_not_the_pack_when_amd64_emulation_is_gone_after_a_reboot() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(exec_format_error(255))
+        .then(answered(0, &format!("{}\n", recipe())))
+        .then(answered(0, "[]"))
+        .then(exec_format_error(1));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build_on(&home, &project, LINUX_ARM);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
+    assert!(!ran.messages.contains("--download"), "{}", ran.messages);
+    assert_eq!(docker_steps(&home), ["version", "run"]);
+}
+
 #[test]
 fn build_docker_is_exit_2_naming_binfmt_when_the_container_cannot_exec_amd64() {
     // Arrange
-    let runner = docker_ready(&needed())
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(status(0))
+        .then(answered(0, &format!("{}\n", recipe())))
+        .then(answered(0, "[]"))
+        .then(answered(0, &pack_manifest(&needed())))
         .then(answered(0, ROOTFUL))
         .then(status(1))
-        .then(Output {
-            status: 255,
-            stdout: Default::default(),
-            stderr: b"exec /usr/bin/true: exec format error\n".to_vec().into(),
-        });
+        .then(exec_format_error(255));
     let home = Home::new(&[]).with_runner(runner);
     let project = project(&home, "build: 43\n");
-    let arm = droidless_core::Platform {
-        os: droidless_core::Os::Linux,
-        arch: droidless_core::Arch::Aarch64,
-    };
     // Act
-    let ran = build_on(&home, &project, arm);
+    let ran = build_on(&home, &project, LINUX_ARM);
     // Assert
     assert_eq!(ran.code, 2, "{}", ran.messages);
-    assert!(ran.messages.contains("[run] "), "{}", ran.messages);
-    assert!(
-        ran.messages.contains("exec format error"),
-        "{}",
-        ran.messages
-    );
-    assert!(ran.messages.contains("binfmt"), "{}", ran.messages);
+    assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
     assert_eq!(
         docker_steps(&home),
-        ["version", "image", "volume", "run", "info", "run", "run"]
+        [
+            "version", "run", "image", "volume", "run", "info", "run", "run"
+        ]
     );
     assert!(
         !project

@@ -468,3 +468,139 @@ fn command_passes_only_the_docker_variables_when_it_runs() {
         ]
     );
 }
+
+// D12: on a Linux host that is not x86-64, one check that Docker runs amd64 programs, made before
+// any image is built or container run.
+
+const LINUX_ARM: Platform = Platform {
+    os: Os::Linux,
+    arch: Arch::Aarch64,
+};
+/// What D12 says when Docker cannot run amd64 programs.
+const BINFMT: &str = "[run] this system's docker cannot run linux/amd64 programs (exec format \
+                      error) — install amd64 emulation for docker with binfmt (docker run \
+                      --privileged --rm tonistiigi/binfmt --install amd64), then run it again";
+
+fn exec_format_error() -> Output {
+    Output {
+        status: 255,
+        stdout: Vec::new().into(),
+        stderr: b"exec /usr/bin/true: exec format error\n".to_vec().into(),
+    }
+}
+
+/// Runs `require_amd64` on `host` for `jdk` against `runner`: its answer and what it said.
+fn probe(
+    runner: &ScriptedProcessRunner,
+    host: Platform,
+    jdk: Option<u32>,
+    pull: Pull,
+) -> (Result<()>, String) {
+    let (messages, captured) = Messages::capture();
+    let mut out = Vec::new();
+    let ui = Ui::new(&mut out, messages, OutputMode::Human);
+    let docker = Docker { runner };
+    let answer = docker.require_amd64(host, jdk, pull, &ui);
+    (answer, captured.text())
+}
+
+/// The probe's arguments, with the base of JDK `major` and the pull `pull`.
+fn probe_args(major: u32, pull: &str) -> Vec<String> {
+    let base = image_base(Some(major)).unwrap();
+    [
+        "run",
+        "--rm",
+        "--pull",
+        pull,
+        "--platform",
+        "linux/amd64",
+        "--network",
+        "none",
+        &base,
+        "true",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+#[test]
+fn require_amd64_runs_nothing_when_the_host_is_not_linux_arm64() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new();
+    let mac = Platform {
+        os: Os::Macos,
+        arch: Arch::Aarch64,
+    };
+    // Act
+    let answers = [
+        probe(&runner, mac, None, Pull::Missing).0,
+        probe(&runner, LINUX, None, Pull::Missing).0,
+    ];
+    // Assert
+    assert!(answers.iter().all(Result::is_ok), "{answers:?}");
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn require_amd64_is_exit_2_naming_binfmt_when_the_base_cannot_exec_amd64() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(exec_format_error());
+    // Act
+    let (answer, said) = probe(&runner, LINUX_ARM, Some(21), Pull::Missing);
+    // Assert
+    let error = answer.unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(error.to_string(), BINFMT);
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 1, "{ran:?}");
+    assert_eq!(ran[0].args, probe_args(21, "missing"));
+    assert_eq!(ran[0].streams, Streams::Captured);
+    assert!(
+        said.contains("Checking that docker runs linux/amd64 programs"),
+        "{said}"
+    );
+}
+
+#[test]
+fn require_amd64_pulls_nothing_and_says_nothing_when_pull_is_never() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(output(0, ""));
+    // Act
+    let (answer, said) = probe(&runner, LINUX_ARM, None, Pull::Never);
+    // Assert
+    assert!(answer.is_ok(), "{answer:?}");
+    assert_eq!(runner.ran()[0].args, probe_args(17, "never"));
+    assert!(said.is_empty(), "{said}");
+}
+
+#[test]
+fn require_amd64_is_ok_when_the_probe_fails_without_an_exec_format_error() {
+    // Arrange
+    let absent = Output {
+        status: 125,
+        stdout: Vec::new().into(),
+        stderr: b"docker: Error response from daemon: No such image\n"
+            .to_vec()
+            .into(),
+    };
+    let failing = ScriptedProcessRunner::new().then(absent);
+    let missing = ScriptedProcessRunner::new();
+    // Act
+    let answers = [
+        probe(&failing, LINUX_ARM, None, Pull::Never).0,
+        probe(&missing, LINUX_ARM, None, Pull::Never).0,
+    ];
+    // Assert
+    assert!(answers.iter().all(Result::is_ok), "{answers:?}");
+}
+
+#[test]
+fn require_amd64_probes_with_the_default_base_when_jdk_has_no_droidless_image() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(output(0, ""));
+    // Act
+    let (answer, _) = probe(&runner, LINUX_ARM, Some(25), Pull::Missing);
+    // Assert
+    assert!(answer.is_ok(), "{answer:?}");
+    assert_eq!(runner.ran()[0].args, probe_args(17, "missing"));
+}

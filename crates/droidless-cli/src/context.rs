@@ -18,6 +18,7 @@ use droidless_core::{
 };
 use droidless_http::Transport;
 use droidless_manifest::{ProjectFile, load_project};
+use droidless_sdk::{Docker, Pull};
 use droidless_secrets::{
     Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, StoreStatus,
     choose, remember, remembered, state_file, system_adapter,
@@ -125,6 +126,9 @@ pub(crate) struct Context<'a> {
     app: OnceCell<String>,
     /// `droidless.yml` of the project, read on the first call of `project_file`.
     project: OnceCell<Option<ProjectFile>>,
+    /// Set once Docker was seen to run `linux/amd64` programs (M7b D12): `run --docker` checks
+    /// once for its two containers.
+    amd64: OnceCell<()>,
     /// The exit code of a command that runs another program and ends with its code.
     pub(crate) exit: u8,
 }
@@ -163,6 +167,7 @@ impl<'a> Context<'a> {
             transport: OnceCell::new(),
             app: OnceCell::new(),
             project: OnceCell::new(),
+            amd64: OnceCell::new(),
             exit: 0,
         })
     }
@@ -260,6 +265,25 @@ impl<'a> Context<'a> {
         }
         let loaded = load_project(&self.project_dir())?;
         Ok(self.project.get_or_init(|| loaded).as_ref())
+    }
+
+    /// M7b D12, once per command and right after `Docker::require`: on a Linux host that is not
+    /// x86-64, fails unless `docker` runs `linux/amd64` programs, before any image is built or
+    /// container run. The base it checks with is that of `droidless.yml`'s `jdk:`, which `pull`
+    /// may let Docker pull first; a `droidless.yml` that cannot be read is reported later, by
+    /// what reads it.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage when Docker cannot run `linux/amd64` programs.
+    pub(crate) fn require_amd64(&self, docker: &Docker<'_>, pull: Pull) -> Result<()> {
+        if self.amd64.get().is_some() {
+            return Ok(());
+        }
+        let jdk = self.project_file().ok().flatten().and_then(|file| file.jdk);
+        docker.require_amd64(self.seams.platform, jdk, pull, &self.ui)?;
+        let _ = self.amd64.set(());
+        Ok(())
     }
 
     /// The store this command uses and why, chosen on the first call. Until something is

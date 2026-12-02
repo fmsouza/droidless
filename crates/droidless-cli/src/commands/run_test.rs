@@ -665,9 +665,14 @@ fn docker_home() -> Home {
 /// What Docker answers for a whole `run --docker`: the build container writes an unsigned bundle
 /// with version code `code`, the sign container signs it.
 fn docker_run(code: u32) -> ScriptedProcessRunner {
-    ScriptedProcessRunner::new()
-        // build: the daemon, droidless's image, the pack and its manifest, root, the container.
-        .then(exit(0, b"linux\n"))
+    docker_run_after(ScriptedProcessRunner::new().then(exit(0, b"linux\n")), code)
+}
+
+/// As [`docker_run`], once `runner` has answered the build stage's `docker version` and what
+/// comes before droidless's image.
+fn docker_run_after(runner: ScriptedProcessRunner, code: u32) -> ScriptedProcessRunner {
+    runner
+        // build: droidless's image, the pack and its manifest, root, the container.
         .then(exit(0, recipe().as_bytes()))
         .then(exit(0, b"[]"))
         .then(exit(0, pack_manifest().as_bytes()))
@@ -706,13 +711,12 @@ fn containers(home: &Home) -> Vec<String> {
         .ran()
         .iter()
         .filter(|command| command.args.first().is_some_and(|arg| arg == "run"))
-        .map(|command| {
+        .filter_map(|command| {
             let at = command
                 .args
                 .iter()
-                .position(|arg| arg.starts_with("droidless:"))
-                .unwrap();
-            command.args[at + 1].clone()
+                .position(|arg| arg.starts_with("droidless:"))?;
+            Some(command.args[at + 1].clone())
         })
         .collect()
 }
@@ -839,10 +843,64 @@ fn run_docker_is_exit_2_naming_wsl_before_reading_anything_when_the_platform_is_
     assert!(home.runner.ran().is_empty());
 }
 
+/// The checks that Docker runs amd64 programs: the `docker run`s of `true`.
+fn probes(home: &Home) -> Vec<Command> {
+    home.runner
+        .ran()
+        .into_iter()
+        .filter(|command| {
+            command.args.first().is_some_and(|arg| arg == "run")
+                && command.args.last().is_some_and(|arg| arg == "true")
+        })
+        .collect()
+}
+
+#[test]
+fn run_docker_is_exit_2_naming_binfmt_before_any_image_when_amd64_cannot_exec() {
+    // Arrange
+    let home = docker_home().with_runner(
+        ScriptedProcessRunner::new()
+            .then(exit(0, b"linux\n"))
+            .then(Output {
+                status: 255,
+                stdout: Default::default(),
+                stderr: b"exec /usr/bin/true: exec format error\n".to_vec().into(),
+            })
+            .then(exit(1, b""))
+            .then(exit(1, b"")),
+    );
+    let project = project(&home, "package: com.example.app\nbuild: 42\n");
+    let path = shown(&project);
+    // Act
+    let ran = home.run_seams(
+        &["run", "--docker", "--project", &path],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[run] this system's docker cannot run linux/amd64 programs (exec format error) — \
+             install amd64 emulation for docker with binfmt"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.runner.ran().len(), 2);
+    assert_eq!(probes(&home).len(), 1);
+}
+
 #[test]
 fn run_docker_builds_when_the_platform_is_linux_arm64() {
     // Arrange
-    let home = docker_home().with_play().with_runner(docker_run(42));
+    let runner = ScriptedProcessRunner::new()
+        .then(exit(0, b"linux\n"))
+        .then(exit(0, b""));
+    let home = docker_home()
+        .with_play()
+        .with_runner(docker_run_after(runner, 42));
     let project = project(&home, "package: com.example.app\nbuild: 42\n");
     script_upload(&home, &sha256_hex(&signed(42)));
     let path = shown(&project);
@@ -857,4 +915,8 @@ fn run_docker_builds_when_the_platform_is_linux_arm64() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(containers(&home), ["cat", "./gradlew", "sh"]);
     assert_no_secret_outside_stdin(&sign_container(&home));
+    // Once for the whole run, before the build stage's image.
+    let probes = probes(&home);
+    assert_eq!(probes.len(), 1);
+    assert_eq!(probes[0].args, home.runner.ran()[1].args);
 }

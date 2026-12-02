@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::{ids, licence_question, needs_of, refuse_unanswerable_licences, shown};
 use crate::cli::SetupArgs;
+use crate::commands::build::pull_unless;
 use crate::context::Context;
 
 /// The system the containers run, whose command-line tools fill the SDK pack (M7b D4).
@@ -63,9 +64,10 @@ fn image_major(context: &Context<'_>) -> Result<u32> {
 fn image_only(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
+    let dry = args.dry.dry_run;
+    context.require_amd64(&docker, pull_unless(dry))?;
     let major = image_major(context)?;
     let image = docker.own_image(major)?;
-    let dry = args.dry.dry_run;
     let built = !image.present && !dry;
     if built {
         docker.build_image(&image, &context.ui)?;
@@ -103,6 +105,8 @@ fn pack_named() -> String {
 fn docker_report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
+    // The report pulls nothing.
+    context.require_amd64(&docker, Pull::Never)?;
     let image = docker.own_image(image_major(context)?)?;
     let state = if image.present {
         Some(pack_state(&docker, &image.tag, Pull::Never)?)
@@ -234,6 +238,7 @@ fn docker_download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let needs = needs_of(context, &project, &pins)?;
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
+    context.require_amd64(&docker, pull_unless(dry))?;
     let image = docker.own_image(image_major(context)?)?;
     let pack = pack_named();
     let mut outcome = PackOutcome {
@@ -415,6 +420,7 @@ fn docker_copy(context: &mut Context<'_>, args: &SetupArgs, sdk: &Path) -> Resul
     let checked = check_linux_sdk(sdk)?;
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
+    context.require_amd64(&docker, pull_unless(dry))?;
     let image = docker.own_image(image_major(context)?)?;
     let pack = pack_named();
     let mut lines = Vec::new();

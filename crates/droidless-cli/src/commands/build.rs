@@ -313,6 +313,7 @@ fn in_docker<'r>(
 pub(super) fn planned_in_docker(context: &mut Context<'_>) -> Result<(String, Value)> {
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
+    context.require_amd64(&docker, Pull::Never)?;
     let module = context
         .project_file()?
         .and_then(|file| file.gradle.as_ref())
@@ -329,6 +330,11 @@ pub(super) fn planned_in_docker(context: &mut Context<'_>) -> Result<(String, Va
         format!("Would build{}.", builder.described()),
         Value::Object(fields),
     ))
+}
+
+/// What a `--docker` command lets Docker pull: nothing under `--dry-run`.
+pub(super) fn pull_unless(dry_run: bool) -> Pull {
+    if dry_run { Pull::Never } else { Pull::Missing }
 }
 
 /// The build stage, on this system or, with `--docker`, in a container (M7b D9).
@@ -350,7 +356,9 @@ pub(crate) fn build_stage(
     // Docker comes first: its containers run amd64 on any Linux or macOS host (D12), so M7a's
     // refusal of a host it cannot build on does not apply.
     let docker = if args.docker {
-        Some(Docker::require(&*runner, context.seams.platform)?)
+        let docker = Docker::require(&*runner, context.seams.platform)?;
+        context.require_amd64(&docker, pull_unless(args.dry.dry_run))?;
+        Some(docker)
     } else {
         require_native_build_host(context.seams.platform)?;
         None

@@ -753,7 +753,7 @@ fn sign_container_runs_as_the_user_when_on_linux() {
     let mut seams = home.seams();
     seams.platform = Platform {
         os: Os::Linux,
-        arch: Arch::Aarch64,
+        arch: Arch::X86_64,
     };
     seams.user_id = 1234;
     seams.group_id = 5678;
@@ -767,4 +767,43 @@ fn sign_container_runs_as_the_user_when_on_linux() {
     assert_eq!(info.args, ["info", "--format", "{{.SecurityOptions}}"]);
     let container = sign_container(&home);
     assert_eq!(after(&container, "--user"), "1234:5678");
+}
+
+#[test]
+fn sign_docker_is_exit_2_naming_binfmt_before_any_image_when_amd64_cannot_exec() {
+    // Arrange
+    let home = docker_home();
+    let project = home.project(&[("droidless.yml", YML)]);
+    checked(&project);
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(ok(b"linux\n"))
+            .then(Output {
+                status: 255,
+                stdout: Default::default(),
+                stderr: b"exec /usr/bin/true: exec format error\n".to_vec().into(),
+            })
+            .then(ok(LOCAL.as_bytes()))
+            .then(failed()),
+    );
+    let mut seams = home.seams();
+    seams.platform = Platform {
+        os: Os::Linux,
+        arch: Arch::Aarch64,
+    };
+    let path = project.display().to_string();
+    // Act
+    let ran = home.run_seams(&["sign", "--docker", "--project", &path], false, "", seams);
+    // Assert
+    assert_eq!(ran.code, 2, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[run] this system's docker cannot run linux/amd64 programs (exec format error) — \
+             install amd64 emulation for docker with binfmt"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(docker_steps(&home), ["version", "run"]);
+    assert!(!signed_dir(&project).exists());
 }

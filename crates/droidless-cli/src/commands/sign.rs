@@ -22,6 +22,7 @@ use droidless_sign::{
 };
 use serde_json::{Value, json};
 
+use super::build::pull_unless;
 use super::signing::{jdk, key_variables, names, no_upload_key, project_alias, resolver};
 use super::{StageOutcome, in_stage, stage_record};
 use crate::cli::SignArgs;
@@ -46,7 +47,9 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
     let runner = Arc::clone(&context.seams.runner);
     // Docker comes first: `--docker` on Windows is refused before anything is read (D12).
     let docker = if args.docker {
-        Some(Docker::require(&*runner, context.seams.platform)?)
+        let docker = Docker::require(&*runner, context.seams.platform)?;
+        context.require_amd64(&docker, pull_unless(args.dry.dry_run))?;
+        Some(docker)
     } else {
         None
     };

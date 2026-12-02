@@ -15,7 +15,7 @@ use droidless_artifact::Certificate;
 use droidless_core::{
     Arch, Command, Error, Os, Output, Platform, Random, Result, Secret, Stage, Streams, fs,
 };
-use droidless_sdk::{Docker, PACK_PATH, PACK_VOLUME};
+use droidless_sdk::{Docker, PACK_PATH, PACK_VOLUME, Pull, cannot_run_amd64};
 use droidless_sign::{Signed, UploadKey, check_signed, sigalg, tool_failed};
 
 use crate::gradle::{bundle_task, gradle_failed};
@@ -31,8 +31,6 @@ const GRADLE_HOME: &str = "/gradle";
 const DOCKER_FAILED: i32 = 125;
 /// The container's init's exit when the command it runs cannot be executed.
 const CANNOT_EXECUTE: i32 = 126;
-/// How long the check that the system runs `linux/amd64` programs may take, emulated.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What the build container runs.
 #[derive(Debug)]
@@ -112,7 +110,9 @@ pub fn build_container_command(docker: &Docker<'_>, build: &BuildContainer<'_>) 
 /// The error for a build container that exited with `status`: Docker's own failure to start it,
 /// a wrapper the container cannot execute, a Linux system that cannot run `linux/amd64` programs
 /// (D12, pre-flight 32), else Gradle's failure. On a Linux host that is not x86-64 a short
-/// container of `image` tells the third from the fourth; macOS's Docker always emulates amd64.
+/// container of `image` tells the third from the fourth, as [`Docker::require_amd64`] did with
+/// the base before anything ran: a project's `image:` may still be one the system cannot run.
+/// macOS's Docker always emulates amd64.
 #[must_use]
 pub fn build_container_failed(
     docker: &Docker<'_>,
@@ -137,41 +137,13 @@ pub fn build_container_failed(
             "check that gradlew can run (chmod +x gradlew), then run droidless run --from build",
         );
     }
-    if host.os == Os::Linux && host.arch != Arch::X86_64 && cannot_exec_amd64(docker, image) {
-        return Error::new(
-            Stage::Run,
-            "this system's docker cannot run linux/amd64 programs (exec format error)",
-        )
-        .with_fix(
-            "install amd64 emulation for docker with binfmt (docker run --privileged --rm \
-             tonistiigi/binfmt --install amd64), then run it again",
-        );
+    if host.os == Os::Linux
+        && host.arch != Arch::X86_64
+        && docker.cannot_exec_amd64(image, Pull::Never)
+    {
+        return cannot_run_amd64();
     }
     gradle_failed(status)
-}
-
-/// Whether `image` fails to run `true` with an `exec format error`. A check that cannot itself be
-/// run says no: it only names the cause of a failure already seen.
-fn cannot_exec_amd64(docker: &Docker<'_>, image: &str) -> bool {
-    let probe = docker
-        .command()
-        .arg("run")
-        .arg("--rm")
-        .arg("--pull")
-        .arg("never")
-        .arg("--platform")
-        .arg("linux/amd64")
-        .arg("--network")
-        .arg("none")
-        .arg(image)
-        .arg("true")
-        .timeout(PROBE_TIMEOUT);
-    docker.runner().run(&probe).is_ok_and(|output| {
-        output.status != 0
-            && String::from_utf8_lossy(&output.stderr)
-                .to_ascii_lowercase()
-                .contains("exec format error")
-    })
 }
 
 /// What the sign container runs (D11, pre-flight 1, 41): the store password (first line), the key

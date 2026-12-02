@@ -35,8 +35,12 @@ emulation. See [docker](docker.md) for what `--docker` does.
   an SDK and a JDK once with [`setup --download`](setup.md#--download), and `droidless run` is
   faster and needs no Docker. Use `--docker` there when you want no SDK on the machine.
 - **Linux arm64.** The kernel needs amd64 emulation (binfmt) before Docker can run an amd64 image.
-  Docker Engine does not install it by itself. When a container fails with `exec format
-  error`, droidless says so:
+  Docker Engine does not install it by itself, and `tonistiigi/binfmt --install` does not survive
+  a reboot. So every `--docker` command (`setup`, `build`, `sign`, `run`) first runs `true` in the
+  pinned base of droidless's image, before it builds an image or runs a container. Docker pulls
+  that base the first time, as the image build would; under `--dry-run` and in the report of
+  `setup --docker` alone nothing is pulled, and without the base the check says nothing. When
+  `true` fails with `exec format error`, droidless says so:
 
   ```text
   [run] this system's docker cannot run linux/amd64 programs (exec format error) — install amd64 emulation for docker with binfmt (docker run --privileged --rm tonistiigi/binfmt --install amd64), then run it again

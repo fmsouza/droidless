@@ -4,9 +4,12 @@
 use std::time::Duration;
 
 use droidless_core::{
-    Command, EnvPolicy, Error, Os, Platform, ProcessRunner, Result, Stage, Streams, Ui, image_base,
+    Arch, Command, EnvPolicy, Error, Os, Platform, ProcessRunner, Result, Stage, Streams, Ui,
+    image_base,
 };
 use sha2::{Digest, Sha256};
+
+use crate::pack::Pull;
 
 /// The recipe of droidless's build image: the base and nothing of Google's SDK (D2).
 pub const DOCKERFILE: &str = include_str!("../docker/Dockerfile");
@@ -29,6 +32,10 @@ const DOCKER_VARIABLES: [&str; 9] = [
 ];
 /// How long a question to the daemon may take.
 pub(crate) const ASK_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long the check that Docker runs `linux/amd64` programs may take, emulated.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long that check may take when it may pull the base first.
+const PULLING_PROBE_TIMEOUT: Duration = Duration::from_secs(600);
 /// The names `droidless.yml`'s `image:` gives droidless's own image (pre-flight 33).
 const OWN_NAMES: [&str; 2] = ["droidless", "droidless:latest"];
 
@@ -239,6 +246,70 @@ impl<'r> Docker<'r> {
         Ok(())
     }
 
+    /// D12, pre-flight 32: on a Linux host that is not x86-64, fails unless Docker runs
+    /// `linux/amd64` programs, which needs the kernel's amd64 emulation (binfmt). It runs `true` in
+    /// the pinned base of droidless's image for `jdk_major` (the default JDK's when that one has
+    /// none), with no network; `pull` says whether Docker may pull that base first, as the image
+    /// build would. Called before any image is built or container run, so an image build or a
+    /// pack read never fails first with a cause of its own. A check that cannot itself be run, or
+    /// fails otherwise, says nothing: what follows reports its own failure.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `run` stage when the base cannot be executed (`exec format error`).
+    pub fn require_amd64(
+        &self,
+        host: Platform,
+        jdk_major: Option<u32>,
+        pull: Pull,
+        ui: &Ui<'_>,
+    ) -> Result<()> {
+        if host.os != Os::Linux || host.arch == Arch::X86_64 {
+            return Ok(());
+        }
+        let base = image_base(jdk_major).or_else(|_| image_base(None))?;
+        if pull == Pull::Missing {
+            let name = base.split_once('@').map_or(base.as_str(), |(name, _)| name);
+            ui.messages().line(&format!(
+                "Checking that docker runs linux/amd64 programs with {name}, pulled first if it \
+                 is not here …"
+            ));
+        }
+        if self.cannot_exec_amd64(&base, pull) {
+            return Err(cannot_run_amd64());
+        }
+        Ok(())
+    }
+
+    /// Whether `image` fails to run `true` as `linux/amd64` with an `exec format error`, pulled
+    /// first only as `pull` allows. A check that cannot itself be run says no.
+    #[must_use]
+    pub fn cannot_exec_amd64(&self, image: &str, pull: Pull) -> bool {
+        let (pull, timeout) = match pull {
+            Pull::Never => ("never", PROBE_TIMEOUT),
+            Pull::Missing => ("missing", PULLING_PROBE_TIMEOUT),
+        };
+        let probe = self
+            .command()
+            .arg("run")
+            .arg("--rm")
+            .arg("--pull")
+            .arg(pull)
+            .arg("--platform")
+            .arg("linux/amd64")
+            .arg("--network")
+            .arg("none")
+            .arg(image)
+            .arg("true")
+            .timeout(timeout);
+        self.runner.run(&probe).is_ok_and(|output| {
+            output.status != 0
+                && String::from_utf8_lossy(&output.stderr)
+                    .to_ascii_lowercase()
+                    .contains("exec format error")
+        })
+    }
+
     /// Whether the daemon is rootless, where `--user` maps to a subordinate id (D9).
     ///
     /// # Errors
@@ -273,6 +344,19 @@ impl<'r> Docker<'r> {
             DOCKER_VARIABLES.map(str::to_owned).to_vec(),
         ))
     }
+}
+
+/// D12's error for a Linux system whose Docker cannot run `linux/amd64` programs.
+#[must_use]
+pub fn cannot_run_amd64() -> Error {
+    Error::new(
+        Stage::Run,
+        "this system's docker cannot run linux/amd64 programs (exec format error)",
+    )
+    .with_fix(
+        "install amd64 emulation for docker with binfmt (docker run --privileged --rm \
+         tonistiigi/binfmt --install amd64), then run it again",
+    )
 }
 
 fn not_running() -> Error {

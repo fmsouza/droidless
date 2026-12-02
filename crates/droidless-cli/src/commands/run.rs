@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use droidless_build::StageName;
 use droidless_core::{Error, Os, Result, Stage, fs};
-use droidless_sdk::{Docker, require_native_build_host};
+use droidless_sdk::{Docker, Pull, require_native_build_host};
 use droidless_store::refuse_production;
 use serde_json::{Map, Value, json};
 
@@ -167,6 +167,7 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         StageName::Sign if args.docker => {
             let runner = Arc::clone(&context.seams.runner);
             let docker = Docker::require(&*runner, context.seams.platform)?;
+            context.require_amd64(&docker, Pull::Never)?;
             let (base, developer, _) = names(context, None)?;
             let (key, password) = located_key(context, &base, developer.as_deref())?;
             let image = sign_image(context, &docker)?;

@@ -478,6 +478,13 @@ fn resolved(path: &Path) -> Result<PathBuf> {
     Ok(resolved)
 }
 
+/// The variable that moves droidless's cache on this OS (`droidless_core::Dirs`).
+const CACHE_VARIABLE: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "XDG_CACHE_HOME"
+};
+
 fn inside_source(work: &Path, source: &Path) -> Error {
     Error::new(
         Stage::Prepare,
@@ -488,7 +495,7 @@ fn inside_source(work: &Path, source: &Path) -> Error {
         ),
     )
     .with_fix(format!(
-        "point droidless's cache (XDG_CACHE_HOME) at a directory outside {}",
+        "point droidless's cache ({CACHE_VARIABLE}) at a directory outside {}",
         source.display()
     ))
 }

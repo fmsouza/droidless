@@ -262,6 +262,11 @@ fn sync_refuses_when_the_work_copy_is_inside_the_source() {
     let source = scratch.source("app", &[("a.txt", b"a")]);
     let work = source.join(".cache").join("work").join("shop");
     let runner = git(&["a.txt"]);
+    let variable = if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "XDG_CACHE_HOME"
+    };
     // Act
     let error = sync(&runner, &source, &work, false).unwrap_err();
     // Assert
@@ -270,7 +275,7 @@ fn sync_refuses_when_the_work_copy_is_inside_the_source() {
         error.to_string(),
         format!(
             "[prepare] the work copy {} is inside the overlay's source {} — point droidless's \
-             cache (XDG_CACHE_HOME) at a directory outside {}",
+             cache ({variable}) at a directory outside {}",
             work.display(),
             std::fs::canonicalize(&source).unwrap().display(),
             std::fs::canonicalize(&source).unwrap().display()

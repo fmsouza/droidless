@@ -221,6 +221,13 @@ pub fn is_catalog_id(part: Part, id: &str) -> bool {
     is_id(id, "._", max)
 }
 
+/// Whether `id` can be a base plan, offer or purchase option ID (D24): lower-case letters, digits
+/// and hyphens, at most 63 characters, starting with a letter or a digit.
+#[must_use]
+pub fn is_item_id(id: &str) -> bool {
+    is_id(id, "-", 63)
+}
+
 /// Whether `text` starts with a lower-case letter or a digit and goes on with those and `extra`,
 /// in at most `max` characters.
 fn is_id(text: &str, extra: &str, max: usize) -> bool {

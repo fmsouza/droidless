@@ -54,6 +54,14 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// The one-time products of an app, read and changed on Play
+    Products(ProductsArgs),
+    /// The subscriptions of an app and their base plans, read and changed on Play
+    Subscriptions(SubscriptionsArgs),
+    /// The offers of a subscription's base plans, read and changed on Play
+    Offers(OffersArgs),
+    /// What Google can work out about prices
+    Pricing(PricingArgs),
     /// Get the project ready for a build
     Prepare(PrepareArgs),
     /// Build the unsigned bundle with Gradle, with the version code droidless chooses
@@ -940,6 +948,188 @@ impl CommitArgs {
             },
         }
     }
+}
+
+/// `droidless products …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ProductsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ProductsCommand {
+    /// The one-time products of the app and the state of their purchase options
+    List,
+    /// One one-time product as Google sends it
+    Show(ProductId),
+    /// Make a purchase option available to buyers
+    Activate(ProductOptionChange),
+    /// Make a purchase option unavailable to new buyers
+    Deactivate(ProductOptionChange),
+    /// Delete a one-time product
+    Delete(ProductDelete),
+}
+
+/// A one-time product, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductId {
+    /// The product ID, as `droidless products list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+}
+
+/// `droidless products activate` and `deactivate`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductOptionChange {
+    #[command(flatten)]
+    pub(crate) product: ProductId,
+    /// The purchase option to change
+    #[arg(long, value_name = "PURCHASE_OPTION_ID")]
+    pub(crate) option: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless products delete`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductDelete {
+    #[command(flatten)]
+    pub(crate) product: ProductId,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless subscriptions …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct SubscriptionsArgs {
+    #[command(subcommand)]
+    pub(crate) command: SubscriptionsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum SubscriptionsCommand {
+    /// The subscriptions of the app and the state of their base plans
+    List,
+    /// One subscription as Google sends it
+    Show(SubscriptionId),
+    /// Make a base plan available to new subscribers
+    Activate(BasePlanChange),
+    /// Make a base plan unavailable to new subscribers
+    Deactivate(BasePlanChange),
+    /// Delete a subscription that never had a base plan published
+    Delete(SubscriptionDelete),
+}
+
+/// A subscription, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SubscriptionId {
+    /// The subscription ID, as `droidless subscriptions list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+}
+
+/// `droidless subscriptions activate` and `deactivate`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BasePlanChange {
+    #[command(flatten)]
+    pub(crate) subscription: SubscriptionId,
+    /// The base plan to change
+    #[arg(long, value_name = "BASE_PLAN_ID")]
+    pub(crate) base_plan: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless subscriptions delete`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SubscriptionDelete {
+    #[command(flatten)]
+    pub(crate) subscription: SubscriptionId,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless offers …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct OffersArgs {
+    #[command(subcommand)]
+    pub(crate) command: OffersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum OffersCommand {
+    /// The offers of a subscription, of one base plan or of all of them
+    List(OffersList),
+    /// One offer as Google sends it
+    Show(OfferTarget),
+    /// Make an offer available to new subscribers
+    Activate(OfferChange),
+    /// Make an offer unavailable to new subscribers
+    Deactivate(OfferChange),
+    /// Delete an offer that was never published
+    Delete(OfferChange),
+}
+
+/// `droidless offers list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OffersList {
+    /// The subscription whose offers to list
+    #[arg(long, value_name = "ID")]
+    pub(crate) subscription: String,
+    /// The base plan whose offers to list; every base plan by default
+    #[arg(long, value_name = "BASE_PLAN_ID", default_value = "-")]
+    pub(crate) base_plan: String,
+}
+
+/// An offer, by its ID and the base plan and subscription it belongs to.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OfferTarget {
+    /// The offer ID, as `droidless offers list` prints it
+    #[arg(value_name = "OFFER_ID")]
+    pub(crate) offer: String,
+    /// The subscription the offer belongs to
+    #[arg(long, value_name = "ID")]
+    pub(crate) subscription: String,
+    /// The base plan the offer belongs to
+    #[arg(long, value_name = "BASE_PLAN_ID")]
+    pub(crate) base_plan: String,
+}
+
+/// `droidless offers activate`, `deactivate` and `delete`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OfferChange {
+    #[command(flatten)]
+    pub(crate) target: OfferTarget,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless pricing …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct PricingArgs {
+    #[command(subcommand)]
+    pub(crate) command: PricingCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PricingCommand {
+    /// What a price is in every region Play sells in, by today's exchange rates and taxes
+    Convert(PricingConvert),
+}
+
+/// `droidless pricing convert`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PricingConvert {
+    /// The price to convert, such as 4.99, before tax
+    #[arg(value_name = "AMOUNT", allow_hyphen_values = true)]
+    pub(crate) amount: String,
+    /// The price's currency, such as USD
+    #[arg(value_name = "CURRENCY")]
+    pub(crate) currency: String,
+    /// The product tax category code, when the product is not in the default category
+    #[arg(long, value_name = "CODE")]
+    pub(crate) tax_category: Option<String>,
 }
 
 /// `--dry-run`, for a command that changes something.

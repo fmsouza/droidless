@@ -62,6 +62,19 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "auth service-account create" | "cloud bootstrap" => vec!["--project-id", "p"],
                 "tracks show" => vec!["internal"],
                 "tracks create" => vec!["beta"],
+                "products show"
+                | "products delete"
+                | "subscriptions show"
+                | "subscriptions delete" => vec!["p"],
+                "products activate" | "products deactivate" => vec!["p", "--option", "o"],
+                "subscriptions activate" | "subscriptions deactivate" => {
+                    vec!["s", "--base-plan", "b"]
+                }
+                "offers list" => vec!["--subscription", "s"],
+                "offers show" | "offers activate" | "offers deactivate" | "offers delete" => {
+                    vec!["o", "--subscription", "s", "--base-plan", "b"]
+                }
+                "pricing convert" => vec!["1", "USD"],
                 "builds show" | "builds wait" => vec!["1"],
                 "builds download" => vec!["1", "--out", "f"],
                 "builds symbols upload" => vec!["1", "--file", "f"],

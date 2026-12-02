@@ -5,6 +5,7 @@ use droidless_core::{Error, Result, Stage};
 use droidless_play::call::Call;
 use droidless_play::generated::applications::tracks::releases;
 use droidless_play::generated::edits::{apks, bundles, details, images, listings, testers, tracks};
+use droidless_play::generated::monetization::{onetimeproducts, subscriptions};
 use droidless_play::generated::{generatedapks, reviews, users};
 use droidless_play::types::{AppDetails, BundlesListResponse};
 use droidless_play::{Edit, PAGE_LIMIT, Play, unknown_fields};
@@ -89,6 +90,28 @@ fn read<R: DeserializeOwned>(
         check.changed = changed;
     }
     (check, typed)
+}
+
+/// One check of several reads: it is ok when each read is, names the fields any of them found,
+/// and says what each that failed said.
+fn together(id: &'static str, parts: Vec<Check>) -> Check {
+    let failed: Vec<&str> = parts
+        .iter()
+        .filter(|part| !part.ok)
+        .map(|part| part.message.as_str())
+        .collect();
+    let message = if failed.is_empty() {
+        "the answers have the shape droidless knows".to_owned()
+    } else {
+        failed.join("; ")
+    };
+    let ok = failed.is_empty();
+    Check {
+        id,
+        ok,
+        changed: parts.into_iter().flat_map(|part| part.changed).collect(),
+        message,
+    }
 }
 
 /// `droidless live-check`: every check, as a document; exit 20 when one found a problem.
@@ -245,6 +268,23 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
         )
         .0,
     );
+    checks.push(together(
+        "catalog",
+        vec![
+            read(
+                "catalog",
+                subscriptions::list(&app, &subscriptions::ListParams::default()),
+                Sender::Play(&play),
+            )
+            .0,
+            read(
+                "catalog",
+                onetimeproducts::list(&app, &onetimeproducts::ListParams::default()),
+                Sender::Play(&play),
+            )
+            .0,
+        ],
+    ));
 
     let problems = checks.iter().filter(|check| !check.ok).count();
     let human = checks

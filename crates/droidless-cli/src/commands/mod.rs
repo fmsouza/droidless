@@ -10,9 +10,10 @@ use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
-    ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
-    SigningCommand, TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
+    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
+    PricingCommand, ProductsCommand, ProvisionCommand, ReleaseCommand, ReviewsCommand,
+    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
+    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
 };
 use crate::context::Context;
 
@@ -22,6 +23,7 @@ mod apps;
 mod auth;
 mod build;
 mod builds;
+mod catalog;
 mod check;
 mod clean;
 mod cloud;
@@ -29,7 +31,10 @@ mod developer;
 mod inspect;
 mod live_check;
 mod next_build;
+mod offers;
 mod prepare;
+mod pricing;
+mod products;
 mod provision;
 mod release;
 mod reviews;
@@ -40,6 +45,7 @@ mod setup;
 mod sign;
 mod signing;
 mod store;
+mod subscriptions;
 mod testers;
 mod testing;
 mod tracks;
@@ -314,6 +320,30 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReviewsCommand::List(args) => reviews::list(context, args),
             ReviewsCommand::Show(args) => reviews::show(context, args),
             ReviewsCommand::Reply(args) => reviews::reply(context, args),
+        },
+        Commands::Products(products) => match &products.command {
+            ProductsCommand::List => products::list(context),
+            ProductsCommand::Show(args) => products::show(context, args),
+            ProductsCommand::Activate(args) => products::activate(context, args),
+            ProductsCommand::Deactivate(args) => products::deactivate(context, args),
+            ProductsCommand::Delete(args) => products::delete(context, args),
+        },
+        Commands::Subscriptions(subscriptions) => match &subscriptions.command {
+            SubscriptionsCommand::List => subscriptions::list(context),
+            SubscriptionsCommand::Show(args) => subscriptions::show(context, args),
+            SubscriptionsCommand::Activate(args) => subscriptions::activate(context, args),
+            SubscriptionsCommand::Deactivate(args) => subscriptions::deactivate(context, args),
+            SubscriptionsCommand::Delete(args) => subscriptions::delete(context, args),
+        },
+        Commands::Offers(offers) => match &offers.command {
+            OffersCommand::List(args) => offers::list(context, args),
+            OffersCommand::Show(args) => offers::show(context, args),
+            OffersCommand::Activate(args) => offers::activate(context, args),
+            OffersCommand::Deactivate(args) => offers::deactivate(context, args),
+            OffersCommand::Delete(args) => offers::delete(context, args),
+        },
+        Commands::Pricing(pricing) => match &pricing.command {
+            PricingCommand::Convert(args) => pricing::convert(context, args),
         },
         Commands::Provision(provision) => match &provision.command {
             ProvisionCommand::Plan => provision::plan(context),

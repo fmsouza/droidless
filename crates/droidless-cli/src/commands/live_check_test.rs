@@ -83,6 +83,20 @@ fn rest(home: &Home) {
             "activeArtifacts": [{"versionCode": 9}],
         }]}),
     );
+    catalog(home);
+}
+
+/// The answers of the two catalog reads: one subscription, and no one-time product.
+fn catalog(home: &Home) {
+    home.answer(
+        200,
+        json!({"subscriptions": [{
+            "packageName": APP,
+            "productId": "pro",
+            "basePlans": [{"basePlanId": "monthly", "state": "ACTIVE"}],
+        }]}),
+    );
+    home.answer(200, json!({}));
 }
 
 fn ids_ok(ran: &Ran) -> Vec<(String, bool)> {
@@ -123,6 +137,7 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
         "users.list",
         "reviews.list",
         "releases.list",
+        "catalog",
     ]
     .to_vec();
     let found = ids_ok(&ran);
@@ -150,7 +165,52 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
             "GET /androidpublisher/v3/applications/com.example.app/reviews".to_owned(),
             "GET /androidpublisher/v3/applications/com.example.app/tracks/internal/releases"
                 .to_owned(),
+            "GET /androidpublisher/v3/applications/com.example.app/subscriptions".to_owned(),
+            "GET /androidpublisher/v3/applications/com.example.app/oneTimeProducts".to_owned(),
         ]
+    );
+}
+
+#[test]
+fn live_check_reads_the_catalog_when_the_account_has_one_subscription() {
+    // Arrange
+    let home = opened();
+    edit_reads(&home, release());
+    rest(&home);
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ids_ok(&ran)[12], ("catalog".to_owned(), true));
+    assert_eq!(ran.json()["checks"][12]["changed"], json!([]));
+}
+
+#[test]
+fn live_check_names_a_field_google_added_when_a_subscription_has_one() {
+    // Arrange
+    let home = opened();
+    edit_reads(&home, release());
+    home.empty(204);
+    home.answer(200, json!({"generatedApks": []}));
+    home.answer(200, json!({"users": []}));
+    home.answer(200, json!({"reviews": []}));
+    home.answer(200, json!({"releases": []}));
+    home.answer(
+        200,
+        json!({"subscriptions": [{"productId": "pro", "newThing": true}]}),
+    );
+    home.answer(
+        200,
+        json!({"oneTimeProducts": [{"productId": "coins", "other": 1}]}),
+    );
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(ids_ok(&ran)[12], ("catalog".to_owned(), false));
+    assert_eq!(
+        ran.json()["checks"][12]["changed"],
+        json!(["subscriptions[].newThing", "oneTimeProducts[].other"])
     );
 }
 
@@ -267,6 +327,7 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
     home.answer(200, json!({"users": []}));
     home.answer(200, json!({}));
     home.answer(200, json!({}));
+    catalog(&home);
     // Act
     let ran = run(&home);
     // Assert
@@ -331,6 +392,7 @@ fn live_check_fails_the_edit_checks_and_goes_on_when_the_edit_cannot_be_opened()
     home.answer(200, json!({"users": []}));
     home.answer(200, json!({}));
     home.answer(200, json!({}));
+    catalog(&home);
     // Act
     let ran = run(&home);
     // Assert
@@ -339,7 +401,7 @@ fn live_check_fails_the_edit_checks_and_goes_on_when_the_edit_cannot_be_opened()
     assert_eq!(
         found.iter().map(|(_, ok)| *ok).collect::<Vec<_>>(),
         [
-            false, false, false, false, false, false, false, false, true, true, true, true
+            false, false, false, false, false, false, false, false, true, true, true, true, true
         ]
     );
     assert_eq!(found[10], ("reviews.list".to_owned(), true));

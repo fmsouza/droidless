@@ -3,9 +3,10 @@
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
-    ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
-    SigningCommand, TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
+    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
+    PricingCommand, ProductsCommand, ProvisionCommand, ReleaseCommand, ReviewsCommand,
+    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
+    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +58,22 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("reviews list", Prompts::MayAsk),
     ("reviews show", Prompts::MayAsk),
     ("reviews reply", Prompts::MayAsk),
+    ("products list", Prompts::MayAsk),
+    ("products show", Prompts::MayAsk),
+    ("products activate", Prompts::MayAsk),
+    ("products deactivate", Prompts::MayAsk),
+    ("products delete", Prompts::MayAsk),
+    ("subscriptions list", Prompts::MayAsk),
+    ("subscriptions show", Prompts::MayAsk),
+    ("subscriptions activate", Prompts::MayAsk),
+    ("subscriptions deactivate", Prompts::MayAsk),
+    ("subscriptions delete", Prompts::MayAsk),
+    ("offers list", Prompts::MayAsk),
+    ("offers show", Prompts::MayAsk),
+    ("offers activate", Prompts::MayAsk),
+    ("offers deactivate", Prompts::MayAsk),
+    ("offers delete", Prompts::MayAsk),
+    ("pricing convert", Prompts::MayAsk),
     ("builds list", Prompts::MayAsk),
     ("builds show", Prompts::MayAsk),
     ("builds wait", Prompts::MayAsk),
@@ -170,6 +187,30 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             ReviewsCommand::List(_) => "reviews list",
             ReviewsCommand::Show(_) => "reviews show",
             ReviewsCommand::Reply(_) => "reviews reply",
+        },
+        Commands::Products(products) => match products.command {
+            ProductsCommand::List => "products list",
+            ProductsCommand::Show(_) => "products show",
+            ProductsCommand::Activate(_) => "products activate",
+            ProductsCommand::Deactivate(_) => "products deactivate",
+            ProductsCommand::Delete(_) => "products delete",
+        },
+        Commands::Subscriptions(subscriptions) => match subscriptions.command {
+            SubscriptionsCommand::List => "subscriptions list",
+            SubscriptionsCommand::Show(_) => "subscriptions show",
+            SubscriptionsCommand::Activate(_) => "subscriptions activate",
+            SubscriptionsCommand::Deactivate(_) => "subscriptions deactivate",
+            SubscriptionsCommand::Delete(_) => "subscriptions delete",
+        },
+        Commands::Offers(offers) => match offers.command {
+            OffersCommand::List(_) => "offers list",
+            OffersCommand::Show(_) => "offers show",
+            OffersCommand::Activate(_) => "offers activate",
+            OffersCommand::Deactivate(_) => "offers deactivate",
+            OffersCommand::Delete(_) => "offers delete",
+        },
+        Commands::Pricing(pricing) => match pricing.command {
+            PricingCommand::Convert(_) => "pricing convert",
         },
         Commands::Provision(provision) => match provision.command {
             ProvisionCommand::Plan => "provision plan",

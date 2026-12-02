@@ -601,3 +601,15 @@ fn validate_finds_a_regions_version_that_is_not_text_when_it_is_a_list() {
         ]
     );
 }
+
+#[test]
+fn is_item_id_refuses_capitals_and_dots_when_the_id_has_them() {
+    // Arrange
+    let long = "a".repeat(64);
+    // Act
+    let accepted = ["monthly", "intro-3m", "0"].map(is_item_id);
+    let refused = ["", "Monthly", "a.b", "a_b", "-a", long.as_str()].map(is_item_id);
+    // Assert
+    assert_eq!(accepted, [true; 3]);
+    assert_eq!(refused, [false; 6]);
+}

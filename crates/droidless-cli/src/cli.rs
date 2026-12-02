@@ -73,6 +73,15 @@ pub(crate) enum Commands {
     /// The device tier configs of an app, which can never be deleted
     #[command(name = "device-tiers")]
     DeviceTiers(DeviceTiersArgs),
+    /// Real-time developer notifications: the Pub/Sub topic Play publishes to
+    Notifications(NotificationsArgs),
+    /// Promo codes, which only Play Console makes
+    #[command(name = "promo-codes")]
+    PromoCodes,
+    /// Play Integrity, which only Play Console shows and links
+    Integrity(IntegrityArgs),
+    /// The Play Console inbox, which only Play Console shows
+    Inbox(InboxArgs),
     /// Android vitals: crash, ANR and other quality metrics, read from Google
     Vitals(VitalsArgs),
     /// The error issues and reports Google groups for an app
@@ -1414,6 +1423,70 @@ pub(crate) struct DeviceTierCreate {
     pub(crate) allow_unknown_devices: bool,
     #[command(flatten)]
     pub(crate) dry: DryRun,
+}
+
+/// `droidless notifications …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct NotificationsArgs {
+    #[command(subcommand)]
+    pub(crate) command: NotificationsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum NotificationsCommand {
+    /// Create the Pub/Sub topic Play publishes to and let Play publish there
+    Setup(NotificationsSetup),
+}
+
+/// `droidless notifications setup`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct NotificationsSetup {
+    /// The Google Cloud project that holds the topic
+    #[arg(long, value_name = "ID")]
+    pub(crate) cloud_project: String,
+    /// The topic's name
+    #[arg(long, value_name = "NAME", default_value = "play-notifications")]
+    pub(crate) topic: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless integrity …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct IntegrityArgs {
+    #[command(subcommand)]
+    pub(crate) command: IntegrityCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum IntegrityCommand {
+    /// Where Play Console shows the Play Integrity settings
+    Show,
+    /// How to link a Google Cloud project to Play Integrity in Play Console
+    Link,
+}
+
+/// `droidless inbox …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct InboxArgs {
+    #[command(subcommand)]
+    pub(crate) command: InboxCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum InboxCommand {
+    /// Where Play Console lists its messages
+    List,
+    /// Where Play Console shows one message
+    Show(InboxMessage),
+}
+
+/// A message of the Console inbox, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct InboxMessage {
+    /// The message's ID
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
 }
 
 /// The metric sets of Android vitals that `vitals` reads.

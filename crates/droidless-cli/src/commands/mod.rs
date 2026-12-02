@@ -11,11 +11,12 @@ use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
     Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
-    GrantsCommand, ListingCommand, OffersCommand, OrdersCommand, PricingCommand, ProductsCommand,
-    ProvisionCommand, PurchaseKind, PurchasesCommand, RecoveryCommand, ReleaseCommand,
-    ReportsCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
-    SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand, TracksCommand,
-    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    GrantsCommand, InboxCommand, IntegrityCommand, ListingCommand, NotificationsCommand,
+    OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
+    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
+    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
+    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand,
+    VoidedCommand,
 };
 use crate::context::Context;
 
@@ -32,14 +33,18 @@ mod cloud;
 mod developer;
 mod device_tiers;
 mod errors;
+mod inbox;
 mod inspect;
+mod integrity;
 mod live_check;
 mod next_build;
+mod notifications;
 mod offers;
 mod orders;
 mod prepare;
 mod pricing;
 mod products;
+mod promo_codes;
 mod provision;
 mod purchases;
 mod recovery;
@@ -399,6 +404,18 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             DeviceTiersCommand::List => device_tiers::list(context),
             DeviceTiersCommand::Show(args) => device_tiers::show(context, args),
             DeviceTiersCommand::Create(args) => device_tiers::create(context, args),
+        },
+        Commands::Notifications(notifications) => match &notifications.command {
+            NotificationsCommand::Setup(args) => notifications::setup(context, args),
+        },
+        Commands::PromoCodes => promo_codes::checklist(context),
+        Commands::Integrity(integrity) => match &integrity.command {
+            IntegrityCommand::Show => integrity::show(context),
+            IntegrityCommand::Link => integrity::link(context),
+        },
+        Commands::Inbox(inbox) => match &inbox.command {
+            InboxCommand::List => inbox::list(context),
+            InboxCommand::Show(args) => inbox::show(context, args),
         },
         Commands::Vitals(vitals) => match &vitals.command {
             VitalsCommand::Query(args) => vitals::query(context, args),

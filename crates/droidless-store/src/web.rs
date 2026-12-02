@@ -1,6 +1,10 @@
 //! The checklist of a step only a person can do in the Play Console.
 
+use droidless_core::{Error, Stage};
 use serde::Serialize;
+
+/// The separator of an error's cause and fix, which a step's own text must not repeat.
+const DASH: &str = " — ";
 
 /// What a step of the Play Console is and how to check it afterwards (D21).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -13,6 +17,27 @@ pub struct WebStep {
     /// How droidless sees the step done afterwards; absent when it cannot.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verify: Option<String>,
+}
+
+impl WebStep {
+    /// The refusal of a command whose work needs a Play Console session (D20): `what`, a singular
+    /// noun phrase, needs the session, and the fix is this checklist. A ` — ` of the step's own
+    /// text is written as `: `, so the error holds one.
+    #[must_use]
+    pub fn refusal(&self, what: &str) -> Error {
+        let fix = format!(
+            "{}: {}; start at {}",
+            self.title,
+            self.steps.join("; "),
+            self.console
+        );
+        Error::new(
+            Stage::WebSession,
+            format!("{what} needs a Play Console session, which droidless does not have yet")
+                .replace(DASH, ": "),
+        )
+        .with_fix(fix.replace(DASH, ": "))
+    }
 }
 
 /// A page of the Play Console that is reached without the app's own id.

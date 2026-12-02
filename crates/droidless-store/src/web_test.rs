@@ -81,3 +81,29 @@ fn web_step_serializes_verify_when_droidless_can_check() {
     // Assert
     assert_eq!(json["verify"], "run it again");
 }
+
+#[test]
+fn web_step_refusal_joins_the_steps_when_there_are_two() {
+    // Arrange
+    let step = WebStep {
+        title: String::from("Create promo codes"),
+        steps: vec![
+            String::from("Open Play Console › Monetize with Play › Promo codes"),
+            String::from("Choose Create promotion — one-time product or subscription"),
+        ],
+        console: String::from("https://play.google.com/console"),
+        verify: None,
+    };
+    // Act
+    let error = step.refusal("the promo codes page");
+    // Assert
+    assert_eq!(error.exit_code(), 24);
+    assert_eq!(
+        error.to_string(),
+        "[web] the promo codes page needs a Play Console session, which droidless does not have \
+         yet — Create promo codes: Open Play Console › Monetize with Play › Promo codes; Choose \
+         Create promotion: one-time product or subscription; start at \
+         https://play.google.com/console"
+    );
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+}

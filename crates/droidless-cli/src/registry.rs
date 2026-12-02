@@ -4,11 +4,12 @@
 use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
     Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
-    GrantsCommand, ListingCommand, OffersCommand, OrdersCommand, PricingCommand, ProductsCommand,
-    ProvisionCommand, PurchaseKind, PurchasesCommand, RecoveryCommand, ReleaseCommand,
-    ReportsCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
-    SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand, TracksCommand,
-    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    GrantsCommand, InboxCommand, IntegrityCommand, ListingCommand, NotificationsCommand,
+    OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
+    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
+    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
+    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand,
+    VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +94,12 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("device-tiers list", Prompts::MayAsk),
     ("device-tiers show", Prompts::MayAsk),
     ("device-tiers create", Prompts::MayAsk),
+    ("notifications setup", Prompts::MayAsk),
+    ("promo-codes", Prompts::Never),
+    ("integrity show", Prompts::Never),
+    ("integrity link", Prompts::Never),
+    ("inbox list", Prompts::Never),
+    ("inbox show", Prompts::Never),
     ("vitals query", Prompts::MayAsk),
     ("vitals freshness", Prompts::MayAsk),
     ("vitals anomalies", Prompts::MayAsk),
@@ -268,6 +275,18 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             DeviceTiersCommand::List => "device-tiers list",
             DeviceTiersCommand::Show(_) => "device-tiers show",
             DeviceTiersCommand::Create(_) => "device-tiers create",
+        },
+        Commands::Notifications(notifications) => match notifications.command {
+            NotificationsCommand::Setup(_) => "notifications setup",
+        },
+        Commands::PromoCodes => "promo-codes",
+        Commands::Integrity(integrity) => match integrity.command {
+            IntegrityCommand::Show => "integrity show",
+            IntegrityCommand::Link => "integrity link",
+        },
+        Commands::Inbox(inbox) => match inbox.command {
+            InboxCommand::List => "inbox list",
+            InboxCommand::Show(_) => "inbox show",
         },
         Commands::Vitals(vitals) => match vitals.command {
             VitalsCommand::Query(_) => "vitals query",

@@ -312,3 +312,16 @@ fn api_url_puts_a_bare_upload_path_on_the_publisher_host_when_given_one() {
     assert_eq!(url.path(), upload);
     assert_eq!(error.exit_code(), 64);
 }
+
+#[test]
+fn hosts_accept_pubsub_when_a_cloud_call_goes_there() {
+    // Arrange
+    let hosts = Hosts::google();
+    let topic = url("https://pubsub.googleapis.com/v1/projects/p1/topics/play-notifications");
+    // Act
+    let checked = hosts.check(&topic);
+    let as_api = api_url("https://pubsub.googleapis.com/v1/projects/p1/topics/t");
+    // Assert
+    assert!(checked.is_ok(), "{checked:?}");
+    assert_eq!(as_api.unwrap_err().exit_code(), 64);
+}

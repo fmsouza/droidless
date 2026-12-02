@@ -84,6 +84,8 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "recovery create" => vec!["--versions", "1"],
                 "recovery deploy" | "recovery cancel" | "device-tiers show" => vec!["1"],
                 "device-tiers create" => vec!["--file", "f"],
+                "notifications setup" => vec!["--cloud-project", "p"],
+                "inbox show" => vec!["m1"],
                 "vitals query" | "vitals freshness" => vec!["crash"],
                 "reports download" => vec!["sales/salesreport_202611.zip"],
                 "builds show" | "builds wait" => vec!["1"],

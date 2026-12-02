@@ -24,7 +24,8 @@ pub const API_HOSTS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The other hosts droidless talks to: sign-in, token exchange and bootstrap.
+/// The other hosts droidless talks to: sign-in, token exchange, bootstrap and the Pub/Sub topic of
+/// real-time developer notifications. `droidless api` reaches none of them.
 const OTHER_HOSTS: &[&str] = &[
     "oauth2.googleapis.com",
     "sts.googleapis.com",
@@ -32,6 +33,7 @@ const OTHER_HOSTS: &[&str] = &[
     "iam.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
+    "pubsub.googleapis.com",
     DOWNLOAD_HOST,
 ];
 

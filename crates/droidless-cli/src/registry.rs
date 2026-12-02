@@ -2,11 +2,12 @@
 //! runs as if `--no-input` were given.
 
 use crate::cli::{
-    AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
-    PricingCommand, ProductsCommand, ProvisionCommand, ReleaseCommand, ReviewsCommand,
-    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
+    AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
+    Commands, DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
+    OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
+    PurchasesCommand, ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand,
+    ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand,
+    TracksCommand, UploadKeyCommand, UsersCommand, VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +75,16 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("offers deactivate", Prompts::MayAsk),
     ("offers delete", Prompts::MayAsk),
     ("pricing convert", Prompts::MayAsk),
+    ("orders show", Prompts::MayAsk),
+    ("orders refund", Prompts::MayAsk),
+    ("purchases show product", Prompts::MayAsk),
+    ("purchases show subscription", Prompts::MayAsk),
+    ("purchases acknowledge product", Prompts::MayAsk),
+    ("purchases acknowledge subscription", Prompts::MayAsk),
+    ("purchases consume", Prompts::MayAsk),
+    ("purchases revoke", Prompts::MayAsk),
+    ("purchases defer", Prompts::MayAsk),
+    ("voided list", Prompts::MayAsk),
     ("builds list", Prompts::MayAsk),
     ("builds show", Prompts::MayAsk),
     ("builds wait", Prompts::MayAsk),
@@ -211,6 +222,26 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         },
         Commands::Pricing(pricing) => match pricing.command {
             PricingCommand::Convert(_) => "pricing convert",
+        },
+        Commands::Orders(orders) => match orders.command {
+            OrdersCommand::Show(_) => "orders show",
+            OrdersCommand::Refund(_) => "orders refund",
+        },
+        Commands::Purchases(purchases) => match &purchases.command {
+            PurchasesCommand::Show(show) => match show.kind {
+                PurchaseKind::Product => "purchases show product",
+                PurchaseKind::Subscription => "purchases show subscription",
+            },
+            PurchasesCommand::Acknowledge(acknowledge) => match acknowledge.kind {
+                AcknowledgeKind::Product(_) => "purchases acknowledge product",
+                AcknowledgeKind::Subscription(_) => "purchases acknowledge subscription",
+            },
+            PurchasesCommand::Consume(_) => "purchases consume",
+            PurchasesCommand::Revoke(_) => "purchases revoke",
+            PurchasesCommand::Defer(_) => "purchases defer",
+        },
+        Commands::Voided(voided) => match voided.command {
+            VoidedCommand::List(_) => "voided list",
         },
         Commands::Provision(provision) => match provision.command {
             ProvisionCommand::Plan => "provision plan",

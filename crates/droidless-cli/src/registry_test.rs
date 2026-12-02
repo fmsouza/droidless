@@ -75,6 +75,11 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                     vec!["o", "--subscription", "s", "--base-plan", "b"]
                 }
                 "pricing convert" => vec!["1", "USD"],
+                "orders show" | "orders refund" => vec!["GPA.1"],
+                "purchases acknowledge product" | "purchases consume" => vec!["--product", "p"],
+                "purchases acknowledge subscription" => vec!["--subscription", "s"],
+                "purchases revoke" => vec!["--refund", "full"],
+                "purchases defer" => vec!["--by", "P1D"],
                 "builds show" | "builds wait" => vec!["1"],
                 "builds download" => vec!["1", "--out", "f"],
                 "builds symbols upload" => vec!["1", "--file", "f"],

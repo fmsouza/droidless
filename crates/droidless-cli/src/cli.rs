@@ -62,6 +62,12 @@ pub(crate) enum Commands {
     Offers(OffersArgs),
     /// What Google can work out about prices
     Pricing(PricingArgs),
+    /// The orders of an app, read and refunded
+    Orders(OrdersArgs),
+    /// A buyer's purchase, by the token piped in on standard input
+    Purchases(PurchasesArgs),
+    /// The purchases Google voided in the last 30 days
+    Voided(VoidedArgs),
     /// Get the project ready for a build
     Prepare(PrepareArgs),
     /// Build the unsigned bundle with Gradle, with the version code droidless chooses
@@ -1130,6 +1136,170 @@ pub(crate) struct PricingConvert {
     /// The product tax category code, when the product is not in the default category
     #[arg(long, value_name = "CODE")]
     pub(crate) tax_category: Option<String>,
+}
+
+/// `droidless orders …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct OrdersArgs {
+    #[command(subcommand)]
+    pub(crate) command: OrdersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum OrdersCommand {
+    /// Orders as Google sends them, with their purchase tokens hidden
+    Show(OrderIds),
+    /// Refund an order, and with --revoke end what the buyer got
+    Refund(OrderRefund),
+}
+
+/// `droidless orders show`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OrderIds {
+    /// The order IDs: one, or up to 1000
+    #[arg(value_name = "ORDER_ID", required = true)]
+    pub(crate) ids: Vec<String>,
+}
+
+/// `droidless orders refund`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OrderRefund {
+    /// The order ID
+    #[arg(value_name = "ORDER_ID")]
+    pub(crate) id: String,
+    /// End the buyer's access to what the order bought, at once
+    #[arg(long)]
+    pub(crate) revoke: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases …`: the purchase token is read from standard input, never an argument.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchasesArgs {
+    #[command(subcommand)]
+    pub(crate) command: PurchasesCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PurchasesCommand {
+    /// A purchase as Google sends it
+    Show(PurchasesShowArgs),
+    /// Acknowledge a purchase, which Google refunds after three days when it is not
+    Acknowledge(PurchasesAcknowledgeArgs),
+    /// Consume a one-time product purchase, so the buyer can buy it again
+    Consume(PurchaseConsume),
+    /// Revoke a subscription purchase and refund it
+    Revoke(PurchaseRevoke),
+    /// Push a subscription's next renewal back
+    Defer(PurchaseDefer),
+}
+
+/// `droidless purchases show …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchasesShowArgs {
+    #[command(subcommand)]
+    pub(crate) kind: PurchaseKind,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PurchaseKind {
+    /// A one-time product purchase
+    Product,
+    /// A subscription purchase
+    Subscription,
+}
+
+/// `droidless purchases acknowledge …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchasesAcknowledgeArgs {
+    #[command(subcommand)]
+    pub(crate) kind: AcknowledgeKind,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum AcknowledgeKind {
+    /// A one-time product purchase
+    Product(AcknowledgeProduct),
+    /// A subscription purchase
+    Subscription(AcknowledgeSubscription),
+}
+
+/// `droidless purchases acknowledge product`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AcknowledgeProduct {
+    /// The product that was bought
+    #[arg(long, value_name = "PRODUCT_ID")]
+    pub(crate) product: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases acknowledge subscription`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AcknowledgeSubscription {
+    /// The subscription that was bought
+    #[arg(long, value_name = "SUBSCRIPTION_ID")]
+    pub(crate) subscription: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases consume`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchaseConsume {
+    /// The product that was bought
+    #[arg(long, value_name = "PRODUCT_ID")]
+    pub(crate) product: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases revoke`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchaseRevoke {
+    /// How much to refund: the unused part of the period, or all of it
+    #[arg(long, value_name = "KIND", value_parser = ["prorated", "full"])]
+    pub(crate) refund: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases defer`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchaseDefer {
+    /// How long to push the renewal back, as P30D, P2W, P1M or P1Y
+    #[arg(long, value_name = "DURATION")]
+    pub(crate) by: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless voided …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct VoidedArgs {
+    #[command(subcommand)]
+    pub(crate) command: VoidedCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum VoidedCommand {
+    /// The purchases Google voided: refunded, charged back or cancelled
+    List(VoidedList),
+}
+
+/// `droidless voided list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct VoidedList {
+    /// Only those voided on or after this day, at most 30 days back
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) since: Option<String>,
+    /// List subscription purchases too
+    #[arg(long)]
+    pub(crate) subscriptions: bool,
+    /// Include quantity-based partial refunds
+    #[arg(long)]
+    pub(crate) partial: bool,
 }
 
 /// `--dry-run`, for a command that changes something.

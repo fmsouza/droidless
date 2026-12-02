@@ -9,11 +9,12 @@ use droidless_store::Rollout;
 use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
-    AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
-    PricingCommand, ProductsCommand, ProvisionCommand, ReleaseCommand, ReviewsCommand,
-    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
+    AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
+    Commands, DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
+    OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
+    PurchasesCommand, ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand,
+    ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand,
+    TracksCommand, UploadKeyCommand, UsersCommand, VoidedCommand,
 };
 use crate::context::Context;
 
@@ -32,10 +33,12 @@ mod inspect;
 mod live_check;
 mod next_build;
 mod offers;
+mod orders;
 mod prepare;
 mod pricing;
 mod products;
 mod provision;
+mod purchases;
 mod release;
 mod reviews;
 mod run;
@@ -52,6 +55,7 @@ mod tracks;
 mod unlock;
 mod upload;
 mod users;
+mod voided;
 
 pub(crate) use agent::agent;
 pub(crate) use sign::jdk_major;
@@ -341,6 +345,28 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             OffersCommand::Activate(args) => offers::activate(context, args),
             OffersCommand::Deactivate(args) => offers::deactivate(context, args),
             OffersCommand::Delete(args) => offers::delete(context, args),
+        },
+        Commands::Orders(orders) => match &orders.command {
+            OrdersCommand::Show(args) => orders::show(context, args),
+            OrdersCommand::Refund(args) => orders::refund(context, args),
+        },
+        Commands::Purchases(purchases) => match &purchases.command {
+            PurchasesCommand::Show(show) => match show.kind {
+                PurchaseKind::Product => purchases::show_product(context),
+                PurchaseKind::Subscription => purchases::show_subscription(context),
+            },
+            PurchasesCommand::Acknowledge(acknowledge) => match &acknowledge.kind {
+                AcknowledgeKind::Product(args) => purchases::acknowledge_product(context, args),
+                AcknowledgeKind::Subscription(args) => {
+                    purchases::acknowledge_subscription(context, args)
+                }
+            },
+            PurchasesCommand::Consume(args) => purchases::consume(context, args),
+            PurchasesCommand::Revoke(args) => purchases::revoke(context, args),
+            PurchasesCommand::Defer(args) => purchases::defer(context, args),
+        },
+        Commands::Voided(voided) => match &voided.command {
+            VoidedCommand::List(args) => voided::list(context, args),
         },
         Commands::Pricing(pricing) => match &pricing.command {
             PricingCommand::Convert(args) => pricing::convert(context, args),

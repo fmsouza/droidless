@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::build::{container_user, host_ndk, host_sdk, inside, kit_image};
-use super::signing::key_variables;
+use super::signing::{key_variables, keyless_runner};
 use super::{HeldLock, StageOutcome, in_stage, stage_record};
 use crate::cli::PrepareArgs;
 use crate::context::Context;
@@ -160,7 +160,7 @@ fn synced(
             work.file.display()
         ));
     }
-    let runner = Arc::clone(&context.seams.runner);
+    let runner = keyless_runner(context);
     if dry_run {
         context.ui.message(&format!(
             "Would sync from {} into {}.",
@@ -168,7 +168,7 @@ fn synced(
             work.path.display()
         ));
     }
-    let done = sync(&*runner, &work.source, &work.path, dry_run)?;
+    let done = sync(&runner, &work.source, &work.path, dry_run)?;
     for skipped in &done.skipped {
         context.ui.message(&skipped_line(skipped, &work.source));
     }
@@ -202,14 +202,15 @@ fn react_native(
     commands: &[String],
     args: &PrepareArgs,
 ) -> Result<(PathBuf, Vec<Step>)> {
-    let runner = Arc::clone(&context.seams.runner);
+    // git, and `cargo tauri --version`, are asked without the upload key's names (D5).
+    let runner = keyless_runner(context);
     let (dry_run, docker) = (args.dry.dry_run, args.docker);
     match work {
         Some((work, tracked)) if dry_run => {
             let source = fs::canonicalize(&work.source)?;
             let in_source = joined(&source, &work.dir);
             let mut steps = react_native_steps(
-                &*runner,
+                &runner,
                 &source,
                 &in_source,
                 &source,
@@ -226,7 +227,7 @@ fn react_native(
         }
         Some((work, tracked)) => {
             let steps = react_native_steps(
-                &*runner,
+                &runner,
                 &work.path,
                 project,
                 &work.path,
@@ -238,7 +239,7 @@ fn react_native(
         }
         None => {
             let app = fs::canonicalize(project)?;
-            let stop = checkout_root(&*runner, &app)?.unwrap_or_else(|| app.clone());
+            let stop = checkout_root(&runner, &app)?.unwrap_or_else(|| app.clone());
             let js = js_project(&app, &stop)?;
             let install = js
                 .as_ref()
@@ -248,7 +249,7 @@ fn react_native(
                 context.ui.message("Using the project's node_modules.");
             }
             let root = js.map_or_else(|| app.clone(), |js| js.root);
-            let steps = react_native_steps(&*runner, &root, &app, &stop, None, commands, docker)?;
+            let steps = react_native_steps(&runner, &root, &app, &stop, None, commands, docker)?;
             Ok((root, steps))
         }
     }
@@ -264,7 +265,8 @@ fn tauri(
     commands: &[String],
     args: &PrepareArgs,
 ) -> Result<(PathBuf, Vec<Step>)> {
-    let runner = Arc::clone(&context.seams.runner);
+    // git, and `cargo tauri --version`, are asked without the upload key's names (D5).
+    let runner = keyless_runner(context);
     let (dry_run, docker) = (args.dry.dry_run, args.docker);
     match work {
         Some(work) if dry_run => {
@@ -272,7 +274,7 @@ fn tauri(
             let in_source = joined(&source, &work.dir);
             require_src_tauri(&in_source)?;
             let js = js_project(&in_source, &source)?;
-            let cli = tauri_cli(&*runner, js.as_ref(), docker, &in_source)?;
+            let cli = tauri_cli(&runner, js.as_ref(), docker, &in_source)?;
             let install = js.as_ref().map(|js| install_step(js, &source));
             let mut steps = tauri_steps(&cli, &source, &in_source, commands, install)?;
             for step in &mut steps {
@@ -285,7 +287,7 @@ fn tauri(
         Some(work) => {
             require_src_tauri(project)?;
             let js = js_project(project, &work.path)?;
-            let cli = tauri_cli(&*runner, js.as_ref(), docker, project)?;
+            let cli = tauri_cli(&runner, js.as_ref(), docker, project)?;
             let root = fs::canonicalize(&work.path)?;
             let install = js.as_ref().map(|js| install_step(js, &root));
             let steps = tauri_steps(&cli, &work.path, project, commands, install)?;
@@ -294,9 +296,9 @@ fn tauri(
         None => {
             let app = fs::canonicalize(project)?;
             require_src_tauri(&app)?;
-            let stop = checkout_root(&*runner, &app)?.unwrap_or_else(|| app.clone());
+            let stop = checkout_root(&runner, &app)?.unwrap_or_else(|| app.clone());
             let js = js_project(&app, &stop)?;
-            let cli = tauri_cli(&*runner, js.as_ref(), docker, &app)?;
+            let cli = tauri_cli(&runner, js.as_ref(), docker, &app)?;
             let install = match &js {
                 Some(js) if should_install(js, false, docker)? => Some(install_step(js, &js.root)),
                 Some(_) => {
@@ -495,7 +497,12 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         None
     };
     if !args.docker {
-        require_tools(&native_tools(kind, file, Probe::at(&project), &*runner))?;
+        require_tools(&native_tools(
+            kind,
+            file,
+            Probe::at(&project),
+            &keyless_runner(context),
+        ))?;
     }
     // `tauri android init` needs the SDK and its NDK (D10), found on this system.
     let sdk = if kind == ProjectType::Tauri && !args.docker {

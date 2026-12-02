@@ -8,7 +8,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use droidless_artifact::{Certificate, KeyAlgorithm};
-use droidless_core::{Error, OutputMode, Result, Secret, Stage, fs, quoted};
+use droidless_core::{Error, OutputMode, Result, Scrubbing, Secret, Stage, fs, quoted};
 use droidless_play::Play;
 use droidless_play::generated::appsigning;
 use droidless_play::types::{
@@ -575,6 +575,16 @@ pub(super) fn key_variables(context: &Context<'_>, flag: Option<&str>) -> Vec<St
         }
     }
     names
+}
+
+/// The runner of the questions a prepare, a build or `setup` asks besides its steps: git, and each
+/// tool asked for its version. It keeps [`key_variables`] from each, as the steps are kept (M8
+/// D5), since such a question may run the project's code (a cargo alias, a toolchain file).
+pub(super) fn keyless_runner(context: &Context<'_>) -> Scrubbing {
+    Scrubbing::new(
+        Arc::clone(&context.seams.runner),
+        key_variables(context, None),
+    )
 }
 
 /// `signing.alias` of `droidless.yml`.

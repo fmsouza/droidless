@@ -729,6 +729,9 @@ fn prepare_leaves_the_source_unchanged_when_an_expo_overlay_is_prepared() {
     let canonical_work = fs::canonicalize(&work).unwrap();
     for command in &commands[3..] {
         assert_eq!(command.cwd.as_deref(), Some(work.join("mobile").as_path()));
+    }
+    // git and the tool probes too, not only the steps (M8 D5).
+    for command in &commands {
         assert_no_secret(&home, command);
     }
     assert!(Path::new(&commands[4].program).starts_with(&canonical_work));
@@ -905,7 +908,7 @@ fn prepare_gives_tauri_init_the_sdk_and_ndk_when_the_type_is_tauri() {
     let ndk = ndk.display().to_string();
     assert_eq!(env_value(&home, init, "NDK_HOME"), Some(ndk.clone()));
     assert_eq!(env_value(&home, init, "ANDROID_NDK_HOME"), Some(ndk));
-    for command in &commands[3..] {
+    for command in &commands {
         assert_no_secret(&home, command);
     }
     let what: Vec<String> = ran.json()["steps"]

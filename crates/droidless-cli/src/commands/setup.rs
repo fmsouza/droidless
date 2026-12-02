@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 mod docker;
 
 use super::prepare::{joined, native_tools};
-use super::signing::key_variables;
+use super::signing::{key_variables, keyless_runner};
 use crate::cli::SetupArgs;
 use crate::context::Context;
 
@@ -109,7 +109,12 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
                 files: &files,
                 cwd: &cwd,
             };
-            native_tools(found.kind, context.project_file()?, probe, &*runner)
+            native_tools(
+                found.kind,
+                context.project_file()?,
+                probe,
+                &keyless_runner(context),
+            )
         }
         None => Vec::new(),
     };

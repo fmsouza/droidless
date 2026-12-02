@@ -2202,3 +2202,39 @@ fn setup_asks_no_missing_directory_when_a_cargo_overlay_was_never_prepared() {
     assert_eq!(home.missing_cwds(), Vec::<PathBuf>::new());
     assert!(!home.work_copy("game").exists());
 }
+
+#[test]
+fn setup_keeps_the_upload_key_from_the_tool_probes_when_the_type_is_cargo() {
+    // Arrange
+    let (home, _) = home();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "cargo-ndk 4.1.2\n"))
+        .then(answered(0, TAURI_TARGETS));
+    let home = home
+        .with_runner(runner)
+        .with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2");
+    let project = home.project(&[
+        (
+            "droidless.yml",
+            b"type: cargo\nsigning:\n  uploadKey: MY_KEY\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = \"game\"\n"),
+    ]);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 2);
+    for command in &commands {
+        let names: Vec<String> = child_env(&home.env, command)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            !names.iter().any(|name| name.starts_with("MY_KEY")),
+            "{names:?}"
+        );
+    }
+}

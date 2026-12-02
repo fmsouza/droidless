@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use super::next_build::today;
 use super::prepare::{PrepareRecord, cargo_abis, cargo_min_sdk};
 use super::setup::{jdk_json, jdk_minimum, places, sdk_json};
-use super::signing::{DEFAULT_ENTRY, key_variables};
+use super::signing::{DEFAULT_ENTRY, key_variables, keyless_runner};
 use super::{HeldLock, StageOutcome, in_stage, stage_record};
 use crate::cli::{BuildStageArgs, ToolFlags};
 use crate::context::Context;
@@ -184,8 +184,7 @@ pub(super) fn js_stop(context: &Context<'_>, project: &Path) -> Result<PathBuf> 
     if let Some(work) = context.work_copy()? {
         return Ok(work);
     }
-    let runner = Arc::clone(&context.seams.runner);
-    Ok(checkout_root(&*runner, project)?.unwrap_or_else(|| project.to_path_buf()))
+    Ok(checkout_root(&keyless_runner(context), project)?.unwrap_or_else(|| project.to_path_buf()))
 }
 
 /// Where Gradle runs: on this system with its SDK and JDK (D11), or in a container with the SDK
@@ -739,7 +738,7 @@ pub(crate) fn build_stage(
         Some(ndk) if layout.kind == ProjectType::Tauri => {
             let stop = js_stop(context, project)?;
             let js = js_project(project, &stop)?;
-            let cli = tauri_cli(&*runner, js.as_ref(), false, project)?;
+            let cli = tauri_cli(&keyless_runner(context), js.as_ref(), false, project)?;
             Some((cli, ndk))
         }
         _ => None,
@@ -874,7 +873,7 @@ pub(crate) fn build_stage(
                 if layout.kind == ProjectType::Tauri {
                     // Tauri's CLI from node_modules runs Gradle, which applies the run's init
                     // script through droidless's Gradle home (M8 D10).
-                    let cli = tauri_cli(&*runner, js.as_ref(), true, project)?;
+                    let cli = tauri_cli(&keyless_runner(context), js.as_ref(), true, project)?;
                     let init_d =
                         fs::canonicalize(&write_gradle_home(&context.dirs.cache)?.join("init.d"))?;
                     let mut step =

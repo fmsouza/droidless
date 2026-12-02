@@ -262,7 +262,9 @@ them with a secret it can avoid giving.
   placeholder would still be stated by the words around it, and CI logs can be public.
 - **Gradle never gets the key.** The build runs with the project's signing switched off, and with
   the upload key's names (and their `_FILE` twins) scrubbed from its environment, beside every
-  `DROIDLESS_*` variable. `apksigner` is not used.
+  `DROIDLESS_*` variable. So does every other tool a prepare or a build runs, and every question
+  `prepare`, `build` and `setup` ask besides: `git`, and each tool asked for its version
+  (`cargo ndk --version` may run a cargo alias of the project). `apksigner` is not used.
 - **The upload key is yours, in the store.** The keystore and its password are two entries
   ([where](signing.md#where-the-upload-key-lives)). `signing upload-key show` never opens them.
   `export` writes the certificate only.

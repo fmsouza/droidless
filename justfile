@@ -12,7 +12,7 @@ fmt:
     cargo fmt --all
 
 # Everything CI checks, in the order a failure is cheapest to find.
-check: fmt-check lint test lanekeep typos deny machete docs gen-api-check
+check: fmt-check lint test lanekeep typos deny machete docs gen-api-check package-check
 
 fmt-check:
     cargo fmt --all -- --check
@@ -37,6 +37,11 @@ typos:
 
 deny:
     cargo deny check
+
+# droidless-core packages with droidless-sys, its only workspace dependency (M10 D17): every file
+# it compiles in, versions.env among them, is inside the two crates (M10 D14).
+package-check:
+    cargo package -p droidless-sys -p droidless-core --locked --allow-dirty
 
 # Dependencies a crate declares but never uses.
 machete:

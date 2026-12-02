@@ -141,6 +141,8 @@ jobs:
       - run: typos
       - run: cargo deny check
       - run: cargo machete crates
+      # droidless-core packages with droidless-sys, its only workspace dependency (M10 D17): versions.env is inside it (M10 D14).
+      - run: cargo package -p droidless-sys -p droidless-core --locked
       # The binary must not link D-Bus or an async runtime: they would pull a system library or a
       # runtime into a build that is meant to stand alone.
       # Two steps: a failing `cargo tree` must fail the job, and a `!` pipeline would hide that.
@@ -193,11 +195,11 @@ jobs:
   # android-36 (rev 2), android-36.1, android-36-ext18 and android-36-ext19, and the Build-tools
   # 36.0.0 among 34.0.0 to 37.0.0: the sample's compileSdk 36 and AGP 9.5's build tools are there.
   # The same list names the NDK 27.3.13750724 (default), 29.0.14206865 and 30.0.16248370, which is
-  # SDK_NDK in versions.env, so the tauri and cargo samples find their NDK. It names the CMake
-  # 3.31.5 and 4.1.2, not `cmake;3.22.1` (SDK_CMAKE): a React Native sample needs that package, so
-  # none is in the matrix until the image lists it (M8 D19); CI never runs sdkmanager, and
-  # overriding CMake through local.properties or a sample's build file would prove a build no user
-  # runs. droidless's CI never runs sdkmanager and accepts nothing.
+  # SDK_NDK in crates/droidless-core/versions.env, so the tauri and cargo samples find their NDK.
+  # It names the CMake 3.31.5 and 4.1.2, not `cmake;3.22.1` (SDK_CMAKE): a React Native sample
+  # needs that package, so none is in the matrix until the image lists it (M8 D19); CI never runs
+  # sdkmanager, and overriding CMake through local.properties or a sample's build file would prove
+  # a build no user runs. droidless's CI never runs sdkmanager and accepts nothing.
   # The sample uses AGP 9.5.3, the latest 9.5.x, with Gradle 9.6.0, the version AGP 9.5's
   # compatibility table names (https://developer.android.com/build/releases/gradle-plugin). The
   # wrapper's distributionSha256Sum and the wrapper jar are the SHA-256s that
@@ -265,7 +267,7 @@ jobs:
           rustup show
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           rustup show
-          . "$GITHUB_WORKSPACE/versions.env"
+          . "$GITHUB_WORKSPACE/crates/droidless-core/versions.env"
           cargo install cargo-ndk --locked --version "$CARGO_NDK_VERSION"
       - run: cargo build -p droidless-cli --locked
       - name: setup reports the SDK and the JDK ready

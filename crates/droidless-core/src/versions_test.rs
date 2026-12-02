@@ -52,7 +52,7 @@ fn sdk_pins_parse_when_read_from_versions_env() {
 #[test]
 fn parse_sdk_names_the_line_when_a_hash_is_not_a_sha_256() {
     // Arrange
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/versions.env"))
         .unwrap()
         .replace(
             "SDK_CMDLINE_TOOLS_SHA256_LINUX=4e4c",
@@ -233,7 +233,7 @@ fn tool_pins_reads_the_six_keys_when_versions_env_has_them() {
 #[test]
 fn parse_tools_names_the_line_when_the_node_hash_is_not_a_sha_256() {
     // Arrange
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/versions.env"))
         .unwrap()
         .replace("NODE_SHA256_LINUX_X64=2fc2", "NODE_SHA256_LINUX_X64=2FC2");
     // Act

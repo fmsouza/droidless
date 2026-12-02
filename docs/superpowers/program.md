@@ -66,7 +66,7 @@ GitHub's Windows runner after that.
 | M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | merged into `main` ([#7](https://github.com/fmsouza/droidless/pull/7)): M7a (build and sign; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker; [docker](../docker.md), [systems](../systems.md)); the acceptance runs wait on the owner |
 | M8, other project types | `m8/project-types` | [plan](plans/2026-12-02-m8-project-types.md) | [ledger](ledgers/m8-project-types.md) | merged into `main` ([#8](https://github.com/fmsouza/droidless/pull/8)): overlays, React Native/Expo, Tauri, the Cargo shell, kit images, every type in Docker (the user docs are [overlays](../overlays.md), [react-native](../react-native.md), [tauri](../tauri.md) and [cargo](../cargo.md)); the [acceptance run](../acceptance-m8.md) waits on the owner |
 | M9, monetization and operations | `m9/monetization` | [plan](plans/2026-12-02-m9-monetization.md) | [ledger](ledgers/m9-monetization.md) | merged into `main` ([#9](https://github.com/fmsouza/droidless/pull/9)): products, subscriptions, orders, vitals, reports, recovery, device tiers, notifications (the user docs are [monetization](../monetization.md), [orders](../orders.md), [vitals](../vitals.md), [reports](../reports.md), [recovery](../recovery.md) and [notifications](../notifications.md)); the [acceptance run](../acceptance-m9.md) waits on the owner |
-| M10, distribution | `m10/distribution` | [plan](plans/2026-12-02-m10-distribution.md) | [ledger](ledgers/m10-distribution.md) | in progress: Tasks 0–9 done; final review next ([#10](https://github.com/fmsouza/droidless/pull/10), draft) |
+| M10, distribution | `m10/distribution` | [plan](plans/2026-12-02-m10-distribution.md) | [ledger](ledgers/m10-distribution.md) | merged into `main` ([#10](https://github.com/fmsouza/droidless/pull/10)): release archives for five systems, `install.sh` and `install.ps1`, the package and nightly workflows, attestation (the user docs are [get-started](../get-started.md), [install](../install.md), [uninstall](../uninstall.md), [ci](../ci.md) and [maintainers](../maintainers.md)); the [acceptance run](../acceptance-m10.md) and the first release wait on the owner |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
@@ -82,7 +82,8 @@ The pre-flight scans:
 [M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md), [M5](ledgers/m5-release-preflight.md),
 [M7a](ledgers/m7a-build-sign-preflight.md), [M7b](ledgers/m7b-docker-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
-in the [program log](program-log.md).
+in the [program log](program-log.md). Every ruling made on the owner's behalf, gathered from the log
+and every ledger into one page, is in [rulings](rulings.md).
 
 ## Resuming after a crash
 

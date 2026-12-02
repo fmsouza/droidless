@@ -70,3 +70,13 @@ Task 5: fix round 1 returned (0f25196). Re-review dispatched (sonnet).
 Task 5: fix round 1/5 (2 addressed, 0 open; commits 4022480..0f25196). Out of scope: signing.md:306, cloud.md:105, docker.md:354 still say a dry run asks nothing (sign --dry-run finds the key) — final wave.
 Task 5: complete (commits 02cead3..0f25196, review clean)
 Final review: dispatched (opus), range 3ad5eca..HEAD (all of M7b).
+CI 02cead3: all green but real-jdk (macos-15) cancelled (capacity, as before); c53cf67's run decides.
+CI c53cf67: green on every job (image, real-jdk ×3, test ×4, system-store ×4); sample skipped (D33).
+Final review: With fixes — 0 Critical, 1 Important (I1: on Linux arm64 without binfmt the image build or the pack read fails first, so the promised binfmt error never shows; a reboot can send the user to refill the pack), 9 new Minor; must-fix: M2-5+M3-2 (raw Docker stderr / serde message can add a second " — "), signing.md:306 (enroll --dry-run may ask), local-daemon docs clause (a unix:// socket can forward elsewhere). Overturned: cloud.md:105, docker.md:354. M4-4 can wait. The image job's DROIDLESS_TEST_DOCKER step was green on c53cf67.
+Ruling: the fix wave also adds `--pull never` to the sign container and refuses an `image:` naming `droidless:<tag>` other than `droidless`/`droidless:latest` — the key's container must only ever run the locally built image — cost: a user cannot name a droidless-tagged image of their own.
+Final fix wave: dispatched (opus), FIX_BASE c53cf67.
+Final fix wave: returned DONE_WITH_CONCERNS (c53cf67..8a3dddb, 11 commits): I1 amd64 probe with the pinned base (--pull missing on a real run, 600 s; dry runs pull nothing); M2-5/M3-2 quoted; sign container --pull never; image: droidless:<tag> refused; docs; N4, N7, N9 fixed; N5 docs only; N6 (build container's own image without --pull never) open. Re-review dispatched (opus).
+Carried: `session_refuses_before_the_script_runs_when_there_is_no_terminal` times out under load (seen in M7a and M7b runs) — a flaky test for M8's pre-flight.
+CI 8a3dddb: green on every job; sample skipped (D33).
+Final re-review: clean — every finding addressed (I1, N1–N5, N7–N9, M4-2, Task 5 M1; N6 as ruled, its build-container half not load-bearing); 4 new Minors, all can wait (see the re-review). Out of scope: `quoted` let a leading "— " through — fixed in c56c1da with a red-first test.
+M7b: complete. Next: mark pull request 7 ready, squash-merge once `ci` and `title` pass.

@@ -128,7 +128,7 @@ fn prepare_writes_nothing_when_dry_run() {
     assert_eq!(ran.json()["type"], "gradle");
     assert_eq!(ran.json()["workCopy"], serde_json::Value::Null);
     assert_eq!(ran.json()["steps"], serde_json::json!([]));
-    assert_eq!(ran.json()["gradleDir"], serde_json::Value::Null);
+    assert_eq!(ran.json()["gradleDir"], project.display().to_string());
     assert!(!project.join(".droidless").exists());
 }
 
@@ -322,7 +322,7 @@ fn prepare_dry_run_lists_the_sync_and_steps_and_writes_nothing_when_config_is_gi
         json["steps"],
         serde_json::json!([{"what": "prepare.run: ./gen.sh", "command": "sh -c ./gen.sh"}])
     );
-    assert_eq!(json["gradleDir"], serde_json::Value::Null);
+    assert_eq!(json["gradleDir"], work.join("mobile").display().to_string());
     assert!(home.runner.ran().iter().all(|command| !is_sh(command)));
     assert!(!work.exists());
     assert_eq!(tree(&source), before);
@@ -413,4 +413,24 @@ fn prepare_is_exit_19_in_docker_when_the_type_is_not_gradle() {
     );
     assert!(home.runner.ran().is_empty());
     assert!(!project.join(".droidless").exists());
+}
+
+#[test]
+fn prepare_json_names_the_gradle_dir_when_the_type_is_tauri() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[("droidless.yml", b"type: tauri\n")]);
+    // Act
+    let ran = prepare(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["gradleDir"],
+        project
+            .join("src-tauri")
+            .join("gen")
+            .join("android")
+            .display()
+            .to_string()
+    );
 }

@@ -16,7 +16,7 @@ pub use install::{
     tools_download,
 };
 pub use jdk::{Jdk, JdkSource, require_jdk};
-pub use needs::{Installed, Needs, installed, missing, project_needs};
+pub use needs::{Installed, Needs, Requires, installed, missing, project_needs};
 pub use pack::{
     PACK_DROIDLESS, PACK_PATH, PACK_TOOLS, PACK_VOLUME, PackManifest, PackSource, PackState, Pull,
     check_linux_sdk, copy_into_pack, fill_pack, is_linux_sdk, pack_exists, pack_packages,

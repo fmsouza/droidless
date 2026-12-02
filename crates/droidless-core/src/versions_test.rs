@@ -34,6 +34,7 @@ fn sdk_pins_parse_when_read_from_versions_env() {
     assert_eq!(pins.platform, 36);
     assert_eq!(pins.build_tools, "36.0.0");
     assert_eq!(pins.ndk, "30.0.16248370");
+    assert_eq!(pins.cmake, "3.22.1");
     assert_eq!(pins.cmdline_tools_build, "15859902");
     assert_eq!(pins.cmdline_tools_mb, 182);
     assert_eq!(pins.cmdline_tools_sha256_linux, want_linux);

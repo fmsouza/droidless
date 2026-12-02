@@ -433,22 +433,198 @@ fn build_reads_play_but_runs_nothing_when_dry_run_and_build_is_next() {
     assert!(!project.join(".droidless").exists());
 }
 
+/// The prepare stage of `project`, finished for a project of type `kind`, as `prepare` records it.
+fn prepared(project: &Path, kind: &str) {
+    let partial = droidless_build::BuildDir::new(project)
+        .begin(droidless_build::StageName::Prepare)
+        .unwrap();
+    partial
+        .finish(&json!({
+            "stage": "prepare",
+            "droidless": "0.0.0",
+            "startedAt": "2026-12-02T10:00:00Z",
+            "finishedAt": "2026-12-02T10:00:01Z",
+            "input": null,
+            "output": null,
+            "type": kind,
+        }))
+        .unwrap();
+}
+
+/// A React Native project whose Gradle project is `android/`.
+fn react_native(home: &Home) -> PathBuf {
+    home.project(&[
+        (
+            "droidless.yml",
+            b"type: react-native\npackage: com.example.app\nbuild: 43\n",
+        ),
+        ("android/gradlew", GRADLEW),
+        ("android/app/build.gradle", BUILD_FILE),
+    ])
+}
+
 #[test]
-fn build_is_exit_10_when_the_type_is_not_gradle() {
+fn build_is_exit_12_naming_prepare_when_a_react_native_project_was_not_prepared() {
     // Arrange
     let home = home_building(43);
-    let project = project(&home, "type: tauri\nbuild: 43\n");
+    let project = react_native(&home);
     // Act
     let ran = build(&home, &project, &[]);
     // Assert
-    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages
-            .contains("[config] droidless.yml's type tauri is not supported yet"),
+        ran.messages.contains(
+            "[build] droidless prepare has not finished for this react-native project — run \
+             droidless run --from prepare"
+        ),
         "{}",
         ran.messages
     );
     assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn build_is_exit_12_when_the_prepare_record_is_of_another_type() {
+    // Arrange
+    let home = home_building(43);
+    let project = project(&home, "type: tauri\nbuild: 43\n");
+    prepared(&project, "react-native");
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] droidless prepare has not finished for this tauri project — run droidless \
+             run --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+#[cfg(unix)]
+fn build_runs_gradle_in_android_when_the_type_is_react_native() {
+    // Arrange
+    let home = home_building(43);
+    let project = react_native(&home);
+    prepared(&project, "react-native");
+    let canonical = fs::canonicalize(&project).unwrap();
+    let android = canonical.join("android");
+    // Act
+    let ran = build(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let ran_commands = home.runner.ran();
+    assert_eq!(ran_commands.len(), 1);
+    let gradle = &ran_commands[0];
+    assert_eq!(gradle.program, shown(&android.join("gradlew")));
+    assert_eq!(gradle.cwd.as_deref(), Some(android.as_path()));
+    let script = stage_dir(&canonical, "build.partial").join("droidless.init.gradle");
+    assert_eq!(gradle.args[1], shown(&script));
+    assert_eq!(gradle.args[4], ":app:bundleRelease");
+    let kept = std::fs::read(stage_dir(&project, "build").join("app.aab")).unwrap();
+    assert_eq!(kept, unsigned(43));
+    assert_eq!(ran.json()["bundle"], ".droidless/build/build/app.aab");
+}
+
+#[test]
+fn build_is_exit_12_in_docker_when_the_type_is_not_gradle() {
+    // Arrange
+    let home =
+        Home::new(&[]).with_runner(ScriptedProcessRunner::new().then(answered(0, "linux\n")));
+    let project = react_native(&home);
+    prepared(&project, "react-native");
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] droidless builds a react-native project in Docker from milestone 8's last \
+             step — leave out --docker"
+        ),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_is_exit_19_when_another_droidless_holds_the_work_copy_lock() {
+    // Arrange
+    let home = home_building(43);
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\nbuild: 43\n",
+        &[],
+    );
+    let work = home.work_copy("shop");
+    std::fs::create_dir_all(work.join("app")).unwrap();
+    std::fs::write(work.join("gradlew"), GRADLEW).unwrap();
+    std::fs::write(work.join("app").join("build.gradle.kts"), BUILD_FILE).unwrap();
+    prepared(&work, "gradle");
+    let lock = work.join(".droidless").join("lock");
+    std::fs::write(&lock, b"").unwrap();
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["build", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[prepare] another droidless is using {}",
+            work.display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+    assert!(lock.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn build_holds_the_work_copy_lock_while_gradle_runs_when_config_names_an_overlay() {
+    // Arrange
+    let home = Home::new(&[]).with_tools();
+    let work = home.work_copy("shop");
+    let lock = work.join(".droidless").join("lock");
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (watched, observed) = (lock.clone(), std::sync::Arc::clone(&seen));
+    let home = home.with_runner(ScriptedProcessRunner::new().then_doing(
+        status(0),
+        Box::new(move |command| {
+            observed.store(watched.exists(), std::sync::atomic::Ordering::SeqCst);
+            let cwd = command.cwd.clone().unwrap_or_default();
+            let file = cwd.join(OUTPUT);
+            std::fs::create_dir_all(file.parent().unwrap_or(&cwd))?;
+            std::fs::write(file, unsigned(43))
+        }),
+    ));
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\nbuild: 43\n",
+        &[],
+    );
+    std::fs::create_dir_all(work.join("app")).unwrap();
+    std::fs::write(work.join("gradlew"), GRADLEW).unwrap();
+    std::fs::write(work.join("app").join("build.gradle.kts"), BUILD_FILE).unwrap();
+    prepared(&work, "gradle");
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["build", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        seen.load(std::sync::atomic::Ordering::SeqCst),
+        "the lock was not held while gradle ran"
+    );
+    assert!(!lock.exists());
 }
 
 #[test]

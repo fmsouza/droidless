@@ -1,18 +1,19 @@
-//! `droidless build`: the version code chosen, Gradle run with droidless's init script (on this
-//! system, or with `--docker` in droidless's image, M7b D9), and the unsigned bundle it wrote kept
-//! in `.droidless/build/build/` (D11–D16).
+//! `droidless build`: the version code chosen, Gradle run with droidless's init script in the
+//! type's Gradle project (on this system, or with `--docker` in droidless's image, M7b D9), and the
+//! unsigned bundle it wrote kept in `.droidless/build/build/` (D11–D16). Every type but `gradle`
+//! in place, and every overlay, builds only after its prepare (M8 D13).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_artifact::{Attr, BundleInfo, read_bundle};
 use droidless_build::{
-    BuildContainer, BuildDir, FileRecord, GradleBuild, Partial, StageName, build_container_command,
-    build_container_failed, bundle_task, find_output, gradle_command, gradle_failed, init_script,
-    verify_built,
+    BuildContainer, BuildDir, FileRecord, GradleBuild, Layout, Partial, StageName,
+    build_container_command, build_container_failed, bundle_task, find_output, gradle_command,
+    gradle_failed, init_script, layout, verify_built,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
-use droidless_manifest::BuildNumber;
+use droidless_manifest::{BuildNumber, ProjectType};
 use droidless_sdk::{
     Docker, ImageChoice, Jdk, PACK_VOLUME, Pull, Sdk, check_local_properties, local_properties_sdk,
     project_needs, require_jdk, require_native_build_host, require_pack, require_pack_volume,
@@ -23,17 +24,13 @@ use droidless_store::{codes_on_play, next_code};
 use serde_json::{Value, json};
 
 use super::next_build::today;
-use super::prepare::require_gradle;
+use super::prepare::PrepareRecord;
 use super::setup::{jdk_json, jdk_minimum, places, sdk_json};
 use super::signing::{DEFAULT_ENTRY, key_variables};
-use super::{StageOutcome, in_stage, stage_record};
+use super::{HeldLock, StageOutcome, in_stage, stage_record};
 use crate::cli::{BuildStageArgs, ToolFlags};
 use crate::context::Context;
 
-/// The module built when `gradle.module` names none.
-pub(super) const DEFAULT_MODULE: &str = "app";
-/// The variant built when `gradle.variant` names none.
-pub(super) const DEFAULT_VARIANT: &str = "release";
 /// The init script's name in the stage directory.
 const INIT_SCRIPT: &str = "droidless.init.gradle";
 /// The bundle a stage keeps, and the record of what the build stage did.
@@ -103,8 +100,8 @@ fn version_code(context: &Context<'_>, flag: Option<u32>) -> Result<u32> {
     next_code(&build, &on_play, today)
 }
 
-/// The SDK and the JDK a build of `project` uses, found as `setup` finds them; the SDK must be
-/// the one `local.properties` names, when it names one (D8).
+/// The SDK and the JDK a build of the Gradle project at `gradle_dir` uses, found as `setup` finds
+/// them; the SDK must be the one its `local.properties` names, when it names one (D8, M8 D6).
 ///
 /// # Errors
 ///
@@ -112,15 +109,15 @@ fn version_code(context: &Context<'_>, flag: Option<u32>) -> Result<u32> {
 /// SDK; in the `config` stage when `droidless.yml` cannot be read.
 pub(super) fn build_tools(
     context: &Context<'_>,
-    project: &Path,
+    gradle_dir: &Path,
     tools: &ToolFlags,
 ) -> Result<(Sdk, Jdk)> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = jdk_minimum(context, &pins)?;
     let scrub = key_variables(context, None);
-    let places = places(context, project, &scrub);
+    let places = places(context, gradle_dir, &scrub);
     let sdk = require_sdk(&places, tools.sdk.as_deref())?;
-    check_local_properties(project, &sdk)?;
+    check_local_properties(gradle_dir, &sdk)?;
     let jdk = require_jdk(
         &places,
         tools.jdk.as_deref(),
@@ -212,8 +209,8 @@ impl Builder<'_> {
 
 /// Stops a Docker build whose `local.properties` names an SDK: the container's is the pack, and
 /// droidless never changes the file or lays another over it (M7b D9, pre-flight 18).
-fn refuse_local_sdk(project: &Path) -> Result<()> {
-    let Some(named) = local_properties_sdk(project)? else {
+fn refuse_local_sdk(gradle_dir: &Path) -> Result<()> {
+    let Some(named) = local_properties_sdk(gradle_dir)? else {
         return Ok(());
     };
     Err(Error::new(
@@ -229,8 +226,8 @@ fn refuse_local_sdk(project: &Path) -> Result<()> {
     ))
 }
 
-/// What a Docker build of `module` runs with: the image, made when it is not there, and the SDK
-/// pack, which must hold what the module needs. The pack is read with the build's own image: a
+/// What a Docker build of `layout` runs with: the image, made when it is not there, and the SDK
+/// pack, which must hold what its module needs. The pack is read with the build's own image: a
 /// project's `image:` may be pulled for it, as the build container would; droidless's own never
 /// is. A dry run builds and pulls nothing, and reads the pack only with an image that is here.
 ///
@@ -243,16 +240,20 @@ fn refuse_local_sdk(project: &Path) -> Result<()> {
 fn in_docker<'r>(
     context: &mut Context<'_>,
     docker: Docker<'r>,
-    project: &Path,
-    module: &str,
+    layout: &Layout,
     dry: bool,
 ) -> Result<InDocker<'r>> {
-    refuse_local_sdk(project)?;
+    refuse_local_sdk(&layout.gradle_dir)?;
     let file = context.project_file()?;
     let major = file.and_then(|file| file.jdk).unwrap_or(IMAGE_JDK_DEFAULT);
     let project_image = file.and_then(|file| file.image.clone());
     let project_image = project_image.as_deref();
-    let needs = project_needs(project, module, &(context.seams.sdk_pins)()?)?;
+    let needs = project_needs(
+        &layout.gradle_dir,
+        &layout.module,
+        &(context.seams.sdk_pins)()?,
+        layout.requires,
+    )?;
     if dry {
         let choice = docker.image_for(project_image, major)?;
         let fetched = match &choice {
@@ -318,13 +319,9 @@ pub(super) fn planned_in_docker(context: &mut Context<'_>) -> Result<(String, Va
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;
     context.require_amd64(&docker, Pull::Never)?;
-    let module = context
-        .project_file()?
-        .and_then(|file| file.gradle.as_ref())
-        .and_then(|gradle| gradle.module.clone())
-        .unwrap_or_else(|| DEFAULT_MODULE.to_owned());
-    let project = fs::canonicalize(&context.project_dir()?)?;
-    let builder = Builder::Docker(in_docker(context, docker, &project, &module, true)?);
+    let buildable = buildable(context, true)?;
+    refuse_docker_layout(&buildable.layout, &buildable.project)?;
+    let builder = Builder::Docker(in_docker(context, docker, &buildable.layout, true)?);
     let fields: serde_json::Map<String, Value> = builder
         .fields()
         .into_iter()
@@ -364,6 +361,88 @@ fn require_work_copy(context: &Context<'_>) -> Result<()> {
     .with_fix(format!("run droidless prepare --config {}", file.display())))
 }
 
+/// Refuses to build a project of another type than `gradle`, or any overlay, without a finished
+/// prepare of its type (M8 D13): its Gradle project, or what Gradle reads, is prepare's work.
+///
+/// # Errors
+///
+/// Fails in the `build` stage without such a prepare; in the `prepare` stage when prepare's
+/// record cannot be read; in the `config` stage when the overlay cannot be read.
+fn require_prepared(context: &Context<'_>, layout: &Layout, project: &Path) -> Result<()> {
+    if layout.kind == ProjectType::Gradle && context.overlay()?.is_none() {
+        return Ok(());
+    }
+    let record: Option<PrepareRecord> = BuildDir::new(project).record(StageName::Prepare)?;
+    if record.is_some_and(|record| record.kind == layout.kind.name()) {
+        return Ok(());
+    }
+    Err(Error::new(
+        Stage::Build,
+        format!(
+            "droidless prepare has not finished for this {} project",
+            layout.kind.name()
+        ),
+    )
+    .with_fix("run droidless run --from prepare"))
+}
+
+/// Refuses a Docker build of a Gradle project that is not the project itself: the build container
+/// binds the project and runs its wrapper there, and the types' tools run in containers from
+/// milestone 8's last step.
+///
+/// # Errors
+///
+/// Fails in the `build` stage for a type other than `gradle`, and for a `gradle.dir` that is not
+/// the project.
+fn refuse_docker_layout(layout: &Layout, project: &Path) -> Result<()> {
+    let what = if layout.kind != ProjectType::Gradle {
+        format!("a {} project", layout.kind.name())
+    } else if layout.gradle_dir != project {
+        "a project whose gradle.dir is set".to_owned()
+    } else {
+        return Ok(());
+    };
+    Err(Error::new(
+        Stage::Build,
+        format!("droidless builds {what} in Docker from milestone 8's last step"),
+    )
+    .with_fix("leave out --docker"))
+}
+
+/// A project that may be built: absolute, with its layout, and the work copy's lock of an overlay
+/// held until it is dropped.
+pub(super) struct Buildable {
+    pub(super) project: PathBuf,
+    pub(super) layout: Layout,
+    /// Held while the build runs; none for a dry run or a project in place.
+    _lock: Option<HeldLock>,
+}
+
+/// The project once it may be built: an overlay's work copy exists and, unless `dry_run`, is
+/// locked (D3), and the prepare its type needs has finished (M8 D13).
+///
+/// # Errors
+///
+/// Fails as [`require_work_copy`] and [`require_prepared`] do; in the `prepare` stage while
+/// another droidless holds the work copy; in the `config` stage when `droidless.yml` or the
+/// overlay cannot be read or `gradle.dir` is not inside the project.
+pub(super) fn buildable(context: &Context<'_>, dry_run: bool) -> Result<Buildable> {
+    require_work_copy(context)?;
+    let lock = match context.work_copy()? {
+        Some(work) if !dry_run => Some(HeldLock::take(&work)?),
+        _ => None,
+    };
+    // Absolute, so the wrapper and the init script are found whatever the current directory.
+    let project = fs::canonicalize(&context.project_dir()?)?;
+    let layout = layout(context.project_file()?, &project)?;
+    require_prepared(context, &layout, &project)?;
+    Ok(Buildable {
+        project,
+        layout,
+        _lock: lock,
+    })
+}
+
 /// The build stage, on this system or, with `--docker`, in a container (M7b D9).
 ///
 /// # Errors
@@ -371,11 +450,12 @@ fn require_work_copy(context: &Context<'_>) -> Result<()> {
 /// Fails in the `sdk` stage on a system droidless does not build on (D11), without an SDK or a
 /// JDK, or when `local.properties` names another SDK (D8), or with `--docker` when it names one;
 /// in the `run` stage with `--docker` on Windows, without Docker, without an SDK pack holding what
-/// the module needs, or when the container cannot run; in the
-/// `config` stage for a type other than `gradle` or a module or variant Gradle cannot take; as
-/// Play's read does for `next` and `dated`; and in the `build` stage when an overlay's work copy
-/// was not prepared, the project has no wrapper, Gradle fails, or the bundle it wrote is not the
-/// one droidless asked for (D13).
+/// the module needs, or when the container cannot run; in the `config` stage for a module or
+/// variant Gradle cannot take; as Play's read does for `next` and `dated`; in the `prepare` stage
+/// while another droidless holds an overlay's work copy; and in the `build` stage when an
+/// overlay's work copy or a type's prepare is missing (M8 D13), with `--docker` for a type other
+/// than `gradle`, when the Gradle project has no wrapper, Gradle fails, or the bundle it wrote is
+/// not the one droidless asked for (D13).
 pub(crate) fn build_stage(
     context: &mut Context<'_>,
     args: &BuildStageArgs,
@@ -391,34 +471,23 @@ pub(crate) fn build_stage(
         require_native_build_host(context.seams.platform)?;
         None
     };
-    require_gradle(context)?;
-    require_work_copy(context)?;
+    let buildable = buildable(context, args.dry.dry_run)?;
+    let (project, layout) = (&buildable.project, &buildable.layout);
+    let (module, variant) = (&layout.module, &layout.variant);
     let file = context.project_file()?;
-    let gradle = file.and_then(|file| file.gradle.as_ref());
-    let module = gradle
-        .and_then(|gradle| gradle.module.clone())
-        .unwrap_or_else(|| DEFAULT_MODULE.to_owned());
-    let variant = gradle
-        .and_then(|gradle| gradle.variant.clone())
-        .unwrap_or_else(|| DEFAULT_VARIANT.to_owned());
     let wanted_name = file.and_then(|file| file.version.clone());
     let key = file
         .and_then(|file| file.signing.as_ref())
         .and_then(|signing| signing.upload_key.clone())
         .unwrap_or_else(|| DEFAULT_ENTRY.to_owned());
-    let task = bundle_task(&module, &variant)?;
-    // Absolute, so the wrapper and the init script are found whatever the current directory.
-    let project = fs::canonicalize(&context.project_dir()?)?;
+    let task = bundle_task(module, variant)?;
     let builder = match docker {
-        Some(docker) => Builder::Docker(in_docker(
-            context,
-            docker,
-            &project,
-            &module,
-            args.dry.dry_run,
-        )?),
+        Some(docker) => {
+            refuse_docker_layout(layout, project)?;
+            Builder::Docker(in_docker(context, docker, layout, args.dry.dry_run)?)
+        }
         None => {
-            let (sdk, jdk) = build_tools(context, &project, &args.tools)?;
+            let (sdk, jdk) = build_tools(context, &layout.gradle_dir, &args.tools)?;
             Builder::Host { sdk, jdk }
         }
     };
@@ -464,18 +533,18 @@ pub(crate) fn build_stage(
     }
 
     let started = rfc3339(context.seams.clock.now());
-    let partial = BuildDir::new(&project).begin(StageName::Build)?;
+    let partial = BuildDir::new(project).begin(StageName::Build)?;
     let (info, output) = in_stage(&partial, || {
         let script = partial.path().join(INIT_SCRIPT);
-        let text = init_script(&module, code, wanted_name.as_deref())?;
+        let text = init_script(module, code, wanted_name.as_deref())?;
         fs::create_file(&script, text.as_bytes())?;
         let running = format!("Running {task} with version code {code}");
         match &builder {
             Builder::Host { sdk, jdk } => {
                 let command = gradle_command(&GradleBuild {
-                    project: &project,
-                    module: &module,
-                    variant: &variant,
+                    project: &layout.gradle_dir,
+                    module,
+                    variant,
                     sdk,
                     jdk,
                     init_script: &script,
@@ -503,9 +572,9 @@ pub(crate) fn build_stage(
                     &docker.docker,
                     &BuildContainer {
                         image: &docker.image,
-                        project: &project,
-                        module: &module,
-                        variant: &variant,
+                        project,
+                        module,
+                        variant,
                         init_script: &script,
                         user: docker.user,
                         own_image: docker.own_image,
@@ -525,9 +594,9 @@ pub(crate) fn build_stage(
                 }
             }
         }
-        let built = find_output(&project, &module, &variant)?;
+        let built = find_output(&layout.gradle_dir, module, variant)?;
         let info = read_bundle(&built)?;
-        verify_built(&info, &module, code, wanted_name.as_deref())?;
+        verify_built(&info, module, code, wanted_name.as_deref())?;
         let output = keep_bundle(&built, &partial, &info, Stage::Build)?;
         let record = record(version_name(&info));
         fs::create_file(

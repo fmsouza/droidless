@@ -1,8 +1,11 @@
 //! The command handlers.
 
-use droidless_build::{FileRecord, Partial, StageName, StageRecord};
-use droidless_core::{Error, Result, fs, rfc3339};
+use std::path::Path;
+
+use droidless_build::{FileRecord, Partial, StageName, StageRecord, WorkCopyLock, lock_work_copy};
+use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_store::Rollout;
+use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
@@ -94,6 +97,44 @@ fn in_stage<T>(partial: &Partial, work: impl FnOnce() -> Result<T>) -> Result<T>
         drop(fs::remove_tree(partial.path()));
     }
     done
+}
+
+/// The work copy's lock, which a prepare and a build of an overlay hold while they run (D3); also
+/// removed if droidless is killed by a signal it can handle, so an interrupted run does not refuse
+/// the next one. Only a kill that cannot be handled leaves it (D3's fix says to remove it).
+#[derive(Debug)]
+struct HeldLock {
+    /// Dropped first: it removes the file.
+    _lock: WorkCopyLock,
+    /// Dropped after the file is gone, so a signal between the two finds it gone.
+    _guard: FileGuard,
+}
+
+impl HeldLock {
+    /// Takes the lock of the work copy at `work`, then registers it. Registered only once taken,
+    /// so a signal never removes the lock of another droidless.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`lock_work_copy`] does, and in the `prepare` stage when the signal cleanup holds
+    /// too many files.
+    fn take(work: &Path) -> Result<Self> {
+        let lock = lock_work_copy(work)?;
+        let guard = remove_on_signal(lock.path()).map_err(|e| {
+            Error::new(
+                Stage::Prepare,
+                format!(
+                    "cannot have {} removed if droidless is killed: {e}",
+                    lock.path().display()
+                ),
+            )
+            .with_fix("report this")
+        })?;
+        Ok(Self {
+            _lock: lock,
+            _guard: guard,
+        })
+    }
 }
 
 /// `text` when it is one email address: one `@`, no whitespace, no `/`; otherwise the caller's

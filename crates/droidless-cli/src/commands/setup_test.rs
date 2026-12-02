@@ -302,6 +302,104 @@ fn setup_is_exit_11_when_local_properties_names_another_sdk() {
     );
 }
 
+/// The packages a React Native project whose module needs [`NEEDED`] asks for: the NDK and CMake
+/// pins too (D7).
+fn react_native_needs() -> Vec<String> {
+    let pins = droidless_testkit::tools_pins().unwrap();
+    let mut all = names(&NEEDED);
+    all.push(format!("ndk;{}", pins.ndk));
+    all.push(format!("cmake;{}", pins.cmake));
+    all
+}
+
+/// `<home>/project` made a React Native project, its Gradle project in `android/`.
+fn react_native(home: &Home) -> PathBuf {
+    home.project(&[
+        ("droidless.yml", b"type: react-native\n"),
+        ("android/app/build.gradle.kts", BUILD),
+    ])
+}
+
+#[test]
+fn setup_reports_type_and_tools_when_run_in_a_project() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    let project = react_native(&home);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["type"], "react-native");
+    assert_eq!(json["tools"], serde_json::json!([]));
+    assert_eq!(json["needs"], serde_json::json!(react_native_needs()));
+    assert_eq!(
+        json["missing"],
+        serde_json::json!(react_native_needs()[2..].to_vec())
+    );
+    assert_eq!(json["ready"], false);
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn setup_is_exit_11_when_local_properties_in_the_gradle_dir_names_another_sdk() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &["platform-tools"]);
+    let other = sdk(&home, "other", &["platform-tools"]);
+    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    let project = react_native(&home);
+    std::fs::write(
+        project.join("android").join("local.properties"),
+        format!("sdk.dir={}\n", property(&other)),
+    )
+    .unwrap();
+    // Act
+    let ran = home.run(&["setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 11, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[sdk] local.properties names the SDK {}",
+            shown(&other)
+        )),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn setup_download_installs_the_ndk_and_cmake_when_the_type_is_react_native() {
+    // Arrange
+    let (home, _) = home();
+    let home = home.with_runner(exited(0));
+    home.bytes(200, &tools_zip());
+    let project = react_native(&home);
+    let data_sdk = home.dirs.data.join("sdk");
+    // Act
+    let ran = home.run_typing(
+        &["setup", "--download", "--project", &shown(&project)],
+        true,
+        "y\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains(&format!("{QUESTION} {}?", shown(&data_sdk))),
+        "{}",
+        ran.messages
+    );
+    let mut args = vec![
+        format!("--sdk_root={}", shown(&data_sdk)),
+        "--install".to_owned(),
+    ];
+    args.extend(react_native_needs());
+    assert_eq!(home.runner.ran()[0].args, args);
+}
+
 #[test]
 fn setup_records_the_sdk_path_when_given_sdk_without_download() {
     // Arrange

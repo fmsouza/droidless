@@ -517,6 +517,69 @@ fn run_plans_the_stages_without_running_a_tool_when_config_is_given() {
 }
 
 #[test]
+fn run_dry_run_is_exit_12_naming_prepare_when_the_type_is_tauri() {
+    // Arrange
+    let home = home();
+    let project = project(&home, "type: tauri\npackage: com.example.app\n");
+    // Act
+    let ran = run(
+        &home,
+        &project,
+        &["--from", "build", "--to", "build", "--dry-run"],
+    );
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] droidless prepare has not finished for this tauri project — run droidless \
+             run --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+fn run_dry_run_is_exit_12_naming_prepare_config_when_the_overlay_was_not_prepared() {
+    // Arrange
+    let home = home();
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
+    let file = shown(&overlay);
+    // Act
+    let ran = home.run(
+        &[
+            "run",
+            "--config",
+            &file,
+            "--from",
+            "build",
+            "--to",
+            "build",
+            "--dry-run",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[build] {} does not exist yet; droidless prepare makes the work copy — run \
+             droidless prepare --config {file}",
+            home.work_copy("shop").display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
 fn run_is_exit_64_before_any_stage_when_dir_and_config_both_name_the_project() {
     // Arrange
     let home = home();

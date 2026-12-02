@@ -51,6 +51,9 @@ pub struct SdkPins {
     pub build_tools: String,
     /// The NDK version as `sdkmanager` names it (`ndk;<version>`).
     pub ndk: String,
+    /// The CMake version as `sdkmanager` names it (`cmake;<version>`): a React Native project's
+    /// (M8 D7).
+    pub cmake: String,
     /// The command-line tools build in the download's file name (D4).
     pub cmdline_tools_build: String,
     /// About how large that download is, in megabytes: the licence question names it (D3).
@@ -138,7 +141,7 @@ fn parse_images(text: &str) -> core::result::Result<ImageBases, String> {
 }
 
 /// The keys of the file, each once.
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 19] = [
     "PLAY_TARGET_API",
     "PLAY_TARGET_API_WEAR",
     "PLAY_TARGET_API_AUTOMOTIVE",
@@ -149,6 +152,7 @@ const KEYS: [&str; 18] = [
     "SDK_PLATFORM",
     "SDK_BUILD_TOOLS",
     "SDK_NDK",
+    "SDK_CMAKE",
     "SDK_CMDLINE_TOOLS_BUILD",
     "SDK_CMDLINE_TOOLS_MB",
     "SDK_CMDLINE_TOOLS_SHA256_LINUX",
@@ -228,6 +232,7 @@ fn parse_sdk(text: &str) -> core::result::Result<SdkPins, String> {
         platform: number(&found, "SDK_PLATFORM")?,
         build_tools: text_of(&found, "SDK_BUILD_TOOLS")?,
         ndk: text_of(&found, "SDK_NDK")?,
+        cmake: text_of(&found, "SDK_CMAKE")?,
         cmdline_tools_build: text_of(&found, "SDK_CMDLINE_TOOLS_BUILD")?,
         cmdline_tools_mb: number(&found, "SDK_CMDLINE_TOOLS_MB")?,
         cmdline_tools_sha256_linux: sha256_of(&found, "SDK_CMDLINE_TOOLS_SHA256_LINUX")?,

@@ -251,3 +251,28 @@ fn inspect_lists_env_names_without_values_when_the_overlay_has_env() {
     assert!(!ran.out.contains("hidden.example"), "{}", ran.out);
     assert!(!ran.messages.contains("hidden.example"), "{}", ran.messages);
 }
+
+#[test]
+fn inspect_reports_the_gradle_dir_when_the_type_is_tauri() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[("droidless.yml", b"type: tauri\npackage: com.example.app\n")]);
+    // Act
+    let ran = inspect(&home, &["--project", &project.display().to_string()]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["type"], "tauri");
+    assert_eq!(
+        json["gradleDir"],
+        project
+            .join("src-tauri")
+            .join("gen")
+            .join("android")
+            .display()
+            .to_string()
+    );
+    assert_eq!(json["module"], "app");
+    assert_eq!(json["variant"], "universalRelease");
+    assert_eq!(json["task"], ":app:bundleUniversalRelease");
+}

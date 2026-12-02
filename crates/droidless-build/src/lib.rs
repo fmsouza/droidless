@@ -7,8 +7,10 @@
 mod container;
 mod gradle;
 mod init_script;
+mod layout;
 mod stages;
 mod steps;
+mod tools;
 mod workcopy;
 
 pub use container::{
@@ -20,8 +22,10 @@ pub use gradle::{
     GradleBuild, bundle_task, find_output, gradle_command, gradle_failed, verify_built,
 };
 pub use init_script::init_script;
+pub use layout::{Layout, SHELL_DIR, layout};
 pub use stages::{BuildDir, FileRecord, Partial, StageName, StageRecord};
 pub use steps::{
     HostTools, Step, Tool, host_command, prepare_run_steps, run_steps, shown, step_failed,
 };
+pub use tools::{ToolStatus, require_tools, tool_report};
 pub use workcopy::{Synced, WorkCopyLock, lock_work_copy, skipped_line, sync, work_copy_path};

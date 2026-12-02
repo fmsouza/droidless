@@ -16,8 +16,10 @@ workspace = true
 [dependencies]
 # `Command`, `Error`, `Stage` and the file access.
 droidless-core.workspace = true
-# The `Sdk` and `Jdk` a Gradle build runs with.
+# The `Sdk` and `Jdk` a Gradle build runs with, and what a project's type needs of the SDK.
 droidless-sdk.workspace = true
+# The project's type and `gradle:` keys, which say where its Gradle project is (M8 D6).
+droidless-manifest.workspace = true
 # Reads the bundle Gradle wrote.
 droidless-artifact.workspace = true
 # The upload key the sign container gets, and the checks of its failure and of what it signed.

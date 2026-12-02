@@ -398,6 +398,46 @@ plan_fails_when_the_ci_count_is_not_a_number() {
   want "$err" "release-plan: gh api answered 'null' for ci.yml's passed runs on $(git rev-parse HEAD)"
 }
 
+plan_refuses_when_the_tags_cannot_be_listed() {
+  # Arrange
+  local r s
+  released
+  # A git that fails `git tag` as a broken repository would, and is the real git otherwise.
+  # shellcheck disable=SC2016 # the stub expands its own arguments.
+  printf '#!/bin/sh\nif [ "$1" = tag ]; then echo "fatal: bad object" >&2; exit 128; fi\nexec "%s" "$@"\n' \
+    "$(command -v git)" > "$s/git"
+  chmod +x "$s/git"
+  # Act
+  exits 1 run_plan "$s" workflow_dispatch 0.3.0 true
+  # Assert
+  want "$err" "release-plan: cannot list the v* tags: fatal: bad object"
+  [ ! -s "$out" ] || fail "it printed: $(cat "$out")"
+}
+
+plan_finds_the_releasable_commit_when_the_log_is_longer_than_a_pipe_holds() {
+  # Arrange
+  local r s i msg
+  released
+  # 3000 commits of about 120 bytes after v0.1.0, far more than a pipe holds, then `feat: newest`,
+  # the first subject git log prints.
+  {
+    printf 'commit refs/heads/main\ncommitter t <t@example.com> 0 +0000\ndata 6\nchore\n\nfrom %s\n\n' \
+      "$(git rev-parse HEAD)"
+    i=0
+    while [ "$i" -lt 3000 ]; do
+      msg="chore: tidy $i $(printf '%0100d' 0)"
+      printf 'commit refs/heads/main\ncommitter t <t@example.com> 0 +0000\ndata %d\n%s\n\n' "${#msg}" "$msg"
+      i=$((i + 1))
+    done
+  } | git fast-import --quiet
+  git reset -q --hard main
+  commit . 'feat: newest'
+  # Act
+  ok run_plan "$s" schedule '' ''
+  # Assert
+  grep -qx 'version=0.2.0' "$out" || fail "it printed: $(cat "$out") $(cat "$err")"
+}
+
 plan_is_exit_2_when_the_inputs_are_not_known() {
   # Arrange
   local r s
@@ -436,4 +476,6 @@ run_tests \
   plan_is_empty_with_a_warning_on_a_schedule_when_ci_has_not_passed \
   plan_fails_on_a_dispatch_when_ci_has_not_passed \
   plan_fails_when_the_ci_count_is_not_a_number \
+  plan_refuses_when_the_tags_cannot_be_listed \
+  plan_finds_the_releasable_commit_when_the_log_is_longer_than_a_pipe_holds \
   plan_is_exit_2_when_the_inputs_are_not_known

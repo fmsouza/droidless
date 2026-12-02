@@ -57,7 +57,12 @@ above() {
   [ "$a3" -gt "$b3" ]
 }
 
-last="$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+# The listing on its own, so a failure of git is a refusal and not "no tag".
+tags="$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname 2>&1)" || die "cannot list the v* tags: $(printf '%s' "$tags" | tr '\n' ' ')"
+last=""
+while IFS= read -r tag; do
+  if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then last="$tag"; break; fi
+done <<< "$tags"
 
 if [ -z "$last" ]; then
   if [ -z "$first" ]; then
@@ -74,7 +79,10 @@ else
   nearest="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2> /dev/null || true)"
   if [[ "$nearest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$nearest" != "$last" ]; then has_release "$nearest"; fi
   # A breaking change of any type counts; otherwise only feat, fix, perf and revert.
-  if ! git log --format=%s "$last..HEAD" | grep -qE '^(feat|fix|perf|revert)(\([^)]*\))?!?: |^[a-z]+(\([^)]*\))?!: '; then
+  # Read whole, not piped into grep -q: grep would stop at the first match and a long log would
+  # then fail on SIGPIPE under pipefail, which reads as no releasable commit.
+  subjects="$(git log --format=%s "$last..HEAD")"
+  if ! grep -E '^(feat|fix|perf|revert)(\([^)]*\))?!?: |^[a-z]+(\([^)]*\))?!: ' > /dev/null <<< "$subjects"; then
     echo "::notice::no releasable commit since $last" >&2
     result ""
     exit 0

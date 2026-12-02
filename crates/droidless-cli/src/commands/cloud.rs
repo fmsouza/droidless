@@ -50,12 +50,14 @@ pub(crate) fn run_bootstrap(
     let name = EntryName::of(SERVICE_ACCOUNT, Some(&developer))?;
     // The entry a new key replaces, which `create` names: its key stays valid at Google.
     let mut replaced = None;
-    let wanted = match &args.github {
-        Some(repository) => Wanted::Github {
+    // clap gives the two options together or neither.
+    let wanted = match (&args.github, args.github_repository_id) {
+        (Some(repository), Some(repository_id)) => Wanted::Github {
             repository: repository.clone(),
+            repository_id,
         },
-        None if context.env.no_secret_store() => return Err(closed_store()),
-        None => match stored_entry(context, &name)? {
+        _ if context.env.no_secret_store() => return Err(closed_store()),
+        _ => match stored_entry(context, &name)? {
             None => Wanted::Key,
             Some(entry) if always_new_key => {
                 replaced = Some(Replaced::of(&entry));
@@ -163,7 +165,8 @@ fn closed_store() -> Error {
         "the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1)",
     )
     .with_fix(
-        "run it where droidless may open the store, or use droidless cloud bootstrap --github",
+        "run it where droidless may open the store, or use droidless cloud bootstrap --github \
+         <OWNER/REPO> --github-repository-id <ID>",
     )
 }
 

@@ -13,6 +13,7 @@ const ISSUER: &str = "https://token.actions.githubusercontent.com";
 const ROLE: &str = "roles/iam.workloadIdentityUser";
 const GRANT: &str = "grant";
 const CONDITION_PREFIX: &str = "assertion.repository == \"";
+const ID_CLAUSE: &str = " && assertion.repository_id == \"";
 
 /// Refuses a repository that is not `owner/name` in the characters GitHub names have. The
 /// repository goes into a condition and a member name, so no quote or space may get through.
@@ -48,8 +49,16 @@ fn provider_url(project: &str) -> String {
     format!("{}/providers/{PROVIDER}", pool_url(project))
 }
 
-fn condition(repository: &str) -> String {
+/// The condition that trusts the repository by name alone, which a provider made before the ID
+/// was pinned has.
+fn name_only(repository: &str) -> String {
     format!("{CONDITION_PREFIX}{repository}\"")
+}
+
+/// The condition that trusts the repository by its name and its numeric ID, which a recreated
+/// repository does not get.
+fn condition(repository: &str, id: u64) -> String {
+    format!("{}{ID_CLAUSE}{id}\"", name_only(repository))
 }
 
 fn principal(number: &str, repository: &str) -> String {
@@ -122,7 +131,7 @@ impl Cloud {
         &self,
         project: &str,
         email: &str,
-        repository: &str,
+        (repository, id): (&str, u64),
         number: Option<&str>,
         readable: bool,
         account_there: bool,
@@ -149,7 +158,7 @@ impl Cloud {
             None
         };
         if let Some(response) = &found {
-            check_serves(response, repository)?;
+            check_serves(response, repository, id)?;
         }
         steps.push(step(
             if found.is_some() { NONE } else { CREATE },
@@ -205,7 +214,11 @@ impl Cloud {
         step: &Step,
         run: &mut Run,
     ) -> Option<Result<()>> {
-        let crate::Wanted::Github { repository } = &request.wanted else {
+        let crate::Wanted::Github {
+            repository,
+            repository_id,
+        } = &request.wanted
+        else {
             return None;
         };
         let project = &plan.project;
@@ -236,7 +249,7 @@ impl Cloud {
                             "google.subject": "assertion.sub",
                             "attribute.repository": "assertion.repository",
                         },
-                        "attributeCondition": condition(repository),
+                        "attributeCondition": condition(repository, *repository_id),
                     }),
                     settling,
                 )
@@ -329,10 +342,14 @@ fn check_pool(response: &Response) -> Result<()> {
     gone(&format!("identity pool {POOL}"), &response.json()?)
 }
 
+/// The fix of a provider that serves this repository with another condition: droidless changes
+/// no provider it finds, so the person removes it and droidless makes it again.
+const DELETE_FIX: &str = "delete the provider github in the Cloud console, then run this again";
+
 /// Trusts an existing provider only when it is the one droidless would make: active, GitHub's
-/// issuer, the two claims mapped, and the condition naming this repository. Anything else is for
-/// a person to change.
-fn check_serves(response: &Response, repository: &str) -> Result<()> {
+/// issuer, the two claims mapped, and the condition naming this repository and its ID. Anything
+/// else is for a person to change.
+fn check_serves(response: &Response, repository: &str, id: u64) -> Result<()> {
     let answer = response.json()?;
     let thing = format!("provider {PROVIDER}");
     gone(&thing, &answer)?;
@@ -359,7 +376,7 @@ fn check_serves(response: &Response, repository: &str) -> Result<()> {
         .get("attributeCondition")
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
-    if found == condition(repository) {
+    if found == condition(repository, id) {
         return Ok(());
     }
     if found.is_empty() {
@@ -368,10 +385,27 @@ fn check_serves(response: &Response, repository: &str) -> Result<()> {
             DRIFT_FIX,
         ));
     }
+    if found == name_only(repository) {
+        return Err(account_error(
+            format!("the {thing} trusts {repository} by name only"),
+            DELETE_FIX,
+        ));
+    }
+    let pinned = found
+        .strip_prefix(name_only(repository).as_str())
+        .and_then(|rest| rest.strip_prefix(ID_CLAUSE))
+        .and_then(|rest| rest.strip_suffix('"'));
+    if let Some(other_id) = pinned {
+        return Err(account_error(
+            format!("the {thing} trusts {repository} with repository ID {other_id}, not {id}"),
+            DELETE_FIX,
+        ));
+    }
+    // The text between the first pair of quotes: the repository whatever follows it.
     let other = found
-        .strip_prefix(CONDITION_PREFIX)
-        .and_then(|rest| rest.strip_suffix('"'))
-        .unwrap_or(found);
+        .split_once('"')
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map_or(found, |(other, _)| other);
     Err(account_error(
         format!("the {thing} already serves {other}"),
         DRIFT_FIX,

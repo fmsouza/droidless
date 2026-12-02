@@ -466,7 +466,17 @@ fn bootstrap_prints_the_two_ci_variables_when_github_is_wanted() {
         home.transport.then_json(200, body);
     }
     // Act
-    let ran = bootstrap(&home, &["--github", "acme/app", "--yes"], false);
+    let ran = bootstrap(
+        &home,
+        &[
+            "--github",
+            "acme/app",
+            "--github-repository-id",
+            "123456",
+            "--yes",
+        ],
+        false,
+    );
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(ran.out.contains("  + grant acme/app\n"), "{}", ran.out);
@@ -497,7 +507,8 @@ fn bootstrap_says_to_run_where_the_store_opens_when_the_store_is_closed() {
     assert_eq!(
         ran.messages,
         "[account] the secret store is closed here (DROIDLESS_NO_SECRET_STORE=1) — run it where \
-         droidless may open the store, or use droidless cloud bootstrap --github\n"
+         droidless may open the store, or use droidless cloud bootstrap --github <OWNER/REPO> \
+         --github-repository-id <ID>\n"
     );
     assert!(home.transport.sent().is_empty());
 }
@@ -512,9 +523,62 @@ fn bootstrap_plans_the_federation_when_the_store_is_closed_and_github_is_given()
     home.transport
         .then_json(200, serde_json::json!({"etag": "BwX"}));
     // Act
-    let ran = bootstrap(&home, &["--dry-run", "--github", "acme/app"], false);
+    let ran = bootstrap(
+        &home,
+        &[
+            "--dry-run",
+            "--github",
+            "acme/app",
+            "--github-repository-id",
+            "123456",
+        ],
+        false,
+    );
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
+}
+
+#[test]
+fn bootstrap_is_exit_64_when_github_is_given_without_its_repository_id() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = bootstrap(&home, &["--github", "acme/app", "--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn bootstrap_is_exit_64_when_the_repository_id_is_zero() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = bootstrap(
+        &home,
+        &[
+            "--github",
+            "acme/app",
+            "--github-repository-id",
+            "0",
+            "--yes",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn bootstrap_is_exit_64_when_the_repository_id_is_given_without_github() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = bootstrap(&home, &["--github-repository-id", "123456", "--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
 }
 
 /// Stores an entry for the developer whose metadata holds `fields`.

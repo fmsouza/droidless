@@ -97,7 +97,7 @@ pub(crate) fn check_key_id(key_id: &str) -> Result<()> {
 pub(crate) fn validate(request: &Bootstrap) -> Result<()> {
     check_project(&request.project)?;
     check_account_id(&request.account_id)?;
-    if let Wanted::Github { repository } = &request.wanted {
+    if let Wanted::Github { repository, .. } = &request.wanted {
         check_repository(repository)?;
     }
     Ok(())
@@ -188,10 +188,13 @@ impl Cloud {
                 String::from("a JSON key file"),
                 false,
             )),
-            Wanted::Github { repository } => steps.extend(self.federation_steps(
+            Wanted::Github {
+                repository,
+                repository_id,
+            } => steps.extend(self.federation_steps(
                 project,
                 &email,
-                repository,
+                (repository, *repository_id),
                 number.as_deref(),
                 readable,
                 account_there,

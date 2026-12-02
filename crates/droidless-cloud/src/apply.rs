@@ -9,8 +9,8 @@ use crate::federation::project_number;
 use crate::plan::{IAM, RESOURCE_MANAGER, SERVICE_USAGE, check_email, check_key_id, validate};
 use crate::{APIS, Applied, Bootstrap, Cloud, Failed, NewKey, Plan, Step, Wanted, account_error};
 
-const FORBIDS_KEYS: &str =
-    "your organisation forbids keys; use --github <owner/repo> for workload identity instead";
+const FORBIDS_KEYS: &str = "your organisation forbids keys; use --github <OWNER/REPO> \
+                            --github-repository-id <ID> for workload identity instead";
 const POLICY: &str = "disableServiceAccountKeyCreation";
 
 /// What `apply` carries from one step to the next.

@@ -468,6 +468,8 @@ fn create_is_a_usage_error_when_github_is_given() {
             "p1",
             "--github",
             "acme/app",
+            "--github-repository-id",
+            "123456",
         ],
         false,
     );
@@ -475,7 +477,8 @@ fn create_is_a_usage_error_when_github_is_given() {
     assert_eq!(ran.code, 64, "{}", ran.messages);
     assert_eq!(
         ran.messages,
-        "[usage] a workload identity has no key to store — use droidless cloud bootstrap --github\n"
+        "[usage] a workload identity has no key to store — use droidless cloud bootstrap --github \
+         <OWNER/REPO> --github-repository-id <ID>\n"
     );
     assert!(home.transport.sent().is_empty());
 }

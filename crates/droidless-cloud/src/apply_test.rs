@@ -260,7 +260,8 @@ fn apply_points_at_federation_when_the_organisation_forbids_keys() {
     assert_eq!(
         failed.error.fix(),
         Some(
-            "your organisation forbids keys; use --github <owner/repo> for workload identity instead"
+            "your organisation forbids keys; use --github <OWNER/REPO> --github-repository-id <ID> for \
+             workload identity instead"
         )
     );
     assert!(!failed.error.fix().unwrap().contains(" — "));
@@ -291,7 +292,7 @@ fn apply_points_at_federation_when_the_message_names_the_policy() {
             .error
             .fix()
             .unwrap()
-            .contains("--github <owner/repo>")
+            .contains("--github <OWNER/REPO> --github-repository-id <ID>")
     );
 }
 

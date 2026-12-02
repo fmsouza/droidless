@@ -7,9 +7,15 @@ use crate::{APIS, Bootstrap, Plan, Wanted};
 const POOL: &str = "https://iam.googleapis.com/v1/projects/my-proj-1/locations/global/workloadIdentityPools/droidless";
 const ROLE: &str = "roles/iam.workloadIdentityUser";
 
+/// The condition droidless gives the provider for `acme/app`, whose ID is 123456.
+const PINNED: &str =
+    "assertion.repository == \"acme/app\" && assertion.repository_id == \"123456\"";
+const DELETE_FIX: &str = "delete the provider github in the Cloud console, then run this again";
+
 fn github() -> Wanted {
     Wanted::Github {
         repository: String::from("acme/app"),
+        repository_id: 123_456,
     }
 }
 
@@ -103,7 +109,7 @@ fn plan_has_the_pool_the_provider_and_the_grant_and_no_key_when_federation_is_wa
 }
 
 #[test]
-fn provider_condition_names_exactly_the_repository_when_federation_is_set_up() {
+fn provider_body_pins_the_repository_id_when_bootstrapping_github() {
     // Arrange
     let rig = rig();
     project_reads(&rig);
@@ -139,7 +145,7 @@ fn provider_condition_names_exactly_the_repository_when_federation_is_set_up() {
     let body = json_body(&sent[1]);
     assert_eq!(
         body["attributeCondition"],
-        "assertion.repository == \"acme/app\""
+        "assertion.repository == \"acme/app\" && assertion.repository_id == \"123456\""
     );
     assert_eq!(
         body["oidc"]["issuerUri"],
@@ -164,8 +170,7 @@ fn grant_keeps_the_existing_bindings_and_the_etag_when_the_policy_is_set() {
     let rig = rig();
     project_reads(&rig);
     rig.transport.then_json(200, serde_json::json!({}));
-    rig.transport
-        .then_json(200, provider("assertion.repository == \"acme/app\""));
+    rig.transport.then_json(200, provider(PINNED));
     let policy = serde_json::json!({
         "etag": "abc",
         "version": 1,
@@ -214,8 +219,7 @@ fn grant_is_none_when_the_binding_is_already_there() {
     let rig = rig();
     project_reads(&rig);
     rig.transport.then_json(200, serde_json::json!({}));
-    rig.transport
-        .then_json(200, provider("assertion.repository == \"acme/app\""));
+    rig.transport.then_json(200, provider(PINNED));
     rig.transport.then_json(
         200,
         serde_json::json!({"etag": "e", "bindings": [{"role": ROLE, "members": [principal("123")]}]}),
@@ -313,6 +317,76 @@ fn plan_is_an_account_error_when_the_provider_serves_another_repository() {
     );
 }
 
+/// The plan's error when the provider exists with `condition` and is otherwise droidless's.
+fn provider_error(condition: &str) -> droidless_core::Error {
+    // Arrange
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport.then_json(200, serde_json::json!({}));
+    rig.transport.then_json(200, provider(condition));
+    // Act
+    rig.cloud.plan(&bootstrap(github())).unwrap_err()
+}
+
+#[test]
+fn check_provider_accepts_the_provider_when_name_and_id_match() {
+    // Arrange
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport.then_json(200, serde_json::json!({}));
+    rig.transport.then_json(200, provider(PINNED));
+    rig.transport
+        .then_json(200, serde_json::json!({"etag": "e"}));
+    // Act
+    let plan = rig.cloud.plan(&bootstrap(github()));
+    // Assert
+    let plan = plan.unwrap();
+    assert_eq!(plan.steps[4].subject, "provider github");
+    assert_eq!(plan.steps[4].action, "none");
+}
+
+#[test]
+fn check_provider_is_drift_when_the_condition_names_the_repository_only() {
+    // Arrange / Act
+    let error = provider_error("assertion.repository == \"acme/app\"");
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.cause(),
+        "the provider github trusts acme/app by name only"
+    );
+    assert_eq!(error.fix(), Some(DELETE_FIX));
+}
+
+#[test]
+fn check_provider_is_drift_naming_the_id_when_it_pins_another() {
+    // Arrange / Act
+    let error = provider_error(
+        "assertion.repository == \"acme/app\" && assertion.repository_id == \"999\"",
+    );
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.cause(),
+        "the provider github trusts acme/app with repository ID 999, not 123456"
+    );
+    assert_eq!(error.fix(), Some(DELETE_FIX));
+}
+
+#[test]
+fn check_provider_is_drift_naming_the_other_repository_when_it_serves_another() {
+    // Arrange / Act
+    let error =
+        provider_error("assertion.repository == \"acme/x\" && assertion.repository_id == \"5\"");
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(error.cause(), "the provider github already serves acme/x");
+    assert_eq!(
+        error.fix(),
+        Some("remove it in the Cloud console, or use that repository")
+    );
+}
+
 #[test]
 fn bootstrap_is_a_usage_error_before_any_request_when_the_repository_is_not_owner_slash_name() {
     // Arrange
@@ -332,6 +406,7 @@ fn bootstrap_is_a_usage_error_before_any_request_when_the_repository_is_not_owne
             let rig = rig();
             let request = bootstrap(Wanted::Github {
                 repository: String::from(*repository),
+                repository_id: 1,
             });
             let error = rig.cloud.plan(&request).unwrap_err();
             (error.stage(), rig.transport.sent().len())
@@ -347,8 +422,7 @@ fn apply_is_the_plain_account_error_without_a_retry_when_the_policy_changed_mean
     let rig = rig();
     project_reads(&rig);
     rig.transport.then_json(200, serde_json::json!({}));
-    rig.transport
-        .then_json(200, provider("assertion.repository == \"acme/app\""));
+    rig.transport.then_json(200, provider(PINNED));
     rig.transport
         .then_json(200, serde_json::json!({"etag": "old"}));
     let request = bootstrap(github());
@@ -386,7 +460,7 @@ fn drift(
 #[test]
 fn plan_is_an_account_error_when_the_provider_trusts_another_issuer() {
     // Arrange / Act
-    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+    let (stage, cause) = drift(provider(PINNED), |p| {
         p["oidc"]["issuerUri"] = "https://evil.example.com".into();
     });
     // Assert
@@ -397,7 +471,7 @@ fn plan_is_an_account_error_when_the_provider_trusts_another_issuer() {
 #[test]
 fn plan_is_an_account_error_when_the_provider_maps_other_claims() {
     // Arrange / Act
-    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+    let (stage, cause) = drift(provider(PINNED), |p| {
         p["attributeMapping"]["attribute.actor"] = "assertion.actor".into();
     });
     // Assert
@@ -408,7 +482,7 @@ fn plan_is_an_account_error_when_the_provider_maps_other_claims() {
 #[test]
 fn plan_is_an_account_error_when_the_provider_is_deleted() {
     // Arrange / Act
-    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+    let (stage, cause) = drift(provider(PINNED), |p| {
         p["state"] = "DELETED".into();
     });
     // Assert
@@ -419,7 +493,7 @@ fn plan_is_an_account_error_when_the_provider_is_deleted() {
 #[test]
 fn plan_is_an_account_error_when_the_provider_is_disabled() {
     // Arrange / Act
-    let (stage, cause) = drift(provider("assertion.repository == \"acme/app\""), |p| {
+    let (stage, cause) = drift(provider(PINNED), |p| {
         p["disabled"] = true.into();
     });
     // Assert
@@ -458,8 +532,7 @@ fn apply_is_an_account_error_and_sets_nothing_when_the_bindings_are_not_a_list()
     let rig = rig();
     project_reads(&rig);
     rig.transport.then_json(200, serde_json::json!({}));
-    rig.transport
-        .then_json(200, provider("assertion.repository == \"acme/app\""));
+    rig.transport.then_json(200, provider(PINNED));
     rig.transport
         .then_json(200, serde_json::json!({"etag": "e"}));
     let request = bootstrap(github());

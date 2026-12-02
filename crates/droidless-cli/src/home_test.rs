@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -119,6 +119,13 @@ impl Home {
             .collect();
         pairs.push((name.to_owned(), value.to_owned()));
         self.env = Env::from_pairs(pairs);
+        self
+    }
+
+    /// The same home, whose cache directory is `XDG_CACHE_HOME`, `cache`.
+    pub(crate) fn with_cache_home(mut self, cache: &Path) -> Self {
+        self = self.with_env("XDG_CACHE_HOME", &cache.display().to_string());
+        self.dirs = Dirs::from_env(&self.env).unwrap();
         self
     }
 

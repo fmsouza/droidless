@@ -271,6 +271,33 @@ fn prepare_is_exit_19_naming_the_command_when_prepare_run_fails() {
 }
 
 #[test]
+fn prepare_is_exit_19_when_xdg_cache_home_is_inside_the_overlay_source() {
+    // Arrange
+    let runner = git(ScriptedProcessRunner::new(), &["mobile/droidless.yml"]);
+    let home = Home::new(&[]).with_runner(runner);
+    let source = home.project(SOURCE_FILES);
+    let home = home.with_cache_home(&source.join(".cache"));
+    let before = tree(&source);
+    let overlay = home.overlay("shop", OVERLAY, &[]);
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("is inside the overlay's source"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages
+            .contains("point droidless's cache (XDG_CACHE_HOME)"),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(tree(&source), before);
+}
+
+#[test]
 fn prepare_syncs_the_work_copy_then_runs_steps_there_when_config_is_given() {
     // Arrange
     let runner = git(

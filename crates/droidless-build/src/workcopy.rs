@@ -88,6 +88,10 @@ pub fn sync(
     work: &Path,
     dry_run: bool,
 ) -> Result<Synced> {
+    let canonical_source = fs::canonicalize(source)?;
+    if resolved(work)?.starts_with(&canonical_source) {
+        return Err(inside_source(work, &canonical_source));
+    }
     let top = git(runner, source, &["rev-parse", "--show-toplevel"])?;
     if top.status != 0 {
         return Err(not_a_checkout(source));
@@ -449,6 +453,42 @@ fn record(own: &Path, files: &[Tracked]) -> Result<()> {
     fs::create_file(&partial, text.as_bytes())?;
     fs::remove(&synced)?;
     fs::rename(&partial, &synced)
+}
+
+/// `path` with its nearest existing ancestor canonicalised and the parts below it joined one at
+/// a time: where `path` would be, though nothing is there yet.
+fn resolved(path: &Path) -> Result<PathBuf> {
+    let mut below = Vec::new();
+    let mut ancestor = path;
+    while !fs::exists(ancestor) {
+        let (Some(parent), Some(name)) = (ancestor.parent(), ancestor.file_name()) else {
+            break;
+        };
+        below.push(name);
+        ancestor = parent;
+    }
+    let mut resolved = if fs::exists(ancestor) {
+        fs::canonicalize(ancestor)?
+    } else {
+        ancestor.to_path_buf()
+    };
+    resolved.extend(below.into_iter().rev());
+    Ok(resolved)
+}
+
+fn inside_source(work: &Path, source: &Path) -> Error {
+    Error::new(
+        Stage::Prepare,
+        format!(
+            "the work copy {} is inside the overlay's source {}",
+            work.display(),
+            source.display()
+        ),
+    )
+    .with_fix(format!(
+        "point droidless's cache (XDG_CACHE_HOME) at a directory outside {}",
+        source.display()
+    ))
 }
 
 fn not_a_checkout(source: &Path) -> Error {

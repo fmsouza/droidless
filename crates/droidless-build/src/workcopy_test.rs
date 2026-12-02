@@ -256,6 +256,32 @@ fn sync_is_exit_19_when_the_work_copy_came_from_another_source() {
 }
 
 #[test]
+fn sync_refuses_when_the_work_copy_is_inside_the_source() {
+    // Arrange
+    let scratch = Scratch::new();
+    let source = scratch.source("app", &[("a.txt", b"a")]);
+    let work = source.join(".cache").join("work").join("shop");
+    let runner = git(&["a.txt"]);
+    // Act
+    let error = sync(&runner, &source, &work, false).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] the work copy {} is inside the overlay's source {} — point droidless's \
+             cache (XDG_CACHE_HOME) at a directory outside {}",
+            work.display(),
+            std::fs::canonicalize(&source).unwrap().display(),
+            std::fs::canonicalize(&source).unwrap().display()
+        )
+    );
+    assert!(runner.ran().is_empty());
+    assert!(!work.exists());
+    assert!(!source.join(".cache").exists());
+}
+
+#[test]
 fn sync_is_exit_19_when_the_source_is_not_in_a_git_checkout() {
     // Arrange
     let scratch = Scratch::new();

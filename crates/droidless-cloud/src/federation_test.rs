@@ -15,6 +15,9 @@ const UPDATE_FIX: &str = "run gcloud iam workload-identity-pools providers updat
      --workload-identity-pool=droidless --location=global --project=my-proj-1 \
      --attribute-condition='assertion.repository == \"acme/app\" && assertion.repository_id == \"123456\"', \
      then run this again";
+/// The start of every `update-oidc` that puts droidless's provider back as droidless made it.
+const UPDATE_OIDC: &str = "run gcloud iam workload-identity-pools providers update-oidc github \
+     --workload-identity-pool=droidless --location=global --project=my-proj-1";
 
 fn github() -> Wanted {
     Wanted::Github {
@@ -317,7 +320,13 @@ fn plan_is_an_account_error_when_the_provider_serves_another_repository() {
     );
     assert_eq!(
         error.fix(),
-        Some("remove it in the Cloud console, or use that repository")
+        Some(
+            format!(
+                "use that repository, or move the trust to this one (other/thing loses it): \
+                 {UPDATE_FIX}"
+            )
+            .as_str()
+        )
     );
 }
 
@@ -457,7 +466,13 @@ fn check_provider_is_drift_naming_the_other_repository_when_it_serves_another() 
     assert_eq!(error.cause(), "the provider github already serves acme/x");
     assert_eq!(
         error.fix(),
-        Some("remove it in the Cloud console, or use that repository")
+        Some(
+            format!(
+                "use that repository, or move the trust to this one (acme/x loses it): \
+                 {UPDATE_FIX}"
+            )
+            .as_str()
+        )
     );
 }
 
@@ -518,7 +533,7 @@ fn apply_is_the_plain_account_error_without_a_retry_when_the_policy_changed_mean
 fn drift(
     mut changed: serde_json::Value,
     edit: impl FnOnce(&mut serde_json::Value),
-) -> (Stage, String) {
+) -> droidless_core::Error {
     // Arrange
     let rig = rig();
     project_reads(&rig);
@@ -527,62 +542,115 @@ fn drift(
     edit(&mut changed);
     rig.transport.then_json(200, changed);
     // Act
-    let error = rig.cloud.plan(&bootstrap(github())).unwrap_err();
-    (error.stage(), error.cause().to_string())
+    rig.cloud.plan(&bootstrap(github())).unwrap_err()
 }
 
 #[test]
 fn plan_is_an_account_error_when_the_provider_trusts_another_issuer() {
     // Arrange / Act
-    let (stage, cause) = drift(provider(PINNED), |p| {
+    let error = drift(provider(PINNED), |p| {
         p["oidc"]["issuerUri"] = "https://evil.example.com".into();
     });
     // Assert
-    assert_eq!(stage, Stage::Account);
-    assert!(cause.contains("another issuer"), "{cause}");
+    assert_eq!(error.stage(), Stage::Account);
+    assert_eq!(error.cause(), "the provider github trusts another issuer");
+    assert_eq!(
+        error.fix(),
+        Some(
+            format!(
+                "{UPDATE_OIDC} --issuer-uri=https://token.actions.githubusercontent.com, then run \
+                 this again"
+            )
+            .as_str()
+        )
+    );
 }
 
 #[test]
 fn plan_is_an_account_error_when_the_provider_maps_other_claims() {
     // Arrange / Act
-    let (stage, cause) = drift(provider(PINNED), |p| {
+    let error = drift(provider(PINNED), |p| {
         p["attributeMapping"]["attribute.actor"] = "assertion.actor".into();
     });
     // Assert
-    assert_eq!(stage, Stage::Account);
-    assert!(cause.contains("another mapping"), "{cause}");
+    assert_eq!(error.stage(), Stage::Account);
+    assert_eq!(
+        error.cause(),
+        "the provider github has another mapping of claims"
+    );
+    assert_eq!(
+        error.fix(),
+        Some(
+            format!(
+                "{UPDATE_OIDC} --attribute-mapping=google.subject=assertion.sub,\
+                 attribute.repository=assertion.repository, then run this again"
+            )
+            .as_str()
+        )
+    );
 }
 
 #[test]
 fn plan_is_an_account_error_when_the_provider_is_deleted() {
     // Arrange / Act
-    let (stage, cause) = drift(provider(PINNED), |p| {
+    let error = drift(provider(PINNED), |p| {
         p["state"] = "DELETED".into();
     });
     // Assert
-    assert_eq!(stage, Stage::Account);
-    assert!(cause.contains("deleted"), "{cause}");
+    assert_eq!(error.stage(), Stage::Account);
+    assert!(error.cause().contains("deleted"), "{}", error.cause());
 }
 
 #[test]
 fn plan_is_an_account_error_when_the_provider_is_disabled() {
     // Arrange / Act
-    let (stage, cause) = drift(provider(PINNED), |p| {
+    let error = drift(provider(PINNED), |p| {
         p["disabled"] = true.into();
     });
     // Assert
-    assert_eq!(stage, Stage::Account);
-    assert!(cause.contains("disabled"), "{cause}");
+    assert_eq!(error.stage(), Stage::Account);
+    assert_eq!(error.cause(), "the provider github is disabled");
+    assert_eq!(
+        error.fix(),
+        Some(format!("{UPDATE_OIDC} --no-disabled, then run this again").as_str())
+    );
+}
+
+#[test]
+fn plan_says_to_enable_the_pool_when_the_pool_is_disabled() {
+    // Arrange
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport.then_json(
+        200,
+        serde_json::json!({"state": "ACTIVE", "disabled": true}),
+    );
+    // Act
+    let error = rig.cloud.plan(&bootstrap(github())).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Account);
+    assert_eq!(error.cause(), "the identity pool droidless is disabled");
+    assert_eq!(
+        error.fix(),
+        Some(
+            "run gcloud iam workload-identity-pools update droidless --location=global \
+             --project=my-proj-1 --no-disabled, then run this again"
+        )
+    );
 }
 
 #[test]
 fn plan_says_there_is_no_repository_condition_when_the_provider_has_none() {
     // Arrange / Act
-    let (_, cause) = drift(provider(""), |p| {
+    let error = drift(provider(""), |p| {
         p.as_object_mut().unwrap().remove("attributeCondition");
     });
     // Assert
-    assert_eq!(cause, "the provider github has no repository condition");
+    assert_eq!(
+        error.cause(),
+        "the provider github has no repository condition"
+    );
+    assert_eq!(error.fix(), Some(UPDATE_FIX));
 }
 
 #[test]

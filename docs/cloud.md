@@ -323,11 +323,22 @@ ID, or in another form:
 [account] the provider github trusts my-org/my-repo by name only — run gcloud iam workload-identity-pools providers update-oidc github --workload-identity-pool=droidless --location=global --project=my-project --attribute-condition='assertion.repository == "my-org/my-repo" && assertion.repository_id == "123456789"', then run this again
 ```
 
-Do not delete the provider. Google keeps a deleted provider for 30 days and blocks its ID
-meanwhile, so `github` could not be made again. A provider that is deleted already has its own fix,
-`gcloud iam workload-identity-pools providers undelete`. For a provider that is disabled, trusts
-another issuer, has another mapping, no condition, or already serves another repository, the
-fix droidless prints is `remove it in the Cloud console, or use that repository`.
+Do not delete the pool or the provider. Google keeps a deleted pool or provider for 30 days and
+blocks its ID meanwhile, so `droidless` or `github` could not be made again. One that is deleted
+already has its own fix, `gcloud iam workload-identity-pools undelete` or
+`gcloud iam workload-identity-pools providers undelete`. Every other fix changes it in place, with
+droidless's value:
+
+| droidless finds | The fix it prints |
+|---|---|
+| The pool is disabled | `run gcloud iam workload-identity-pools update droidless --location=global --project=my-project --no-disabled, then run this again` |
+| The provider is disabled | `run gcloud iam workload-identity-pools providers update-oidc github --workload-identity-pool=droidless --location=global --project=my-project --no-disabled, then run this again` |
+| The provider trusts another issuer | The same `update-oidc`, with `--issuer-uri=https://token.actions.githubusercontent.com` |
+| The provider has another mapping of claims | The same `update-oidc`, with `--attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository` |
+| The provider has no repository condition | The same `update-oidc`, with the `--attribute-condition` above |
+| The provider already serves another repository | `use that repository, or move the trust to this one (<other> loses it): ` and the same `update-oidc`, with the `--attribute-condition` above |
+
+Moving the trust takes it from the other repository: its workflows can no longer sign in.
 
 ### What the GitHub trust follows
 

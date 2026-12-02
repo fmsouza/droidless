@@ -4,9 +4,21 @@ gradle.beforeProject { p ->
         p.plugins.withId('com.android.application') {
             def ac = p.extensions.getByName('androidComponents')
             ac.finalizeDsl { ext ->
-                ext.defaultConfig.signingConfig = null
-                ext.productFlavors.each { it.signingConfig = null }
-                ext.buildTypes.each { it.signingConfig = null }
+                // AGP 9 overloads setSigningConfig, so `signingConfig = null` is ambiguous in
+                // Groovy: call the DSL's own setter, the one taking an ApkSigningConfig, by name.
+                def unsign = { d ->
+                    def set = d.getClass().methods.find {
+                        it.name == 'setSigningConfig' && it.parameterTypes.length == 1 &&
+                            it.parameterTypes[0].name == 'com.android.build.api.dsl.ApkSigningConfig'
+                    }
+                    if (set == null) { d.signingConfig = null } else { set.invoke(d, [null] as Object[]) }
+                    if (d.signingConfig != null) {
+                        throw new GradleException('droidless could not switch the signing of ' + d.name + ' off')
+                    }
+                }
+                unsign(ext.defaultConfig)
+                ext.productFlavors.each { unsign(it) }
+                ext.buildTypes.each { unsign(it) }
             }
             ac.onVariants(ac.selector().all()) { v ->
                 v.outputs.each { o ->

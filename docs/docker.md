@@ -364,7 +364,8 @@ and the project's `prepare.run`), as a native build does. Only the sign containe
 Build projects you trust, or build where no upload key is held.
 
 The checkout is writable, but its `.git` is read-only in every build and prepare container that
-mounts it. A container cannot plant a hook or change git's config for your own git to run later.
+mounts it. A container cannot plant a hook or change git's config for your own git to run later,
+unless `.git` is itself a symlink: the link then stays writable and a container can replace it.
 It can still change any tracked or untracked file, so read `git status` and `git diff` before you
 commit after a Docker build.
 

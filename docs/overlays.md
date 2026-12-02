@@ -196,9 +196,10 @@ A dry run takes no lock.
 [type's page](build.md#prepare) says why): `[build] <project> does not exist yet; droidless prepare
 makes the work copy — run droidless prepare --config <file>` (exit 12), or `[build] droidless
 prepare has not finished for this <type> project — run droidless run --config <file> --from
-prepare`. `run` does both stages in order. Every hint that says to run droidless again names
-`--config <file>`, and `--docker` when the command had it: followed in the source without them,
-droidless would take the source for a project of its own.
+prepare`. `run` does both stages in order. The hints of prepare, build and run that say to run
+droidless again name `--config <file>`, and `--docker` when the command had it: followed in the
+source without them, droidless would take the source for a project of its own. Other hints, and
+the global `--project` and `--app`, are not repeated, so add them yourself.
 
 [`clean`](build.md#clean) removes the project's `.droidless/build/` in the work copy. `clean --all`
 empties droidless's cache, work copies included; they are made again by the next `prepare`.

@@ -759,7 +759,7 @@ fn bound_project(command: &droidless_core::Command) -> PathBuf {
         .find_map(|arg| arg.strip_prefix("type=bind,source="))
         .and_then(|rest| rest.strip_suffix(",target=/work"))
         .map(PathBuf::from)
-        .unwrap_or_default()
+        .expect("a build container binds the project at /work")
 }
 
 /// `runner`, with a build container queued that exits 0 and writes an unsigned bundle with

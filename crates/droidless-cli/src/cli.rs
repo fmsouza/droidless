@@ -1255,6 +1255,9 @@ pub(crate) struct UploadKeyExportArgs {
 /// `droidless prepare`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct PrepareArgs {
+    /// The SDK a Tauri project's `tauri android init` gets, with its NDK (M8 D10)
+    #[command(flatten)]
+    pub(crate) tools: ToolFlags,
     #[command(flatten)]
     pub(crate) dry: DryRun,
 }

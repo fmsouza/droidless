@@ -124,3 +124,17 @@ fn config_conflicts_with_project_when_both_are_given() {
     let error = parsed.unwrap_err();
     assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
 }
+
+#[test]
+fn prepare_takes_sdk_and_jdk_when_both_are_given() {
+    // Arrange
+    let line = ["droidless", "prepare", "--sdk", "/sdk", "--jdk", "/jdk"];
+    // Act
+    let cli = <Cli as clap::Parser>::try_parse_from(line).unwrap();
+    // Assert
+    let Commands::Prepare(args) = cli.command else {
+        panic!("not the prepare command");
+    };
+    assert_eq!(args.tools.sdk, Some(PathBuf::from("/sdk")));
+    assert_eq!(args.tools.jdk, Some(PathBuf::from("/jdk")));
+}

@@ -114,8 +114,17 @@ fn chosen(args: &RunArgs) -> Result<Vec<StageName>> {
 fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<StageOutcome> {
     let dry = DryRun { dry_run: false };
     match stage {
-        StageName::Prepare if args.docker => prepare_for_docker(context, &PrepareArgs { dry }),
-        StageName::Prepare => prepare_stage(context, &PrepareArgs { dry }),
+        StageName::Prepare => {
+            let prepare = PrepareArgs {
+                tools: args.tools.clone(),
+                dry,
+            };
+            if args.docker {
+                prepare_for_docker(context, &prepare)
+            } else {
+                prepare_stage(context, &prepare)
+            }
+        }
         StageName::Build => build_stage(
             context,
             &BuildStageArgs {
@@ -183,6 +192,7 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         }
         StageName::Prepare => {
             let dry = PrepareArgs {
+                tools: args.tools.clone(),
                 dry: DryRun { dry_run: true },
             };
             return if args.docker {

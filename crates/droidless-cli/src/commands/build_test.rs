@@ -1356,3 +1356,256 @@ fn build_docker_dry_run_says_the_project_image_is_pulled_first_when_it_is_absent
         ran.out
     );
 }
+
+// A Tauri build (M8 D10): Tauri's CLI runs Gradle, which finds droidless's init script through the
+// Gradle home's `init.d` and `DROIDLESS_GRADLE_INIT`.
+
+/// Where Tauri's Gradle writes the universal release bundle, under the project.
+#[cfg(unix)]
+const TAURI_OUTPUT: &str =
+    "src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab";
+
+/// A prepared Tauri app: its CLI from `node_modules`, `gen/android` made by `tauri android init`.
+#[cfg(unix)]
+const TAURI: &[(&str, &[u8])] = &[
+    (
+        "package.json",
+        br#"{"devDependencies": {"@tauri-apps/cli": "^2"}}"#,
+    ),
+    ("package-lock.json", b"{}\n"),
+    ("src-tauri/Cargo.toml", b"[package]\nname = \"app\"\n"),
+    ("src-tauri/gen/android/app/build.gradle.kts", BUILD_FILE),
+];
+
+#[cfg(unix)]
+const TAURI_YML: &str = "type: tauri\npackage: com.example.app\nbuild: 43\nversion: 1.2.3\n\
+                         signing:\n  uploadKey: MY_KEY\n";
+
+/// `runner`, with a Tauri build queued that exits 0 and writes an unsigned bundle with version
+/// code `code` where Tauri's Gradle writes it, under the command's directory.
+#[cfg(unix)]
+fn tauri_writing(runner: ScriptedProcessRunner, code: u32) -> ScriptedProcessRunner {
+    runner.then_doing(
+        status(0),
+        Box::new(move |command| {
+            let cwd = command.cwd.clone().unwrap_or_default();
+            let file = cwd.join(TAURI_OUTPUT);
+            std::fs::create_dir_all(file.parent().unwrap_or(&cwd))?;
+            std::fs::write(file, unsigned(code))
+        }),
+    )
+}
+
+/// A home with an SDK holding the pinned NDK, a JDK and an upload key in the environment, whose
+/// runner answers git that there is no checkout, then runs a Tauri build writing code `code`.
+#[cfg(unix)]
+fn home_building_tauri(code: u32) -> Home {
+    let home = Home::new(&[])
+        .with_tools()
+        .with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2")
+        .with_env("DROIDLESS_SERVICE_ACCOUNT", "{}")
+        .with_runner(tauri_writing(
+            ScriptedProcessRunner::new().then(status(128)),
+            code,
+        ));
+    let ndk = home
+        .sdk_dir()
+        .join("ndk")
+        .join(droidless_testkit::tools_pins().unwrap().ndk);
+    std::fs::create_dir_all(ndk).unwrap();
+    home
+}
+
+/// The prepared Tauri project `<home>/project`.
+#[cfg(unix)]
+fn tauri_project(home: &Home) -> PathBuf {
+    let mut files = TAURI.to_vec();
+    files.push(("droidless.yml", TAURI_YML.as_bytes()));
+    let project = home.project(&files);
+    prepared(&project, "tauri");
+    project
+}
+
+#[cfg(unix)]
+fn env_of(home: &Home, command: &droidless_core::Command) -> Vec<(String, String)> {
+    child_env(&home.env, command)
+}
+
+#[cfg(unix)]
+fn value_of(env: &[(String, String)], name: &str) -> Option<String> {
+    env.iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.clone())
+}
+
+#[test]
+#[cfg(unix)]
+fn build_hands_the_init_script_to_tauri_through_the_environment_when_type_is_tauri() {
+    // Arrange
+    let home = home_building_tauri(43);
+    let project = tauri_project(&home);
+    let canonical = fs::canonicalize(&project).unwrap();
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 2);
+    let tauri = &commands[1];
+    assert_eq!(
+        tauri.program,
+        shown(&canonical.join("node_modules").join(".bin").join("tauri"))
+    );
+    assert_eq!(tauri.args, ["android", "build", "--aab", "--ci"]);
+    assert_eq!(tauri.cwd.as_deref(), Some(canonical.as_path()));
+    let env = env_of(&home, tauri);
+    let gradle_home = home.dirs.cache.join("gradle");
+    assert_eq!(
+        value_of(&env, "GRADLE_USER_HOME"),
+        Some(shown(&gradle_home))
+    );
+    let script = stage_dir(&canonical, "build.partial").join("droidless.init.gradle");
+    assert_eq!(
+        value_of(&env, "DROIDLESS_GRADLE_INIT"),
+        Some(shown(&script))
+    );
+    let mut droidless: Vec<(String, String)> = env
+        .iter()
+        .filter(|(name, _)| name.starts_with("DROIDLESS_"))
+        .cloned()
+        .collect();
+    droidless.sort();
+    assert_eq!(
+        droidless,
+        [
+            ("DROIDLESS_GRADLE_INIT".to_owned(), shown(&script)),
+            ("DROIDLESS_NO_SECRET_STORE".to_owned(), "1".to_owned()),
+        ]
+    );
+    for secret in ["MY_KEY", "MY_KEY_PASSWORD", "MY_KEY_FILE"] {
+        assert_eq!(value_of(&env, secret), None, "{secret}");
+    }
+    assert!(!tauri.args.iter().any(|arg| arg.contains("hunter2")));
+    assert_eq!(value_of(&env, "ANDROID_HOME"), Some(shown(&home.sdk_dir())));
+    assert_eq!(
+        value_of(&env, "JAVA_HOME"),
+        Some(shown(&home.sdk_dir().with_file_name("jdk")))
+    );
+    assert!(value_of(&env, "NDK_HOME").is_some());
+    let applier = gradle_home.join("init.d").join("droidless.init.gradle");
+    assert_eq!(
+        std::fs::read_to_string(applier).unwrap(),
+        droidless_build::GRADLE_INIT_APPLIER
+    );
+    let kept = std::fs::read_to_string(stage_dir(&project, "build").join("droidless.init.gradle"))
+        .unwrap();
+    assert!(kept.contains("o.versionCode.set(43)"), "{kept}");
+}
+
+#[test]
+#[cfg(unix)]
+fn build_keeps_the_universal_release_bundle_when_tauri_succeeds() {
+    // Arrange
+    let home = home_building_tauri(43);
+    let project = tauri_project(&home);
+    // Act
+    let ran = build(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let done = stage_dir(&project, "build");
+    assert_eq!(std::fs::read(done.join("app.aab")).unwrap(), unsigned(43));
+    let record = read_json(&done.join("build.json"));
+    assert_eq!(record["variant"], "universalRelease");
+    assert_eq!(record["task"], ":app:bundleUniversalRelease");
+    assert_eq!(ran.json()["bundle"], ".droidless/build/build/app.aab");
+    assert!(
+        ran.messages
+            .contains("Running tauri android build with version code 43 …"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_is_exit_12_when_tauris_bundle_has_another_version_code() {
+    // Arrange
+    let home = home_building_tauri(7);
+    let project = tauri_project(&home);
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[build] the bundle Gradle wrote has version code 7, not 43"),
+        "{}",
+        ran.messages
+    );
+    assert!(!stage_dir(&project, "build").exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn build_is_exit_12_naming_the_step_when_tauri_fails() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(status(1));
+    let home = home_building_tauri(43).with_runner(runner);
+    let project = tauri_project(&home);
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] tauri android build failed with exit 1 — read its output above, fix it, \
+             then run droidless run --from build"
+        ),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_leaves_the_source_unchanged_when_a_tauri_overlay_is_built() {
+    // Arrange
+    let home = home_building_tauri(43);
+    let runner = tauri_writing(ScriptedProcessRunner::new(), 43);
+    let home = home.with_runner(runner);
+    let source = home.project(TAURI);
+    let before = fs::walk(&source).unwrap();
+    let overlay = home.overlay(
+        "desk",
+        "type: tauri\npackage: com.example.app\nsource: ../project\nbuild: 43\n",
+        &[],
+    );
+    let work = home.work_copy("desk");
+    for (name, bytes) in TAURI {
+        let path = work.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    prepared(&work, "tauri");
+    let path = shown(&overlay);
+    // Act
+    let ran = home.run(&["build", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 1);
+    let canonical_work = fs::canonicalize(&work).unwrap();
+    assert_eq!(commands[0].cwd.as_deref(), Some(canonical_work.as_path()));
+    assert!(std::path::Path::new(&commands[0].program).starts_with(&canonical_work));
+    assert_eq!(
+        std::fs::read(stage_dir(&work, "build").join("app.aab")).unwrap(),
+        unsigned(43)
+    );
+    assert_eq!(fs::walk(&source).unwrap(), before);
+    for (name, bytes) in TAURI {
+        assert_eq!(std::fs::read(source.join(name)).unwrap(), *bytes, "{name}");
+    }
+}

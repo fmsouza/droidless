@@ -14,6 +14,15 @@ use crate::pack::Pull;
 /// The recipe of droidless's build image: the base and nothing of Google's SDK (D2).
 pub const DOCKERFILE: &str = include_str!("../docker/Dockerfile");
 
+/// The Rust targets of Android's four ABIs: what Tauri builds by default (M8 D10) and what the
+/// rust kit installs (M8 D14), whose recipe hashes them.
+pub const RUST_ANDROID_TARGETS: [&str; 4] = [
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "i686-linux-android",
+    "x86_64-linux-android",
+];
+
 /// The version in the image's tag: the workspace's.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The label that holds an image's recipe, checked before an existing tag is trusted.

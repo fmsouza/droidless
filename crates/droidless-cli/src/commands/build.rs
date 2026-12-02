@@ -1,16 +1,19 @@
 //! `droidless build`: the version code chosen, Gradle run with droidless's init script in the
 //! type's Gradle project (on this system, or with `--docker` in droidless's image, M7b D9), and the
-//! unsigned bundle it wrote kept in `.droidless/build/build/` (D11–D16). Every type but `gradle`
-//! in place, and every overlay, builds only after its prepare (M8 D13).
+//! unsigned bundle it wrote kept in `.droidless/build/build/` (D11–D16). A Tauri project's Gradle
+//! is run by `tauri android build`, which reaches the init script through droidless's Gradle home
+//! (M8 D10). Every type but `gradle` in place, and every overlay, builds only after its prepare
+//! (M8 D13).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_artifact::{Attr, BundleInfo, read_bundle};
 use droidless_build::{
-    BuildContainer, BuildDir, FileRecord, GradleBuild, Layout, Partial, StageName,
-    build_container_command, build_container_failed, bundle_task, find_output, gradle_command,
-    gradle_failed, init_script, layout, verify_built,
+    BuildContainer, BuildDir, FileRecord, GradleBuild, HostTools, Layout, Partial, StageName,
+    build_container_command, build_container_failed, bundle_task, checkout_root, find_output,
+    gradle_command, gradle_failed, host_command, init_script, js_project, layout, step_failed,
+    tauri_build_step, tauri_cli, verify_built, write_gradle_home,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
 use droidless_manifest::{BuildNumber, ProjectType};
@@ -114,10 +117,9 @@ pub(super) fn build_tools(
 ) -> Result<(Sdk, Jdk)> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = jdk_minimum(context, &pins)?;
+    let sdk = host_sdk(context, gradle_dir, tools)?;
     let scrub = key_variables(context, None);
     let places = places(context, gradle_dir, &scrub);
-    let sdk = require_sdk(&places, tools.sdk.as_deref())?;
-    check_local_properties(gradle_dir, &sdk)?;
     let jdk = require_jdk(
         &places,
         tools.jdk.as_deref(),
@@ -125,6 +127,56 @@ pub(super) fn build_tools(
         &*context.seams.runner,
     )?;
     Ok((sdk, jdk))
+}
+
+/// The SDK the tools of the Gradle project at `gradle_dir` run with on this system, found as
+/// `setup` finds it; it must be the one its `local.properties` names, when it names one.
+///
+/// # Errors
+///
+/// Fails in the `sdk` stage without an SDK, or when `local.properties` names another SDK.
+pub(super) fn host_sdk(context: &Context<'_>, gradle_dir: &Path, tools: &ToolFlags) -> Result<Sdk> {
+    let scrub = key_variables(context, None);
+    let places = places(context, gradle_dir, &scrub);
+    let sdk = require_sdk(&places, tools.sdk.as_deref())?;
+    check_local_properties(gradle_dir, &sdk)?;
+    Ok(sdk)
+}
+
+/// The NDK of `sdk` that `layout`'s project needs, `<sdk>/ndk/<version>` (M8 D10): the version
+/// its module names, else the pin; the pin too before its Gradle project exists.
+///
+/// # Errors
+///
+/// Fails in the `sdk` stage when `sdk` does not hold it; in the `config` stage when the module
+/// cannot be read.
+pub(super) fn host_ndk(context: &Context<'_>, sdk: &Sdk, layout: &Layout) -> Result<PathBuf> {
+    let pins = (context.seams.sdk_pins)()?;
+    let needs = project_needs(&layout.gradle_dir, &layout.module, &pins, layout.requires)?;
+    let version = needs.ndk.unwrap_or(pins.ndk);
+    let ndk = sdk.path.join("ndk").join(&version);
+    if fs::is_dir(&ndk) {
+        return Ok(ndk);
+    }
+    Err(Error::new(
+        Stage::Sdk,
+        format!("the NDK {version} is not in {}", sdk.path.display()),
+    )
+    .with_fix("run droidless setup --download"))
+}
+
+/// The directory above which a project's JavaScript root is never looked for (M8 D8): the work
+/// copy of an overlay, else the git checkout's root, else the project itself.
+///
+/// # Errors
+///
+/// Fails when git cannot be run, and when the overlay cannot be read.
+fn js_stop(context: &Context<'_>, project: &Path) -> Result<PathBuf> {
+    if let Some(work) = context.work_copy()? {
+        return Ok(work);
+    }
+    let runner = Arc::clone(&context.seams.runner);
+    Ok(checkout_root(&*runner, project)?.unwrap_or_else(|| project.to_path_buf()))
 }
 
 /// Where Gradle runs: on this system with its SDK and JDK (D11), or in a container with the SDK
@@ -480,6 +532,11 @@ pub(crate) fn build_stage(
         .and_then(|file| file.signing.as_ref())
         .and_then(|signing| signing.upload_key.clone())
         .unwrap_or_else(|| DEFAULT_ENTRY.to_owned());
+    // `env:` of droidless.yml, which a Tauri build's CLI gets (M8 D2).
+    let env: Vec<(String, String)> = file
+        .and_then(|file| file.env.clone())
+        .map(|env| env.into_iter().collect())
+        .unwrap_or_default();
     let task = bundle_task(module, variant)?;
     let builder = match docker {
         Some(docker) => {
@@ -490,6 +547,13 @@ pub(crate) fn build_stage(
             let (sdk, jdk) = build_tools(context, &layout.gradle_dir, &args.tools)?;
             Builder::Host { sdk, jdk }
         }
+    };
+    // Tauri builds its Rust library for every target with the NDK (M8 D10).
+    let ndk = match &builder {
+        Builder::Host { sdk, .. } if layout.kind == ProjectType::Tauri => {
+            Some(host_ndk(context, sdk, layout)?)
+        }
+        _ => None,
     };
     let code = version_code(context, args.version_code)?;
     // build.json; the result adds the package, the kept bundle and whether it was a dry run.
@@ -532,6 +596,16 @@ pub(crate) fn build_stage(
         });
     }
 
+    // Tauri's CLI runs Gradle itself (M8 D10): the CLI prepare chose, with the NDK.
+    let tauri = match ndk {
+        Some(ndk) => {
+            let stop = js_stop(context, project)?;
+            let js = js_project(project, &stop)?;
+            let cli = tauri_cli(&*runner, js.as_ref(), false, project)?;
+            Some((cli, ndk))
+        }
+        None => None,
+    };
     let started = rfc3339(context.seams.clock.now());
     let partial = BuildDir::new(project).begin(StageName::Build)?;
     let (info, output) = in_stage(&partial, || {
@@ -540,6 +614,29 @@ pub(crate) fn build_stage(
         fs::create_file(&script, text.as_bytes())?;
         let running = format!("Running {task} with version code {code}");
         match &builder {
+            Builder::Host { sdk, jdk } if let Some((cli, ndk)) = &tauri => {
+                let home = write_gradle_home(&context.dirs.cache)?;
+                let step =
+                    tauri_build_step(cli, &script.to_string_lossy(), &home.to_string_lossy());
+                let command = host_command(
+                    project,
+                    &step.tool,
+                    &HostTools {
+                        sdk: Some(sdk),
+                        jdk: Some(jdk),
+                        ndk: Some(ndk.clone()),
+                        env: &env,
+                        scrub: upload_key_variables(&key),
+                    },
+                );
+                context
+                    .ui
+                    .message(&format!("Running {} with version code {code} …", step.what));
+                let ran = runner.run(&command)?;
+                if ran.status != 0 {
+                    return Err(step_failed(StageName::Build, &step.what, ran.status));
+                }
+            }
             Builder::Host { sdk, jdk } => {
                 let command = gradle_command(&GradleBuild {
                     project: &layout.gradle_dir,

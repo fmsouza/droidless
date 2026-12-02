@@ -1,16 +1,17 @@
 //! `droidless prepare`: the first stage of a build. With `--config` it syncs the overlay's work
 //! copy from its source (D3); then it checks the type's native tools (D12) and runs the type's
 //! steps, which hold `prepare.run` (D2, D5): a `gradle` project has `prepare.run` alone, a
-//! `react-native` one the JS install, `prepare.run` and `expo prebuild` (D8, D9), and the other
-//! types' steps come with their tasks.
+//! `react-native` one the JS install, `prepare.run` and `expo prebuild` (D8, D9), a `tauri` one
+//! the JS install, `prepare.run` and `tauri android init` with the SDK and its NDK (D10), and the
+//! `cargo` steps come with their task.
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_build::{
-    BuildDir, HostTools, StageName, StageRecord, Step, checkout_root, host_command, js_project,
-    layout, prepare_run_steps, react_native_steps, require_tools, run_steps, should_install, shown,
-    skipped_line, sync, tool_report,
+    BuildDir, HostTools, StageName, StageRecord, Step, checkout_root, host_command, install_step,
+    js_project, layout, prepare_run_steps, react_native_steps, require_src_tauri, require_tools,
+    run_steps, should_install, shown, skipped_line, sync, tauri_cli, tauri_steps, tool_report,
 };
 use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_manifest::{PROJECT_FILE, ProjectType};
@@ -18,6 +19,7 @@ use droidless_sdk::require_native_build_host;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::build::{host_ndk, host_sdk};
 use super::signing::key_variables;
 use super::{HeldLock, StageOutcome, in_stage, stage_record};
 use crate::cli::PrepareArgs;
@@ -221,6 +223,65 @@ fn react_native(
     }
 }
 
+/// The prepare's root and steps of a `tauri` project (D5, D8, D10), as [`react_native`] finds
+/// them: the JS install when it runs, `prepare.run`, then `tauri android init` when
+/// `src-tauri/gen/android` is absent, with the CLI the project names.
+fn tauri(
+    context: &mut Context<'_>,
+    project: &Path,
+    work: Option<&WorkCopy>,
+    commands: &[String],
+    dry_run: bool,
+) -> Result<(PathBuf, Vec<Step>)> {
+    let runner = Arc::clone(&context.seams.runner);
+    // A prepare in Docker refuses every type but gradle before this, until Task 9.
+    let docker = false;
+    match work {
+        Some(work) if dry_run => {
+            let source = fs::canonicalize(&work.source)?;
+            let in_source = joined(&source, &work.dir);
+            require_src_tauri(&in_source)?;
+            let js = js_project(&in_source, &source)?;
+            let cli = tauri_cli(&*runner, js.as_ref(), docker, &in_source)?;
+            let install = js.as_ref().map(|js| install_step(js, &source));
+            let mut steps = tauri_steps(&cli, &source, &in_source, commands, install)?;
+            for step in &mut steps {
+                if let Ok(inside) = Path::new(&step.tool.program).strip_prefix(&source) {
+                    step.tool.program = work.path.join(inside).to_string_lossy().into_owned();
+                }
+            }
+            Ok((work.path.clone(), steps))
+        }
+        Some(work) => {
+            require_src_tauri(project)?;
+            let js = js_project(project, &work.path)?;
+            let cli = tauri_cli(&*runner, js.as_ref(), docker, project)?;
+            let root = fs::canonicalize(&work.path)?;
+            let install = js.as_ref().map(|js| install_step(js, &root));
+            let steps = tauri_steps(&cli, &work.path, project, commands, install)?;
+            Ok((work.path.clone(), steps))
+        }
+        None => {
+            let app = fs::canonicalize(project)?;
+            require_src_tauri(&app)?;
+            let stop = checkout_root(&*runner, &app)?.unwrap_or_else(|| app.clone());
+            let js = js_project(&app, &stop)?;
+            let cli = tauri_cli(&*runner, js.as_ref(), docker, &app)?;
+            let install = match &js {
+                Some(js) if should_install(js, false, docker)? => Some(install_step(js, &js.root)),
+                Some(_) => {
+                    context.ui.message("Using the project's node_modules.");
+                    None
+                }
+                None => None,
+            };
+            let root = js.map_or_else(|| app.clone(), |js| js.root);
+            let steps = tauri_steps(&cli, &root, &app, commands, install)?;
+            Ok((root, steps))
+        }
+    }
+}
+
 /// The prepare stage: the overlay's work copy synced under its lock, the type's native tools
 /// checked, then the type's steps run in the prepare's root, then prepare's record.
 fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcome> {
@@ -270,8 +331,9 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
             &commands,
             dry_run,
         )?,
-        // Their steps come with their own tasks; until then they prepare nothing.
-        ProjectType::Tauri | ProjectType::Cargo => (project.clone(), Vec::new()),
+        ProjectType::Tauri => tauri(context, &project, work.as_ref(), &commands, dry_run)?,
+        // Its steps come with its own task; until then it prepares nothing.
+        ProjectType::Cargo => (project.clone(), Vec::new()),
     };
     let json = json!({
         "type": kind.name(),
@@ -303,12 +365,20 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
     }
     let runner = Arc::clone(&context.seams.runner);
     require_tools(&tool_report(kind, &project, &*runner))?;
+    // `tauri android init` needs the SDK and its NDK (D10), found on this system.
+    let sdk = if kind == ProjectType::Tauri {
+        let sdk = host_sdk(context, &layout.gradle_dir, &args.tools)?;
+        let ndk = host_ndk(context, &sdk, &layout)?;
+        Some((sdk, ndk))
+    } else {
+        None
+    };
     let started = rfc3339(context.seams.clock.now());
     let partial = BuildDir::new(&project).begin(StageName::Prepare)?;
     let host = HostTools {
-        sdk: None,
+        sdk: sdk.as_ref().map(|(sdk, _)| sdk),
         jdk: None,
-        ndk: None,
+        ndk: sdk.as_ref().map(|(_, ndk)| ndk.clone()),
         env: &env,
         scrub: key_variables(context, None),
     };

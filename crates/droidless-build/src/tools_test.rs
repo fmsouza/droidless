@@ -9,6 +9,7 @@ fn row(name: &str, found: bool, fix: Option<&str>) -> ToolStatus {
         found,
         version: found.then(|| "1.0.0".to_owned()),
         fix: fix.map(str::to_owned),
+        cause: None,
     }
 }
 
@@ -105,6 +106,7 @@ fn tool_report_asks_node_alone_when_react_native_installs_with_npm() {
             found: true,
             version: Some("v24.11.1".to_owned()),
             fix: None,
+            cause: None,
         }]
     );
     let ran = runner.ran();
@@ -164,5 +166,126 @@ fn tool_report_marks_node_missing_when_it_cannot_be_run() {
     assert_eq!(
         error.to_string(),
         "[prepare] node is not on PATH — install Node.js 22 or later"
+    );
+}
+
+/// `rustup target list --installed` answering `targets`, one per line.
+fn installed(targets: &[&str]) -> droidless_core::Output {
+    version(
+        &targets
+            .iter()
+            .map(|target| format!("{target}\n"))
+            .collect::<String>(),
+    )
+}
+
+/// A Tauri app with a JavaScript side that installs with npm.
+fn tauri_app() -> tempfile::TempDir {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("package.json"), "{}").unwrap();
+    std::fs::write(project.path().join("package-lock.json"), "{}").unwrap();
+    std::fs::create_dir(project.path().join("src-tauri")).unwrap();
+    project
+}
+
+#[test]
+fn tool_report_asks_node_then_rustup_for_the_targets_when_the_type_is_tauri() {
+    // Arrange
+    let project = tauri_app();
+    let runner = ScriptedProcessRunner::new()
+        .then(version("v24.11.1\n"))
+        .then(installed(&[
+            "aarch64-apple-darwin",
+            "aarch64-linux-android",
+            "armv7-linux-androideabi",
+            "i686-linux-android",
+            "x86_64-linux-android",
+        ]));
+
+    // Act
+    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+
+    // Assert
+    let names: Vec<&str> = report.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["node", "rust targets"]);
+    assert!(report.iter().all(|row| row.found && row.fix.is_none()));
+    assert!(require_tools(&report).is_ok());
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 2);
+    assert_eq!(
+        std::path::Path::new(&ran[1].program).file_stem().unwrap(),
+        "rustup"
+    );
+    assert_eq!(ran[1].args, ["target", "list", "--installed"]);
+    assert_eq!(
+        ran[1].cwd.as_deref(),
+        Some(project.path().join("src-tauri").as_path())
+    );
+}
+
+#[test]
+fn require_tools_names_rustup_target_add_when_a_tauri_target_is_missing() {
+    // Arrange
+    let project = tauri_app();
+    let runner = ScriptedProcessRunner::new()
+        .then(version("v24.11.1\n"))
+        .then(installed(&[
+            "aarch64-linux-android",
+            "x86_64-linux-android",
+        ]));
+    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+
+    // Act
+    let error = require_tools(&report).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        "[prepare] the Rust targets armv7-linux-androideabi i686-linux-android are not installed \
+         — run rustup target add armv7-linux-androideabi i686-linux-android"
+    );
+    assert_eq!(
+        report[1].fix.as_deref(),
+        Some("run rustup target add armv7-linux-androideabi i686-linux-android")
+    );
+}
+
+#[test]
+fn tool_report_has_no_target_row_when_rustup_does_not_answer() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let runner = ScriptedProcessRunner::new();
+
+    // Act
+    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+
+    // Assert
+    assert!(report.is_empty());
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 1);
+    assert_eq!(ran[0].cwd.as_deref(), Some(project.path()));
+}
+
+#[test]
+fn tool_status_keeps_its_cause_out_of_json_when_it_has_one() {
+    // Arrange
+    let status = ToolStatus {
+        cause: Some("the Rust targets x are not installed".to_owned()),
+        ..row("rust targets", false, Some("run rustup target add x"))
+    };
+
+    // Act
+    let json = serde_json::to_value(&status).unwrap();
+
+    // Assert
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "name": "rust targets",
+            "found": false,
+            "version": null,
+            "fix": "run rustup target add x",
+        })
     );
 }

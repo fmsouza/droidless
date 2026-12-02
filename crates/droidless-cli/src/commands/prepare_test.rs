@@ -469,10 +469,10 @@ fn prepare_is_exit_19_in_docker_when_the_type_is_not_gradle() {
 #[test]
 fn prepare_json_names_the_gradle_dir_when_the_type_is_tauri() {
     // Arrange
-    let home = Home::new(&[]);
-    let project = home.project(&[("droidless.yml", b"type: tauri\n")]);
+    let home = Home::new(&[]).with_runner(ScriptedProcessRunner::new().then(status(128)));
+    let project = home.project(TAURI);
     // Act
-    let ran = prepare(&home, &project, &["--json"]);
+    let ran = prepare(&home, &project, &["--json", "--dry-run"]);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(
@@ -769,5 +769,243 @@ fn prepare_dry_run_lists_the_expo_steps_in_the_work_copy_when_it_was_never_synce
     );
     assert_eq!(home.runner.ran().len(), 2);
     assert!(!work.exists());
+    assert_eq!(tree(&source), before);
+}
+
+/// A Tauri app installing with npm, its CLI from `node_modules`, with no `gen/android` yet.
+const TAURI: &[(&str, &[u8])] = &[
+    (
+        "droidless.yml",
+        b"type: tauri\nsigning:\n  uploadKey: MY_KEY\n",
+    ),
+    (
+        "package.json",
+        br#"{"devDependencies": {"@tauri-apps/cli": "^2"}}"#,
+    ),
+    ("package-lock.json", b"{}\n"),
+    ("src-tauri/Cargo.toml", b"[package]\nname = \"app\"\n"),
+];
+
+/// `rustup target list --installed` holding the four targets Tauri builds.
+fn all_targets() -> Output {
+    said(
+        "aarch64-linux-android\narmv7-linux-androideabi\ni686-linux-android\n\
+         x86_64-linux-android\n",
+    )
+}
+
+/// The NDK the pins name, as `ndk/<version>` of `sdk`, made.
+fn with_ndk(sdk: &Path) -> PathBuf {
+    let ndk = sdk
+        .join("ndk")
+        .join(droidless_testkit::tools_pins().unwrap().ndk);
+    std::fs::create_dir_all(&ndk).unwrap();
+    ndk
+}
+
+fn env_value(home: &Home, command: &Command, name: &str) -> Option<String> {
+    child_env(&home.env, command)
+        .into_iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
+}
+
+#[test]
+fn prepare_is_exit_19_when_the_project_has_no_src_tauri() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&TAURI[..3]);
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[prepare] {} has no src-tauri — set type: tauri only for a Tauri project",
+            fs::canonicalize(&project).unwrap().display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+    assert!(!project.join(".droidless").exists());
+}
+
+#[test]
+fn prepare_is_exit_19_naming_rustup_target_add_when_a_tauri_target_is_missing() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(said("v24.11.1\n"))
+        .then(said("aarch64-linux-android\nx86_64-linux-android\n"));
+    let home = Home::new(&[]).with_tools().with_runner(runner);
+    with_ndk(&home.sdk_dir());
+    let project = home.project(TAURI);
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[prepare] the Rust targets armv7-linux-androideabi i686-linux-android are not \
+             installed — run rustup target add armv7-linux-androideabi i686-linux-android"
+        ),
+        "{}",
+        ran.messages
+    );
+    let programs: Vec<String> = home.runner.ran().iter().map(stem).collect();
+    assert_eq!(programs, ["git", "node", "rustup"]);
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("prepare")
+            .exists()
+    );
+}
+
+#[test]
+fn prepare_gives_tauri_init_the_sdk_and_ndk_when_the_type_is_tauri() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(said("v24.11.1\n"))
+        .then(all_targets())
+        .then(status(0))
+        .then(status(0));
+    let home = with_key(Home::new(&[]).with_tools().with_runner(runner));
+    let ndk = with_ndk(&home.sdk_dir());
+    let project = home.project(TAURI);
+    let canonical = fs::canonicalize(&project).unwrap();
+    // Act
+    let ran = prepare(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let programs: Vec<String> = commands.iter().map(stem).collect();
+    assert_eq!(programs, ["git", "node", "rustup", "npm", "tauri"]);
+    let init = &commands[4];
+    assert_eq!(
+        Path::new(&init.program),
+        canonical.join("node_modules").join(".bin").join("tauri")
+    );
+    assert_eq!(
+        init.args,
+        ["android", "init", "--ci", "--skip-targets-install"]
+    );
+    assert_eq!(init.cwd.as_deref(), Some(canonical.as_path()));
+    let sdk = home.sdk_dir().display().to_string();
+    assert_eq!(env_value(&home, init, "ANDROID_HOME"), Some(sdk.clone()));
+    assert_eq!(env_value(&home, init, "ANDROID_SDK_ROOT"), Some(sdk));
+    let ndk = ndk.display().to_string();
+    assert_eq!(env_value(&home, init, "NDK_HOME"), Some(ndk.clone()));
+    assert_eq!(env_value(&home, init, "ANDROID_NDK_HOME"), Some(ndk));
+    for command in &commands[3..] {
+        assert_no_secret(&home, command);
+    }
+    let what: Vec<String> = ran.json()["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["what"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(what, ["npm ci", "tauri android init"]);
+    assert!(project.join(".droidless/build/prepare/stage.json").exists());
+}
+
+#[test]
+fn prepare_gives_tauri_init_the_sdk_flag_when_sdk_is_given() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(said("v24.11.1\n"))
+        .then(all_targets())
+        .then(status(0))
+        .then(status(0));
+    let home = Home::new(&[]).with_tools().with_runner(runner);
+    let other = home.project(&[]).with_file_name("other-sdk");
+    droidless_testkit::fake_sdk(&other, &["platform-tools"]).unwrap();
+    let ndk = with_ndk(&other);
+    let project = home.project(TAURI);
+    let flag = other.display().to_string();
+    // Act
+    let ran = prepare(&home, &project, &["--sdk", &flag]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let init = &commands[4];
+    assert_eq!(env_value(&home, init, "ANDROID_HOME"), Some(flag));
+    assert_eq!(
+        env_value(&home, init, "NDK_HOME"),
+        Some(ndk.display().to_string())
+    );
+}
+
+#[test]
+fn prepare_is_exit_11_naming_setup_when_the_ndk_is_missing_for_tauri() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(128))
+        .then(said("v24.11.1\n"))
+        .then(all_targets());
+    let home = Home::new(&[]).with_tools().with_runner(runner);
+    let project = home.project(TAURI);
+    let version = droidless_testkit::tools_pins().unwrap().ndk;
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 11, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[sdk] the NDK {version} is not in {} — run droidless setup --download",
+            home.sdk_dir().display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.runner.ran().len(), 3);
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("prepare")
+            .exists()
+    );
+}
+
+/// An overlay of the Tauri app in `<home>/project`.
+const TAURI_OVERLAY: &str = "type: tauri\npackage: com.example.app\nsource: ../project\n\
+                             signing:\n  uploadKey: MY_KEY\n";
+
+#[test]
+fn prepare_runs_tauri_init_in_the_work_copy_when_a_tauri_overlay_is_prepared() {
+    // Arrange
+    let runner = git(
+        ScriptedProcessRunner::new(),
+        &["package-lock.json", "package.json", "src-tauri/Cargo.toml"],
+    )
+    .then(said("v24.11.1\n"))
+    .then(all_targets())
+    .then(status(0))
+    .then(status(0));
+    let home = with_key(Home::new(&[]).with_tools().with_runner(runner));
+    with_ndk(&home.sdk_dir());
+    let source = home.project(&TAURI[1..]);
+    let before = tree(&source);
+    let overlay = home.overlay("desk", TAURI_OVERLAY, &[]);
+    let work = home.work_copy("desk");
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let programs: Vec<String> = commands.iter().map(stem).collect();
+    assert_eq!(programs, ["git", "git", "node", "rustup", "npm", "tauri"]);
+    let canonical_work = fs::canonicalize(&work).unwrap();
+    for command in &commands[4..] {
+        assert_eq!(command.cwd.as_deref(), Some(work.as_path()));
+        assert_no_secret(&home, command);
+    }
+    assert!(Path::new(&commands[5].program).starts_with(&canonical_work));
     assert_eq!(tree(&source), before);
 }

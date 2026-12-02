@@ -2,7 +2,8 @@
 //! script that sets the version and switches Gradle's signing off (D12), the Gradle command
 //! (D14), the same build in a container (M7b D9), the sign container (M7b D11), the checks on
 //! the bundle Gradle wrote (D13), the tools a prepare or a build runs (M8 D5), an overlay's work
-//! copy (M8 D3), and a React Native project's JavaScript side (M8 D8, D9).
+//! copy (M8 D3), a React Native project's JavaScript side (M8 D8, D9), and a Tauri project's CLI,
+//! steps and Gradle home (M8 D10).
 
 mod container;
 mod gradle;
@@ -11,6 +12,7 @@ mod layout;
 mod node;
 mod stages;
 mod steps;
+mod tauri;
 mod tools;
 mod workcopy;
 
@@ -31,6 +33,10 @@ pub use node::{
 pub use stages::{BuildDir, FileRecord, Partial, StageName, StageRecord};
 pub use steps::{
     HostTools, Step, Tool, host_command, prepare_run_steps, run_steps, shown, step_failed,
+};
+pub use tauri::{
+    GRADLE_INIT_APPLIER, GRADLE_INIT_VARIABLE, TAURI_TARGETS, require_src_tauri, tauri_build_step,
+    tauri_cli, tauri_steps, write_gradle_home,
 };
 pub use tools::{ToolStatus, require_tools, tool_report};
 pub use workcopy::{Synced, WorkCopyLock, lock_work_copy, skipped_line, sync, work_copy_path};

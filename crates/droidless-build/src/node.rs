@@ -155,7 +155,7 @@ fn names_yarn_berry(manifest: &Value) -> bool {
 
 /// `path` relative to `root`, as a tool's `dir`: `.` when they are the same, or when `path` is
 /// not under `root`.
-fn relative(root: &Path, path: &Path) -> PathBuf {
+pub(crate) fn relative(root: &Path, path: &Path) -> PathBuf {
     match path.strip_prefix(root) {
         Ok(inside) if !inside.as_os_str().is_empty() => inside.to_path_buf(),
         _ => PathBuf::from("."),

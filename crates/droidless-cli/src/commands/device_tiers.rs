@@ -287,6 +287,7 @@ pub(crate) fn create(context: &mut Context<'_>, args: &DeviceTierCreate) -> Resu
         &format!("Created device tier config {id}."),
         &json!({
             "packageName": app,
+            "action": "create",
             "deviceTierConfig": made,
             "changed": true,
             "dryRun": false,

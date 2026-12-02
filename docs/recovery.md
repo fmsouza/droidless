@@ -76,8 +76,9 @@ Would create a recovery action:
 ```
 
 Its JSON is `{packageName, action: "create", changed: false, dryRun: true, body}`; a real create's
-is `{packageName, recoveryAction}`, Google's answer. Adding targeting to an existing action
-(`addTargeting`) is not a command; [`droidless api`](api.md) reaches it.
+is `{packageName, action: "create", changed: true, dryRun: false, recoveryAction}`, with Google's
+answer. Adding targeting to an existing action (`addTargeting`) is not a command;
+[`droidless api`](api.md) reaches it.
 
 ## `recovery deploy` and `recovery cancel`
 
@@ -168,7 +169,8 @@ Then: `[usage] tiers.yml is not a device tier config Google takes: 1 problem(s) 
 
 `--dry-run` prints the warning and the request it would send, and sends nothing; its JSON is
 `{packageName, action: "create", changed: false, dryRun: true, body}`. A create prints `Created
-device tier config 9.`; its JSON is `{packageName, deviceTierConfig, changed: true, dryRun: false}`.
+device tier config 9.`; its JSON is `{packageName, action: "create", deviceTierConfig, changed: true,
+dryRun: false}`.
 
 ## Exit codes
 

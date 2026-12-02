@@ -362,3 +362,35 @@ fn device_tiers_create_sends_nothing_when_the_answer_is_no() {
     assert!(home.calls().is_empty());
     assert_eq!(ran.out, "Did not create a device tier config.\n");
 }
+
+#[test]
+fn device_tiers_create_json_names_the_action_when_google_made_the_config() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = home.file("tiers.json", &config().to_string());
+    home.answer(200, stored("9"));
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "--yes",
+            "device-tiers",
+            "create",
+            "--file",
+            file.to_str().unwrap(),
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json(),
+        json!({
+            "packageName": APP,
+            "action": "create",
+            "changed": true,
+            "dryRun": false,
+            "deviceTierConfig": stored("9"),
+        })
+    );
+}

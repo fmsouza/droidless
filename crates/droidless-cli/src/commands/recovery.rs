@@ -235,7 +235,13 @@ pub(crate) fn create(context: &mut Context<'_>, args: &RecoveryCreate) -> Result
     let status = made.get("status").and_then(Value::as_str).unwrap_or(NONE);
     context.ui.result(
         &format!("Created recovery action {id} ({status})."),
-        &json!({"packageName": app, "recoveryAction": made}),
+        &json!({
+            "packageName": app,
+            "action": "create",
+            "changed": true,
+            "dryRun": false,
+            "recoveryAction": made,
+        }),
     )
 }
 

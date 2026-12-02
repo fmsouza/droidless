@@ -353,3 +353,24 @@ fn recovery_create_is_exit_64_when_no_versions_are_given() {
     assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }
+
+#[test]
+fn recovery_create_json_says_it_changed_something_when_google_made_the_draft() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, draft());
+    // Act
+    let ran = run(&home, &["recovery", "create", "--versions", "10", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json(),
+        json!({
+            "packageName": APP,
+            "action": "create",
+            "changed": true,
+            "dryRun": false,
+            "recoveryAction": draft(),
+        })
+    );
+}

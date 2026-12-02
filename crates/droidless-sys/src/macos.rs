@@ -1,9 +1,12 @@
-//! macOS: audit tokens, `proc_pidinfo`, `PT_DENY_ATTACH` and the screen lock.
+//! macOS: audit tokens, `proc_pidinfo`, `PT_DENY_ATTACH`, the screen lock and `renamex_np`.
 
 use std::ffi::{c_char, c_void};
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
+
+use crate::cleanup::native;
 
 /// The clock that counts the time the machine has been awake (it stops during sleep).
 pub(crate) const AWAKE_CLOCK: libc::clockid_t = libc::CLOCK_UPTIME_RAW;
@@ -250,4 +253,16 @@ fn token_word(token: &AuditToken, word: usize) -> io::Result<u32> {
         .get(word)
         .copied()
         .ok_or_else(|| io::Error::other("short audit token"))
+}
+
+/// `renamex_np(from, to, RENAME_EXCL)`: an existing `to` is `EEXIST`, which is `AlreadyExists`.
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    let (source, target) = (native(from)?, native(to)?);
+    // SAFETY: both paths are NUL-terminated strings that live across the call; the flag is a
+    // plain integer.
+    if unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) } == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }

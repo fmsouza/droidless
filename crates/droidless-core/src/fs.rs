@@ -318,16 +318,30 @@ fn set_exact_mode(file: &File, mode: u32, exact: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Renames `from` to `to`, which must not exist (checked without following a symlink).
+/// Renames `from` to `to`, which must not exist (checked without following a symlink). The
+/// rename itself replaces nothing either, so a target that appears after the check is refused
+/// too (except on a Linux file system without `RENAME_NOREPLACE`; `droidless_sys`).
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
     if exists(to) {
-        return Err(
-            Error::new(Stage::Config, format!("{} exists", to.display()))
-                .with_fix("move it away, then try again"),
-        );
+        return Err(target_exists(to));
     }
-    sys::rename(from, to).map_err(|e| failure(from, &e))?;
+    renamed(droidless_sys::rename_noreplace(from, to), from, to)?;
     sync_dir(parent_of(to))
+}
+
+fn target_exists(to: &Path) -> Error {
+    Error::new(Stage::Config, format!("{} exists", to.display()))
+        .with_fix("move it away, then try again")
+}
+
+/// The system's answer to renaming `from` to `to`: a target that is there is the same error as
+/// the check before it; any other failure names `from`.
+fn renamed(result: io::Result<()>, from: &Path, to: &Path) -> Result<()> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(target_exists(to)),
+        Err(e) => Err(failure(from, &e)),
+    }
 }
 
 /// Removes a directory tree without following symlinks inside it; an absent one is `Ok(false)`.

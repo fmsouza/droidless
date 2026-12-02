@@ -1,8 +1,11 @@
-//! Linux: the dumpable flag, pidfds, `/proc` and the session keyring.
+//! Linux: the dumpable flag, pidfds, `/proc`, the session keyring and `renameat2`.
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
+
+use crate::cleanup::native;
 
 /// The clock that counts the time the machine has been awake (it stops during suspend).
 pub(crate) const AWAKE_CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
@@ -118,6 +121,37 @@ pub(crate) fn join_new_session_keyring() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// `renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE)`: an existing `to` is `EEXIST`,
+/// which is `AlreadyExists`. A file system that cannot do it (`EINVAL`) or a kernel without the
+/// call (`ENOSYS`) gets a check, then a plain rename.
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    let (source, target) = (native(from)?, native(to)?);
+    // SAFETY: both paths are NUL-terminated strings that live across the call; AT_FDCWD makes
+    // them relative to the working directory, as `rename` does; the flag is a plain integer.
+    let renamed = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            libc::AT_FDCWD,
+            target.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if renamed == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    if !matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) {
+        return Err(error);
+    }
+    match std::fs::symlink_metadata(to) {
+        Ok(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+        Err(absent) if absent.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
+        Err(other) => Err(other),
+    }
 }
 
 fn peer_credentials(socket: RawFd) -> io::Result<libc::ucred> {

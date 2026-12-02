@@ -1,11 +1,13 @@
 //! The operating-system calls droidless makes that need `unsafe`: hardening the process, pinning
 //! the process at the other end of a local socket, children in their own session, locked memory,
 //! the time the machine has been awake, whether the screen is locked, the Windows Credential
-//! Manager, Windows named pipes, and removing secret files when droidless is killed.
+//! Manager, Windows named pipes, removing secret files when droidless is killed, and a rename that
+//! replaces nothing.
 //!
 //! This is the only crate allowed `unsafe`; every block says why it is sound.
 
 use std::io;
+use std::path::Path;
 use std::time::Duration;
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
@@ -94,6 +96,26 @@ pub fn screen_locked() -> Option<bool> {
 #[must_use]
 pub fn process_alive(pid: u32) -> bool {
     cleanup::process_alive(pid)
+}
+
+/// Renames `from` to `to` unless something is at `to`, a file, a directory, a symlink (dangling
+/// or not) or a junction, which is [`io::ErrorKind::AlreadyExists`] and left as it was. The check
+/// and the rename are one step on Linux (`renameat2` with `RENAME_NOREPLACE`), macOS
+/// (`renamex_np` with `RENAME_EXCL`) and Windows (`MoveFileExW` without
+/// `MOVEFILE_REPLACE_EXISTING`), so nothing that appears at `to` meanwhile is replaced.
+///
+/// On a Linux file system or kernel without `RENAME_NOREPLACE`, `to` is checked, then renamed, so
+/// a target that appears between the two is replaced.
+pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    return linux::rename_noreplace(from, to);
+    #[cfg(target_os = "macos")]
+    return macos::rename_noreplace(from, to);
+    #[cfg(windows)]
+    return windows::rename_noreplace(from, to);
+    // Other Unix systems rename after the caller's check.
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+    return std::fs::rename(from, to);
 }
 
 #[cfg(test)]

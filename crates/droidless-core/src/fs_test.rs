@@ -7,6 +7,9 @@ use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 
+#[cfg(windows)]
+use crate::ProcessRunner as _;
+
 #[derive(Debug, Default)]
 struct Counter(AtomicU8);
 
@@ -906,6 +909,61 @@ fn rename_moves_a_directory_when_the_target_is_free() {
     assert!(result.is_ok());
     assert!(!exists(&from));
     assert_eq!(read(&to.join("a.txt")).unwrap(), b"a");
+}
+
+#[test]
+fn rename_reports_the_target_exists_when_the_system_says_already_exists() {
+    // Arrange
+    let from = Path::new("from");
+    let to = Path::new("play").join("listings");
+    let answer = Err(io::Error::from(io::ErrorKind::AlreadyExists));
+    // Act
+    let error = renamed(answer, from, &to).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[config] {} exists — move it away, then try again",
+            to.display()
+        )
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn rename_refuses_when_the_target_is_a_junction() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let target = dir.path().join("target");
+    let to = dir.path().join("to");
+    create_dirs(&from).unwrap();
+    create_dirs(&target).unwrap();
+    let process = crate::Env::from_process();
+    let parent = crate::Env::from_pairs(
+        ["PATH", "SystemRoot"]
+            .into_iter()
+            .filter_map(|name| Some((name, process.get(name)?.to_owned()))),
+    );
+    let made = crate::SystemProcessRunner::new(parent)
+        .run(
+            &crate::Command::new("cmd")
+                .arg("/c")
+                .arg("mklink")
+                .arg("/J")
+                .arg(to.display().to_string())
+                .arg(target.display().to_string()),
+        )
+        .unwrap();
+    assert_eq!(made.status, 0, "{made:?}");
+    // Act
+    let error = rename(&from, &to).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+    assert!(error.cause().contains(&to.display().to_string()), "{error}");
+    assert!(is_dir(&from));
+    assert!(is_dir(&target));
 }
 
 #[test]

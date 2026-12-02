@@ -5,13 +5,13 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// A path as `unlink` takes it.
-pub(super) type Native = CString;
+/// A path as `unlink` and `rename` take it.
+pub(crate) type Native = CString;
 
 /// The signals that end droidless with its files removed.
 const SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 
-pub(super) fn native(path: &Path) -> io::Result<Native> {
+pub(crate) fn native(path: &Path) -> io::Result<Native> {
     CString::new(path.as_os_str().as_bytes())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
 }

@@ -259,6 +259,8 @@ mod api {
 
 #[cfg(unix)]
 mod session {
+    use std::path::Path;
+    use std::process::Output;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -267,6 +269,33 @@ mod session {
     use droidless_testkit::ScriptedPassphrase;
     use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
     use tempfile::TempDir;
+
+    /// The output of the command `build` makes, run up to `attempts` times. An attempt the 60 s
+    /// bound killed (it has no exit status) while `marker`, which the command writes if its
+    /// script ran, is still absent is retried: the binary stalled before it ran (M8 ledger
+    /// L21: an exec stall before dyld, in the OS). Any other output is returned at once, so a
+    /// real hang shows as `attempts` timeouts.
+    ///
+    /// # Panics
+    ///
+    /// When every attempt stalled.
+    #[allow(
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "test support: a plain failure, as an assert is"
+    )]
+    fn output_retrying_stalls(build: impl Fn() -> Command, marker: &Path, attempts: u32) -> Output {
+        for _ in 0..attempts {
+            let output = build().timeout(Duration::from_secs(60)).output().unwrap();
+            if output.status.code().is_some() || marker.exists() {
+                return output;
+            }
+        }
+        panic!(
+            "the binary stalled before running {attempts} times (M8 ledger L21: an exec stall \
+             before dyld)"
+        );
+    }
 
     #[test]
     fn session_refuses_before_the_script_runs_when_there_is_no_terminal() {
@@ -308,17 +337,18 @@ mod session {
         );
         vault.init().unwrap();
         let marker = home.path().join("ran");
-        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        let droidless = || {
+            let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+            droidless
+                .env_clear()
+                .envs(env.pairs())
+                .env("PATH", "/usr/bin:/bin")
+                .args(["session", "--", "sh", "-c", "touch ran"])
+                .current_dir(home.path());
+            droidless
+        };
         // Act
-        let output = droidless
-            .env_clear()
-            .envs(env.pairs())
-            .env("PATH", "/usr/bin:/bin")
-            .timeout(Duration::from_secs(60))
-            .args(["session", "--", "sh", "-c", "touch ran"])
-            .current_dir(home.path())
-            .output()
-            .unwrap();
+        let output = output_retrying_stalls(droidless, &marker, 3);
         // Assert
         assert_eq!(output.status.code(), Some(23));
         assert!(!marker.exists());

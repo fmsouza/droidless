@@ -70,3 +70,6 @@ Ruling: device-tiers create asks first, and --yes skips the question. The text i
 Task 11: fix round 1/5 dispatched (resume implementer).
 Task 11: fix round 1/5 (I1, I2 and Minors 3, 4, 6, 7 addressed; commit ff40f2f). Re-review: clean. Minor 8 is deferred: --all-users combined with --regions/--sdks only makes a draft, and deploy asks. D18 in the plan is amended to match the ruling.
 Task 11: complete (commits e4fff5d..ff40f2f, review clean)
+Task 12: implementer dispatched (opus), BASE 3fa9c11
+Task 12: implementer agent a1afcacc91464d236
+Task 12: implementer DONE_WITH_CONCERNS (commit b4ae5b4; 1554 tests pass). getIamPolicy is sent as GET, per Pub/Sub's REST reference; the plan said POST. Reviewer dispatched (opus), package review-3fa9c11..b4ae5b4.diff.

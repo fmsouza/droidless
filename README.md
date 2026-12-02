@@ -6,15 +6,19 @@ manages testing tracks, releases to production, and does all of that in scripts 
 
 ## Install
 
+The first release waits on the maintainer, so the commands below find nothing yet. Until it is out,
+[build droidless from source](docs/install.md#build-from-source). Once it is out:
+
 ```bash
 curl -fsSL https://github.com/fmsouza/droidless/releases/latest/download/install.sh | sh   # Linux, macOS
 irm https://github.com/fmsouza/droidless/releases/latest/download/install.ps1 | iex       # Windows
 droidless --help
 ```
 
-The first release waits on the maintainer. [Install](docs/install.md) says how to check a download
-and how to build from source until then. Read the [documentation](docs/README.md), and
-[CONTRIBUTING.md](CONTRIBUTING.md) to work on droidless.
+[Install](docs/install.md) has the options and how to check a download. Then
+[get started](docs/get-started.md): from nothing to a first command against your Play developer
+account. Read the [documentation](docs/README.md), and [CONTRIBUTING.md](CONTRIBUTING.md) to work
+on droidless.
 
 droidless keeps your secrets in your system's secret store or in an encrypted file, never in plain
 files: see [the secret store](docs/secrets.md).

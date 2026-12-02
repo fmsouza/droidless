@@ -5,13 +5,23 @@ Windows (`install.ps1`). Both download a release from GitHub, check it against t
 `SHA256SUMS`, and install it for you alone. Neither needs administrator rights.
 
 **The first release waits on the maintainer.** Until it is out, there is nothing for the
-installers to download. To use droidless now, build it from source:
+installers to download: [build droidless from source](#build-from-source).
+
+## Build from source
+
+You need git, [rustup](https://rustup.rs), which installs the Rust that the checkout's
+`rust-toolchain.toml` pins, and a C compiler for the `ring` crate: the Xcode Command Line Tools on
+macOS, gcc or clang on Linux, and the Visual Studio Build Tools with the C++ workload (MSVC) on
+Windows.
 
 ```bash
+git clone https://github.com/fmsouza/droidless
+cd droidless
 cargo install --path crates/droidless-cli --locked
 ```
 
-That puts `droidless` in `~/.cargo/bin`. Once a release exists, this paragraph goes.
+That puts `droidless` in `~/.cargo/bin` (`%USERPROFILE%\.cargo\bin` on Windows). A program built
+this way says its version is `0.0.0`. Once a release exists, this section goes.
 
 ## Linux and macOS
 
@@ -187,4 +197,5 @@ about the program.
 droidless --version
 ```
 
-To remove droidless, see [uninstall](uninstall.md).
+Then [get started](get-started.md): from nothing to a first command against your Play developer
+account. To remove droidless, see [uninstall](uninstall.md).

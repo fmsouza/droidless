@@ -397,8 +397,10 @@ Collected here and sent as one message at the very end:
   (`SECURITY.md`). Dismiss them as such, or add a repository auto-triage rule on the samples'
   manifest paths; droidless changes no alert state.
 - After the first release, remove the sentence that the first release waits on the maintainer
-  (M10 D19) from every file that carries it: `docs/install.md` (with its `cargo install`
-  paragraph), `docs/get-started.md`, `docs/ci.md`, `README.md` and `AGENTS.md` (line 4).
+  (M10 D19) from every file that carries it, with the text around it that sends the reader to a
+  source build: `docs/install.md` (its bold paragraph and its "Build from source" section),
+  `docs/get-started.md` and `README.md` (the paragraph above the install commands, with its
+  "Once it is out:"), `docs/ci.md` and `AGENTS.md` (line 4).
   [Maintainers](../maintainers.md#the-first-release) lists the same.
 - The real Keychain contract run; `xss-lock` on a Linux desktop; the Keychain re-asking after an
   upgrade.

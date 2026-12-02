@@ -39,7 +39,9 @@ owner's explicit act. Dispatch `nightly.yml` from `main`, with these inputs:
 | `publish` | `true` publishes. The default, `false`, is the dry run. |
 
 Do the **dry run** first. It plans, builds the five archives, and installs them on every system
-(six legs; Windows runs under both Windows PowerShell 5.1 and PowerShell 7), and skips `publish`:
+(six legs; Windows runs under both Windows PowerShell 5.1 and PowerShell 7), and skips `publish`.
+Wait until `ci.yml`'s push run on `main`'s HEAD has passed: until then the dispatch is refused
+(`ci.yml has not passed on <sha>`).
 
 ```bash
 gh workflow run nightly.yml --ref main -f first_version=0.1.0
@@ -55,8 +57,14 @@ A dispatch only works from `main`; the `plan` job skips any other ref. After the
 
 - the schedule releases whenever a version is due, with no input;
 - remove the sentence that the first release waits on the maintainer from every page that says
-  it: [install](install.md) (with its `cargo install` paragraph), [get started](get-started.md),
-  [CI](ci.md), the [README](../README.md) and [`AGENTS.md`](../AGENTS.md) (line 4).
+  it, with the text around it that sends the reader to a source build:
+  - [install](install.md): the bold paragraph at the top and the whole "Build from source"
+    section;
+  - [get started](get-started.md): the paragraph above the install commands in step 1, whose
+    "Once it is out:" goes too;
+  - the [README](../README.md): the paragraph above the install commands, the same way;
+  - [CI](ci.md): the sentence that no version exists to pin yet;
+  - [`AGENTS.md`](../AGENTS.md): that sentence, in its first paragraph.
 
 A dispatch without `first_version` after the first release is a dry run of whatever is due: it
 publishes only with `publish: true`.
@@ -81,11 +89,19 @@ and the release together.
 A red run releases nothing. The next night plans again from `main`, so a fix is enough.
 
 - **Before `attest`.** Nothing was written. Fix and run again.
-- **After `attest`, before the release.** Attestations may exist for assets that were never
-  published. They are harmless: they name archives that no release holds. The tag does not exist,
-  because the release creates it, so run again.
+- **After `attest`, before the release.** A failure of the verify step or of `gh release create`
+  leaves attestations for assets that were never published. They are harmless: they name archives
+  that no release holds. The tag does not exist, because the release creates it, so run again.
 - **The release exists but is wrong.** Check the [Releases page](https://github.com/fmsouza/droidless/releases)
-  before the next run. The plan refuses when the latest `v*` tag has no release.
+  before the next run. The "release tags" ruleset forbids deleting the tag, and the plan refuses a
+  latest `v*` tag that has no release, so take both away, in this order:
+  1. delete the release: `gh release delete v<x.y.z> --repo fmsouza/droidless`;
+  2. disable the "release tags" ruleset (Settings, Rules, Rulesets);
+  3. delete the tag: `git push origin :refs/tags/v<x.y.z>`;
+  4. enable the ruleset again;
+  5. fix `main`, then run again.
+
+  Anyone who installed that release keeps it until they install again.
 - **ci.yml has not passed.** The run warns and releases nothing. Fix `main`.
 - **An install leg fails.** The archives are not published. The leg's log shows what
   `verify-release.sh` or `verify-release.ps1` saw.

@@ -323,9 +323,11 @@ pub fn remove_tree_below(root: &Path, relative: &Path) -> Result<()> {
                 relative.display()
             ),
         )
-        .with_fix(
-            "remove .droidless/build in the project, then run droidless run --from prepare",
-        ));
+        .with_fix(format!(
+            "replace the symlink {} with a directory, or remove .droidless/build, then run \
+             droidless run --from prepare",
+            link.display()
+        )));
     }
     fs::remove_tree(&within(root, relative)).map(drop)
 }

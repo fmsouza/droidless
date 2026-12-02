@@ -54,61 +54,6 @@ const CANNOT_EXECUTE: i32 = 126;
 /// The container's init's exit when the command it runs is not there.
 const NOT_FOUND: i32 = 127;
 
-/// What the build container runs.
-#[derive(Debug)]
-pub struct BuildContainer<'a> {
-    /// The image: droidless's own, or the one `droidless.yml` names.
-    pub image: &'a str,
-    pub project: &'a Path,
-    pub module: &'a str,
-    pub variant: &'a str,
-    /// The init script, written under the project before the build.
-    pub init_script: &'a Path,
-    /// The user and group ids the container runs as: Linux's own, so the files Gradle writes are
-    /// the user's; `None` elsewhere and under rootless Docker.
-    pub user: Option<(u32, u32)>,
-    /// Whether `image` is droidless's own, which is run only when it is here (`--pull never`),
-    /// as the sign container's: never one pulled under its name.
-    pub own_image: bool,
-}
-
-/// The `docker run` that builds the bundle (D9): the project's own Gradle wrapper in droidless's
-/// base image, through [`tool_container_command`]. Docker's CLI gets only the variables that reach
-/// its daemon, and the container only the SDK's and Gradle's places: no secret, no host SDK or
-/// JDK. Its output goes to droidless's stderr.
-///
-/// # Errors
-///
-/// Fails in the `run` stage when the project's path holds a `,` (pre-flight 34) or the init script
-/// is not in the project, in the `build` stage when the project has no wrapper, and in the
-/// `config` stage when the module or the variant is not a name Gradle takes.
-pub fn build_container_command(docker: &Docker<'_>, build: &BuildContainer<'_>) -> Result<Command> {
-    let step = gradle_step(
-        build.project,
-        build.project,
-        build.module,
-        build.variant,
-        build.init_script,
-        &[],
-    )?;
-    tool_container_command(
-        docker,
-        &ToolContainer {
-            image: build.image,
-            own_image: build.own_image,
-            kit: Kit::Base,
-            root: build.project,
-            user: build.user,
-            recipe: "",
-            node_modules: None,
-            gradle_init_d: None,
-            ndk: None,
-            pack: true,
-        },
-        &step.tool,
-    )
-}
-
 /// The Gradle wrapper of the Gradle project at `gradle_dir`, run in a container whose `/work` is
 /// `root` (M7b D9): without a daemon, with the init script `init_script` (under `root`), Gradle's
 /// SDK downloads off, building the bundle of `module`'s `variant`. Its failure is read with

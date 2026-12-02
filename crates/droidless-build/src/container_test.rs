@@ -71,26 +71,36 @@ fn project(dir: &TempDir, name: &str) -> (PathBuf, PathBuf) {
     (root, script)
 }
 
-fn container<'a>(
-    project: &'a Path,
-    script: &'a Path,
+/// The build container's `docker run` for `project`'s release bundle of `app`, as `build --docker`
+/// makes it (D9): [`gradle_step`] in a base container of `image`, droidless's own when `own_image`,
+/// the pack mounted.
+fn gradle_container(
+    project: &Path,
+    script: &Path,
+    image: &str,
+    own_image: bool,
     user: Option<(u32, u32)>,
-) -> BuildContainer<'a> {
-    BuildContainer {
-        image: IMAGE,
-        project,
-        module: "app",
-        variant: "release",
-        init_script: script,
+) -> Result<Command> {
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    let step = gradle_step(project, project, "app", "release", script, &[])?;
+    let container = ToolContainer {
+        image,
+        own_image,
+        kit: Kit::Base,
+        root: project,
         user,
-        own_image: false,
-    }
+        recipe: "",
+        node_modules: None,
+        gradle_init_d: None,
+        ndk: None,
+        pack: true,
+    };
+    tool_container_command(&docker, &container, &step.tool)
 }
 
 fn command(project: &Path, script: &Path, user: Option<(u32, u32)>) -> Command {
-    let runner = runner(Vec::new());
-    let docker = Docker::require(&runner, LINUX).unwrap();
-    build_container_command(&docker, &container(project, script, user)).unwrap()
+    gradle_container(project, script, IMAGE, false, user).unwrap()
 }
 
 fn strings(items: &[&str]) -> Vec<String> {
@@ -240,14 +250,8 @@ fn build_container_runs_only_an_image_that_is_here_when_the_image_is_droidless_o
     // Arrange
     let dir = TempDir::new().unwrap();
     let (project, script) = project(&dir, "project");
-    let runner = runner(Vec::new());
-    let docker = Docker::require(&runner, LINUX).unwrap();
-    let own = BuildContainer {
-        own_image: true,
-        ..container(&project, &script, None)
-    };
     // Act
-    let command = build_container_command(&docker, &own).unwrap();
+    let command = gradle_container(&project, &script, IMAGE, true, None).unwrap();
     // Assert
     assert_eq!(
         command.args[..5],
@@ -266,14 +270,9 @@ fn build_container_may_pull_when_the_image_is_the_projects_own() {
     // Arrange
     let dir = TempDir::new().unwrap();
     let (project, script) = project(&dir, "project");
-    let runner = runner(Vec::new());
-    let docker = Docker::require(&runner, LINUX).unwrap();
-    let theirs = BuildContainer {
-        image: "ghcr.io/example/android:1",
-        ..container(&project, &script, None)
-    };
     // Act
-    let command = build_container_command(&docker, &theirs).unwrap();
+    let command =
+        gradle_container(&project, &script, "ghcr.io/example/android:1", false, None).unwrap();
     // Assert
     assert!(
         command
@@ -345,10 +344,8 @@ fn build_container_is_exit_2_when_a_host_path_holds_a_comma() {
     // Arrange
     let dir = TempDir::new().unwrap();
     let (project, script) = project(&dir, "my,app");
-    let runner = runner(Vec::new());
-    let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = build_container_command(&docker, &container(&project, &script, None)).unwrap_err();
+    let error = gradle_container(&project, &script, IMAGE, false, None).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 2);
     assert_eq!(
@@ -385,10 +382,8 @@ fn build_container_is_exit_12_when_the_project_has_no_wrapper() {
     let dir = TempDir::new().unwrap();
     let (project, script) = project(&dir, "project");
     std::fs::remove_file(project.join("gradlew")).unwrap();
-    let runner = runner(Vec::new());
-    let docker = Docker::require(&runner, LINUX).unwrap();
     // Act
-    let error = build_container_command(&docker, &container(&project, &script, None)).unwrap_err();
+    let error = gradle_container(&project, &script, IMAGE, false, None).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 12);
     assert_eq!(

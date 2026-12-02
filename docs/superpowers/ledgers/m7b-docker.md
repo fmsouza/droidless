@@ -66,3 +66,7 @@ Task 5: dispatched (sonnet implementer), BASE d65ddf3.
 Task 5: implementer DONE_WITH_CONCERNS (4022480): docker.md, systems.md, nine pages updated; F1–F7 and the local.properties overlay question in Waiting on the owner; other pages' 'dry-run asks nothing' unchecked. Review dispatched (sonnet).
 Task 5: review ✅ spec, Needs fixes: 0 Critical, 2 Important (stale "dry run asks nothing" on pages whose dry runs call context.play(); signing.md says the key is never in an environment variable, though the script exports the jarsigner password variables inside the container), 7 Minor; 36 claims sampled.
 Task 5: fix round 1 dispatched (resumed implementer), FIX_BASE 4022480.
+Task 5: fix round 1 returned (0f25196). Re-review dispatched (sonnet).
+Task 5: fix round 1/5 (2 addressed, 0 open; commits 4022480..0f25196). Out of scope: signing.md:306, cloud.md:105, docker.md:354 still say a dry run asks nothing (sign --dry-run finds the key) — final wave.
+Task 5: complete (commits 02cead3..0f25196, review clean)
+Final review: dispatched (opus), range 3ad5eca..HEAD (all of M7b).

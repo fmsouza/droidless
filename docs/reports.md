@@ -111,10 +111,11 @@ there are none.
 ```bash
 droidless reports download stats/installs/installs_com.example.app_202611_overview.csv
 droidless reports download sales/salesreport_202611.zip --out november.zip
+droidless reports download sales/salesreport_202611.zip --bucket pubsite_prod_rev_01234567890987654321
 ```
 
 Downloads one report, by the name `reports list` printed, **as Play wrote it**: droidless does not
-convert it.
+convert it. It takes `--bucket` as `reports list` does, else `reports.bucket` of the config.
 
 - **The statistics reports are CSV files in UTF-16**, not UTF-8. A spreadsheet opens them; for
   other tools convert them first, for example with `iconv -f UTF-16 -t UTF-8`.

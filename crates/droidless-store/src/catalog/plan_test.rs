@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::build::{PlanOptions, plan};
-use crate::fixture_test::{PACKAGE, catalog_tree, held_offer, held_pro, pro_file};
+use crate::fixture_test::{PACKAGE, catalog_tree, held_offer, held_pro, pro_file, tree};
 use crate::plan::{Action, FieldChange, RemoteOnly, Step, StorePlan};
 use crate::remote::Remote;
 
@@ -351,6 +351,18 @@ fn plan_compares_money_by_value_when_play_sends_units_only() {
     assert!(units_only.steps.is_empty());
     assert!(zero_nanos.changes.is_empty(), "{:?}", zero_nanos.changes);
     assert_eq!(local.subscriptions.len(), 1);
+}
+
+#[test]
+fn plan_deletes_nothing_under_prune_when_the_catalog_files_were_not_loaded() {
+    // Arrange
+    let pro = pro_file("ACTIVE", "4.99 USD");
+    let (_dir, local) = tree(&[(PRO, pro.as_bytes())]);
+    // Act
+    let plan = plan_of(&local, holding(held_pro(), vec![held_offer("trial")]), true).unwrap();
+    // Assert
+    assert!(steps(&plan).is_empty(), "{:?}", steps(&plan));
+    assert!(plan.changes.is_empty() && plan.remote_only.is_empty());
 }
 
 #[test]

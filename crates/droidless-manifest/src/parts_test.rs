@@ -39,8 +39,8 @@ fn parts_reads_a_catalog_part_when_its_directory_exists() {
     let held_root = dir.path().join("held");
     std::fs::create_dir_all(&bare_root).unwrap();
     std::fs::create_dir_all(held_root.join("products")).unwrap();
-    let bare = crate::load(&bare_root).unwrap().unwrap();
-    let held = crate::load(&held_root).unwrap().unwrap();
+    let bare = crate::load_for(&bare_root, &Parts::all()).unwrap().unwrap();
+    let held = crate::load_for(&held_root, &Parts::all()).unwrap().unwrap();
     let named = Parts::only(&names(&["subscriptions"])).unwrap();
     let other = Parts::only(&names(&["text"])).unwrap();
     // Act / Assert
@@ -51,6 +51,22 @@ fn parts_reads_a_catalog_part_when_its_directory_exists() {
     assert!(!named.reads(Part::Products, &held));
     assert!(!other.reads(Part::Products, &held));
     assert!(other.reads(Part::Text, &bare));
+}
+
+#[test]
+fn parts_reads_no_catalog_part_when_its_files_were_not_loaded() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("products")).unwrap();
+    std::fs::write(dir.path().join("products").join("coins.yml"), "x: 1\n").unwrap();
+    let products = Parts::only(&names(&["products"])).unwrap();
+    let text = Parts::only(&names(&["text"])).unwrap();
+    let unloaded = crate::load(dir.path()).unwrap().unwrap();
+    let text_only = crate::load_for(dir.path(), &text).unwrap().unwrap();
+    // Act / Assert
+    assert!(!Parts::all().reads(Part::Products, &unloaded));
+    assert!(!products.reads(Part::Products, &unloaded));
+    assert!(!Parts::all().reads(Part::Products, &text_only));
 }
 
 #[test]

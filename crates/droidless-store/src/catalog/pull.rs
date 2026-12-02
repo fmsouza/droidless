@@ -334,6 +334,8 @@ pub(crate) fn empty_play_dir(root: &Path) -> PlayDir {
         unread: Vec::new(),
         products: BTreeMap::new(),
         subscriptions: BTreeMap::new(),
+        // Nothing is there, so the empty catalog is all there is.
+        catalog_read: [Part::Products, Part::Subscriptions].into_iter().collect(),
     }
 }
 

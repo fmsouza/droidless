@@ -62,6 +62,10 @@ pub struct PlayDir {
     pub products: BTreeMap<String, CatalogFile>,
     /// `subscriptions/<id>.yml`, by ID.
     pub subscriptions: BTreeMap<String, CatalogFile>,
+    /// The catalog parts whose files were read, or whose directory does not exist, so that
+    /// `products` and `subscriptions` hold all there is. [`load`] reads none, and a part it
+    /// did not read is never planned as an empty catalog (see [`Parts::reads`]).
+    pub catalog_read: BTreeSet<Part>,
 }
 
 fn shown(name: &str) -> String {
@@ -141,6 +145,10 @@ fn load_with(root: &Path, catalog: impl Fn(Part) -> bool) -> Result<Option<PlayD
         unread: Vec::new(),
         products: BTreeMap::new(),
         subscriptions: BTreeMap::new(),
+        catalog_read: [Part::Products, Part::Subscriptions]
+            .into_iter()
+            .filter(|part| catalog(*part) || !fs::is_dir(&root.join(part.as_str())))
+            .collect(),
     };
     let mut unknown_types = BTreeSet::new();
     for relative in fs::walk(root)? {

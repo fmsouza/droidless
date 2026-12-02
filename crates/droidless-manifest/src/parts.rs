@@ -160,8 +160,13 @@ impl Parts {
     /// Whether a command reads, plans and pulls `part` of `local`. A part that is not a catalog
     /// part is read when it is among them. A catalog part is read when it is among them and was
     /// named, or `play/` already holds its directory: `play/products/` or `play/subscriptions/`.
+    /// A catalog part whose files `local` did not read (it came from `load`, or from `load_for`
+    /// with other parts) is never read: its empty list is not an empty catalog.
     #[must_use]
     pub fn reads(&self, part: Part, local: &PlayDir) -> bool {
+        if part.is_catalog() && !local.catalog_read.contains(&part) {
+            return false;
+        }
         self.reads_at(part, &local.root)
             || (self.has(part)
                 && match part {

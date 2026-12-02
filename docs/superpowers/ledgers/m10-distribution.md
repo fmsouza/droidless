@@ -107,3 +107,16 @@ Ruling: the fix wave takes every Important plus the cheap Minors (code M1 M2 M4 
 Final fix wave dispatched (opus), BASE 3122721.
 CI run 46950460206 (3122721): every leg green except package/build macos-x86_64 and macos-arm64 (cancelled, 0 steps: no runner). Windows build (CRLF fix) and scripts on ubuntu now pass. Rerun of the failed jobs requested.
 Final fix wave: DONE_WITH_CONCERNS (3122721..ed8ed3f, 7 commits; just check passes: 3212 tests, 312 script tests). Concerns: --no-disabled sourced from Google's guide, not the gcloud reference; the new install.ps1 rollback test first runs on Windows CI; no test for M11 (GNU tar only); docs M12 not possible (v0.2.5 has no LICENSE-APACHE; the vendored file matches main's blob). Scoped re-review dispatched (opus).
+CI run 46950460206 rerun (3122721): both macOS builds, package/sums and 5 of 6 install legs green; install (macos-arm64) cancelled (0 steps). First green run of sums and the install legs.
+Final re-review (opus): 22 addressed, 1 not addressed (docs M12), new C0 I0 M3.
+Final: parked — docs M12, SOURCES.tsv points linux-keyutils' LICENSE-APACHE at main — Ruling: keep; the sha256 guards the bytes, and pinning a commit is a follow-up — cost if wrong: a re-vendor if main changes the file (the check fails loudly).
+Final: parked — the install.ps1 M4 test passes against the old code, so the Ctrl+C window stays untested — Ruling: keep the fix (reviewed correct); the window cannot be tested without interrupting PowerShell mid-statement — cost if wrong: a regression there goes unseen until a user hits Ctrl+C during an upgrade.
+Final: parked — the printed --attribute-condition and --attribute-mapping fixes do not survive cmd.exe or PowerShell quoting — Ruling: keep; the same quoting was already ruled for the name-only case; watch it in I4 and I10 — cost if wrong: a Windows user retypes the quoting.
+Final: parked — troubleshooting.md:65-68 splits the exit-10 list — Ruling: follow-up docs fix — cost if wrong: one misread bullet.
+CI run 46956669399 (7723345): 18 jobs green (Windows scripts incl. the new rollback test); every macOS job timed out with no runner (0 steps). Rerun of the failed jobs requested.
+CI run 46956669399 attempt 2 (7723345): every package build, sums and all six install legs green; scripts, test and real-jdk on macos-15 timed out with no runner (0 steps). Rerun requested.
+CI run 46956669399 attempt 3: the three macos-15 jobs (scripts, test, real-jdk) again cancelled at 15 min with no runner assigned. Rerun requested (attempt 4).
+CI run 46956669399 attempt 4 (7723345): every check green (35 pass, `sample` skipped).
+Merged: PR #10 squash-merged into `main` as 93b8ba9. CI on `main` (run 46969040457) green on its third attempt (macOS jobs with no runner re-run).
+I2 (controller): nightly.yml dispatched with first_version=0.1.0 and no publish, run 46979606829 on 93b8ba9: success; plan's notice "dry run: v0.1.0 from 93b8ba9… is built and installed, not published"; all builds, sums and install legs green; publish skipped; `gh release list` and `git ls-remote --tags origin 'v*'` empty. Recorded in docs/acceptance-m10.md (I1, I2).
+M10 complete. SDD workspace deleted; every ruling gathered into docs/superpowers/rulings.md.

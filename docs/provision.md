@@ -14,9 +14,10 @@ Both take `--app`, `--developer` and `--json`, and `--config <overlay>` in place
 ([overlays](overlays.md)): the listing it reads is the `play/` beside the overlay.
 
 - **`plan`** only reads. It changes nothing, takes no sign-in and exits 0 whatever it finds in the
-  account. A missing credential or an app that does not open is a blocker in the plan, not a
-  failure. The one question it may ask is the vault's passphrase, once, when the API credential is
-  in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`,
+  account. A catalog file with an error finding (as `store validate` reports it) stops it with
+  `listing` (20) before it reads the account. A missing credential or an app that does not open
+  is a blocker in the plan, not a failure. The one question it may ask is the vault's passphrase,
+  once, when the API credential is in a [locked vault](credentials.md#the-order-a-credential-is-found-in); with `--no-input`,
   `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 - **`apply`** does the steps droidless can do itself, after one question. Everything else stays
   listed for you.
@@ -230,7 +231,7 @@ A second `plan` after `apply` shows nothing to do for the steps `apply` made.
 |---|---|
 | 0 | `plan` whatever it finds in the account (a blocker is not a failure); `apply` done, declined, dry run or nothing to do. |
 | 10 | `config`: `droidless.yml` or `play/` cannot be read. |
-| 20 | `account`: Google refused a read, or `apply` found a blocker. `listing`: the products steps would now deactivate something. |
+| 20 | `account`: Google refused a read, or `apply` found a blocker. `listing`: a catalog file in `play/products/` or `play/subscriptions/` has an error finding (as `store validate`), or the products steps would now deactivate something. |
 | 23 | `input`: `plan` or `apply` needs the vault's passphrase, or `apply` must ask, and cannot. |
 | 64 | `usage`: no `--app`, or `--config` with `--project`. |
 | the failed step's | `apply` stopped on a step; the code is that of its error. |

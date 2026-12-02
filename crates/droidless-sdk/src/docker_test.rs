@@ -604,3 +604,65 @@ fn require_amd64_probes_with_the_default_base_when_jdk_has_no_droidless_image() 
     assert!(answer.is_ok(), "{answer:?}");
     assert_eq!(runner.ran()[0].args, probe_args(17, "missing"));
 }
+
+#[test]
+fn image_for_is_exit_10_when_the_image_takes_droidless_s_own_repository_with_a_tag() {
+    // Arrange
+    let digest = "0".repeat(64);
+    let names = [
+        "droidless:0.0.0-jdk17-0123456789ab".to_owned(),
+        "droidless:1".to_owned(),
+        format!("droidless@sha256:{digest}"),
+        "library/droidless:1".to_owned(),
+        "docker.io/droidless".to_owned(),
+        "docker.io/library/droidless:latest".to_owned(),
+        "index.docker.io/library/droidless:2".to_owned(),
+    ];
+    let runner = ScriptedProcessRunner::new();
+    let docker = Docker { runner: &runner };
+    // Act
+    let errors: Vec<(String, String)> = names
+        .iter()
+        .map(|name| (name, docker.image_for(Some(name), 17).unwrap_err()))
+        .map(|(name, error)| (name.clone(), format!("{} {error}", error.exit_code())))
+        .collect();
+    // Assert
+    for (name, error) in &errors {
+        assert_eq!(
+            error,
+            &format!(
+                "10 [config] image in droidless.yml names {name}, but only droidless makes \
+                 droidless images — write image: droidless for droidless's own, or name an image \
+                 of another repository"
+            )
+        );
+    }
+    assert!(runner.ran().is_empty());
+}
+
+#[test]
+fn image_for_names_the_projects_image_when_only_its_name_holds_droidless() {
+    // Arrange
+    let names = [
+        "ghcr.io/me/droidless:1",
+        "example.com/droidless",
+        "localhost:5000/droidless:2",
+        "mydroidless:1",
+        "droidless-build:1",
+        "me/droidless:1",
+    ];
+    let runner = ScriptedProcessRunner::new();
+    let docker = Docker { runner: &runner };
+    // Act
+    let choices: Vec<ImageChoice> = names
+        .iter()
+        .map(|name| docker.image_for(Some(name), 17).unwrap())
+        .collect();
+    // Assert
+    let want: Vec<ImageChoice> = names
+        .iter()
+        .map(|name| ImageChoice::Project((*name).to_owned()))
+        .collect();
+    assert_eq!(choices, want);
+    assert!(runner.ran().is_empty());
+}

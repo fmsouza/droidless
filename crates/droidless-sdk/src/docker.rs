@@ -118,8 +118,9 @@ impl<'r> Docker<'r> {
     ///
     /// # Errors
     ///
-    /// Fails in the `config` stage when `project_image` is not an image name or `jdk_major` has no
-    /// droidless image, and in the `run` stage when `docker build` fails.
+    /// Fails in the `config` stage when `project_image` is not an image name, names droidless's
+    /// repository with another tag, or `jdk_major` has no droidless image, and in the `run` stage
+    /// when `docker build` fails.
     pub fn ensure_image(
         &self,
         project_image: Option<&str>,
@@ -153,6 +154,21 @@ impl<'r> Docker<'r> {
                 .with_fix("fix image"));
             }
             if !OWN_NAMES.contains(&name) {
+                // Only droidless makes `droidless:*` images here: the tag of droidless's own is
+                // trusted by its recipe label, which anyone can compute (pre-flight 33).
+                if hub_repository(name) == "droidless" {
+                    return Err(Error::new(
+                        Stage::Config,
+                        format!(
+                            "image in droidless.yml names {name}, but only droidless makes \
+                             droidless images"
+                        ),
+                    )
+                    .with_fix(
+                        "write image: droidless for droidless's own, or name an image of another \
+                         repository",
+                    ));
+                }
                 return Ok(ImageChoice::Project(name.to_owned()));
             }
         }
@@ -374,6 +390,21 @@ fn recipe(dockerfile: &str, base: &str) -> String {
         .take(6)
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// The repository `name` means on Docker Hub, without its tag, digest, registry or `library/`:
+/// `droidless` for `docker.io/library/droidless:1`. Another registry's is left as it is.
+fn hub_repository(name: &str) -> &str {
+    let name = name.split_once('@').map_or(name, |(name, _)| name);
+    let name = match name.rsplit_once(':') {
+        Some((repository, tag)) if !tag.contains('/') => repository,
+        _ => name,
+    };
+    let name = ["docker.io/", "index.docker.io/", "registry-1.docker.io/"]
+        .iter()
+        .find_map(|registry| name.strip_prefix(registry))
+        .unwrap_or(name);
+    name.strip_prefix("library/").unwrap_or(name)
 }
 
 /// `^[a-z0-9][a-z0-9._/:@-]*$`: never a leading `-`, which `docker run` would read as an option.

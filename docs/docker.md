@@ -94,7 +94,11 @@ image: ghcr.io/example/android-build:2026-11
 - The value is a lower-case image name (`^[a-z0-9][a-z0-9._/:@-]*$`); anything else is `[config]
   image in droidless.yml is not a docker image name — fix image` (exit 10).
 - `droidless` and `droidless:latest` mean droidless's own image, not Docker Hub's `droidless`.
-  Leave the line out to get it.
+  Leave the line out to get it. Any other image of that repository (`droidless:<tag>`,
+  `docker.io/library/droidless:<tag>`, `droidless@sha256:…`) is `[config] image in droidless.yml
+  names droidless:1, but only droidless makes droidless images — write image: droidless for
+  droidless's own, or name an image of another repository` (exit 10): droidless trusts its own tag
+  by a label anyone could copy, so no image it did not make may carry it.
 - **`image:` serves only the build container.** The sign container always runs droidless's own
   image, because a repository's `droidless.yml` must never choose the image that receives your
   key. A project's image is never built by droidless.

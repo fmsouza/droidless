@@ -8,6 +8,7 @@ use crate::fixture::{line, rig};
 const SERVICE: &str =
     "https://serviceusage.googleapis.com/v1/projects/p1/services/pubsub.googleapis.com";
 const TOPIC: &str = "https://pubsub.googleapis.com/v1/projects/p1/topics/play-notifications";
+const VERSION_3: &str = "options.requestedPolicyVersion=3";
 
 fn request() -> Notifications {
     Notifications {
@@ -70,7 +71,7 @@ fn notifications_plan_finds_nothing_to_do_when_the_topic_and_grant_exist() {
         [
             format!("GET {SERVICE}"),
             format!("GET {TOPIC}"),
-            format!("GET {TOPIC}:getIamPolicy"),
+            format!("GET {TOPIC}:getIamPolicy?{VERSION_3}"),
         ]
     );
     assert_eq!(actions(&steps), ["none", "none", "none"]);
@@ -133,7 +134,7 @@ fn notifications_apply_creates_the_topic_and_grants_play_when_both_are_missing()
         [
             format!("GET {SERVICE}"),
             format!("PUT {TOPIC}"),
-            format!("GET {TOPIC}:getIamPolicy"),
+            format!("GET {TOPIC}:getIamPolicy?{VERSION_3}"),
             format!("POST {TOPIC}:setIamPolicy"),
         ]
     );
@@ -199,7 +200,7 @@ fn notifications_apply_accepts_a_topic_that_exists_when_put_answers_409() {
         [
             format!("GET {SERVICE}"),
             format!("PUT {TOPIC}"),
-            format!("GET {TOPIC}:getIamPolicy"),
+            format!("GET {TOPIC}:getIamPolicy?{VERSION_3}"),
         ]
     );
     assert_eq!(actions(&steps), ["none", "none", "none"]);
@@ -257,7 +258,7 @@ fn notifications_apply_is_an_account_error_when_the_policy_changed_meanwhile() {
 }
 
 #[test]
-fn check_is_a_usage_error_when_the_topic_starts_with_goog() {
+fn check_is_a_usage_error_when_the_topic_breaks_pubsub_rules() {
     // Arrange
     let refused =
         ["googley", "1abc", "ab", "a b c", "a/b/c", &"a".repeat(256)].map(|topic| Notifications {
@@ -334,6 +335,7 @@ fn notifications_apply_adds_a_publisher_binding_when_only_other_roles_are_bound(
     rig.transport.then_json(
         200,
         json!({
+            "version": 3,
             "bindings": [
                 {"role": "roles/pubsub.viewer", "members": ["user:b@example.com"]},
                 {"role": PUBLISHER_ROLE, "members": [PLAY_NOTIFIER], "condition": {"title": "t"}},
@@ -346,6 +348,7 @@ fn notifications_apply_adds_a_publisher_binding_when_only_other_roles_are_bound(
     let steps = rig.cloud.notifications_apply(&request()).unwrap();
     // Assert
     let sent = rig.transport.sent();
+    assert_eq!(json_body(&sent[3])["policy"]["version"], 3);
     assert_eq!(
         json_body(&sent[3])["policy"]["bindings"],
         json!([
@@ -355,4 +358,96 @@ fn notifications_apply_adds_a_publisher_binding_when_only_other_roles_are_bound(
         ])
     );
     assert_eq!(actions(&steps), ["none", "none", "grant"]);
+}
+
+#[test]
+fn notifications_apply_encodes_the_topic_in_the_path_when_it_holds_a_percent() {
+    // Arrange
+    let rig = rig();
+    let request = Notifications {
+        project: String::from("p1"),
+        topic: String::from("a%41b+c"),
+    };
+    rig.transport.then_json(200, enabled());
+    rig.transport.then_json(200, json!({}));
+    rig.transport.then_json(200, granted());
+    // Act
+    let steps = rig.cloud.notifications_apply(&request).unwrap();
+    // Assert
+    let topic = "https://pubsub.googleapis.com/v1/projects/p1/topics/a%2541b%2Bc";
+    assert_eq!(
+        lines(&rig.transport.sent()),
+        [
+            format!("GET {SERVICE}"),
+            format!("PUT {topic}"),
+            format!("GET {topic}:getIamPolicy?{VERSION_3}"),
+        ]
+    );
+    assert_eq!(request.topic_name(), "projects/p1/topics/a%41b+c");
+    assert_eq!(steps[1].subject, "topic projects/p1/topics/a%41b+c");
+}
+
+#[test]
+fn notifications_apply_sends_no_policy_when_the_policy_read_has_no_etag() {
+    // Arrange
+    let rig = rig();
+    rig.transport.then_json(200, enabled());
+    rig.transport
+        .then_json(409, json!({"error": {"status": "ALREADY_EXISTS"}}));
+    rig.transport.then_json(
+        200,
+        json!({"bindings": [{"role": "roles/pubsub.viewer", "members": ["user:b@example.com"]}]}),
+    );
+    // Act
+    let error = rig.cloud.notifications_apply(&request()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Account);
+    assert!(
+        error.to_string().starts_with(
+            "[account] Google's answer for the topic's policy is not one droidless can edit — "
+        ),
+        "{error}"
+    );
+    assert_eq!(rig.transport.sent().len(), 3);
+}
+
+#[test]
+fn notifications_apply_sends_no_policy_when_the_policy_read_is_not_an_object() {
+    // Arrange
+    let rig = rig();
+    rig.transport.then_json(200, enabled());
+    rig.transport
+        .then_json(409, json!({"error": {"status": "ALREADY_EXISTS"}}));
+    rig.transport.then_json(200, json!(["etag", "BwX"]));
+    // Act
+    let error = rig.cloud.notifications_apply(&request()).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(rig.transport.sent().len(), 3);
+}
+
+#[test]
+fn notifications_apply_waits_for_iam_when_the_new_topic_is_not_seen_at_once() {
+    // Arrange
+    let rig = rig();
+    rig.transport.then_json(200, enabled());
+    rig.transport.then_json(200, json!({}));
+    rig.transport
+        .then_json(404, json!({"error": {"status": "NOT_FOUND"}}));
+    rig.transport.then_json(200, json!({"etag": "BwX"}));
+    rig.transport.then_json(200, json!({}));
+    // Act
+    let steps = rig.cloud.notifications_apply(&request()).unwrap();
+    // Assert
+    let lines = lines(&rig.transport.sent());
+    assert_eq!(
+        lines[2..],
+        [
+            format!("GET {TOPIC}:getIamPolicy?{VERSION_3}"),
+            format!("GET {TOPIC}:getIamPolicy?{VERSION_3}"),
+            format!("POST {TOPIC}:setIamPolicy"),
+        ]
+    );
+    assert_eq!(rig.sleeper.slept(), [std::time::Duration::from_secs(2)]);
+    assert_eq!(actions(&steps), ["none", "create", "grant"]);
 }

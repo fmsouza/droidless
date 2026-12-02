@@ -3,7 +3,7 @@
 
 use droidless_core::{Error, Result, Stage, quoted};
 use droidless_http::{Method, api_error};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::plan::{CREATE, NONE, SERVICE_USAGE, check_project};
 use crate::{Cloud, Step, account_error};
@@ -81,16 +81,37 @@ impl Notifications {
         format!("topic {}", self.topic_name())
     }
 
+    /// The topic's address, each name one encoded path segment: Google decodes a segment, so a
+    /// `%41` typed in a topic name stays `%41` and does not become `A`.
     fn url(&self) -> String {
-        format!("{PUBSUB}/{}", self.topic_name())
+        format!(
+            "{PUBSUB}/projects/{}/topics/{}",
+            segment(&self.project),
+            segment(&self.topic)
+        )
     }
 
     fn service_url(&self) -> String {
         format!(
             "{SERVICE_USAGE}/projects/{}/services/{PUBSUB_API}",
-            self.project
+            segment(&self.project)
         )
     }
+}
+
+/// `value` as one path segment: every byte outside `A-Z a-z 0-9 - . _ ~` is percent-encoded, as
+/// droidless-play's `segment` does. `Notifications::check` has refused an empty value, `.` and
+/// `..` before.
+fn segment(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
 }
 
 fn grant_subject() -> String {
@@ -133,35 +154,34 @@ fn is_publisher(binding: &Value) -> bool {
 }
 
 /// `policy` with Play added: to the publisher binding when there is one, else in a new one. The
-/// rest, its `etag` among it, is kept as Google sent it.
-fn with_play(policy: Value) -> Value {
-    let mut fields = match policy {
-        Value::Object(fields) => fields,
-        _ => Map::new(),
+/// rest, its `version` and `etag` among it, is kept as Google sent it. `None` when the policy is
+/// not one droidless can edit without losing something: not an object, no `etag` (a write without
+/// one would overwrite whatever changed meanwhile), or bindings or members that are not lists.
+fn with_play(policy: Value) -> Option<Value> {
+    let Value::Object(mut fields) = policy else {
+        return None;
     };
-    let bindings = fields.entry("bindings").or_insert_with(|| json!([]));
-    if !bindings.is_array() {
-        *bindings = json!([]);
+    if !fields
+        .get("etag")
+        .and_then(Value::as_str)
+        .is_some_and(|etag| !etag.is_empty())
+    {
+        return None;
     }
-    if let Some(list) = bindings.as_array_mut() {
-        match list
-            .iter_mut()
-            .find(|binding| is_publisher(binding))
-            .and_then(Value::as_object_mut)
-        {
-            Some(publisher) => {
-                let members = publisher.entry("members").or_insert_with(|| json!([]));
-                if !members.is_array() {
-                    *members = json!([]);
-                }
-                if let Some(members) = members.as_array_mut() {
-                    members.push(PLAY_NOTIFIER.into());
-                }
-            }
-            None => list.push(json!({"role": PUBLISHER_ROLE, "members": [PLAY_NOTIFIER]})),
-        }
+    let list = fields
+        .entry("bindings")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()?;
+    match list.iter_mut().find(|binding| is_publisher(binding)) {
+        Some(publisher) => publisher
+            .as_object_mut()?
+            .entry("members")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()?
+            .push(PLAY_NOTIFIER.into()),
+        None => list.push(json!({"role": PUBLISHER_ROLE, "members": [PLAY_NOTIFIER]})),
     }
-    Value::Object(fields)
+    Some(Value::Object(fields))
 }
 
 impl Cloud {
@@ -237,10 +257,17 @@ impl Cloud {
             steps.push(step(NONE, grant_subject(), "granted already", true));
             return Ok(steps);
         }
+        let Some(policy) = with_play(policy) else {
+            return Err(account_error(
+                "Google's answer for the topic's policy is not one droidless can edit",
+                "check the topic's permissions in the Google Cloud console, then run droidless \
+                 notifications setup again",
+            ));
+        };
         let (sent, answer) = self.attempt(
             Method::Post,
             &format!("{}:setIamPolicy", request.url()),
-            Some(json!({ "policy": with_play(policy) })),
+            Some(json!({ "policy": policy })),
             false,
         )?;
         if answer.status == CONFLICT {
@@ -265,11 +292,15 @@ impl Cloud {
             .is_some_and(|service| service.get("state").and_then(Value::as_str) == Some("ENABLED")))
     }
 
-    /// The topic's IAM policy. Pub/Sub reads it with a `GET`.
+    /// The topic's IAM policy. Pub/Sub reads it with a `GET`; version 3 asks for conditional
+    /// bindings as they are, so that writing the policy back keeps them.
     fn topic_policy(&self, request: &Notifications, settling: bool) -> Result<Value> {
         let (sent, answer) = self.attempt(
             Method::Get,
-            &format!("{}:getIamPolicy", request.url()),
+            &format!(
+                "{}:getIamPolicy?options.requestedPolicyVersion=3",
+                request.url()
+            ),
             None,
             settling,
         )?;

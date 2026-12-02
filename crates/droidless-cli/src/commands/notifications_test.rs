@@ -119,7 +119,7 @@ fn notifications_setup_dry_run_sends_no_change_when_a_login_exists() {
         [
             format!("GET {SERVICE}"),
             format!("GET {TOPIC}"),
-            format!("GET {TOPIC}:getIamPolicy"),
+            format!("GET {TOPIC}:getIamPolicy?options.requestedPolicyVersion=3"),
         ]
     );
     let json = ran.json();
@@ -148,7 +148,7 @@ fn notifications_setup_creates_the_topic_and_grants_play_when_a_login_exists() {
         [
             format!("GET {SERVICE}"),
             format!("PUT {TOPIC}"),
-            format!("GET {TOPIC}:getIamPolicy"),
+            format!("GET {TOPIC}:getIamPolicy?options.requestedPolicyVersion=3"),
             format!("POST {TOPIC}:setIamPolicy"),
         ]
     );
@@ -200,4 +200,25 @@ fn notifications_setup_is_exit_20_when_the_policy_changed_meanwhile() {
         "{}",
         ran.messages
     );
+}
+
+#[test]
+fn notifications_setup_is_exit_64_when_the_project_is_not_an_id_and_there_is_no_login() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let ran = home.run(
+        &["notifications", "setup", "--cloud-project", "p1; rm -rf ~"],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[usage] "), "{}", ran.messages);
+    assert!(
+        ran.messages.contains("is not a Cloud project ID"),
+        "{}",
+        ran.messages
+    );
+    assert!(ran.out.is_empty(), "{}", ran.out);
+    assert!(home.transport.sent().is_empty());
 }

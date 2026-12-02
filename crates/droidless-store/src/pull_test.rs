@@ -42,6 +42,7 @@ fn remote(title: &str, images: Vec<((String, ImageKind), Vec<Image>)>) -> Remote
         },
         listings: BTreeMap::from([("en-US".to_string(), listing)]),
         images: images.into_iter().collect(),
+        ..Remote::default()
     }
 }
 

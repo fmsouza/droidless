@@ -36,6 +36,7 @@ fn remote(default_language: &str, listings: Vec<Listing>) -> Remote {
             .map(|listing| (listing.language.clone().unwrap(), listing))
             .collect::<BTreeMap<_, _>>(),
         images: BTreeMap::new(),
+        ..Remote::default()
     }
 }
 

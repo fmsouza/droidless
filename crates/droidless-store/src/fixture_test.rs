@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use droidless_http::testing::ScriptedTransport;
 use droidless_http::{Method, Response};
-use droidless_manifest::{PlayDir, load};
+use droidless_manifest::{Parts, PlayDir, load, load_for};
 use droidless_play::Play;
 use droidless_testkit::{RecordingSleeper, api_client, token_answer};
 use serde_json::Value;
@@ -34,6 +34,92 @@ pub(crate) fn tree(files: &[(&str, &[u8])]) -> (TempDir, PlayDir) {
     }
     let play = load(&root).unwrap().unwrap();
     (dir, play)
+}
+
+/// As [`tree`], with the catalog files of each catalog directory read.
+pub(crate) fn catalog_tree(files: &[(&str, &str)]) -> (TempDir, PlayDir) {
+    let bytes: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .collect();
+    let (dir, _) = tree(&bytes);
+    let play = load_for(&dir.path().join("play"), &Parts::all())
+        .unwrap()
+        .unwrap();
+    (dir, play)
+}
+
+/// `play/subscriptions/pro.yml`: D2's example, with `state` and the price given.
+pub(crate) fn pro_file(state: &str, price: &str) -> String {
+    format!(
+        r#"regionsVersion: "2022/02"
+listings:
+  - languageCode: en-US
+    title: Pro
+basePlans:
+  - basePlanId: monthly
+    state: {state}
+    autoRenewingBasePlanType:
+      billingPeriodDuration: P1M
+    regionalConfigs:
+      - regionCode: US
+        newSubscriberAvailability: true
+        price: {price}
+    offers:
+      - offerId: trial
+        state: ACTIVE
+        phases:
+          - duration: P7D
+            recurrenceCount: 1
+            regionalConfigs:
+              - regionCode: US
+                free: {{}}
+        regionalConfigs:
+          - regionCode: US
+            newSubscriberAvailability: true
+"#
+    )
+}
+
+/// What Play holds of `pro`: the file of [`pro_file`] at `ACTIVE` and 4.99 USD, with Google's
+/// defaults the file leaves out.
+pub(crate) fn held_pro() -> Value {
+    serde_json::json!({
+        "packageName": PACKAGE,
+        "productId": "pro",
+        "listings": [{"languageCode": "en-US", "title": "Pro"}],
+        "basePlans": [{
+            "basePlanId": "monthly",
+            "state": "ACTIVE",
+            "autoRenewingBasePlanType": {
+                "billingPeriodDuration": "P1M",
+                "resubscribeState": "RESUBSCRIBE_STATE_ACTIVE",
+                "prorationMode": "SUBSCRIPTION_PRORATION_MODE_CHARGE_ON_NEXT_BILLING_DATE"
+            },
+            "regionalConfigs": [{
+                "regionCode": "US",
+                "newSubscriberAvailability": true,
+                "price": {"currencyCode": "USD", "units": "4", "nanos": 990_000_000}
+            }]
+        }]
+    })
+}
+
+/// What Play holds of the offer `trial` of `pro`'s `monthly`.
+pub(crate) fn held_offer(id: &str) -> Value {
+    serde_json::json!({
+        "packageName": PACKAGE,
+        "productId": "pro",
+        "basePlanId": "monthly",
+        "offerId": id,
+        "state": "ACTIVE",
+        "phases": [{
+            "duration": "P7D",
+            "recurrenceCount": 1,
+            "regionalConfigs": [{"regionCode": "US", "free": {}}]
+        }],
+        "regionalConfigs": [{"regionCode": "US", "newSubscriberAvailability": true}]
+    })
 }
 
 /// Scripts an edit that is only read: `edits.insert`, `details.get`, `listings.list`, one answer

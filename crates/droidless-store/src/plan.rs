@@ -4,6 +4,8 @@ use droidless_manifest::{ImageFile, ImageKind, Part};
 use droidless_play::types::{AppDetails, Listing};
 use serde::Serialize;
 
+use crate::catalog::CatalogStep;
+
 /// What a change does to its subject.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -53,6 +55,8 @@ pub struct StorePlan {
     pub changes: Vec<StoreChange>,
     pub remote_only: Vec<RemoteOnly>,
     pub not_checked: Vec<NotChecked>,
+    /// What the user should know before the plan is sent (D1).
+    pub notes: Vec<String>,
     #[serde(skip)]
     pub(crate) steps: Vec<Step>,
 }
@@ -66,6 +70,7 @@ impl StorePlan {
             changes: Vec::new(),
             remote_only: Vec::new(),
             not_checked: Vec::new(),
+            notes: Vec::new(),
             steps: Vec::new(),
         }
     }
@@ -98,14 +103,31 @@ impl StorePlan {
             .sum()
     }
 
+    /// What a push stops new buyers from buying: each base plan, offer or purchase option whose
+    /// `state` goes to `INACTIVE` (D8).
+    #[must_use]
+    pub fn deactivations(&self) -> usize {
+        self.changes
+            .iter()
+            .filter(|change| change.part.is_catalog())
+            .flat_map(|change| &change.fields)
+            .filter(|field| is_state(&field.name) && field.to.as_deref() == Some("INACTIVE"))
+            .count()
+    }
+
     /// The changes made inside an edit: text, media and details.
     #[must_use]
     pub fn in_edit(&self) -> usize {
         self.changes
             .iter()
-            .filter(|change| change.part != Part::DataSafety && !change.part.is_catalog())
+            .filter(|change| matches!(change.part, Part::Text | Part::Media | Part::Details))
             .count()
     }
+}
+
+/// Whether a catalog field is an item's `state`: its own, or a base plan's or purchase option's.
+fn is_state(name: &str) -> bool {
+    name == "state" || name.ends_with(".state")
 }
 
 /// One request a push sends, in the order of D20.
@@ -132,6 +154,12 @@ pub(crate) enum Step {
         kind: ImageKind,
     },
     SendDataSafety,
+    /// A request outside the edit, after the data safety form (D7).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Task 5's push sends the catalog's steps")
+    )]
+    Catalog(CatalogStep),
 }
 
 #[cfg(test)]

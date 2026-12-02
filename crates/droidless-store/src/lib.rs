@@ -1,6 +1,7 @@
 //! The listing as files: the plan of a change to Play and its rendering as a diff.
 
 mod build;
+mod catalog;
 mod codes;
 mod notes;
 mod plan;
@@ -21,6 +22,7 @@ mod web;
 mod fixture_test;
 
 pub use build::{PlanOptions, plan};
+pub use catalog::{Catalog, catalog_findings, read_catalog};
 pub use codes::{codes_on_play, next_code};
 pub use notes::release_notes;
 pub use plan::{Action, FieldChange, NotChecked, RemoteOnly, StoreChange, StorePlan};

@@ -479,3 +479,13 @@ fn parse_yaml_value_names_the_file_when_the_yaml_is_broken() {
     // Assert
     assert!(error.to_string().starts_with("[config] /c/f.yml: "));
 }
+
+#[test]
+fn unquoted_reason_drops_the_value_when_serde_quotes_it() {
+    // Arrange
+    let reason = "invalid type: string \"yes\", expected a boolean";
+    // Act
+    let unquoted = unquoted_reason(reason);
+    // Assert
+    assert_eq!(unquoted, "invalid type: string, expected a boolean");
+}

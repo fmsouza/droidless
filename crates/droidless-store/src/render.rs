@@ -46,6 +46,9 @@ pub fn render(plan: &StorePlan, options: RenderOptions) -> String {
             ));
         }
     }
+    for note in &plan.notes {
+        lines.push(format!("Note: {note}"));
+    }
     if !plan.changes.is_empty() {
         if options.dry_run {
             lines.push("Dry run: nothing was sent.".to_string());

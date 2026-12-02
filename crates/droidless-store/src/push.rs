@@ -172,7 +172,8 @@ fn send_steps(edit: &Edit<'_>, local: &PlayDir, workers: usize, steps: &[Step]) 
                 let kind = images::ImageType::parse(kind.wire());
                 edit.call(images::deleteall(package, edit.id(), locale, &kind)?)?;
             }
-            Step::SendDataSafety => {}
+            // Both go outside the edit: the form after the commit, the catalog after the form.
+            Step::SendDataSafety | Step::Catalog(_) => {}
         }
     }
     if !groups.is_empty() {

@@ -25,6 +25,8 @@ droidless-http.workspace = true
 droidless-play.workspace = true
 # The plan serialises into the `--json` document.
 serde.workspace = true
+# The catalog is Google's JSON: read from Play, compared with the files and merged into a body.
+serde_json.workspace = true
 
 [dev-dependencies]
 # Scripts the answers of Play in a test.
@@ -33,5 +35,3 @@ droidless-http = { workspace = true, features = ["testing"] }
 droidless-testkit.workspace = true
 # The scratch `play/` a test reads back.
 tempfile.workspace = true
-# Reads the plan's JSON back in a test.
-serde_json.workspace = true

@@ -488,7 +488,7 @@ pub fn parse_yaml<T: serde::de::DeserializeOwned>(text: &str, shown: &str, fix: 
     serde_saphyr::from_str(text).map_err(|e| {
         let message = e.without_snippet().to_string();
         let first = message.lines().next().unwrap_or_default();
-        let first = without_quoted_value(first.strip_prefix("error: ").unwrap_or(first));
+        let first = unquoted_reason(first.strip_prefix("error: ").unwrap_or(first));
         refused(shown, &first, fix)
     })
 }
@@ -502,14 +502,16 @@ pub fn parse_yaml_value(text: &str, shown: &str) -> Result<serde_json::Value> {
     serde_saphyr::from_str_with_options(text, options).map_err(|e| {
         let message = e.without_snippet().to_string();
         let first = message.lines().next().unwrap_or_default();
-        let first = without_quoted_value(first.strip_prefix("error: ").unwrap_or(first));
+        let first = unquoted_reason(first.strip_prefix("error: ").unwrap_or(first));
         refused(shown, &first, "fix the YAML syntax")
     })
 }
 
-/// `message` without the value serde quotes after `invalid value:` or `invalid type:`: a `"…"` or
-/// `` `…` `` span, and the space before it, are dropped. Any other message is returned as it is.
-fn without_quoted_value(message: &str) -> String {
+/// `message`, a serde reason, without the value serde quotes after `invalid value:` or
+/// `invalid type:`: a `"…"` or `` `…` `` span, and the space before it, are dropped. Any other
+/// message is returned as it is.
+#[must_use]
+pub fn unquoted_reason(message: &str) -> String {
     for marker in ["invalid value:", "invalid type:"] {
         let Some(at) = message.find(marker) else {
             continue;

@@ -8,6 +8,7 @@ use droidless_play::Edit;
 use droidless_play::generated::edits::{details, images, listings};
 use droidless_play::types::{AppDetails, Image, Listing};
 
+use crate::catalog::Catalog;
 use crate::pool::each_group;
 
 /// The images of a locale and a type, in the order Play lists them.
@@ -22,6 +23,9 @@ pub struct Remote {
     /// The images of a locale and a type, in the order Play lists them; read only when media is
     /// asked.
     pub images: Images,
+    /// The one-time products and subscriptions, read outside the edit by
+    /// [`read_catalog`](crate::read_catalog).
+    pub catalog: Catalog,
 }
 
 /// Reads Play's listing inside `edit`: details, then the listings, then — when media is asked —
@@ -68,6 +72,7 @@ pub fn read_remote(
         details,
         listings: by_language,
         images: BTreeMap::new(),
+        catalog: Catalog::default(),
     };
     if parts.has(Part::Media) {
         let default = remote.details.default_language.as_deref();

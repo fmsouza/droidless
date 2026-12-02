@@ -73,3 +73,15 @@ Task 7: fix round 1/5 (1 addressed, 0 open — version below the latest tag refu
 Task 7: minor (deferred): the nearest-tag release check uses `git describe --match 'v[0-9]*'`, looser than cliff.toml's tag pattern; a pre-release tag nearest HEAD skips it.
 Task 7: complete (commits e6338ee..5ba1367, review clean after 1 fix round)
 Task 8: implementer dispatched (sonnet), BASE 5ba1367
+CI run 46938825425 (e6338ee, partial: Actions outage, macOS legs never started): two first-run failures, to fix after Task 8 (one writer at a time):
+- scripts (ubuntu-24.04): install.sh test `prints_the_prefix_as_it_is_when_it_holds_a_backslash` fails under dash (/bin/sh): a prefix holding `\n` is mangled before tar's `-C` (likely `echo` or `printf "$var"` interpreting escapes; macOS sh is bash and passes).
+- package / build (windows-x86_64): package check says `share/droidless/VERSION is not "0.0.0-dev" and a newline` (likely CRLF or a missing newline written under Git Bash on Windows).
+Task 8: implementer DONE_WITH_CONCERNS (commit d24aa3a; just docs passes). Concerns: DRIFT_FIX still says remove (parked for final review); get-started/README 'not released yet' are Task 9; no Linux kernel floor named; 'attestations may exist for assets never published' is the implementer's reading. Reviewer dispatched (sonnet). CI first-run fix dispatched (sonnet), BASE d24aa3a.
+Task 8: review — spec ❌ (1), quality needs fixes (C0 I1 M6). Important: security.md:507 says the trust pins the repository's name; D15 pins name and numeric ID. Fix round 1 waits for the CI fix agent (one writer at a time).
+Task 8: minor (deferred): cloud.md quotes DRIFT_FIX's "remove it in the Cloud console" right after saying not to delete the provider (goes with the parked DRIFT_FIX code change).
+Task 8: minor (deferred): "first release waits on the maintainer" wording also in README.md, AGENTS.md:4, docs/README.md:3; maintainers.md's removal list names only install.md (Task 9 / program.md).
+Task 8: minor (deferred): maintainers.md presents the dry run as always possible; a dispatch is refused when ci.yml has not passed on HEAD.
+Task 8: minor (deferred): uninstall.md wording ("Lock an unlock first"; Docker images removed only when Docker runs).
+Task 8: minor (deferred): maintainers.md: a release that exists but is wrong — say to delete the release and its tag; the attestation sentence should name the failures that can orphan one (attest, verify, release create).
+Task 8: minor (deferred): README.md puts the install commands before the no-release caveat.
+CI fix 1: DONE_WITH_CONCERNS (ab73270 GNU tar unescapes -C, now cd+stdin; d7c6cd0 Windows python stdout CRLF in the archive readers, now raw bytes; 210 script tests ok). Scoped review dispatched (sonnet). Task 8 fix round 1 dispatched.

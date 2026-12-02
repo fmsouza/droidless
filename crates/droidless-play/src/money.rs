@@ -8,6 +8,7 @@ use crate::generated::shapes::SHAPES;
 
 /// The schema whose values a file holds as text.
 const MONEY: &str = "Money";
+const MONEY_KEYS: [&str; 3] = ["currencyCode", "units", "nanos"];
 const MAX_UNITS_DIGITS: usize = 18;
 const MAX_DECIMALS: usize = 9;
 
@@ -44,13 +45,18 @@ pub fn parse_money(text: &str) -> std::result::Result<Value, String> {
     money.insert("currencyCode".to_string(), Value::from(code));
     money.insert("units".to_string(), Value::from(units));
     if let Some(fraction) = fraction {
-        if !digits(fraction) || fraction.len() > MAX_DECIMALS {
+        if !digits(fraction) {
+            return Err("the decimals are not digits".to_string());
+        }
+        if fraction.len() > MAX_DECIMALS {
             return Err("the amount has more than nine decimals".to_string());
         }
         let nanos: u32 = format!("{fraction:0<9}")
             .parse()
             .map_err(|_| "the decimals are not a number".to_string())?;
-        money.insert("nanos".to_string(), Value::from(nanos));
+        if nanos != 0 {
+            money.insert("nanos".to_string(), Value::from(nanos));
+        }
     }
     Ok(Value::Object(money))
 }
@@ -216,8 +222,17 @@ fn wire_shape(
 fn wire_money(value: &Value, path: &str, problems: &mut Vec<ShapeProblem>) -> Value {
     let parsed = match value {
         Value::String(text) => parse_money(text).ok(),
-        // Written in full: the same Money droidless would write, in any spelling of its numbers.
-        Value::Object(_) => money_text(value).map(|_| value.clone()),
+        // Written in full.
+        Value::Object(object) => {
+            for key in object
+                .keys()
+                .filter(|key| !MONEY_KEYS.contains(&key.as_str()))
+            {
+                problem(problems, &join(path, key), "is not a field of Money");
+            }
+            // The canonical form: `units` a string, `nanos` absent when 0.
+            money_text(value).and_then(|text| parse_money(&text).ok())
+        }
         _ => None,
     };
     parsed.unwrap_or_else(|| {
@@ -230,6 +245,8 @@ fn wire_money(value: &Value, path: &str, problems: &mut Vec<ShapeProblem>) -> Va
     })
 }
 
+// A Money `money_text` refuses (a negative amount, 19-digit units) stays an object here, and a
+// later `to_wire` flags it as not a price: Play's own odd value is reported, not rewritten.
 fn file_object(schema: &str, value: &Value) -> Value {
     if schema == MONEY {
         return money_text(value).map_or_else(|| value.clone(), Value::String);

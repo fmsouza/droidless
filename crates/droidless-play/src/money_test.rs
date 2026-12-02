@@ -356,3 +356,82 @@ fn redacted_hides_purchase_tokens_at_any_depth_when_an_order_holds_two() {
         })
     );
 }
+
+#[test]
+fn to_wire_writes_units_as_text_when_a_money_object_gives_a_number() {
+    // Arrange
+    let plan = base_plan_with_price(json!({"currencyCode": "USD", "units": 5, "nanos": 0}));
+    // Act
+    let (wire, problems) = to_wire("BasePlan", &plan, &[]);
+    // Assert
+    assert!(problems.is_empty());
+    assert_eq!(
+        wire["regionalConfigs"][0]["price"],
+        json!({"currencyCode": "USD", "units": "5"})
+    );
+}
+
+#[test]
+fn to_wire_names_the_path_when_a_money_object_has_an_extra_key() {
+    // Arrange
+    let plan = base_plan_with_price(json!({"currencyCode": "USD", "units": "5", "foo": 1}));
+    // Act
+    let (wire, problems) = to_wire("BasePlan", &plan, &[]);
+    // Assert
+    assert_eq!(
+        problems,
+        vec![problem(
+            "regionalConfigs[].price.foo",
+            "is not a field of Money"
+        )]
+    );
+    assert_eq!(
+        wire["regionalConfigs"][0]["price"],
+        json!({"currencyCode": "USD", "units": "5"})
+    );
+}
+
+#[test]
+fn parse_money_leaves_nanos_out_when_the_decimals_are_zeros() {
+    // Arrange
+    let text = "5.00 USD";
+    // Act
+    let money = parse_money(text).unwrap();
+    // Assert
+    assert_eq!(money, parse_money("5 USD").unwrap());
+}
+
+#[test]
+fn to_wire_names_the_path_when_a_price_text_is_malformed() {
+    // Arrange
+    let texts = [
+        "4.99 usd",
+        " 4.99 USD",
+        "4.99  USD",
+        "-1 USD",
+        "1234567890123456789 USD",
+    ];
+    // Act
+    let counts: Vec<usize> = texts
+        .iter()
+        .map(|text| {
+            to_wire("BasePlan", &base_plan_with_price(json!(text)), &[])
+                .1
+                .len()
+        })
+        .collect();
+    // Assert
+    assert_eq!(counts, vec![1; texts.len()]);
+}
+
+#[test]
+fn to_wire_keeps_yes_and_on_as_text_when_read_from_yaml() {
+    // Arrange
+    let yaml = "basePlanId: yes\nstate: on\n";
+    let value = parse_yaml_value(yaml, "base.yml").unwrap();
+    // Act
+    let (wire, problems) = to_wire("BasePlan", &value, &[]);
+    // Assert
+    assert!(problems.is_empty());
+    assert_eq!(wire, json!({"basePlanId": "yes", "state": "on"}));
+}

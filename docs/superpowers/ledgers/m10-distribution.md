@@ -29,3 +29,4 @@ Task 1: fix round 1/5 (commits 144c9db, 85e8b32; 18/18 macOS, 19/19 Linux script
 Task 1: re-review clean; three non-blocking notes parked for the final review (the trap is set after the backup cp; restore under set -e with a read-only Cargo.toml; a non-ASCII ellipsis in check-image-sdk-free.sh).
 Task 1: complete (commits b69f5b6..85e8b32, review clean)
 Task 2: implementer dispatched (sonnet), BASE 85e8b32.
+Task 2: implementer DONE_WITH_CONCERNS (commit c9d3618; 10/10 script tests). Controller fetched the public licence texts: the three Rust files match tag 1.100.1 byte for byte; musl 1.2.5's COPYRIGHT is vendored (sha256 f9bc4423…); linux-keyutils' vendored Apache text did not match its stated source, so it is replaced by the repository's LICENSE-APACHE (identical to apache.org's, cfc7749b…). All four targets now produce notices.

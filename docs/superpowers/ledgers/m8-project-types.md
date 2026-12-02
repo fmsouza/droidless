@@ -17,3 +17,10 @@ Pre-flight: returned — [m8-project-types-preflight.md](m8-project-types-prefli
 Ruling: accept every proposed ruling 1–50 as written, including the react-native samples out of the gated matrix until the runner carries cmake;3.22.1, `prepare` gaining the tool flags, and needs_prebuild deciding from the sync's tracked list — each is argued against the spec and the code in the pre-flight — cost: one planning pass; a wrong ruling surfaces in its task's review.
 Plan amendment: dispatched (opus), applying rulings 1–50 to the plan text.
 Plan amended (rulings 1–50 applied; 971 lines). Task 0: next.
+Task 0: implementer dispatched (opus), BASE cdf16b4.
+Task 0: implementer DONE_WITH_CONCERNS (37b12c5, 208b4fa). 0.1: no wait in droidless — reproduced locally under load (macOS 27.2 arm64, load ≈12–13): 4 timeouts in 276 runs; passing runs min 0.28 s, median 0.73 s, p95 1.95 s, max 91.6 s; once started the command takes 24 ms; 9 of 10 stuck processes sampled were held before dyld (an empty C program stalled 81 s the same way — likely an Endpoint Security extension on this machine). CI's failed runs' logs show no failure of this test. No code change; carried to M9 (Linux not checked).
+Ruling: 0.1 ends without a commit, as the brief allows — the stall is the OS's exec, not droidless — cost: the test can still flake on a loaded macOS host.
+Task 0: review dispatched (sonnet).
+Task 0: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred: docker_report repeats require_amd64's probe condition; the report's image-absent branch has no test; one container.rs doc line over 100 columns; context.rs imports jdk_major from commands, as the brief mandated; jdk_major's doc has a dangling "(`jdk`)").
+Task 0: complete (commits cdf16b4..208b4fa, review clean)
+Task 1: implementer dispatched (opus), BASE 208b4fa.

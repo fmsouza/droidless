@@ -69,7 +69,7 @@ pub(super) fn check(kind: Kind, id: &str) -> Result<&str> {
     Err(Error::new(
         Stage::Usage,
         format!(
-            "{} is not a {} ID — use {}",
+            "{} is not a {} ID: {}",
             quoted(id, MAX_SHOWN),
             kind.name(),
             kind.rule()

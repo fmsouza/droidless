@@ -360,9 +360,8 @@ The `list` and `show` documents are `{packageName, products}`, `{packageName, pr
 `{packageName, subscriptions}`, `{packageName, subscription}`, `{packageName, offers}` and
 `{packageName, offer}`, with Google's resources.
 
-An ID is checked before any request: `[usage] Pro is not a subscription ID — use lower-case
-letters, digits, . and _, at most 40 — pass the ID that droidless subscriptions list prints` (exit
-64).
+An ID is checked before any request: `[usage] Pro is not a subscription ID: lower-case letters,
+digits, . and _, at most 40 — pass the ID that droidless subscriptions list prints` (exit 64).
 
 ## `pricing convert`
 

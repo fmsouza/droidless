@@ -99,13 +99,12 @@ fn subscriptions_show_is_exit_64_when_the_id_has_a_capital() {
     let ran = run(&home, &["subscriptions", "show", "Pro"]);
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
-    assert!(
-        ran.messages.contains(
-            "[usage] Pro is not a subscription ID — use lower-case letters, digits, . and _, at most 40"
-        ),
-        "{}",
-        ran.messages
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[usage] Pro is not a subscription ID: lower-case letters, digits, . and _, at most 40 \
+         — pass the ID that droidless subscriptions list prints"
     );
+    assert_eq!(ran.messages.matches(" — ").count(), 1, "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }
 

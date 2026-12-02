@@ -194,8 +194,10 @@ pub(crate) struct DataSafetyPullArgs {
 /// The parts of the listing a store command works on.
 #[derive(Debug, clap::Args)]
 pub(crate) struct PartsArg {
-    /// Only these parts: text, media, details, data-safety, settings, availability, pricing,
-    /// declarations, custom-listings
+    /// Only these parts: text, media, details, data-safety, products, subscriptions, settings,
+    /// availability, pricing, declarations, custom-listings
+    ///
+    /// Without --only, products and subscriptions are read only when play/ holds their directory.
     #[arg(long, value_name = "PART", value_delimiter = ',')]
     pub(crate) only: Vec<String>,
 }

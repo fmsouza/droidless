@@ -111,13 +111,12 @@ fn products_show_is_exit_64_when_the_id_has_a_capital() {
     let ran = run(&home, &["products", "show", "Premium"]);
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
-    assert!(
-        ran.messages.contains(
-            "[usage] Premium is not a product ID — use lower-case letters, digits, . and _"
-        ),
-        "{}",
-        ran.messages
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[usage] Premium is not a product ID: lower-case letters, digits, . and _ — pass the ID \
+         that droidless products list prints"
     );
+    assert_eq!(ran.messages.matches(" — ").count(), 1, "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }
 

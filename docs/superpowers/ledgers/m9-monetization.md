@@ -52,3 +52,6 @@ Task 7: implementer dispatched (sonnet), BASE HEAD.
 Task 7: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred). Ruling: zero tax prints `0 USD`, per D5's rule; D23's example `(tax 0.00 USD)` is corrected in Task 13's docs. Why: D5 gives two decimals only when there is a fraction. Cost if wrong: one display line.
 Task 7: complete (commits 8abce46..5f88f3a, review clean)
 Task 8: implementer dispatched (sonnet), BASE dae5758.
+Task 8: review ✅ spec, approved (security pass: the token reaches no output, error, trace, Debug, temp file or argv): 0 Critical, 0 Important, 7 Minor (deferred).
+Ruling: `orders show` with up to 1000 IDs stays one batchGet GET. Task 13 adds to the acceptance list a check that Google accepts a ~34 KB URL. Why: D13 cites Google's 1000 bound. Cost if wrong: a large batch fails, and chunking is a small follow-up.
+Task 8: complete (commits dae5758..479d39d, review clean)

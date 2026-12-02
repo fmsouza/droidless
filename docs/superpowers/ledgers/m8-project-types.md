@@ -111,3 +111,9 @@ Task 11: review spec ✅, quality needs fixes (1 Important: the build.rs wiring 
 Task 11: fix round 2/5 (7 addressed, 0 open; commits 2fbf91c..579ea29). Re-review: clean.
 Task 11: complete (commits 1ef6ad2..579ea29, review clean)
 Final review: dispatched (opus), merge base f259139.
+Final review: merge after fixes. 0 Critical, 4 Important (I1: setup --config probes a work copy that is not there yet; I2: cargo minSdk read again at build; I3: Docker in place mounts only a workspace member; I4: resume hints drop --config/--docker), 6 Minor. verify_built refuses a bundle signed through the Variant API (v1 signature, exit 12). Deferred Minors triaged: Task 7 M2 and Task 4 M2 promoted; the rest defer to M9 (list in final-review.md, carried below).
+Final fix wave: one fixer (opus), all of I1–I4, M1–M6 and Task 9 Minor 1 (dead BuildContainer removed); commits 0bf330b..037b1d9.
+Ruling: in place, a cargo or tauri project in Docker mounts its git checkout root, with the checkout's .git bound read-only on top. Why: a workspace member needs its root, and .git must not take hooks or config from a container. Cost if wrong: a container can write anywhere in the checkout except the top .git; docs say Docker mode is not a sandbox.
+Ruling: Task 9 Minor 10's COREPACK_HOME override stays as built. Why: it is a cache path in a kit volume and holds no secret. Cost if wrong: one corepack cache is shared across projects, like npm's.
+Carried to M9: a buildx docker-container builder docs line (Task 8 M4); a refusal for a work copy inside the source via XDG_CACHE_HOME (Task 3 M3); Windows refusal tests (Task 7); the flaky session test (Task 0.1); git nested repos inside a Docker mount stay writable.
+Final re-review: dispatched (opus).

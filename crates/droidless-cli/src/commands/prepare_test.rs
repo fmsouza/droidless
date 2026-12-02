@@ -1502,6 +1502,7 @@ fn prepare_docker_mounts_the_checkout_when_the_cargo_project_is_a_workspace_memb
     assert_eq!(record["cargo"]["manifestPath"], "Cargo.toml");
 }
 
+#[cfg(unix)]
 #[test]
 fn prepare_docker_binds_the_checkouts_git_read_only_when_it_mounts_the_checkout() {
     // Arrange: the checkout mounted for `apps/game` holds its `.git`.

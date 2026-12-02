@@ -37,3 +37,6 @@ Ruling: catalog price changes print in M4's form (`"4.99 USD" -> "5.99 USD"`), n
 Notes for Task 5, binding on its dispatch: push, --dry-run included, validates the catalog files before planning; push reads Play's catalog before it sends any catalog step, never sending with an unread catalog, which would overwrite Play's subscriptions with the file alone; a duplicate ID inside one array is caught by validation first.
 Deferred to after M9: delete steps for Play-only purchase options, listings and regions (the safe direction: Play keeps what the file omits).
 Task 4: fix round 1/5 (I1, M1, M4, M5 addressed; commits 5a5602e, 55e495a). Ruling: Minor 3 (a base plan with no offers: key makes Play's offers remote-only, so --prune deletes them) is fixed, not documented — D6 'an absent key is not managed' binds — cost: none. Fix round 2/5 dispatched.
+Task 4: fix round 2/5 (absent offers: and basePlans: keys keep Play's; commit 955e0a9). Re-review of rounds 1–2: clean. Note for Task 6: pull chooses between writing no offers key and offers: [] — it writes the list Play has, so that a pulled file manages it.
+Task 4: complete (commits 2171972..955e0a9, review clean)
+Task 5: implementer dispatched (opus), BASE HEAD.

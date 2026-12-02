@@ -204,7 +204,7 @@ fn resumed_alike(error: Error, config: Option<&Path>, docker: bool) -> Error {
 /// The start of every resume hint.
 const RESUME: &str = "droidless run";
 
-/// Run a parsed command, as [`run`] does but for its hints.
+/// Run a parsed command, as [`run()`] does but for its hints.
 fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
     match command {
         Commands::Store(store) => match &store.command {

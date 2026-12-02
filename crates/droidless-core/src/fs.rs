@@ -320,7 +320,7 @@ fn set_exact_mode(file: &File, mode: u32, exact: bool) -> io::Result<()> {
 
 /// Renames `from` to `to`, which must not exist (checked without following a symlink). The
 /// rename itself replaces nothing either, so a target that appears after the check is refused
-/// too (except on a Linux file system without `RENAME_NOREPLACE`; `droidless_sys`).
+/// too, except where the file system cannot refuse it (see `droidless_sys::rename_noreplace`).
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
     if exists(to) {
         return Err(target_exists(to));

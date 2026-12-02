@@ -1,13 +1,14 @@
 //! `droidless provision …`: what the account lacks for a project.
 
 use droidless_core::{Error, Result, Stage};
-use droidless_manifest::{Parts, PlayDir, ProjectFile, load_for};
+use droidless_manifest::{Finding, Parts, PlayDir, ProjectFile, errors, load_for};
 use droidless_play::Play;
 use droidless_store::provision::{
     Applied, ApplyOptions, CredentialSeen, Observed, ProvisionPlan, apply as apply_steps,
     observe_play, plan as plan_provision,
 };
 
+use super::store::{findings_of, line};
 use crate::cli::ProvisionApplyArgs;
 use crate::context::Context;
 
@@ -34,6 +35,9 @@ fn read(context: &mut Context<'_>) -> Result<Read> {
     // The catalog files are read for each part whose directory `play/` holds (D22).
     let play_dir = context.play_dir()?;
     let local = load_for(&play_dir, &Parts::all())?;
+    if let Some(dir) = &local {
+        refuse_catalog_problems(context, dir, project.as_ref())?;
+    }
     let workers = context.seams.media_workers;
     let (client, api_access, app_opens, play) = match context.play() {
         // A locked vault that may not be asked for its passphrase holds a credential: no blocker.
@@ -66,6 +70,31 @@ fn read(context: &mut Context<'_>) -> Result<Read> {
         local,
         plan,
     })
+}
+
+/// The catalog files' findings, as `store validate` and `store push` find them (D24,
+/// pre-flight 30), printed; with an error among them, the read ends in the `listing` stage before
+/// Google is asked, so apply never sends a file push would refuse.
+fn refuse_catalog_problems(
+    context: &mut Context<'_>,
+    dir: &PlayDir,
+    project: Option<&ProjectFile>,
+) -> Result<()> {
+    let findings: Vec<Finding> = findings_of(dir, project, &Parts::all())
+        .into_iter()
+        .filter(|finding| finding.part.is_some_and(|part| part.is_catalog()))
+        .collect();
+    for finding in &findings {
+        context.ui.message(&line(finding));
+    }
+    let problems = errors(&findings);
+    if problems > 0 {
+        return Err(
+            Error::new(Stage::Listing, format!("play/ has {problems} problem(s)"))
+                .with_fix("fix them, then run droidless store validate"),
+        );
+    }
+    Ok(())
 }
 
 /// `droidless provision plan`: prints what the project lacks area by area. It changes nothing,

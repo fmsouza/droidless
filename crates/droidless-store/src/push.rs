@@ -293,11 +293,14 @@ fn send_form(play: &Play, package: &str, local: &PlayDir) -> Result<String> {
 }
 
 /// Records `sha256` as the hash of the form Google took; a failure says Google took it.
+/// A failure stops the push before the catalog, so with `catalog_due` the error says the catalog
+/// was not sent and how to send it.
 fn write_form_lock(
     local: &PlayDir,
     sha256: &str,
     random: &dyn Random,
     committed: bool,
+    catalog_due: bool,
 ) -> Result<()> {
     fs::write_atomic(
         &local.root.join(DATA_SAFETY_LOCK),
@@ -310,16 +313,26 @@ fn write_form_lock(
         } else {
             "Google accepted the data safety form"
         };
+        let (tail, then) = if catalog_due {
+            (CATALOG_NOT_SENT, format!(", then {SEND_CATALOG}"))
+        } else {
+            ("", String::new())
+        };
         Error::new(
             Stage::Config,
             format!(
-                "{lead}, but play/{DATA_SAFETY_LOCK} could not be written: {}",
+                "{lead}, but play/{DATA_SAFETY_LOCK} could not be written: {}{tail}",
                 error.cause()
             ),
         )
-        .with_fix("make play/ writable, then run droidless store data-safety push")
+        .with_fix(format!(
+            "make play/ writable, then run droidless store data-safety push{then}"
+        ))
     })
 }
+
+/// What an error after a send adds when it stopped the push before the catalog (pre-flight 21).
+const CATALOG_NOT_SENT: &str = "; products and subscriptions were not sent";
 
 /// Sends `play/data-safety.csv` as it is and records its hash in `play/data-safety.lock`.
 ///
@@ -335,7 +348,7 @@ pub fn send_data_safety(
     random: &dyn Random,
 ) -> Result<()> {
     let sha256 = send_form(play, package, local)?;
-    write_form_lock(local, &sha256, random, false)
+    write_form_lock(local, &sha256, random, false, false)
 }
 
 /// Whether `error` carries Google's refusal of the request itself (a 400).
@@ -351,11 +364,7 @@ fn form_failed_after_commit(error: &Error, catalog_due: bool) -> Error {
     } else {
         "run droidless store data-safety push to send the form"
     };
-    let tail = if catalog_due {
-        "; products and subscriptions were not sent"
-    } else {
-        ""
-    };
+    let tail = if catalog_due { CATALOG_NOT_SENT } else { "" };
     Error::new(
         Stage::Account,
         format!("the listing was committed, but {}{tail}", error.cause()),
@@ -422,12 +431,14 @@ fn catalog_steps(plan: &StorePlan) -> Vec<CatalogStep> {
         .collect()
 }
 
-/// The error of `play/media.lock` failing to be written after the commit.
-fn media_lock_failed(error: &Error, form_waiting: bool) -> Error {
-    let tail = if form_waiting {
-        "; the data safety form was not sent"
-    } else {
-        ""
+/// The error of `play/media.lock` failing to be written after the commit, naming what it left
+/// unsent; `store push` again sends all of it.
+fn media_lock_failed(error: &Error, form_waiting: bool, catalog_due: bool) -> Error {
+    let tail = match (form_waiting, catalog_due) {
+        (true, true) => "; the data safety form, products and subscriptions were not sent",
+        (true, false) => "; the data safety form was not sent",
+        (false, true) => CATALOG_NOT_SENT,
+        (false, false) => "",
     };
     Error::new(
         Stage::Config,
@@ -497,7 +508,7 @@ pub fn push(
     let catalog_due = !catalog.is_empty() && !outcome.declined && !options.dry_run;
     if committed && options.parts.has(Part::Media) {
         write_media_lock(local, &outcome.sends, random)
-            .map_err(|error| media_lock_failed(&error, form_due))?;
+            .map_err(|error| media_lock_failed(&error, form_due, catalog_due))?;
     }
     let mut data_safety_sent = false;
     if form_due {
@@ -508,7 +519,7 @@ pub fn push(
                 error
             }
         })?;
-        write_form_lock(local, &sha256, random, committed)?;
+        write_form_lock(local, &sha256, random, committed, catalog_due)?;
         data_safety_sent = true;
     }
     let mut catalog_sent = 0;

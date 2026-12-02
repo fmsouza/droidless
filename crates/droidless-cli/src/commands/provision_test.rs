@@ -776,3 +776,77 @@ fn provision_apply_refuses_a_deactivation_when_a_file_says_inactive() {
         2
     );
 }
+
+/// `PRO_YML` with its base plan's `regionalConfigs` misspelled.
+fn misspelled_pro() -> String {
+    PRO_YML.replace("    regionalConfigs:\n", "    regionalConfig:\n")
+}
+
+const MISSPELLED_LINE: &str =
+    "error  play/subscriptions/pro.yml  basePlans[].regionalConfig is not a field of BasePlan";
+
+#[test]
+fn provision_apply_is_exit_20_and_sends_nothing_when_a_catalog_file_has_an_unknown_key() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let pro = misspelled_pro();
+    let project = home.project(&[
+        ("droidless.yml", APP_PROJECT),
+        ("play/subscriptions/pro.yml", pro.as_bytes()),
+    ]);
+    // Act
+    let ran = apply(&home, &project, &["--yes"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.contains(MISSPELLED_LINE), "{}", ran.messages);
+    assert!(
+        ran.messages.trim_end().ends_with(
+            "[listing] play/ has 1 problem(s) \u{2014} fix them, then run droidless store validate"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn provision_plan_is_exit_20_before_any_read_when_a_catalog_file_has_an_unknown_key() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let pro = misspelled_pro();
+    let project = home.project(&[
+        ("droidless.yml", APP_PROJECT),
+        ("play/subscriptions/pro.yml", pro.as_bytes()),
+    ]);
+    // Act
+    let ran = run(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.contains(MISSPELLED_LINE), "{}", ran.messages);
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn provision_plan_is_exit_20_when_a_catalog_file_holds_a_base_plan_twice() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let twice = PRO_YML.replacen(
+        "basePlans:\n",
+        "basePlans:\n  - basePlanId: monthly\n    autoRenewingBasePlanType:\n      billingPeriodDuration: P1M\n",
+        1,
+    );
+    let project = home.project(&[
+        ("droidless.yml", APP_PROJECT),
+        ("play/subscriptions/pro.yml", twice.as_bytes()),
+    ]);
+    // Act
+    let ran = run(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("holds monthly twice"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}

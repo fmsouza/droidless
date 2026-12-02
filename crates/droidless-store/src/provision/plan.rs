@@ -345,12 +345,15 @@ fn products(out: &mut ProvisionPlan, seen: Option<&CatalogSeen>) {
     };
     for file in &seen.files {
         let nested = format!("{file}/");
-        let changes: Vec<_> = seen
+        let mut of_file = StorePlan::new(&seen.plan.package_name);
+        of_file.changes = seen
             .plan
             .changes
             .iter()
             .filter(|change| change.subject == *file || change.subject.starts_with(&nested))
+            .cloned()
             .collect();
+        let changes = &of_file.changes;
         let created = changes
             .iter()
             .any(|change| change.subject == *file && change.action == Action::Create);
@@ -359,7 +362,15 @@ fn products(out: &mut ProvisionPlan, seen: Option<&CatalogSeen>) {
         } else if changes.is_empty() {
             ("none", String::from("Play matches play/"))
         } else {
-            ("send", format!("{} changes to send", changes.len()))
+            let mut details = format!("{} changes to send", changes.len());
+            // Apply refuses a deactivation; only `store push` asks D8's question (pre-flight 5).
+            let stopped = of_file.deactivations();
+            if stopped > 0 {
+                details.push_str(&format!(
+                    "; it deactivates {stopped} item(s), which apply refuses: run droidless store push --only products,subscriptions, which asks first"
+                ));
+            }
+            ("send", details)
         };
         out.steps.push(Step {
             checked: true,

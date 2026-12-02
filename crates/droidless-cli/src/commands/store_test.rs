@@ -1382,6 +1382,35 @@ fn push_refuses_a_file_before_any_edit_when_it_does_not_fit_the_schema() {
             .all(|call| !call.contains("/edits") && !call.starts_with("PATCH")),
         "{calls:?}"
     );
+    // Validation runs before the token, so nothing at all is sent.
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn question_gives_each_of_d8s_texts_when_a_push_deletes_or_deactivates() {
+    // Arrange
+    let cases = [(0, 0), (2, 0), (0, 3), (2, 3)];
+    // Act
+    let asked: Vec<Option<String>> = cases
+        .iter()
+        .map(|(deletions, deactivations)| super::question(*deletions, *deactivations))
+        .collect();
+    // Assert
+    assert_eq!(
+        asked,
+        [
+            None,
+            Some("Delete 2 item(s) that exist only on Play?".to_owned()),
+            Some(
+                "Deactivate 3 base plan(s), offer(s) or purchase option(s), which new buyers then cannot buy?"
+                    .to_owned()
+            ),
+            Some(
+                "Delete 2 item(s) that exist only on Play, and deactivate 3 base plan(s), offer(s) or purchase option(s)?"
+                    .to_owned()
+            ),
+        ]
+    );
 }
 
 const PREMIUM: &str = r#"regionsVersion: "2022/02"

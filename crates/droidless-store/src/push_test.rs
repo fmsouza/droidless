@@ -832,3 +832,119 @@ fn push_opens_no_edit_when_a_catalog_body_does_not_fit_the_schema() {
     );
     assert!(writes(&transport).is_empty());
 }
+
+/// As [`local_with`], with `pro`'s subscription file and the catalog files read.
+fn with_pro(files: &[(String, Vec<u8>)]) -> (tempfile::TempDir, PlayDir) {
+    let mut files = files.to_vec();
+    files.push((
+        "subscriptions/pro.yml".to_string(),
+        crate::fixture_test::pro_file("ACTIVE", "4.99 USD").into_bytes(),
+    ));
+    let (dir, _) = local_with(&files);
+    let local = droidless_manifest::load_for(&dir.path().join("play"), &Parts::all())
+        .unwrap()
+        .unwrap();
+    (dir, local)
+}
+
+#[cfg(unix)]
+#[test]
+fn push_says_the_catalog_was_not_sent_when_the_media_lock_fails_after_the_commit() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    transport.then_json(200, json!({}));
+    script_read(
+        &transport,
+        json!({"listings": [{"language": "en-US", "title": "T"}]}),
+        &locale_images(&[]),
+    );
+    transport.then_json(
+        200,
+        json!({"image": {"id": "n", "sha256": "ab".repeat(32)}}),
+    );
+    transport.then_json(200, json!({"id": "e1"}));
+    let (dir, local) = with_pro(&phone_files(&[1]));
+    if runs_as_root(dir.path()) {
+        return;
+    }
+    let locked = droidless_testkit::ModeGuard::set(&dir.path().join("play"), 0o500);
+    // Act
+    let result = run(
+        &play,
+        &local,
+        &options(&["media", "subscriptions"]),
+        &mut yes,
+    );
+    // Assert
+    drop(locked);
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error
+            .cause()
+            .ends_with("; products and subscriptions were not sent"),
+        "{error}"
+    );
+    assert_eq!(
+        error.fix(),
+        Some("make play/ writable, then run droidless store push again")
+    );
+    let sent = writes(&transport);
+    assert!(sent.contains(&COMMIT.to_string()));
+    assert!(
+        sent.iter().all(|call| !call.starts_with("PATCH")),
+        "{sent:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn push_says_the_catalog_was_not_sent_when_the_form_lock_cannot_be_written() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    transport.then_json(200, json!({}));
+    transport.then_json(200, json!({}));
+    let (dir, local) = with_pro(&[("data-safety.csv".to_string(), b"a,b\n".to_vec())]);
+    if runs_as_root(dir.path()) {
+        return;
+    }
+    let locked = droidless_testkit::ModeGuard::set(&dir.path().join("play"), 0o500);
+    // Act
+    let result = run(
+        &play,
+        &local,
+        &options(&["data-safety", "subscriptions"]),
+        &mut yes,
+    );
+    // Assert
+    drop(locked);
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 10);
+    assert!(
+        error.cause().starts_with(
+            "Google accepted the data safety form, but play/data-safety.lock could not be written"
+        ),
+        "{error}"
+    );
+    assert!(
+        error
+            .cause()
+            .ends_with("; products and subscriptions were not sent"),
+        "{error}"
+    );
+    assert_eq!(
+        error.fix(),
+        Some(
+            "make play/ writable, then run droidless store data-safety push, then run droidless store push --only products,subscriptions"
+        )
+    );
+    assert_eq!(error.to_string().matches(" — ").count(), 1);
+    let sent = writes(&transport);
+    assert!(sent.contains(&format!("POST {BASE}/dataSafety")));
+    assert!(
+        sent.iter().all(|call| !call.starts_with("PATCH")),
+        "{sent:?}"
+    );
+}

@@ -389,3 +389,37 @@ fn plan_gives_each_catalog_file_its_step_when_one_differs_and_one_matches() {
     );
     assert_eq!(plan.to_do().len(), 1);
 }
+
+#[test]
+fn plan_says_apply_refuses_when_a_catalog_file_would_deactivate() {
+    // Arrange
+    let mut store = StorePlan::new("com.example.app");
+    store.changes.push(StoreChange {
+        action: Action::Update,
+        part: Part::Subscriptions,
+        subject: String::from("subscriptions/pro"),
+        fields: vec![field(
+            "basePlans[monthly].state",
+            Some("ACTIVE"),
+            Some("INACTIVE"),
+        )],
+    });
+    let mut seen = play(1);
+    seen.catalog = Some(crate::provision::CatalogSeen {
+        files: vec![String::from("subscriptions/pro")],
+        plan: store,
+    });
+    // Act
+    let plan = plan(None, None, &observed(seen));
+    // Assert
+    let step = plan
+        .steps
+        .iter()
+        .find(|step| step.area == "products")
+        .unwrap();
+    assert_eq!(step.action, "send");
+    assert_eq!(
+        step.details,
+        "1 changes to send; it deactivates 1 item(s), which apply refuses: run droidless store push --only products,subscriptions, which asks first"
+    );
+}

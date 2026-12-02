@@ -49,7 +49,11 @@ pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> R
 
 /// What `store validate` finds in `dir`: the manifest's checks, then the catalog files' against
 /// Google's schemas, so it finds what push refuses (pre-flight 30).
-fn findings_of(dir: &PlayDir, project: Option<&ProjectFile>, parts: &Parts) -> Vec<Finding> {
+pub(crate) fn findings_of(
+    dir: &PlayDir,
+    project: Option<&ProjectFile>,
+    parts: &Parts,
+) -> Vec<Finding> {
     let mut findings = check(dir, project, parts);
     findings.extend(catalog_findings(dir, parts));
     findings
@@ -199,7 +203,7 @@ fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -
     }
     if pushed.catalog_sent > 0 {
         parts.push(format!(
-            "Sent {} product and subscription change(s).",
+            "Sent {} product and subscription request(s).",
             pushed.catalog_sent
         ));
     }
@@ -456,7 +460,7 @@ fn refuse_findings(context: &mut Context<'_>, findings: &[Finding], command: &st
 }
 
 /// One finding as a line: its severity, its path and its message.
-fn line(finding: &Finding) -> String {
+pub(crate) fn line(finding: &Finding) -> String {
     let severity = match finding.severity {
         Severity::Error => "error",
         Severity::Warning => "warning",

@@ -161,7 +161,9 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// never leaves a dash before droidless's own ` — `.
 #[must_use]
 pub fn quoted(text: &str, max: usize) -> String {
-    let mut line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A leading dash would meet the `: ` the text is quoted after.
+    let mut line = joined.trim_start_matches(['—', ' ']).to_owned();
     // A replacement's space can meet the next dash, as in `a — — b`.
     while line.contains(" — ") {
         line = line.replace(" — ", "; ");

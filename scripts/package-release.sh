@@ -182,7 +182,8 @@ else
     (cd "$work" && find "$name" | tr / '\001' | LC_ALL=C sort | tr '\001' /) > "$work/names"
     tar_opts=(--uid 0 --gid 0 --numeric-owner --no-mac-metadata --no-xattrs --no-acls --no-fflags -n -T "$work/names")
   fi
-  COPYFILE_DISABLE=1 tar -czf "$work/$archive" -C "$work" "${tar_opts[@]}"
+  # No -C: GNU tar reads backslash escapes in its directory, which a TMPDIR may hold.
+  (cd "$work" && COPYFILE_DISABLE=1 tar -czf "$archive" "${tar_opts[@]}")
 fi
 check "$os" "$arch" "$version" "$work/$archive"
 # To its own name only once it is checked, and whole.

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -123,6 +124,21 @@ class ThirdPartyLicensesTest(unittest.TestCase):
             f"SOURCES.tsv (got {got}, want {want})\n",
         )
 
+    def test_fails_and_writes_nothing_when_the_out_dir_holds_an_earlier_run(self):
+        # Arrange
+        stale = self.out / "gone-0.1.0"
+        stale.mkdir(parents=True)
+        (stale / "LICENSE").write_bytes(b"stale\n")
+        # Act
+        result = self.run_script(WINDOWS)
+        # Assert
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(
+            result.stderr,
+            f"third-party-licenses: {self.out} is not empty \u2014 remove it, or name a new directory\n",
+        )
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["gone-0.1.0"])
+
     def test_fails_when_the_metadata_has_no_droidless_cli(self):
         # Arrange
         path = self.tmp / "no-cli.json"
@@ -150,6 +166,7 @@ class ThirdPartyLicensesTest(unittest.TestCase):
         # Act
         windows = self.run_script(WINDOWS)
         windows_has_musl = (self.out / "musl").exists()
+        shutil.rmtree(self.out)
         linux = self.run_script(MUSL)
         # Assert
         self.assertEqual(windows.returncode, 0, windows.stderr)

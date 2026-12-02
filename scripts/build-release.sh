@@ -75,6 +75,8 @@ fi
 scripts/check-release-binary.sh "$os" "$arch" "$binary"
 
 licences="target/release-work/$target/licenses"
+# The notices of an earlier build here would ship with this one.
+rm -rf "$licences"
 python3 -I scripts/third-party-licenses.py --target "$target" "$licences"
 # D8: the archive, checked, and its path printed.
 scripts/package-release.sh "$os" "$arch" "$version" "$binary" "$licences" "$out"

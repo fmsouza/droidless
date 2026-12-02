@@ -5,6 +5,7 @@
 
 Writes <out-dir>/<crate>-<version>/<file> for every crate droidless-cli ships on the target,
 rust/, droidless-artifact-proto/, gradle-wrapper/, musl/ (a linux-musl target) and README.md.
+<out-dir> must be empty or absent, so no earlier run's notice stays in it.
 --metadata replaces running `cargo metadata` (tests); --vendored replaces licenses/vendored.
 """
 
@@ -111,6 +112,9 @@ def component_version(rows, component):
 
 
 def collect(target, metadata_path, vendored, out):
+    # An earlier run's notices would stay beside this one's, and the archive's check accepts them.
+    if out.is_dir() and any(out.iterdir()):
+        raise Failure(f"{out} is not empty \u2014 remove it, or name a new directory")
     metadata, base = load_metadata(target, metadata_path)
     crates = shipped_crates(metadata)
     rows = read_sources(vendored)

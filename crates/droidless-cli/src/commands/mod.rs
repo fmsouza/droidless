@@ -12,9 +12,9 @@ use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
     Commands, DataSafetyCommand, DeveloperCommand, ErrorsCommand, GrantsCommand, ListingCommand,
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand,
-    ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand,
-    TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    PurchasesCommand, ReleaseCommand, ReportsCommand, ReviewsCommand, RolloutCommand,
+    SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand,
+    TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 use crate::context::Context;
 
@@ -41,6 +41,7 @@ mod products;
 mod provision;
 mod purchases;
 mod release;
+mod reports;
 mod reviews;
 mod run;
 mod secrets;
@@ -378,6 +379,10 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Errors(errors) => match &errors.command {
             ErrorsCommand::Issues(args) => errors::issues(context, args),
             ErrorsCommand::Reports(args) => errors::reports(context, args),
+        },
+        Commands::Reports(reports) => match &reports.command {
+            ReportsCommand::List(args) => reports::list(context, args),
+            ReportsCommand::Download(args) => reports::download(context, args),
         },
         Commands::Pricing(pricing) => match &pricing.command {
             PricingCommand::Convert(args) => pricing::convert(context, args),

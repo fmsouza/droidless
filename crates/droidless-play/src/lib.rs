@@ -1,6 +1,7 @@
 //! The Google Play Developer API and its Reporting API: the calls the generated surface builds,
 //! how a path segment is encoded, and the helpers its types are written with.
 
+pub mod bucket;
 pub mod call;
 mod client;
 mod edit;

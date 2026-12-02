@@ -72,6 +72,8 @@ pub(crate) enum Commands {
     Vitals(VitalsArgs),
     /// The error issues and reports Google groups for an app
     Errors(ErrorsArgs),
+    /// Play's monthly reports, read from the developer account's Cloud Storage bucket
+    Reports(ReportsArgs),
     /// Get the project ready for a build
     Prepare(PrepareArgs),
     /// Build the unsigned bundle with Gradle, with the version code droidless chooses
@@ -1408,6 +1410,70 @@ pub(crate) struct ErrorsReports {
     /// How many days back to read, 1 to 365
     #[arg(long, value_name = "N")]
     pub(crate) days: Option<u32>,
+}
+
+/// `droidless reports …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReportsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReportsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReportsCommand {
+    /// The reports in the bucket, with their size and when they were last written
+    List(ReportsList),
+    /// Download one report as Play wrote it: a UTF-16 CSV file or a ZIP archive
+    Download(ReportsDownload),
+}
+
+/// The folders of the report bucket, by what their reports hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum ReportKind {
+    /// Installs, per app
+    Installs,
+    /// Crashes and ANRs, per app
+    Crashes,
+    /// Ratings, per app
+    Ratings,
+    /// Store listing performance, per app
+    StorePerformance,
+    /// Reviews, per app
+    Reviews,
+    /// Subscriptions, per app
+    Subscriptions,
+    /// Sales, for the whole account
+    Sales,
+    /// Earnings, for the whole account
+    Earnings,
+    /// Invoices, for the whole account
+    Invoices,
+}
+
+/// `droidless reports list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReportsList {
+    /// Only the reports of this kind; with an app known, only that app's per-app reports
+    #[arg(long, value_enum, value_name = "KIND")]
+    pub(crate) kind: Option<ReportKind>,
+    /// The report bucket, pubsite_prod_… or its gs:// URI; by default reports.bucket of the config
+    #[arg(long, value_name = "ID")]
+    pub(crate) bucket: Option<String>,
+}
+
+/// `droidless reports download`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReportsDownload {
+    /// The report's name, as droidless reports list prints it
+    #[arg(value_name = "OBJECT")]
+    pub(crate) object: String,
+    /// The file to write, which must not exist; by default the name's last part, in the current
+    /// directory
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: Option<PathBuf>,
+    /// The report bucket, pubsite_prod_… or its gs:// URI; by default reports.bucket of the config
+    #[arg(long, value_name = "ID")]
+    pub(crate) bucket: Option<String>,
 }
 
 /// `--dry-run`, for a command that changes something.

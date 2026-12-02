@@ -17,6 +17,9 @@ pub struct UserConfig {
     pub sdk_path: Option<PathBuf>,
     /// `jdk.path`: the JDK to use; absolute.
     pub jdk_path: Option<PathBuf>,
+    /// `reports.bucket`: the Play Console's report bucket, as the user copied it; `reports`
+    /// checks it.
+    pub reports_bucket: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -105,6 +108,14 @@ struct RawConfig {
     sdk: RawTool,
     #[serde(default)]
     jdk: RawTool,
+    #[serde(default)]
+    reports: RawReports,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawReports {
+    bucket: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -228,6 +239,7 @@ impl UserConfig {
             },
             sdk_path,
             jdk_path,
+            reports_bucket: raw.reports.bucket,
         })
     }
 

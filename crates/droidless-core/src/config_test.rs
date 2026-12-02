@@ -64,6 +64,16 @@ fn parse_reads_an_unquoted_developer_as_text_when_it_is_all_digits() {
 }
 
 #[test]
+fn config_reads_reports_bucket_when_set() {
+    // Arrange
+    let text = "reports:\n  bucket: pubsite_prod_rev_1\n";
+    // Act
+    let config = UserConfig::parse(text, "/c/config.yml").unwrap();
+    // Assert
+    assert_eq!(config.reports_bucket.as_deref(), Some("pubsite_prod_rev_1"));
+}
+
+#[test]
 fn parse_is_a_config_error_that_names_the_file_when_the_input_is_refused() {
     // Arrange
     let refused = [
@@ -75,6 +85,7 @@ fn parse_is_a_config_error_that_names_the_file_when_the_input_is_refused() {
         "unlock: { idle: soon }",
         "developer: abc",
         "secrets: { backend: helper, helper: ../x }",
+        "reports: { folder: x }",
     ];
     // Act
     let errors: Vec<_> = refused

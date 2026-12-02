@@ -5,9 +5,9 @@ use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
     Commands, DataSafetyCommand, DeveloperCommand, ErrorsCommand, GrantsCommand, ListingCommand,
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand,
-    ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand,
-    TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    PurchasesCommand, ReleaseCommand, ReportsCommand, ReviewsCommand, RolloutCommand,
+    SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand,
+    TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +90,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("vitals anomalies", Prompts::MayAsk),
     ("errors issues", Prompts::MayAsk),
     ("errors reports", Prompts::MayAsk),
+    ("reports list", Prompts::MayAsk),
+    ("reports download", Prompts::MayAsk),
     ("builds list", Prompts::MayAsk),
     ("builds show", Prompts::MayAsk),
     ("builds wait", Prompts::MayAsk),
@@ -256,6 +258,10 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         Commands::Errors(errors) => match errors.command {
             ErrorsCommand::Issues(_) => "errors issues",
             ErrorsCommand::Reports(_) => "errors reports",
+        },
+        Commands::Reports(reports) => match reports.command {
+            ReportsCommand::List(_) => "reports list",
+            ReportsCommand::Download(_) => "reports download",
         },
         Commands::Provision(provision) => match provision.command {
             ProvisionCommand::Plan => "provision plan",

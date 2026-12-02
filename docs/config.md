@@ -39,6 +39,7 @@ unlock:
 | `secrets.helper` | none | The name of the credential helper: the program `droidless-credential-<name>`. Lower-case letters, digits, `.`, `_` and `-`. Required when `secrets.backend` is `helper`. |
 | `sdk.path` | none | The Android SDK to build with, instead of the places [`setup`](setup.md#which-sdk) looks in. An absolute path; a relative one is a `[config]` error (exit 10). `--sdk` wins over it. Set it with `droidless setup --sdk <path>`. |
 | `jdk.path` | none | The JDK to build and sign with, instead of the one on the path. An absolute path, as `sdk.path`. `--jdk` wins over it. Set it with `droidless setup --jdk <path>`. |
+| `reports.bucket` | none | The Play Console's report bucket, where `droidless reports` reads the monthly reports: copy the Cloud Storage URI from Play Console › Download reports (`gs://pubsite_prod_…`, the `gs://` and a trailing `/` may stay). `--bucket` wins over it. A value that is not a `pubsite_prod_` bucket is refused when a `reports` command runs (exit 64). |
 | `unlock.duration` | `8h` | How long an unlock lasts from when you typed the passphrase. Not more than `unlock.maximum`. |
 | `unlock.idle` | `2h` | How long an unlock may go unused before it ends. |
 | `unlock.maximum` | `7d` | The longest any unlock lasts, whatever `--for` says. At most `7d`. |

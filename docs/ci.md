@@ -8,9 +8,14 @@ same ideas work on any CI system.
 
 Pin the version, so a new release cannot change a build under you. Download the installer, the
 sums and your system's archive from that release, check each with `gh attestation verify`, then
-install from what you checked:
+install from what you checked. The job needs `attestations: read`, so that `gh` may read the
+attestations with the job's token:
 
 ```yaml
+    permissions:
+      contents: read
+      attestations: read # gh attestation verify reads droidless's attestations
+    steps:
       - name: Install droidless
         env:
           DROIDLESS_VERSION: 0.1.0 # an example: pin a release that exists
@@ -31,8 +36,10 @@ install from what you checked:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 ```
 
-- `gh` is on GitHub's runners. `gh attestation verify` passes only for a file built by droidless's
-  own release workflow ([verifying a release](security.md#verifying-a-release)).
+- `gh` is on GitHub's runners, and reads the job's token from `GH_TOKEN`. `gh attestation verify`
+  passes only for a file built by droidless's own release workflow
+  ([verifying a release](security.md#verifying-a-release)). GitHub's attestations API asks for the
+  `attestations: read` permission; add it to every job that installs droidless this way.
 - `install.sh` checks the archive against `SHA256SUMS` before it installs it, and installs the
   version `DROIDLESS_VERSION` names. With `DROIDLESS_RELEASE_BASE` it reads the files you just
   checked, not the network ([install](install.md#linux-and-macos)).
@@ -117,12 +124,13 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      attestations: read # the install step verifies the download
       id-token: write # build: next reads Play for the version code
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Install droidless as above.
+      # Install droidless as above, with its GH_TOKEN.
       - name: Build and check
         run: droidless run --to check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -139,12 +147,13 @@ jobs:
     environment: play # holds the upload key; add required reviewers if you want a person to approve
     permissions:
       contents: read
+      attestations: read # the install step verifies the download
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Install droidless as above.
+      # Install droidless as above, with its GH_TOKEN.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: checked

@@ -94,3 +94,11 @@ Task 9: fix round 1 returned (bc4e6b0): the tauri rustup step runs in src-tauri 
 Task 9: fix round 1/5 (1 addressed, 0 open; commits 12a8f8e..bc4e6b0). Out of scope (deferred): the cargo rustup-step test covers only a root-level project.
 Task 9: complete (commits d6134cf..bc4e6b0, review clean)
 Task 10: implementer dispatched (sonnet), BASE HEAD.
+Task 10: implementer DONE_WITH_CONCERNS (a7a57cf): setup-node pin verified; the job stays gated and out of ci's needs (untested in CI). Kept M7's throwaway-key sign, jarsigner -verify and inspect steps for hello-gradle only; unsure whether run --to check without --app checks the package name as the old check --app step did; runner NDK 30.0.16248370 matches SDK_NDK, CMake 3.31.5/4.1.2, no cmake;3.22.1.
+Ruling: keep the hello-gradle sign/verify/inspect steps — dropping them would lose M7's only CI proof of a signed bundle — cost: none.
+Task 10: review dispatched (sonnet).
+Task 10: review ❌ spec, Needs fixes: 1 Critical (hello-gradle's run --to check fails '[usage] which app is this for?' — no package: in its droidless.yml and no play/; pass --app io.github.fmsouza.droidless.sample), 1 Important (rustup target add runs at the repo root, whose rust-toolchain.toml pins 1.100.1, while the overlay samples build in a cache work copy on the runner's default toolchain; add the targets to that toolchain), 2 Minor. Fix round 1 dispatched (resumed implementer), FIX_BASE a7a57cf.
+Task 10: fix round 1 returned (558d24c): hello-gradle's matrix entry sets app and run adds --app only then; the Rust targets step runs in runner.temp (outside rust-toolchain.toml) with rustup show before and after. Re-review dispatched (sonnet).
+Task 10: fix round 1/5 (2 addressed, 0 open; commits a7a57cf..558d24c). Re-review: both overlay samples build in the cache work copy, whose default toolchain the targets now reach. Out of scope: the job builds on whatever stable the runner image ships (rustup show records it).
+Task 10: complete (commits 0e1d30a..558d24c, review clean)
+Task 11: implementer dispatched (sonnet), BASE HEAD.

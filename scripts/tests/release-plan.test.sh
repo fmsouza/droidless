@@ -270,6 +270,42 @@ plan_refuses_when_git_cliff_proposes_one_point_zero() {
   [ ! -s "$out" ] || fail "it printed: $(cat "$out")"
 }
 
+# A released v0.2.0 on main, then a v0.1.5 above it on a newer commit, then `fix: y`: git-cliff
+# bumps from the nearest tag, v0.1.5, and proposes v0.1.6.
+lower_tag_above() {
+  released
+  git tag v0.2.0
+  commit . 'chore: tidy'
+  git tag v0.1.5
+  commit . 'fix: y'
+  echo v0.2.0 >> "$s/releases"
+  echo v0.1.6 > "$s/bumped"
+}
+
+plan_refuses_when_git_cliff_proposes_a_version_below_the_latest_tag() {
+  # Arrange
+  local r s
+  lower_tag_above
+  echo v0.1.5 >> "$s/releases"
+  # Act
+  exits 1 run_plan "$s" schedule '' ''
+  # Assert
+  want "$err" "release-plan: git-cliff proposes 0.1.6, which is not above v0.2.0: a v* tag was pushed by hand"
+  [ ! -s "$out" ] || fail "it printed: $(cat "$out")"
+}
+
+plan_refuses_when_the_nearest_tag_has_no_release() {
+  # Arrange
+  local r s
+  lower_tag_above
+  # Act
+  exits 1 run_plan "$s" schedule '' ''
+  # Assert
+  want "$err" 'release-plan: the tag v0.1.5 has no GitHub release: it was not made by nightly.yml — disable the "release tags" ruleset, delete the tag, enable the ruleset'
+  [ ! -s "$out" ] || fail "it printed: $(cat "$out")"
+  ! grep -q git-cliff "$s/calls" || fail "git-cliff was asked: $(cat "$s/calls")"
+}
+
 plan_refuses_when_git_cliff_proposes_no_version() {
   # Arrange
   local r s
@@ -391,6 +427,8 @@ run_tests \
   plan_is_empty_when_only_docs_commits_follow_the_tag \
   plan_counts_a_breaking_change_when_its_type_is_not_releasable \
   plan_refuses_when_git_cliff_proposes_one_point_zero \
+  plan_refuses_when_git_cliff_proposes_a_version_below_the_latest_tag \
+  plan_refuses_when_the_nearest_tag_has_no_release \
   plan_refuses_when_git_cliff_proposes_no_version \
   plan_is_empty_when_git_cliff_proposes_the_latest_tag \
   plan_refuses_when_the_next_tag_exists_elsewhere \

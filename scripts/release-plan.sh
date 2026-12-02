@@ -8,7 +8,8 @@
 #   - The latest v* tag has no GitHub release: refused. nightly.yml creates every tag together with its
 #     release, so that tag was pushed by hand (scripts/github-settings.sh, the "release tags" ruleset).
 #   - Otherwise a version when a releasable commit follows the tag: `git cliff --bumped-version`.
-#   - Refused: a version of 1.0 or more; a tag of that version that exists already.
+#   - Refused: a tag nearer HEAD than the latest with no release; a version not above the latest tag;
+#     a version of 1.0 or more; a tag of that version that exists already.
 #   - ci.yml must have passed on a push of HEAD: else a schedule releases nothing, with a warning, and a
 #     dispatch is refused.
 #   - publish=true on a schedule with a version, or on a dispatch with PUBLISH=true; a dispatch without
@@ -34,6 +35,28 @@ result() {
   printf 'version=%s\nsha=%s\npublish=%s\n' "$1" "$sha" "$p"
 }
 
+# has_release <tag>: refuses a tag that has no GitHub release.
+has_release() {
+  local answer
+  if ! answer="$(gh release view "$1" --json tagName --jq .tagName 2>&1)"; then
+    if [[ "$answer" == *"release not found"* ]]; then
+      die "the tag $1 has no GitHub release: it was not made by nightly.yml — disable the \"release tags\" ruleset, delete the tag, enable the ruleset"
+    fi
+    die "cannot look up the release of $1: $(printf '%s' "$answer" | tr '\n' ' ')"
+  fi
+  [ "$answer" = "$1" ] || die "gh release view $1 answered '$answer'"
+}
+
+# above <x.y.z> <x.y.z>: whether the first version is higher than the second.
+above() {
+  local a1 a2 a3 b1 b2 b3
+  IFS=. read -r a1 a2 a3 <<< "$1"
+  IFS=. read -r b1 b2 b3 <<< "$2"
+  if [ "$a1" -ne "$b1" ]; then [ "$a1" -gt "$b1" ]; return; fi
+  if [ "$a2" -ne "$b2" ]; then [ "$a2" -gt "$b2" ]; return; fi
+  [ "$a3" -gt "$b3" ]
+}
+
 last="$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
 
 if [ -z "$last" ]; then
@@ -46,13 +69,10 @@ if [ -z "$last" ]; then
   next="$first"
 else
   [ -z "$first" ] || die "first_version is for the first release only; $last exists"
-  if ! answer="$(gh release view "$last" --json tagName --jq .tagName 2>&1)"; then
-    if [[ "$answer" == *"release not found"* ]]; then
-      die "the tag $last has no GitHub release: it was not made by nightly.yml — disable the \"release tags\" ruleset, delete the tag, enable the ruleset"
-    fi
-    die "cannot look up the release of $last: $(printf '%s' "$answer" | tr '\n' ' ')"
-  fi
-  [ "$answer" = "$last" ] || die "gh release view $last answered '$answer'"
+  has_release "$last"
+  # git-cliff bumps from the tag nearest HEAD, which a tag pushed by hand on a newer commit can be.
+  nearest="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2> /dev/null || true)"
+  if [[ "$nearest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$nearest" != "$last" ]; then has_release "$nearest"; fi
   # A breaking change of any type counts; otherwise only feat, fix, perf and revert.
   if ! git log --format=%s "$last..HEAD" | grep -qE '^(feat|fix|perf|revert)(\([^)]*\))?!?: |^[a-z]+(\([^)]*\))?!: '; then
     echo "::notice::no releasable commit since $last" >&2
@@ -67,6 +87,7 @@ else
     result ""
     exit 0
   fi
+  above "$next" "${last#v}" || die "git-cliff proposes $next, which is not above $last: a v* tag was pushed by hand"
   [ "${next%%.*}" = 0 ] || die "git-cliff proposes $next; droidless stays 0.x until every milestone is accepted"
 fi
 

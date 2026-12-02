@@ -7,3 +7,6 @@
 *.apk binary
 *.jks binary
 *.keystore binary
+# The samples' lockfiles are written by npm and cargo; a diff of them is not reviewed.
+samples/**/package-lock.json linguist-generated=true -diff
+samples/**/Cargo.lock linguist-generated=true -diff

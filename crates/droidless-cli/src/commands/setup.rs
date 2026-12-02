@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use droidless_build::{Layout, Probe, ToolStatus, layout, unprepared_cwd};
 use droidless_core::{
     Dirs, Error, OutputMode, Random, Result, SdkPins, UserConfig, fs, licence_needed,
 };
@@ -20,7 +21,8 @@ use serde_json::{Value, json};
 
 mod docker;
 
-use super::signing::key_variables;
+use super::prepare::{joined, native_tools};
+use super::signing::{key_variables, keyless_runner};
 use crate::cli::SetupArgs;
 use crate::context::Context;
 
@@ -52,20 +54,35 @@ pub(crate) fn setup(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     }
 }
 
-/// D40's report; with `--sdk` or `--jdk`, the place is checked and recorded first (D39). It exits 0
-/// whatever it finds, but for D8 and a place the user named: what it cannot read is a problem
-/// it reports.
+/// D40's report, with the project's type and the native tools it needs (M8 D12); with `--sdk` or
+/// `--jdk`, the place is checked and recorded first (D39). It exits 0 whatever it finds, but for D8
+/// and a place the user named: what it cannot read is a problem it reports.
 fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let pins = (context.seams.sdk_pins)()?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
     let (minimum, mut project_problem) = match jdk_minimum(context, &pins) {
         Ok(minimum) => (minimum, None),
         Err(error) => (pins.jdk_min, Some(error)),
     };
+    let found = if project_problem.is_some() {
+        None
+    } else {
+        match project_layout(context, &project) {
+            Ok(found) => Some(found),
+            Err(error) => {
+                project_problem = Some(error);
+                None
+            }
+        }
+    };
+    // The Gradle project's `local.properties` may name the SDK (M8 D6).
+    let gradle_dir = found
+        .as_ref()
+        .map_or_else(|| project.clone(), |found| found.gradle_dir.clone());
     let runner = Arc::clone(&context.seams.runner);
     let scrub = key_variables(context, None);
     let (sdk, jdk) = {
-        let places = places(context, &project, &scrub);
+        let places = places(context, &gradle_dir, &scrub);
         (
             require_sdk(&places, args.tools.sdk.as_deref()),
             require_jdk(&places, args.tools.jdk.as_deref(), minimum, &*runner),
@@ -83,8 +100,24 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         jdk
     };
     if let Ok(sdk) = &sdk {
-        check_local_properties(&project, sdk)?;
+        check_local_properties(&gradle_dir, sdk)?;
     }
+    let tools = match &found {
+        Some(found) => {
+            let (files, cwd) = asked_in(context, &project)?;
+            let probe = Probe {
+                files: &files,
+                cwd: &cwd,
+            };
+            native_tools(
+                found.kind,
+                context.project_file()?,
+                probe,
+                &keyless_runner(context),
+            )
+        }
+        None => Vec::new(),
+    };
     // droidless.yml is read once: when it failed above, it fails here too.
     let needs = if project_problem.is_some() {
         None
@@ -154,6 +187,9 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         ),
         Err(error) => format!("JDK: none — {}", error.cause()),
     });
+    if let Some(found) = &found {
+        lines.push(format!("Type: {}", found.kind.name()));
+    }
     lines.push(match (&needs, &project_problem) {
         (_, Some(error)) => format!("Needs: unknown — {}", error.cause()),
         (Some(needs), None) => format!("Needs: {}", ids(needs).join(", ")),
@@ -167,10 +203,14 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     } else {
         format!("Missing: {}", absent.join(", "))
     });
+    if found.is_some() {
+        lines.push(tools_line(&tools));
+    }
     let next = next(
         context,
         sdk.as_ref().ok(),
         [sdk_problem, jdk_problem, project_problem.as_ref()],
+        &tools,
         &absent,
     );
     let ready = next.is_none();
@@ -184,9 +224,11 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         "sdkProblem": sdk_problem.map(ToString::to_string),
         "jdk": jdk.as_ref().ok().map(jdk_json),
         "jdkProblem": jdk_problem.map(ToString::to_string),
+        "type": found.as_ref().map(|found| found.kind.name()),
         "needs": needs.as_ref().map(ids),
         "projectProblem": project_problem.as_ref().map(ToString::to_string),
         "missing": absent,
+        "tools": tools,
         "installed": Vec::<String>::new(),
         "downloaded": false,
         "recorded": recorded,
@@ -204,7 +246,8 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     // D11: before anything is read.
     require_native_build_host(platform)?;
     let pins = (context.seams.sdk_pins)()?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
+    let gradle_dir = project_layout(context, &project)?.gradle_dir;
     // The spec's "droidless's own directory when none is given": never an SDK found elsewhere.
     let chosen = match &args.tools.sdk {
         Some(path) => Sdk {
@@ -217,12 +260,12 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         },
     };
     let target = chosen.path.clone();
-    check_local_properties(&project, &chosen)?;
+    check_local_properties(&gradle_dir, &chosen)?;
     let minimum = jdk_minimum(context, &pins)?;
     let runner = Arc::clone(&context.seams.runner);
     let scrub = key_variables(context, None);
     let (jdk, record_path) = {
-        let places = places(context, &project, &scrub);
+        let places = places(context, &gradle_dir, &scrub);
         let jdk = require_jdk(&places, args.tools.jdk.as_deref(), minimum, &*runner)?;
         (jdk, !chosen_without_flag(&places, &target))
     };
@@ -438,16 +481,25 @@ fn record(
     Ok(format!("{key} is now {}.", absolute.display()))
 }
 
-/// What comes next after the report: the fix of the first problem, else the download of what is
-/// missing; `None` when the SDK and the JDK have what the project needs.
+/// What comes next after the report: the fix of the first problem, else that of the first tool
+/// not found, else the download of what is missing; `None` when the SDK, the JDK and the tools
+/// have what the project needs.
 fn next(
     context: &Context<'_>,
     sdk: Option<&Sdk>,
     problems: [Option<&Error>; 3],
+    tools: &[ToolStatus],
     absent: &[String],
 ) -> Option<String> {
     if let Some(error) = problems.into_iter().flatten().next() {
         return Some(error.fix().unwrap_or_else(|| error.cause()).to_owned());
+    }
+    if let Some(tool) = tools.iter().find(|tool| !tool.found) {
+        return Some(
+            tool.fix
+                .clone()
+                .unwrap_or_else(|| format!("install {}", tool.name)),
+        );
     }
     let sdk = sdk?;
     if absent.is_empty() {
@@ -479,21 +531,39 @@ fn chosen_without_flag(places: &SdkPlaces<'_>, target: &Path) -> bool {
     }
 }
 
-/// The SDK packages the project needs, its D5 messages shown; `None` outside an Android project:
-/// no `droidless.yml` and no build file in the default module.
+/// Where the report asks the project's tools (M8 D12): the project's files and the directory the
+/// version questions run in. Both are the project, but for an overlay whose work copy no prepare
+/// has made yet: then the source's files, which the sync copies, and a directory that exists
+/// ([`unprepared_cwd`]), since no command can start in one that does not.
+fn asked_in(context: &Context<'_>, project: &Path) -> Result<(PathBuf, PathBuf)> {
+    match context.overlay()? {
+        Some(overlay) if !fs::is_dir(project) => {
+            let files = joined(&overlay.source, &overlay.dir);
+            let cwd = unprepared_cwd(&files, &overlay.source, project);
+            Ok((files, cwd))
+        }
+        _ => Ok((project.to_path_buf(), project.to_path_buf())),
+    }
+}
+
+/// The project's layout (M8 D6): its type, where its Gradle project is, and what the type needs.
+fn project_layout(context: &Context<'_>, project: &Path) -> Result<Layout> {
+    layout(context.project_file()?, project)
+}
+
+/// The SDK packages the project needs, in its type's Gradle project and with what its type
+/// requires (M8 D7), its D5 messages shown; `None` outside an Android project: no `droidless.yml`
+/// and no build file in the default module.
 fn needs_of(context: &mut Context<'_>, project: &Path, pins: &SdkPins) -> Result<Option<Needs>> {
-    let file = context.project_file()?;
-    let module = file
-        .and_then(|file| file.gradle.as_ref())
-        .and_then(|gradle| gradle.module.clone());
-    let in_project = file.is_some()
+    let found = project_layout(context, project)?;
+    let in_project = context.project_file()?.is_some()
         || BUILD_FILES
             .iter()
-            .any(|name| fs::exists(&project.join(DEFAULT_MODULE).join(name)));
+            .any(|name| fs::exists(&found.gradle_dir.join(DEFAULT_MODULE).join(name)));
     if !in_project {
         return Ok(None);
     }
-    let needs = project_needs(project, module.as_deref().unwrap_or(DEFAULT_MODULE), pins)?;
+    let needs = project_needs(&found.gradle_dir, &found.module, pins, found.requires)?;
     for message in &needs.defaults {
         context.ui.message(message);
     }
@@ -523,6 +593,22 @@ pub(super) fn places<'c>(
         project: Some(project),
         scrub,
     }
+}
+
+/// The report's line of the tools the project's type needs (M8 D12).
+fn tools_line(tools: &[ToolStatus]) -> String {
+    if tools.is_empty() {
+        return "Tools: none needed".to_owned();
+    }
+    let each: Vec<String> = tools
+        .iter()
+        .map(|tool| match (&tool.version, tool.found) {
+            (Some(version), true) => format!("{} {version}", tool.name),
+            (None, true) => tool.name.clone(),
+            (_, false) => format!("{} not found", tool.name),
+        })
+        .collect();
+    format!("Tools: {}", each.join(", "))
 }
 
 /// Every package `needs` names, as `sdkmanager` names it.

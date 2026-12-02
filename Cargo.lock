@@ -444,6 +444,7 @@ dependencies = [
  "clap",
  "droidless-artifact",
  "droidless-core",
+ "droidless-manifest",
  "droidless-sdk",
  "droidless-sign",
  "droidless-testkit",

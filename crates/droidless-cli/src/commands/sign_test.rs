@@ -424,8 +424,13 @@ const ROOTFUL: &str = "[name=seccomp,profile=builtin name=cgroupns]\n";
 
 /// The tag of droidless's own JDK 17 image.
 fn own_tag() -> String {
-    let base = droidless_core::image_base(Some(17)).unwrap();
-    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), 17, &base)
+    let recipe = droidless_sdk::image_recipe(17, droidless_sdk::Kit::Base).unwrap();
+    droidless_sdk::Docker::image_tag(
+        env!("CARGO_PKG_VERSION"),
+        17,
+        droidless_sdk::Kit::Base,
+        &recipe,
+    )
 }
 
 /// The recipe label `docker image inspect` prints for droidless's own JDK 17 image.
@@ -862,7 +867,12 @@ fn sign_docker_signs_with_droidless_s_jdk_21_image_when_droidless_yml_says_jdk_2
     let ran = sign(&home, &project, &["--docker", "--dry-run"]);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    let base = droidless_core::image_base(Some(21)).unwrap();
-    let tag = droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), 21, &base);
+    let recipe = droidless_sdk::image_recipe(21, droidless_sdk::Kit::Base).unwrap();
+    let tag = droidless_sdk::Docker::image_tag(
+        env!("CARGO_PKG_VERSION"),
+        21,
+        droidless_sdk::Kit::Base,
+        &recipe,
+    );
     assert_eq!(ran.json()["docker"]["image"], tag.as_str());
 }

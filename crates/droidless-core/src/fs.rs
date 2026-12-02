@@ -266,6 +266,18 @@ pub fn create_with_mode(path: &Path, mode: u32) -> Result<File> {
 /// Copies a file to a path that must not exist, streaming it in blocks, never through a symlink at
 /// either end; a copy that fails is removed again. Returns the bytes copied.
 pub fn copy(from: &Path, to: &Path) -> Result<u64> {
+    copy_file(from, to, 0o644, false)
+}
+
+/// As [`copy`], then sets the copy's mode to `mode` on Unix, so the umask cannot narrow it (an
+/// executable in a work copy stays 0755); ignored on Windows.
+pub fn copy_with_mode(from: &Path, to: &Path, mode: u32) -> Result<u64> {
+    copy_file(from, to, mode, true)
+}
+
+/// Copies `from` to `to`, created with `mode`; with `exact`, the open copy's mode is set to
+/// `mode` before it is synced, undoing the umask.
+fn copy_file(from: &Path, to: &Path, mode: u32, exact: bool) -> Result<u64> {
     let meta = sys::symlink_metadata(from).map_err(|e| failure(from, &e))?;
     if meta.file_type().is_symlink() {
         return Err(
@@ -280,8 +292,9 @@ pub fn copy(from: &Path, to: &Path) -> Result<u64> {
                 .with_fix("name a file, not a directory"),
         );
     }
-    let mut target = create_with_mode(to, 0o644)?;
+    let mut target = create_with_mode(to, mode)?;
     let copied = io::copy(&mut source, &mut target)
+        .and_then(|bytes| set_exact_mode(&target, mode, exact).map(|()| bytes))
         .and_then(|bytes| target.sync_all().map(|()| bytes))
         .map_err(|e| failure(to, &e));
     drop(target);
@@ -292,6 +305,17 @@ pub fn copy(from: &Path, to: &Path) -> Result<u64> {
             Err(e)
         }
     }
+}
+
+/// Sets an open file's mode to `mode` when `exact`, on Unix; does nothing otherwise.
+fn set_exact_mode(file: &File, mode: u32, exact: bool) -> io::Result<()> {
+    #[cfg(unix)]
+    if exact {
+        use std::os::unix::fs::PermissionsExt;
+        return file.set_permissions(sys::Permissions::from_mode(mode));
+    }
+    let _ = (file, mode, exact);
+    Ok(())
 }
 
 /// Renames `from` to `to`, which must not exist (checked without following a symlink).

@@ -246,7 +246,7 @@ fn listing_app_is_a_usage_error_when_app_differs_from_play_app_yml() {
     global.app = Some("com.example.a".to_owned());
     // Act
     let (app, _) = with_context(&home, &global, "secrets list", |context| {
-        let file = droidless_manifest::load_app(&context.play_dir())
+        let file = droidless_manifest::load_app(&context.play_dir().unwrap())
             .unwrap()
             .unwrap();
         context.listing_app(Some(&file))
@@ -269,7 +269,7 @@ fn listing_app_is_the_app_when_app_yml_names_the_same_package() {
     global.app = Some("com.example.a".to_owned());
     // Act
     let (app, _) = with_context(&home, &global, "secrets list", |context| {
-        let file = droidless_manifest::load_app(&context.play_dir())
+        let file = droidless_manifest::load_app(&context.play_dir().unwrap())
             .unwrap()
             .unwrap();
         context.listing_app(Some(&file))
@@ -279,21 +279,45 @@ fn listing_app_is_the_app_when_app_yml_names_the_same_package() {
 }
 
 #[test]
-fn require_no_overlay_is_a_usage_error_when_a_config_is_given() {
+fn project_file_ignores_droidless_yml_in_the_source_when_config_is_given() {
     // Arrange
     let home = Home::new(&[]);
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("app");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(
+        source.join("droidless.yml"),
+        "package: com.example.source\n",
+    )
+    .unwrap();
+    let overlay = dir.path().join("shop.yml");
+    std::fs::write(
+        &overlay,
+        "type: gradle\npackage: com.example.app\nsource: app\ndir: mobile\n",
+    )
+    .unwrap();
     let mut global = global();
-    global.config = Some("x.yml".into());
+    global.config = Some(overlay.clone());
     // Act
-    let (refused, _) = with_context(&home, &global, "secrets list", |context| {
-        context.require_no_overlay()
+    let (found, _) = with_context(&home, &global, "secrets list", |context| {
+        let package = context
+            .project_file()
+            .map(|file| file.and_then(|file| file.package.clone()));
+        (
+            package,
+            context.project_dir(),
+            context.play_dir(),
+            context.work_copy(),
+            context.dirs.cache.clone(),
+        )
     });
     // Assert
-    assert_eq!(
-        refused.unwrap_err().to_string(),
-        "[usage] overlays are not read yet — run the command in the app's project, or pass \
-         --project"
-    );
+    let (package, project, play, work, cache) = found;
+    let expected = cache.join("work").join("shop");
+    assert_eq!(package.unwrap().as_deref(), Some("com.example.app"));
+    assert_eq!(project.unwrap(), expected.join("mobile"));
+    assert_eq!(play.unwrap(), dir.path().join("play"));
+    assert_eq!(work.unwrap(), Some(expected));
 }
 
 #[test]

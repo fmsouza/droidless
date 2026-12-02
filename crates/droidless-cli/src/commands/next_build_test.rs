@@ -133,19 +133,23 @@ fn next_build_has_a_null_highest_when_play_holds_nothing() {
 }
 
 #[test]
-fn next_build_is_exit_64_when_a_config_overlay_is_given() {
+fn next_build_reads_the_package_from_the_overlay_when_config_is_given() {
     // Arrange
-    let home = Home::new(&[]).with_play();
-    // Act
-    let ran = home.run(&["--config", "x.yml", "--app", APP, "next-build"], false);
-    // Assert
-    assert_eq!(ran.code, 64, "{}", ran.messages);
-    assert!(
-        ran.messages.contains("[usage] overlays are not read yet"),
-        "{}",
-        ran.messages
+    let home = holding_42();
+    home.project(&[]);
+    let overlay = home.overlay(
+        "app",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
     );
-    assert!(home.transport.sent().is_empty());
+    let file = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["--config", &file, "--json", "next-build"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["packageName"], APP);
+    assert_eq!(ran.json()["versionCode"], 43);
+    assert!(home.calls()[0].contains(EDITS), "{:?}", home.calls());
 }
 
 #[test]

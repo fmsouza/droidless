@@ -1,0 +1,5 @@
+type: react-native
+package: io.github.fmsouza.droidless.sample
+build: next
+release:
+  track: internal

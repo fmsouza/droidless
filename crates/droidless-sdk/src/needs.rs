@@ -9,10 +9,20 @@ pub struct Needs {
     /// The API level of `platforms;android-<n>`.
     pub platform: u32,
     pub build_tools: String,
-    /// The NDK version when the module has native code.
+    /// The NDK version when the module has native code or its type needs one (M8 D7).
     pub ndk: Option<String>,
+    /// The CMake version when the project's type builds C++ through it (M8 D7).
+    pub cmake: Option<String>,
     /// One message for each value the scan could not read and took from the pins (D5).
     pub defaults: Vec<String>,
+}
+
+/// What a project's type needs from the SDK whatever its build files say (M8 D7): React Native
+/// both, Tauri and Cargo the NDK, Gradle nothing more than its module's scan finds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Requires {
+    pub ndk: bool,
+    pub cmake: bool,
 }
 
 /// What an SDK directory holds, read from its directory names.
@@ -21,13 +31,15 @@ pub struct Installed {
     pub platforms: BTreeSet<u32>,
     pub build_tools: BTreeSet<String>,
     pub ndk: BTreeSet<String>,
+    pub cmake: BTreeSet<String>,
     /// Whether `cmdline-tools/latest/bin/sdkmanager` is there.
     pub cmdline_tools: bool,
 }
 
 impl Installed {
     /// What a list of `sdkmanager` ids holds, such as an SDK pack's manifest: `platforms;android-<n>`,
-    /// `build-tools;<v>`, `ndk;<v>` and `cmdline-tools;latest`. Any other id is not counted.
+    /// `build-tools;<v>`, `ndk;<v>`, `cmake;<v>` and `cmdline-tools;latest`. Any other id is not
+    /// counted.
     #[must_use]
     pub fn from_ids(ids: &[String]) -> Installed {
         let mut have = Installed::default();
@@ -46,6 +58,9 @@ impl Installed {
                 }
                 Some(("ndk", version)) => {
                     have.ndk.insert(version.to_owned());
+                }
+                Some(("cmake", version)) => {
+                    have.cmake.insert(version.to_owned());
                 }
                 Some(("cmdline-tools", "latest")) => have.cmdline_tools = true,
                 _ => {}
@@ -66,66 +81,102 @@ enum Token {
     Symbol(char),
 }
 
-/// Reads what `module` of the Gradle project at `project` needs from the SDK (D9): a token scan
-/// of its build file, never a run of Gradle. A value the scan cannot read is the pin's, with a
-/// message in [`Needs::defaults`] (D5).
+/// Reads what `module` of the Gradle project at `gradle_dir` needs from the SDK (D9): a token
+/// scan of its build file, never a run of Gradle. A value in the module's file that is not a
+/// literal is looked for in the Gradle root's build file, where React Native's template keeps it
+/// (M8 D7); a value neither has is the pin's, with a message in [`Needs::defaults`] (D5).
+/// `requires` adds what the project's type needs whatever the files say. Before the Gradle
+/// project exists (`expo prebuild` or `tauri android init` makes it), the pins are used, with a
+/// message.
 ///
 /// # Errors
 ///
-/// Fails in the `config` stage when the module has no build file, and when the file cannot be
+/// Fails in the `config` stage when the module has no build file, and when a file cannot be
 /// read.
-pub fn project_needs(project: &Path, module: &str, pins: &SdkPins) -> Result<Needs> {
+pub fn project_needs(
+    gradle_dir: &Path,
+    module: &str,
+    pins: &SdkPins,
+    requires: Requires,
+) -> Result<Needs> {
+    if !fs::exists(gradle_dir) {
+        return Ok(Needs {
+            platform: pins.platform,
+            build_tools: pins.build_tools.clone(),
+            ndk: requires.ndk.then(|| pins.ndk.clone()),
+            cmake: requires.cmake.then(|| pins.cmake.clone()),
+            defaults: vec![format!(
+                "{} does not exist yet; droidless uses the pinned packages — run droidless \
+                 prepare, then droidless setup, for the project's own",
+                gradle_dir.display()
+            )],
+        });
+    }
     let dir = module
         .split([':', '/', '\\'])
         .filter(|part| !part.is_empty())
-        .fold(project.to_path_buf(), |path, part| path.join(part));
+        .fold(gradle_dir.to_path_buf(), |path, part| path.join(part));
     let (file, bytes) = read_build_file(&dir)?.ok_or_else(|| {
         Error::new(
             Stage::Config,
             format!(
                 "{module} has no build.gradle or build.gradle.kts in {}",
-                project.display()
+                gradle_dir.display()
             ),
         )
         .with_fix("set gradle.module in droidless.yml")
     })?;
     let tokens = tokenize(&String::from_utf8_lossy(&bytes));
+    // The Gradle root's file, read only when the module's has a value that is not a literal.
+    let mut root = Root::new(gradle_dir);
     let shown = format!("{}/{file}", module.trim_matches(':'));
     let mut defaults = Vec::new();
 
     let platform = match compile_sdk(&tokens) {
-        Found::Value(n) => n,
-        Found::Unreadable | Found::Absent => {
-            defaults.push(fallback(
-                "compileSdk",
-                &shown,
-                &format!("platforms;android-{}", pins.platform),
-            ));
-            pins.platform
-        }
-    };
+        Found::Value(n) => Some(n),
+        Found::Unreadable => match compile_sdk(root.tokens()?) {
+            Found::Value(n) => Some(n),
+            Found::Unreadable | Found::Absent => None,
+        },
+        Found::Absent => None,
+    }
+    .unwrap_or_else(|| {
+        defaults.push(fallback(
+            "compileSdk",
+            &shown,
+            &format!("platforms;android-{}", pins.platform),
+        ));
+        pins.platform
+    });
     let build_tools = match text_value(&tokens, "buildToolsVersion") {
         Found::Value(v) => v,
         Found::Absent => pins.build_tools.clone(),
-        Found::Unreadable => {
-            defaults.push(fallback(
-                "buildToolsVersion",
-                &shown,
-                &format!("build-tools;{}", pins.build_tools),
-            ));
-            pins.build_tools.clone()
-        }
+        Found::Unreadable => match text_value(root.tokens()?, "buildToolsVersion") {
+            Found::Value(v) => v,
+            Found::Absent | Found::Unreadable => {
+                defaults.push(fallback(
+                    "buildToolsVersion",
+                    &shown,
+                    &format!("build-tools;{}", pins.build_tools),
+                ));
+                pins.build_tools.clone()
+            }
+        },
     };
-    let native = tokens.contains(&Token::Word("externalNativeBuild".to_owned()))
+    let native = requires.ndk
+        || tokens.contains(&Token::Word("externalNativeBuild".to_owned()))
         || fs::is_dir(&dir.join("src").join("main").join("cpp"));
     let ndk = if native {
         Some(match text_value(&tokens, "ndkVersion") {
             Found::Value(v) => v,
             Found::Absent => pins.ndk.clone(),
-            Found::Unreadable => {
-                defaults.push(fallback("ndkVersion", &shown, &format!("ndk;{}", pins.ndk)));
-                pins.ndk.clone()
-            }
+            Found::Unreadable => match text_value(root.tokens()?, "ndkVersion") {
+                Found::Value(v) => v,
+                Found::Absent | Found::Unreadable => {
+                    defaults.push(fallback("ndkVersion", &shown, &format!("ndk;{}", pins.ndk)));
+                    pins.ndk.clone()
+                }
+            },
         })
     } else {
         None
@@ -134,6 +185,7 @@ pub fn project_needs(project: &Path, module: &str, pins: &SdkPins) -> Result<Nee
         platform,
         build_tools,
         ndk,
+        cmake: requires.cmake.then(|| pins.cmake.clone()),
         defaults,
     })
 }
@@ -159,6 +211,7 @@ pub fn installed(sdk: &Path) -> Result<Installed> {
             .collect(),
         build_tools: names("build-tools")?.into_iter().collect(),
         ndk: names("ndk")?.into_iter().collect(),
+        cmake: names("cmake")?.into_iter().collect(),
         cmdline_tools: ["sdkmanager", "sdkmanager.bat"]
             .iter()
             .any(|name| fs::exists(&bin.join(name))),
@@ -166,7 +219,7 @@ pub fn installed(sdk: &Path) -> Result<Installed> {
 }
 
 /// The `sdkmanager` ids `needs` asks for that `installed` lacks: the platform, the build tools,
-/// then the NDK.
+/// the NDK, then CMake.
 #[must_use]
 pub fn missing(needs: &Needs, installed: &Installed) -> Vec<String> {
     let mut absent = Vec::new();
@@ -179,7 +232,38 @@ pub fn missing(needs: &Needs, installed: &Installed) -> Vec<String> {
     if let Some(ndk) = needs.ndk.as_ref().filter(|v| !installed.ndk.contains(*v)) {
         absent.push(format!("ndk;{ndk}"));
     }
+    if let Some(cmake) = needs
+        .cmake
+        .as_ref()
+        .filter(|v| !installed.cmake.contains(*v))
+    {
+        absent.push(format!("cmake;{cmake}"));
+    }
     absent
+}
+
+/// The Gradle root's build file as tokens, read the first time it is asked for; a root with no
+/// build file has none.
+struct Root<'p> {
+    dir: &'p Path,
+    read: Option<Vec<Token>>,
+}
+
+impl<'p> Root<'p> {
+    fn new(dir: &'p Path) -> Self {
+        Self { dir, read: None }
+    }
+
+    fn tokens(&mut self) -> Result<&[Token]> {
+        if self.read.is_none() {
+            self.read = Some(
+                read_build_file(self.dir)?
+                    .map(|(_, bytes)| tokenize(&String::from_utf8_lossy(&bytes)))
+                    .unwrap_or_default(),
+            );
+        }
+        Ok(self.read.as_deref().unwrap_or_default())
+    }
 }
 
 fn fallback(key: &str, file: &str, package: &str) -> String {

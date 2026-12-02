@@ -101,20 +101,54 @@ fn store_validate_sends_nothing_and_reads_no_credential_when_play_is_valid() {
 }
 
 #[test]
-fn store_validate_is_a_usage_error_when_a_config_overlay_is_given() {
+fn store_validate_reads_play_beside_the_overlay_when_config_is_given() {
     // Arrange
     let home = Home::new(&[]);
-    let project = home.project(&[TITLE]);
-    // Act
-    let ran = validate(&home, &project, &["--config", "x.yml"]);
-    // Assert
-    assert_eq!(ran.code, 64);
-    assert_eq!(
-        ran.messages.trim_end(),
-        "[usage] overlays are not read yet — run the command in the app's project, or pass --project"
+    home.project(&[]);
+    let overlay = home.overlay(
+        "app",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[TITLE],
     );
-    assert_eq!(ran.out, "");
+    // Act
+    let ran = home.run(
+        &[
+            "store",
+            "validate",
+            "--config",
+            &overlay.display().to_string(),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, "play/ is valid.\n");
     assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn store_validate_takes_the_package_from_the_overlay_when_the_source_has_droidless_yml() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.project(&[("droidless.yml", b"package: com.example.other\n")]);
+    let overlay = home.overlay(
+        "app",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[TITLE, ("play/app.yml", b"package: com.example.app\n")],
+    );
+    // Act
+    let ran = home.run(
+        &[
+            "store",
+            "validate",
+            "--config",
+            &overlay.display().to_string(),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, "play/ is valid.\n");
 }
 
 #[test]

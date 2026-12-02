@@ -49,3 +49,23 @@ fn init_script_is_exit_10_when_the_module_has_a_space() {
     // Assert
     assert_eq!(error.stage(), Stage::Config);
 }
+
+#[test]
+fn init_script_never_assigns_a_bare_null_signing_config_when_rendered() {
+    // Arrange / Act
+    let script = init_script("app", 1, None).unwrap();
+    // Assert
+    assert!(!script.contains("signingConfig = null\n"), "{script}");
+    assert!(
+        script
+            .contains("it.parameterTypes[0].name == 'com.android.build.api.dsl.ApkSigningConfig'"),
+        "{script}"
+    );
+    for unsigned in [
+        "unsign(ext.defaultConfig)",
+        "ext.productFlavors.each { unsign(it) }",
+        "ext.buildTypes.each { unsign(it) }",
+    ] {
+        assert!(script.contains(unsigned), "{unsigned} in {script}");
+    }
+}

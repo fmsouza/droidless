@@ -38,7 +38,6 @@ const MAX_SHOWN: usize = 40;
 /// refuses; and in the `account` stage for a version code Play does not hold or when Google
 /// refuses a request.
 pub(crate) fn create(context: &mut Context<'_>, args: &ReleaseCreateArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let project = context.project_file()?;
     let track = release_track(project, args.track.as_deref())?;
@@ -99,7 +98,6 @@ pub(crate) fn create(context: &mut Context<'_>, args: &ReleaseCreateArgs) -> Res
 /// fraction that do not fit, and when `--from` holds no release or several that can be
 /// promoted; and in the `account` stage when Google refuses a request.
 pub(crate) fn promote(context: &mut Context<'_>, args: &ReleasePromoteArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     segment("track", &args.from)?;
     form_factor(&args.from)?;
@@ -178,7 +176,6 @@ pub(crate) fn promote(context: &mut Context<'_>, args: &ReleasePromoteArgs) -> R
 /// release or several that can be annotated; and in the `account` stage when Google refuses a
 /// request.
 pub(crate) fn notes(context: &mut Context<'_>, args: &ReleaseNotesArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     segment("track", &args.track)?;
     form_factor(&args.track)?;
@@ -251,7 +248,6 @@ pub(crate) fn notes(context: &mut Context<'_>, args: &ReleaseNotesArgs) -> Resul
 /// asked; in the `web` stage when the release waits for the Console's "send for review"; and in
 /// the `account` stage when Google refuses a request.
 pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Result<()> {
-    context.require_no_overlay()?;
     if args.commit.hold_review {
         return Err(
             Error::new(Stage::Usage, "release submit sends the release to review")
@@ -289,7 +285,7 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
     let project = context.project_file()?.cloned();
     let wanted = args.release.wanted(project.as_ref())?;
     refuse_unreviewed(&wanted, args, project.as_ref())?;
-    let local = load(&context.play_dir())?;
+    let local = load(&context.play_dir()?)?;
     let developer = context.developer()?.map(str::to_owned);
     let options = SubmitOptions {
         track,
@@ -448,7 +444,6 @@ enum Outcome {
 /// Fails in the `usage` stage without a valid `--app` or with a track that is not a track name,
 /// and in the `account` stage when Google refuses a read.
 pub(crate) fn status(context: &mut Context<'_>, args: &ReleaseStatusArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     if let Some(track) = args.track.as_deref() {
         segment("track", track)?;
@@ -616,7 +611,6 @@ pub(crate) fn rollout(
     target: &RolloutTarget,
     change: Rollout,
 ) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let track = target.track.as_str();
     segment("track", track)?;

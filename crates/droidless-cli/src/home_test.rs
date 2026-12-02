@@ -229,6 +229,17 @@ impl Home {
             .collect()
     }
 
+    /// The working directory of each command that ran in one that does not exist: the real
+    /// runner cannot start such a command, which the scripted one would answer all the same.
+    pub(crate) fn missing_cwds(&self) -> Vec<PathBuf> {
+        self.runner
+            .ran()
+            .into_iter()
+            .filter_map(|command| command.cwd)
+            .filter(|cwd| !cwd.is_dir())
+            .collect()
+    }
+
     /// A file under the scratch home, written with `content`.
     pub(crate) fn file(&self, name: &str, content: &str) -> PathBuf {
         let path = self.dir.path().join(name);
@@ -247,6 +258,27 @@ impl Home {
             std::fs::write(path, bytes).unwrap();
         }
         root
+    }
+
+    /// The overlay `<home>/overlays/<name>.yml` holding `yaml`, with each of `files` written
+    /// beside it (so `play/...` is the overlay directory's listing). A `source: ../project` in
+    /// `yaml` names the project [`Home::project`] makes.
+    pub(crate) fn overlay(&self, name: &str, yaml: &str, files: &[(&str, &[u8])]) -> PathBuf {
+        let root = self.dir.path().join("overlays");
+        std::fs::create_dir_all(&root).unwrap();
+        for (file, bytes) in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let path = root.join(format!("{name}.yml"));
+        std::fs::write(&path, yaml).unwrap();
+        path
+    }
+
+    /// The work copy of the overlay named `name`: `<cache>/work/<name>`.
+    pub(crate) fn work_copy(&self, name: &str) -> PathBuf {
+        self.dirs.cache.join("work").join(name)
     }
 
     /// The system store holding `s3cret` under each of `names`.

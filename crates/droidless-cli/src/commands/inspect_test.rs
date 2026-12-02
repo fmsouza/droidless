@@ -215,3 +215,64 @@ fn to_json_is_a_run_error_with_one_fix_when_the_value_cannot_be_shown() {
     assert!(shown.starts_with("[run] cannot show it: "), "{shown}");
     assert_eq!(shown.matches(" — ").count(), 1, "{shown}");
 }
+
+#[test]
+fn inspect_lists_env_names_without_values_when_the_overlay_has_env() {
+    // Arrange
+    let home = Home::new(&[]).with_tools();
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\nenv:\n  API_URL: https://hidden.example\n  FLAVOR: free\n",
+        &[],
+    );
+    let file = overlay.display().to_string();
+    // Act
+    let ran = inspect(&home, &["--config", &file]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["type"], "gradle");
+    assert_eq!(json["env"], serde_json::json!(["API_URL", "FLAVOR"]));
+    assert_eq!(json["overlay"]["file"], file);
+    assert_eq!(
+        json["overlay"]["source"],
+        home.dir
+            .path()
+            .join("overlays")
+            .join("../project")
+            .display()
+            .to_string()
+    );
+    assert_eq!(
+        json["overlay"]["workCopy"],
+        home.work_copy("shop").display().to_string()
+    );
+    assert!(!ran.out.contains("hidden.example"), "{}", ran.out);
+    assert!(!ran.messages.contains("hidden.example"), "{}", ran.messages);
+}
+
+#[test]
+fn inspect_reports_the_gradle_dir_when_the_type_is_tauri() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[("droidless.yml", b"type: tauri\npackage: com.example.app\n")]);
+    // Act
+    let ran = inspect(&home, &["--project", &project.display().to_string()]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["type"], "tauri");
+    assert_eq!(
+        json["gradleDir"],
+        project
+            .join("src-tauri")
+            .join("gen")
+            .join("android")
+            .display()
+            .to_string()
+    );
+    assert_eq!(json["module"], "app");
+    assert_eq!(json["variant"], "universalRelease");
+    assert_eq!(json["task"], ":app:bundleUniversalRelease");
+}

@@ -46,3 +46,16 @@ fn deserialize_fills_a_secret_field_when_given_json_with_escapes() {
     assert_eq!(key.private_key.expose(), b"-----BEGIN\nabc\n");
     assert!(!format!("{key:?}").contains("abc"));
 }
+
+#[test]
+fn looks_secret_name_is_true_when_a_word_is_token_or_key() {
+    // Arrange
+    let secret = ["GITHUB_TOKEN", "MAPS_API_KEY", "db-password"];
+    let plain = ["KEYBOARD_LAYOUT", "MONKEY", "FEATURE_X"];
+    // Act
+    let found: Vec<bool> = secret.iter().map(|name| looks_secret_name(name)).collect();
+    let missed: Vec<bool> = plain.iter().map(|name| looks_secret_name(name)).collect();
+    // Assert
+    assert_eq!(found, [true, true, true]);
+    assert_eq!(missed, [false, false, false]);
+}

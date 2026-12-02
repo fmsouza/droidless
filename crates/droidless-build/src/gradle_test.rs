@@ -47,6 +47,7 @@ fn build<'a>(
         jdk,
         init_script: init,
         scrub,
+        env: &[],
     }
 }
 
@@ -143,6 +144,51 @@ fn gradle_command_sets_both_sdk_variables_and_java_home_when_given_an_sdk_and_jd
     assert_eq!(get("ANDROID_HOME"), Some("/sdk"));
     assert_eq!(get("ANDROID_SDK_ROOT"), Some("/sdk"));
     assert_eq!(get("JAVA_HOME"), Some("/jdk"));
+}
+
+#[test]
+fn gradle_command_carries_the_project_env_when_it_names_variables() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    wrapper(project.path());
+    let (sdk, jdk) = (sdk(), jdk());
+    let init = project.path().join("droidless.init.gradle");
+    let env = vec![("SENTRY_DISABLE_AUTO_UPLOAD".to_owned(), "true".to_owned())];
+    let mut build = build(project.path(), &sdk, &jdk, &init, Vec::new());
+    build.env = &env;
+    // Act
+    let command = gradle_command(&build).unwrap();
+    // Assert
+    let seen = child_env(&Env::from_pairs([("PATH", "/bin")]), &command);
+    let get = |name: &str| {
+        seen.iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    };
+    assert_eq!(get("SENTRY_DISABLE_AUTO_UPLOAD"), Some("true"));
+    assert_eq!(get("JAVA_HOME"), Some("/jdk"));
+}
+
+#[test]
+fn gradle_command_keeps_droidlesss_own_variables_when_env_names_one_anyway() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    wrapper(project.path());
+    let (sdk, jdk) = (sdk(), jdk());
+    let init = project.path().join("droidless.init.gradle");
+    let env = vec![("JAVA_HOME".to_owned(), "/elsewhere".to_owned())];
+    let mut build = build(project.path(), &sdk, &jdk, &init, Vec::new());
+    build.env = &env;
+    // Act
+    let command = gradle_command(&build).unwrap();
+    // Assert
+    let seen = child_env(&Env::from_pairs([("PATH", "/bin")]), &command);
+    let homes: Vec<&str> = seen
+        .iter()
+        .filter(|(k, _)| k == "JAVA_HOME")
+        .map(|(_, v)| v.as_str())
+        .collect();
+    assert_eq!(homes, ["/jdk"]);
 }
 
 #[test]

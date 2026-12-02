@@ -17,9 +17,9 @@ Every command also takes `--json`, which prints one JSON document on stdout. Tex
 Google are shown there as Google sent them; only the human output is cleaned of control and
 direction characters.
 
-`--config` is refused until a later milestone reads overlays:
-`[usage] overlays are not read yet — run the command in the app's project, or pass --project`
-(exit 64).
+`--config <overlay>` is read instead of `--project`: the app is the overlay's, and `play/` is the
+`play/` beside the overlay file, never one in the app's source ([overlays](overlays.md#play-beside-the-overlay)).
+It conflicts with `--project` (`[usage]`, exit 64).
 
 ## The `play/` directory
 
@@ -533,4 +533,4 @@ ask is the vault's passphrase, once, when the API credential is in a
 | 20 | `listing`: validate found errors, `--prune` would delete the default language, `data-safety.csv` has an error, such as text that is not UTF-8 (`data-safety pull --from` and `data-safety push`). `account`: no credential, or Google refused (the edit is then deleted, so nothing is half sent, except the data safety form). |
 | 23 | `input`: push or pull would ask under `--no-input` or without a terminal. Pass `--yes`. |
 | 24 | `web`: `data-safety pull` without `--from`. |
-| 64 | `usage`: `--config`; a part that does not exist or that is not managed yet; an `--app` that differs from `play/app.yml`'s package (`push`, `pull`, `data-safety push`); no app; a data safety export over 1 MiB. |
+| 64 | `usage`: `--config` with `--project`; a part that does not exist or that is not managed yet; an `--app` that differs from `play/app.yml`'s package (`push`, `pull`, `data-safety push`); no app; a data safety export over 1 MiB. |

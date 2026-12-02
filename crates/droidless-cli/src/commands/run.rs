@@ -6,15 +6,15 @@
 use std::sync::Arc;
 
 use droidless_build::StageName;
-use droidless_core::{Error, Os, Result, Stage, fs};
+use droidless_core::{Error, Os, Result, Stage};
 use droidless_sdk::{Docker, Pull, require_native_build_host};
 use droidless_store::refuse_production;
 use serde_json::{Map, Value, json};
 
 use super::StageOutcome;
-use super::build::{build_stage, build_tools, planned_in_docker};
+use super::build::{build_stage, build_tools, buildable, planned_in_docker};
 use super::check::check_stage;
-use super::prepare::{prepare_for_docker, prepare_stage, require_gradle};
+use super::prepare::prepare_stage;
 use super::setup::{jdk_json, sdk_json};
 use super::sign::{image_described, image_json, located_key, origin, sign_image, sign_stage};
 use super::signing::{jdk, key_variables, names};
@@ -39,8 +39,8 @@ const BUILT: &str = ".droidless/build/build/app.aab";
 ///
 /// Fails in the `sdk` stage, before reading anything, on Windows, and on Linux arm64 when the
 /// range holds `prepare` or `build` without `--docker` (D11); in the `run` stage, before reading
-/// anything, with `--docker` on Windows (M7b D12); in the `usage` stage with `--config`; in the
-/// `run` stage when `--from` comes after `--to`, or `--bundle` is given without `--from check`;
+/// anything, with `--docker` on Windows (M7b D12); in the `run`
+/// stage when `--from` comes after `--to`, or `--bundle` is given without `--from check`;
 /// and as the first stage that fails, with its own exit code and a fix that names
 /// `droidless run --from <stage>`.
 pub(crate) fn pipeline(context: &mut Context<'_>, args: &RunArgs) -> Result<()> {
@@ -55,7 +55,6 @@ pub(crate) fn pipeline(context: &mut Context<'_>, args: &RunArgs) -> Result<()> 
         }
         require_native_build_host(context.seams.platform)?;
     }
-    context.require_no_overlay()?;
     let stages = chosen(args)?;
     if !args.docker
         && stages
@@ -115,8 +114,14 @@ fn chosen(args: &RunArgs) -> Result<Vec<StageName>> {
 fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<StageOutcome> {
     let dry = DryRun { dry_run: false };
     match stage {
-        StageName::Prepare if args.docker => prepare_for_docker(context, &PrepareArgs { dry }),
-        StageName::Prepare => prepare_stage(context, &PrepareArgs { dry }),
+        StageName::Prepare => {
+            let prepare = PrepareArgs {
+                sdk: args.tools.sdk.clone(),
+                docker: args.docker,
+                dry,
+            };
+            prepare_stage(context, &prepare)
+        }
         StageName::Build => build_stage(
             context,
             &BuildStageArgs {
@@ -154,16 +159,14 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
 }
 
 /// What `stage` would do, under `--dry-run`: the SDK, the JDK and the upload key are found (the
-/// key and its password located, never read), and nothing runs, is written or is sent. With
-/// `--docker` no SDK or JDK is needed: Docker is found, droidless's image is here or would be
-/// built, the SDK pack holds what the build needs, and the daemon is on this machine
-/// (pre-flight 15).
+/// key and its password located, never read), and nothing runs, is written or is sent. The build
+/// is planned in the type's Gradle project, and only once an overlay's work copy and the prepare
+/// its type needs are there (M8 D13). With `--docker` no SDK or JDK is needed: Docker is found,
+/// droidless's image is here or would be built, the SDK pack holds what the build needs, and the
+/// daemon is on this machine (pre-flight 15).
 fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<StageOutcome> {
     let (human, json) = match stage {
-        StageName::Build if args.docker => {
-            require_gradle(context)?;
-            planned_in_docker(context)?
-        }
+        StageName::Build if args.docker => planned_in_docker(context)?,
         StageName::Sign if args.docker => {
             let runner = Arc::clone(&context.seams.runner);
             let docker = Docker::require(&*runner, context.seams.platform)?;
@@ -186,19 +189,16 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         }
         StageName::Prepare => {
             let dry = PrepareArgs {
+                sdk: args.tools.sdk.clone(),
+                docker: args.docker,
                 dry: DryRun { dry_run: true },
             };
-            return if args.docker {
-                prepare_for_docker(context, &dry)
-            } else {
-                prepare_stage(context, &dry)
-            };
+            return prepare_stage(context, &dry);
         }
         StageName::Build => {
             require_native_build_host(context.seams.platform)?;
-            require_gradle(context)?;
-            let project = fs::canonicalize(&context.project_dir())?;
-            let (sdk, jdk) = build_tools(context, &project, &args.tools)?;
+            let buildable = buildable(context, true, false)?;
+            let (sdk, jdk) = build_tools(context, &buildable.layout.gradle_dir, &args.tools)?;
             let human = format!(
                 "Would build with the SDK {} and the JDK {}.",
                 sdk.path.display(),

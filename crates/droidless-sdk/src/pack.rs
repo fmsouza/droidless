@@ -211,7 +211,7 @@ pub fn pack_packages(docker: &Docker<'_>, image: &str) -> Result<Vec<String>> {
         .arg("sh")
         .arg("-c")
         .arg(format!(
-            "cd {PACK_PATH} && for d in platforms/* build-tools/* ndk/*; do if [ -d \"$d\" ]; \
+            "cd {PACK_PATH} && for d in platforms/* build-tools/* ndk/* cmake/*; do if [ -d \"$d\" ]; \
              then echo \"$d\"; fi; done; if [ -e cmdline-tools/latest/bin/sdkmanager ]; then \
              echo cmdline-tools/latest; fi"
         ))
@@ -442,8 +442,8 @@ pub fn is_linux_sdk(sdk: &Path) -> Result<bool> {
     Ok(found)
 }
 
-/// What `have` holds, as `sdkmanager` ids: the platforms, the build tools, each NDK, then the
-/// command-line tools.
+/// What `have` holds, as `sdkmanager` ids: the platforms, the build tools, each NDK, each CMake,
+/// then the command-line tools.
 fn ids(have: &Installed) -> Vec<String> {
     let mut ids: Vec<String> = have
         .platforms
@@ -451,6 +451,7 @@ fn ids(have: &Installed) -> Vec<String> {
         .map(|level| format!("platforms;android-{level}"))
         .chain(have.build_tools.iter().map(|v| format!("build-tools;{v}")))
         .chain(have.ndk.iter().map(|v| format!("ndk;{v}")))
+        .chain(have.cmake.iter().map(|v| format!("cmake;{v}")))
         .collect();
     if have.cmdline_tools {
         ids.push(PACK_TOOLS.to_owned());

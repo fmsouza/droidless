@@ -47,6 +47,7 @@ fn needs(platform: u32) -> Needs {
         platform,
         build_tools: "36.0.0".to_owned(),
         ndk: None,
+        cmake: None,
         defaults: Vec::new(),
     }
 }

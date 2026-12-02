@@ -265,18 +265,33 @@ fn answered(status: i32, stdout: &str) -> Output {
     }
 }
 
-/// A daemon that answers, lists droidless's two images and has both of its volumes; then
+/// A daemon that answers, lists droidless's two images and has both of its M7b volumes; then
 /// `more`, in turn.
 fn docker_with_both_volumes(more: &[(i32, &str)]) -> ScriptedProcessRunner {
+    docker_with_volumes("droidless-gradle\ndroidless-sdk\n", more)
+}
+
+/// A daemon that answers, lists droidless's two images and the volumes `listed`; then `more`, in
+/// turn.
+fn docker_with_volumes(listed: &str, more: &[(i32, &str)]) -> ScriptedProcessRunner {
     let runner = ScriptedProcessRunner::new()
         .then(answered(0, "linux\n"))
         .then(answered(0, &format!("{OLD_IMAGE}\n{NEW_IMAGE}\n")))
-        .then(answered(0, "[]"))
-        .then(answered(0, "[]"));
+        .then(answered(0, listed));
     more.iter().fold(runner, |runner, (status, stdout)| {
         runner.then(answered(*status, stdout))
     })
 }
+
+/// `docker volume ls` of droidless's volumes, as `clean --all` asks it (M8 D15).
+const VOLUME_LS: [&str; 6] = [
+    "volume",
+    "ls",
+    "--filter",
+    "name=droidless-",
+    "--format",
+    "{{.Name}}",
+];
 
 /// The arguments of each `docker` command that ran.
 fn docker_args(home: &Home) -> Vec<Vec<String>> {
@@ -332,14 +347,10 @@ fn clean_all_removes_images_and_gradle_volume_and_asks_again_when_a_pack_exists(
             "{{.Repository}}:{{.Tag}}",
         ])
     );
+    assert_eq!(ran_args[2], args(&VOLUME_LS));
+    assert_eq!(ran_args[3][..2], args(&["system", "df"]));
     assert_eq!(
-        ran_args[2],
-        args(&["volume", "inspect", "droidless-gradle"])
-    );
-    assert_eq!(ran_args[3], args(&["volume", "inspect", "droidless-sdk"]));
-    assert_eq!(ran_args[4][..2], args(&["system", "df"]));
-    assert_eq!(
-        ran_args[5..],
+        ran_args[4..],
         [
             args(&["image", "rm", OLD_IMAGE]),
             args(&["image", "rm", NEW_IMAGE]),
@@ -426,7 +437,7 @@ fn clean_all_lists_the_images_without_removing_them_when_dry_run() {
     let ran = clean(&home, &project, &["--all", "--dry-run"], false, "");
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    assert_eq!(home.runner.ran().len(), 4);
+    assert_eq!(home.runner.ran().len(), 3);
     assert!(cache.exists());
     let json = ran.json();
     assert_eq!(json["dryRun"], true);
@@ -467,4 +478,178 @@ fn clean_never_asks_docker_when_all_is_not_given() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(home.runner.ran().is_empty());
     assert_eq!(ran.json()["docker"], false);
+}
+
+/// What `docker volume ls --filter name=droidless-` lists: every volume of M7b and M8 D15, and one
+/// whose name only holds `droidless-`, which is not droidless's.
+const ALL_VOLUMES: &str = "droidless-cargo\ndroidless-gradle\ndroidless-node-0123456789ab\n\
+                           droidless-npm\ndroidless-rustup-a1b2c3d4e5f6\ndroidless-sdk\n\
+                           my-droidless-cache\n";
+
+#[test]
+fn clean_all_removes_the_npm_cargo_rustup_and_node_volumes_when_they_exist() {
+    // Arrange: the pack's size, then two images and six volumes removed.
+    let more = [
+        (0, "1GB"),
+        (0, ""),
+        (0, ""),
+        (0, ""),
+        (0, ""),
+        (0, ""),
+        (0, ""),
+        (0, ""),
+        (0, ""),
+    ];
+    let home = Home::new(&[]).with_runner(docker_with_volumes(ALL_VOLUMES, &more));
+    let project = built(&home);
+    cached(&home, 10);
+    // Act
+    let ran = clean(&home, &project, &["--all", "--yes"], false, "");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let ran_args = docker_args(&home);
+    assert_eq!(ran_args[2], args(&VOLUME_LS));
+    assert_eq!(
+        ran_args[4..],
+        [
+            args(&["image", "rm", OLD_IMAGE]),
+            args(&["image", "rm", NEW_IMAGE]),
+            args(&["volume", "rm", "droidless-cargo"]),
+            args(&["volume", "rm", "droidless-gradle"]),
+            args(&["volume", "rm", "droidless-node-0123456789ab"]),
+            args(&["volume", "rm", "droidless-npm"]),
+            args(&["volume", "rm", "droidless-rustup-a1b2c3d4e5f6"]),
+            args(&["volume", "rm", "droidless-sdk"]),
+        ]
+    );
+    assert_eq!(
+        ran.json()["volumes"],
+        serde_json::json!([
+            "droidless-cargo",
+            "droidless-gradle",
+            "droidless-node-0123456789ab",
+            "droidless-npm",
+            "droidless-rustup-a1b2c3d4e5f6",
+            "droidless-sdk"
+        ])
+    );
+}
+
+#[test]
+fn clean_all_dry_run_lists_the_kit_volumes_without_removing_them_when_they_exist() {
+    // Arrange
+    let home = Home::new(&[]).with_runner(docker_with_volumes(ALL_VOLUMES, &[]));
+    let project = built(&home);
+    // Act
+    let ran = clean(&home, &project, &["--all", "--dry-run"], false, "");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(home.runner.ran().len(), 3);
+    assert_eq!(
+        ran.json()["volumes"],
+        serde_json::json!([
+            "droidless-cargo",
+            "droidless-gradle",
+            "droidless-node-0123456789ab",
+            "droidless-npm",
+            "droidless-rustup-a1b2c3d4e5f6",
+            "droidless-sdk"
+        ])
+    );
+}
+
+#[test]
+fn clean_all_dry_run_names_the_kit_volumes_after_the_gradle_volume_when_they_exist() {
+    // Arrange
+    let home = Home::new(&[]).with_runner(docker_with_volumes(ALL_VOLUMES, &[]));
+    let project = built(&home);
+    let path = project.display().to_string();
+    // Act
+    let ran = home.run_typing(
+        &["clean", "--project", &path, "--all", "--dry-run"],
+        false,
+        "",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out.contains(
+            "the Gradle volume droidless-gradle, the volumes droidless-cargo, \
+             droidless-node-0123456789ab, droidless-npm and droidless-rustup-a1b2c3d4e5f6 and \
+             after a question of its own, the SDK pack droidless-sdk."
+        ),
+        "{}",
+        ran.out
+    );
+}
+
+/// The overlay `shop` of `<home>/project`, its work copy holding a build directory.
+fn overlay_built(home: &Home) -> (PathBuf, PathBuf) {
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
+    let work = home.work_copy("shop");
+    let kept = build_dir(&work).join("build");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("app.aab"), b"bundle").unwrap();
+    (overlay, work)
+}
+
+#[test]
+fn clean_is_exit_19_and_removes_nothing_when_another_droidless_holds_the_work_copy_lock() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (overlay, work) = overlay_built(&home);
+    let lock = work.join(".droidless").join("lock");
+    std::fs::write(&lock, b"").unwrap();
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["clean", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[prepare] another droidless is using {}",
+            work.display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(build_dir(&work).join("build").join("app.aab").exists());
+    assert!(lock.exists());
+}
+
+#[test]
+fn clean_removes_the_work_copy_build_and_leaves_no_lock_when_config_names_an_overlay() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (overlay, work) = overlay_built(&home);
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["clean", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!build_dir(&work).exists());
+    assert!(!work.join(".droidless").join("lock").exists());
+}
+
+#[test]
+fn clean_makes_no_work_copy_when_config_names_an_overlay_never_prepared() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["clean", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!home.work_copy("shop").exists());
 }

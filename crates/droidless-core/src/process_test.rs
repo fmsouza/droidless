@@ -611,3 +611,52 @@ fn run_reports_the_pid_to_the_started_and_ended_hooks_when_a_child_runs() {
     assert_ne!(STARTED.load(Ordering::SeqCst), 0);
     assert_eq!(STARTED.load(Ordering::SeqCst), ENDED.load(Ordering::SeqCst));
 }
+
+/// A runner that records what it was given and answers 0.
+#[derive(Debug, Default)]
+struct Recording {
+    ran: std::sync::Mutex<Vec<Command>>,
+}
+
+impl ProcessRunner for Recording {
+    fn run(&self, command: &Command) -> Result<Output> {
+        self.ran
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(command.clone());
+        Ok(Output {
+            status: 0,
+            stdout: Vec::new().into(),
+            stderr: Vec::new().into(),
+        })
+    }
+
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        self.run(command)?;
+        Err(start_error(&command.program, "not started"))
+    }
+}
+
+#[test]
+fn scrubbing_keeps_its_names_from_the_child_when_a_command_names_none() {
+    // Arrange
+    let recording = std::sync::Arc::new(Recording::default());
+    let names = vec!["MY_KEY".to_owned(), "MY_KEY_PASSWORD".to_owned()];
+    let runner = Scrubbing::new(recording.clone(), names);
+    let parent = Env::from_pairs([("MY_KEY", "a"), ("MY_KEY_PASSWORD", "b"), ("PATH", "/bin")]);
+    let command = Command::new("git").arg("--version").scrub(["OTHER"]);
+    // Act
+    runner.run(&command).unwrap();
+    let _ = runner.spawn(&command);
+    // Assert
+    let ran = recording.ran.lock().unwrap().clone();
+    assert_eq!(ran.len(), 2);
+    for command in &ran {
+        assert_eq!(command.scrub, ["OTHER", "MY_KEY", "MY_KEY_PASSWORD"]);
+        let names: Vec<String> = child_env(&parent, command)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["DROIDLESS_NO_SECRET_STORE", "PATH"]);
+    }
+}

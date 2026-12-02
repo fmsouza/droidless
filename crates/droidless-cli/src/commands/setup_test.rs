@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use droidless_core::{Arch, Os, Output, Platform, Streams, UserConfig, child_env};
-use droidless_sdk::tools_download;
+use droidless_sdk::{Kit, tools_download};
 use droidless_testkit::{
     ScriptedProcessRunner, fake_jdk, fake_sdk, sha256_hex, tools_pins, tools_zip,
 };
@@ -300,6 +300,116 @@ fn setup_is_exit_11_when_local_properties_names_another_sdk() {
         "{}",
         ran.messages
     );
+}
+
+/// The packages a React Native project whose module needs [`NEEDED`] asks for: the NDK and CMake
+/// pins too (D7).
+fn react_native_needs() -> Vec<String> {
+    let pins = droidless_testkit::tools_pins().unwrap();
+    let mut all = names(&NEEDED);
+    all.push(format!("ndk;{}", pins.ndk));
+    all.push(format!("cmake;{}", pins.cmake));
+    all
+}
+
+/// `<home>/project` made a React Native project, its Gradle project in `android/`.
+fn react_native(home: &Home) -> PathBuf {
+    home.project(&[
+        ("droidless.yml", b"type: react-native\n"),
+        ("android/app/build.gradle.kts", BUILD),
+    ])
+}
+
+#[test]
+fn setup_reports_type_and_tools_when_run_in_a_project() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let node = Output {
+        status: 0,
+        stdout: b"v24.11.1\n".to_vec().into(),
+        stderr: Vec::new().into(),
+    };
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(ScriptedProcessRunner::new().then(node));
+    let project = react_native(&home);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["type"], "react-native");
+    assert_eq!(
+        json["tools"],
+        serde_json::json!([{"name": "node", "found": true, "version": "v24.11.1", "fix": null}])
+    );
+    assert_eq!(json["needs"], serde_json::json!(react_native_needs()));
+    assert_eq!(
+        json["missing"],
+        serde_json::json!(react_native_needs()[2..].to_vec())
+    );
+    assert_eq!(json["ready"], false);
+    let ran_commands = home.runner.ran();
+    assert_eq!(ran_commands.len(), 1);
+    assert_eq!(ran_commands[0].args, ["--version"]);
+}
+
+#[test]
+fn setup_is_exit_11_when_local_properties_in_the_gradle_dir_names_another_sdk() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &["platform-tools"]);
+    let other = sdk(&home, "other", &["platform-tools"]);
+    let home = home.with_env("ANDROID_HOME", &shown(&android));
+    let project = react_native(&home);
+    std::fs::write(
+        project.join("android").join("local.properties"),
+        format!("sdk.dir={}\n", property(&other)),
+    )
+    .unwrap();
+    // Act
+    let ran = home.run(&["setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 11, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[sdk] local.properties names the SDK {}",
+            shown(&other)
+        )),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn setup_download_installs_the_ndk_and_cmake_when_the_type_is_react_native() {
+    // Arrange
+    let (home, _) = home();
+    let home = home.with_runner(exited(0));
+    home.bytes(200, &tools_zip());
+    let project = react_native(&home);
+    let data_sdk = home.dirs.data.join("sdk");
+    // Act
+    let ran = home.run_typing(
+        &["setup", "--download", "--project", &shown(&project)],
+        true,
+        "y\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains(&format!("{QUESTION} {}?", shown(&data_sdk))),
+        "{}",
+        ran.messages
+    );
+    let mut args = vec![
+        format!("--sdk_root={}", shown(&data_sdk)),
+        "--install".to_owned(),
+    ];
+    args.extend(react_native_needs());
+    assert_eq!(home.runner.ran()[0].args, args);
 }
 
 #[test]
@@ -938,8 +1048,13 @@ fn setup_download_records_the_jdk_path_when_given_jdk() {
 
 /// The tag of droidless's own image for `major`, as `setup --docker --image-only` names it.
 fn own_tag(major: u32) -> String {
-    let base = droidless_core::image_base(Some(major)).unwrap();
-    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), major, &base)
+    kit_tag(major, Kit::Base)
+}
+
+/// The tag of droidless's `kit` image for `major`.
+fn kit_tag(major: u32, kit: Kit) -> String {
+    let recipe = droidless_sdk::image_recipe(major, kit).unwrap();
+    droidless_sdk::Docker::image_tag(env!("CARGO_PKG_VERSION"), major, kit, &recipe)
 }
 
 fn answered(status: i32, stdout: &str) -> Output {
@@ -1092,6 +1207,67 @@ fn setup_docker_image_only_dry_run_only_inspects_when_the_image_is_absent() {
     let ran = home.runner.ran();
     assert_eq!(ran.len(), 2, "{ran:?}");
     assert_eq!(ran[1].args[..2], ["image", "inspect"]);
+}
+
+#[test]
+fn setup_docker_image_only_builds_the_cargo_kit_when_the_type_is_cargo() {
+    // Arrange
+    let (home, project) = home();
+    std::fs::write(project.join("droidless.yml"), "type: cargo\n").unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "linux\n"))
+        .then(answered(1, ""))
+        .then(answered(1, ""))
+        .then(answered(0, ""))
+        .then(answered(0, ""));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = home.run(
+        &[
+            "--json",
+            "setup",
+            "--docker",
+            "--image-only",
+            "--project",
+            &shown(&project),
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    let tag = kit_tag(17, Kit::Rust);
+    assert_eq!(json["image"], tag.as_str());
+    assert_eq!(json["kit"], "rust");
+    assert_eq!(json["built"], true);
+    assert!(json.get("tools").is_none(), "{json}");
+    let ran = home.runner.ran();
+    let commands: Vec<(&str, &str)> = ran
+        .iter()
+        .map(|command| (command.program.as_str(), command.args[0].as_str()))
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            ("docker", "version"),
+            ("docker", "image"),
+            ("docker", "image"),
+            ("docker", "build"),
+            ("docker", "build")
+        ]
+    );
+    let base = droidless_core::image_base(Some(17)).unwrap();
+    assert!(ran[3].args.contains(&format!("BASE={base}")), "{ran:?}");
+    assert!(
+        ran[4].args.contains(&format!("BASE={}", own_tag(17))),
+        "{ran:?}"
+    );
+    assert_eq!(ran[4].args[ran[4].args.len() - 2], tag);
+    assert_eq!(
+        ran[4].stdin.as_deref().map(Vec::as_slice),
+        Some(droidless_sdk::RUST_DOCKERFILE.as_bytes())
+    );
+    assert!(home.transport.sent().is_empty());
 }
 
 #[test]
@@ -1653,10 +1829,21 @@ fn on_linux_arm64(home: &Home) -> crate::context::Seams {
     seams
 }
 
-/// The `--pull` of the check that Docker runs amd64 programs, the second command that ran.
+/// The check that Docker runs amd64 programs: the one command that runs `true`.
+fn probe(home: &Home) -> droidless_core::Command {
+    let probes: Vec<_> = home
+        .runner
+        .ran()
+        .into_iter()
+        .filter(|command| command.args.last().map(String::as_str) == Some("true"))
+        .collect();
+    assert_eq!(probes.len(), 1);
+    probes[0].clone()
+}
+
+/// The `--pull` of the check that Docker runs amd64 programs.
 fn probe_pull(home: &Home) -> String {
-    let probe = &home.runner.ran()[1];
-    assert_eq!(probe.args.last().map(String::as_str), Some("true"));
+    let probe = probe(home);
     let at = probe.args.iter().position(|arg| arg == "--pull").unwrap();
     probe.args[at + 1].clone()
 }
@@ -1699,8 +1886,8 @@ fn setup_docker_report_names_binfmt_not_a_refill_when_amd64_emulation_is_gone() 
     let home = home.with_runner(
         ScriptedProcessRunner::new()
             .then(answered(0, "linux\n"))
-            .then(exec_format_error(255))
             .then(answered(0, &recipe()))
+            .then(exec_format_error(255))
             .then(answered(0, "[]"))
             .then(exec_format_error(1)),
     );
@@ -1715,8 +1902,47 @@ fn setup_docker_report_names_binfmt_not_a_refill_when_amd64_emulation_is_gone() 
     assert_eq!(ran.code, 2, "{}", ran.messages);
     assert!(ran.messages.contains(BINFMT), "{}", ran.messages);
     assert!(!ran.out.contains("--download"), "{}", ran.out);
-    assert_eq!(first_args(&home), docker_steps(&["version", "run"]));
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "run"])
+    );
     // The report pulls nothing.
+    assert_eq!(probe_pull(&home), "never");
+}
+
+#[test]
+fn setup_docker_report_probes_with_droidless_image_when_it_is_here() {
+    // Arrange
+    let (home, project) = home();
+    let manifest = pack_manifest(&["cmdline-tools;latest", NEEDED[1]]);
+    let home = home.with_runner(
+        ScriptedProcessRunner::new()
+            .then(answered(0, "linux\n"))
+            .then(answered(0, &recipe()))
+            .then(answered(0, ""))
+            .then(answered(0, "[]"))
+            .then(answered(0, &manifest)),
+    );
+    // Act
+    let ran = home.run_seams(
+        &["setup", "--docker", "--project", &shown(&project)],
+        false,
+        "",
+        on_linux_arm64(&home),
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        first_args(&home),
+        docker_steps(&["version", "image", "run", "volume", "run"])
+    );
+    let probe = probe(&home);
+    assert!(probe.args.contains(&own_tag(17)), "{:?}", probe.args);
+    assert!(
+        !probe.args.iter().any(|arg| arg.contains("eclipse-temurin")),
+        "{:?}",
+        probe.args
+    );
     assert_eq!(probe_pull(&home), "never");
 }
 
@@ -1812,4 +2038,203 @@ fn setup_docker_is_exit_2_naming_wsl_before_running_docker_when_the_host_is_wind
         ran.messages
     );
     assert!(home.runner.ran().is_empty());
+}
+
+/// `<home>/project` made a Tauri project without a JavaScript side, its Gradle project not made.
+fn tauri(home: &Home) -> PathBuf {
+    home.project(&[
+        ("droidless.yml", b"type: tauri\n"),
+        ("src-tauri/Cargo.toml", b"[package]\nname = \"app\"\n"),
+    ])
+}
+
+#[test]
+fn setup_reports_cargo_tauri_when_the_type_is_tauri_without_the_npm_cli() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "tauri-cli 2.13.0\n"))
+        .then(answered(
+            0,
+            "aarch64-linux-android\narmv7-linux-androideabi\ni686-linux-android\n\
+             x86_64-linux-android\n",
+        ));
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(runner);
+    let project = tauri(&home);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["tools"],
+        serde_json::json!([
+            {"name": "cargo tauri", "found": true, "version": "tauri-cli 2.13.0", "fix": null},
+            {"name": "rust targets", "found": true, "version": null, "fix": null},
+        ])
+    );
+}
+
+#[test]
+fn setup_is_not_ready_naming_the_tauri_cli_when_neither_cli_is_installed() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(ScriptedProcessRunner::new().then(answered(101, "")));
+    let project = tauri(&home);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["tools"],
+        serde_json::json!([{
+            "name": "cargo tauri",
+            "found": false,
+            "version": null,
+            "fix": "add @tauri-apps/cli to devDependencies, or run cargo install tauri-cli --locked",
+        }])
+    );
+    assert_eq!(json["ready"], false);
+}
+
+#[test]
+fn setup_reports_cargo_ndk_and_the_targets_of_cargo_abis_when_the_type_is_cargo() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "cargo-ndk 4.1.2\n"))
+        .then(answered(0, "aarch64-linux-android\nx86_64-linux-android\n"));
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(runner);
+    let project = home.project(&[
+        (
+            "droidless.yml",
+            b"type: cargo\ncargo:\n  abis: [arm64-v8a, x86]\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = \"game\"\n"),
+    ]);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["tools"],
+        serde_json::json!([
+            {"name": "cargo-ndk", "found": true, "version": "cargo-ndk 4.1.2", "fix": null},
+            {"name": "rust targets", "found": false, "version": null,
+             "fix": "run rustup target add i686-linux-android"},
+        ])
+    );
+    assert_eq!(json["ready"], false);
+}
+
+/// The four targets Tauri builds, as `rustup target list --installed` prints them.
+const TAURI_TARGETS: &str =
+    "aarch64-linux-android\narmv7-linux-androideabi\ni686-linux-android\nx86_64-linux-android\n";
+
+#[test]
+fn setup_asks_the_source_and_no_missing_directory_when_a_tauri_overlay_was_never_prepared() {
+    // Arrange
+    let (home, _) = home();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "v24.11.1\n"))
+        .then(answered(0, TAURI_TARGETS));
+    let home = home.with_runner(runner);
+    home.project(&[
+        (
+            "package.json",
+            br#"{"devDependencies": {"@tauri-apps/cli": "2.9.0"}}"#,
+        ),
+        ("package-lock.json", b"{}\n"),
+        ("src-tauri/Cargo.toml", b"[package]\nname = \"app\"\n"),
+    ]);
+    let overlay = home.overlay("tauri", "type: tauri\nsource: ../project\n", &[]);
+    // Act
+    let ran = home.run(&["--json", "setup", "--config", &shown(&overlay)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["tools"],
+        serde_json::json!([
+            {"name": "node", "found": true, "version": "v24.11.1", "fix": null},
+            {"name": "@tauri-apps/cli", "found": true, "version": null, "fix": null},
+            {"name": "rust targets", "found": true, "version": null, "fix": null},
+        ])
+    );
+    assert_eq!(home.missing_cwds(), Vec::<PathBuf>::new());
+    assert!(!home.work_copy("tauri").exists());
+}
+
+#[test]
+fn setup_asks_no_missing_directory_when_a_cargo_overlay_was_never_prepared() {
+    // Arrange
+    let (home, _) = home();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "cargo-ndk 4.1.2\n"))
+        .then(answered(0, TAURI_TARGETS));
+    let home = home.with_runner(runner);
+    home.project(&[("Cargo.toml", b"[package]\nname = \"game\"\n")]);
+    let overlay = home.overlay(
+        "game",
+        "type: cargo\nsource: ../project\npackage: com.example.game\n",
+        &[],
+    );
+    // Act
+    let ran = home.run(&["--json", "setup", "--config", &shown(&overlay)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["tools"],
+        serde_json::json!([
+            {"name": "cargo-ndk", "found": true, "version": "cargo-ndk 4.1.2", "fix": null},
+            {"name": "rust targets", "found": true, "version": null, "fix": null},
+        ])
+    );
+    assert_eq!(home.missing_cwds(), Vec::<PathBuf>::new());
+    assert!(!home.work_copy("game").exists());
+}
+
+#[test]
+fn setup_keeps_the_upload_key_from_the_tool_probes_when_the_type_is_cargo() {
+    // Arrange
+    let (home, _) = home();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "cargo-ndk 4.1.2\n"))
+        .then(answered(0, TAURI_TARGETS));
+    let home = home
+        .with_runner(runner)
+        .with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2");
+    let project = home.project(&[
+        (
+            "droidless.yml",
+            b"type: cargo\nsigning:\n  uploadKey: MY_KEY\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = \"game\"\n"),
+    ]);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 2);
+    for command in &commands {
+        let names: Vec<String> = child_env(&home.env, command)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            !names.iter().any(|name| name.starts_with("MY_KEY")),
+            "{names:?}"
+        );
+    }
 }

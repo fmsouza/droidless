@@ -4,6 +4,7 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
 
@@ -201,6 +202,37 @@ pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
     fn run(&self, command: &Command) -> Result<Output>;
     /// Starts the command and returns at once. Its streams are `Inherited` or `Null`.
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>>;
+}
+
+/// A runner that keeps the variables `names` from every command it runs, as each command's own
+/// [`Command::scrub`](Command#structfield.scrub) does: for the questions a stage asks besides its
+/// steps (git, a tool's version), so none of them sees a secret the steps never see.
+#[derive(Debug)]
+pub struct Scrubbing {
+    runner: Arc<dyn ProcessRunner>,
+    names: Vec<String>,
+}
+
+impl Scrubbing {
+    #[must_use]
+    pub fn new(runner: Arc<dyn ProcessRunner>, names: Vec<String>) -> Self {
+        Self { runner, names }
+    }
+
+    /// `command`, with `names` added to its own.
+    fn scrubbed(&self, command: &Command) -> Command {
+        command.clone().scrub(self.names.iter().cloned())
+    }
+}
+
+impl ProcessRunner for Scrubbing {
+    fn run(&self, command: &Command) -> Result<Output> {
+        self.runner.run(&self.scrubbed(command))
+    }
+
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        self.runner.spawn(&self.scrubbed(command))
+    }
 }
 
 /// What a platform adds around a real child: `pre_spawn` adjusts it before it starts (for `Tool`

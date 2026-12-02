@@ -136,6 +136,25 @@ fn guard_drop_unregisters_the_file_when_dropped() {
 }
 
 #[test]
+fn is_registered_is_true_only_when_the_guard_lives() {
+    // Arrange
+    let _turn = take_turn();
+    let path = scratch("lock");
+    let before = is_registered(&path);
+    let guard = remove_on_signal(&path).unwrap();
+    // Act
+    let held = is_registered(&path);
+    let ready = holds(&path);
+    drop(guard);
+    let after = is_registered(&path);
+    // Assert
+    assert!(!before, "registered before remove_on_signal");
+    assert!(held, "not registered while the guard lives");
+    assert!(ready, "the slot was not left ready for the handler");
+    assert!(!after, "still registered after the guard dropped");
+}
+
+#[test]
 fn remove_on_signal_is_an_error_when_sixteen_are_held() {
     // Arrange
     let _turn = take_turn();

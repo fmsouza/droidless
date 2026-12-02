@@ -18,8 +18,10 @@ droidless is not released yet, so these pages are for people who work on it.
   Google's licences.
 - [Build and sign in Docker](docker.md): `--docker`, droidless's image, the SDK pack and the two
   containers; and [the systems](systems.md) droidless builds on.
-- [Build, check and run](build.md): the stages, `prepare`, `build`, `check`, `run`, `inspect` and
-  `clean`.
+- [Build, check and run](build.md): the stages, the project types, `prepare`, `build`, `check`, `run`,
+  `inspect` and `clean`.
+- Other project types: [overlays](overlays.md) (`--config`, the work copy, `env:` and `prepare.run`),
+  [React Native and Expo](react-native.md), [Tauri](tauri.md) and [pure-Rust apps](cargo.md).
 - [Signing](signing.md): the upload key, `sign`, and `signing enroll` and `rotate`.
 - [Provision](provision.md): what the Google account lacks for a project, and the steps that
   supply it.
@@ -32,6 +34,8 @@ droidless is not released yet, so these pages are for people who work on it.
   protect.
 - [The user config](config.md): every key of `config.yml`, and the environment variables.
 - [The design](superpowers/specs/2026-11-30-droidless-design.md): what droidless does and why.
+- [Milestone 8's acceptance run](acceptance-m8.md): what the owner checks for the project types and
+  overlays, and the results.
 - [The program](superpowers/program.md): the goal, how the build runs milestone by milestone, where
   it stands, and how an agent resumes it.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:

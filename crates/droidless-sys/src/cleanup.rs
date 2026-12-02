@@ -124,6 +124,31 @@ impl Drop for FileGuard {
     }
 }
 
+/// Whether `path` (made absolute as [`remove_on_signal`] makes it) is registered to be removed if
+/// droidless is killed. For tests of the code that registers a file: while it compares, it holds
+/// each ready slot, which the handler then skips.
+#[doc(hidden)]
+#[must_use]
+pub fn is_registered(path: &Path) -> bool {
+    let Ok(wanted) = std::path::absolute(path).and_then(|path| os::native(&path)) else {
+        return false;
+    };
+    FILES.iter().any(|slot| {
+        if slot
+            .state
+            .compare_exchange(READY, WRITING, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            return false;
+        }
+        // SAFETY: this thread moved the slot to `WRITING`, so nobody else reads or writes `path`
+        // until the release store below makes it ready again.
+        let same = unsafe { (*slot.path.get()).as_ref() } == Some(&wanted);
+        slot.state.store(READY, Ordering::Release);
+        same
+    })
+}
+
 /// Registers the process group led by `pid` (a child started in its own session) to get SIGTERM
 /// if droidless is killed. A pid of 0 or 1 is ignored: `kill(-1, …)` would signal every process
 /// the user owns. With every slot held the group is not watched. Windows has no process groups;

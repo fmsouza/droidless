@@ -3,7 +3,7 @@
 use droidless_core::{Error, Result, Stage, fs};
 use droidless_manifest::{
     DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, Severity, data_safety_findings, errors,
-    load, load_app, load_project, render_data_safety_lock, sha256_hex, validate as check,
+    load, load_app, render_data_safety_lock, sha256_hex, validate as check,
 };
 use droidless_store::{
     Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, render,
@@ -19,13 +19,12 @@ use crate::context::Context;
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with `--config` or a part that is not one, in the `config` stage
+/// Fails in the `usage` stage with a part that is not one, in the `config` stage
 /// when `play/` does not exist or a file of it cannot be read, and in the `listing` stage when
 /// the findings include an error.
 pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let dir = load_play(context)?;
-    let project = load_project(&context.project_dir())?;
+    let project = context.project_file()?.cloned();
     let parts = Parts::only(&args.parts.only)?;
     let findings = check(&dir, project.as_ref(), &parts);
     let problems = errors(&findings);
@@ -48,7 +47,7 @@ pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> R
 
 /// `play/`, read; a project without one is a config error.
 fn load_play(context: &Context<'_>) -> Result<PlayDir> {
-    let play_dir = context.play_dir();
+    let play_dir = context.play_dir()?;
     load(&play_dir)?.ok_or_else(|| {
         Error::new(
             Stage::Config,
@@ -64,16 +63,15 @@ fn load_play(context: &Context<'_>) -> Result<PlayDir> {
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with `--config`, a part that is not one, or an `--app` other than
+/// Fails in the `usage` stage with a part that is not one, or an `--app` other than
 /// the one `play/app.yml` is for; in the `config` stage when `play/` does not exist; in the
 /// `listing` stage when `play/` has an error or the plan would delete the default language; in
 /// the `input` stage when a deletion needs an answer that cannot be asked; and in the `account`
 /// stage when Google refuses a request.
 pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let dir = load_play(context)?;
     let app = context.listing_app(dir.app.as_ref())?;
-    let project = load_project(&context.project_dir())?;
+    let project = context.project_file()?.cloned();
     let parts = Parts::only(&args.parts.only)?;
     let findings = check(&dir, project.as_ref(), &parts);
     for finding in &findings {
@@ -195,14 +193,13 @@ fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with `--config`, a part that is not one, no app or an `--app` other
+/// Fails in the `usage` stage with a part that is not one, no app or an `--app` other
 /// than the one `play/app.yml` is for; in the `config` stage when an earlier pull left a directory
 /// that needs a person or a file cannot be read or written; in the `input` stage when a
 /// replacement needs an answer that cannot be asked; and in the `account` stage when Google or an
 /// image host refuses a request.
 pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()> {
-    context.require_no_overlay()?;
-    let play_dir = context.play_dir();
+    let play_dir = context.play_dir()?;
     let app = context.listing_app(load_app(&play_dir)?.as_ref())?;
     let options = PullOptions {
         parts: Parts::only(&args.parts.only)?,
@@ -291,11 +288,10 @@ const EXPORT_LIMIT: u64 = 1024 * 1024;
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with `--config` or an export over 1 MiB, in the `web` stage without
+/// Fails in the `usage` stage with an export over 1 MiB, in the `web` stage without
 /// `--from`, in the `config` stage when a file cannot be read or written, and in the `listing`
 /// stage when the CSV has an error.
 pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let Some(from) = &args.from else {
         return Err(Error::new(
             Stage::WebSession,
@@ -321,7 +317,7 @@ pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullA
         &data_safety_findings(&bytes, &shown),
         "pull --from",
     )?;
-    let play_dir = context.play_dir();
+    let play_dir = context.play_dir()?;
     let target = play_dir.join(DATA_SAFETY);
     let existing = fs::read_optional(&target)?;
     let sha256 = sha256_hex(&bytes);
@@ -363,13 +359,12 @@ pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullA
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with `--config` or an `--app` other than the one `play/app.yml` is
+/// Fails in the `usage` stage with an `--app` other than the one `play/app.yml` is
 /// for, in the `config` stage when the CSV does not exist or a file cannot be read or written,
 /// in the `listing` stage when the CSV has an error, in the `account` stage when Google refuses
 /// the form, and in the `config` stage when Google accepted it but its lock cannot be written.
 pub(crate) fn data_safety_push(context: &mut Context<'_>, dry: &DryRun) -> Result<()> {
-    context.require_no_overlay()?;
-    let play_dir = context.play_dir();
+    let play_dir = context.play_dir()?;
     let dir = load(&play_dir)?;
     // A missing `play/` and a missing CSV are the same answer: there is no form to send.
     let (Some(dir), Some(file)) = (
@@ -384,7 +379,7 @@ pub(crate) fn data_safety_push(context: &mut Context<'_>, dry: &DryRun) -> Resul
             "export the form from Play Console and run droidless store data-safety pull --from <file>",
         ));
     };
-    let project = load_project(&context.project_dir())?;
+    let project = context.project_file()?.cloned();
     let parts = Parts::only(&["data-safety".to_owned()])?;
     refuse_findings(context, &check(dir, project.as_ref(), &parts), "push")?;
     let app = context.listing_app(dir.app.as_ref())?;

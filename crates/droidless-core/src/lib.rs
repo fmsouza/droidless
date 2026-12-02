@@ -25,11 +25,14 @@ pub use os::{Arch, Os, Platform};
 pub use output::{Captured, Messages, OutputMode, Ui, render_json};
 pub use passphrase::{PassphraseSource, TtyPassphrase};
 pub use process::{
-    Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Streams, SystemProcessRunner,
-    check_run_streams, check_spawn_streams, child_env, start_error,
+    Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Scrubbing, Streams,
+    SystemProcessRunner, check_run_streams, check_spawn_streams, child_env, start_error,
 };
 pub use random::{OsRandom, Random};
-pub use secret::Secret;
+pub use secret::{Secret, looks_secret_name};
 pub use text::{parse_date, parse_duration, parse_rfc3339, rfc3339};
 pub use time::{Clock, Sleeper, SystemClock, ThreadSleeper};
-pub use versions::{IMAGE_JDK_DEFAULT, PlayFloors, SdkPins, image_base, play_floors, sdk_pins};
+pub use versions::{
+    IMAGE_JDK_DEFAULT, PlayFloors, SdkPins, ShellPins, ToolPins, image_base, play_floors, sdk_pins,
+    shell_pins, tool_pins,
+};

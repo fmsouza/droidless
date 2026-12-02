@@ -63,8 +63,9 @@ GitHub's Windows runner after that.
 | M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
 | M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
-| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | complete on the branch, merging: M7a (Tasks 0–19, whole-branch review, fix wave and re-review; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker: Tasks 0–5, whole-branch review, fix wave and re-review; the user docs are [docker](../docker.md) and [systems](../systems.md)) on one branch and pull request; the acceptance runs wait on the owner |
-| M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | merged into `main` ([#7](https://github.com/fmsouza/droidless/pull/7)): M7a (build and sign; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker; [docker](../docker.md), [systems](../systems.md)); the acceptance runs wait on the owner |
+| M8, other project types | `m8/project-types` | [plan](plans/2026-12-02-m8-project-types.md) | [ledger](ledgers/m8-project-types.md) | in progress: plan amended by the [pre-flight](ledgers/m8-project-types-preflight.md); Tasks 0–11 done (the user docs are [overlays](../overlays.md), [react-native](../react-native.md), [tauri](../tauri.md) and [cargo](../cargo.md), with [build](../build.md#the-project-types) and [docker](../docker.md#the-kits)); the whole-branch review, the pull request and the [acceptance run](../acceptance-m8.md) remain |
+| M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
@@ -256,6 +257,50 @@ Collected here and sent as one message at the very end:
   - E11. JDK 17 builds AGP 9.5's sample (D10): record the JDK used.
   - Not checked: `signing enroll` and `rotate` (irreversible, need a Cloud KMS key); Windows
     `sign` against the real account (CI's `real-jdk` covers the tools); an NDK project (M8's samples).
+  - Milestone 8 fixed the init script's switching of Gradle's signing off (commit 6314a74): it had
+    failed on AGP 9.5.3, where the DSL's `signingConfig = null` is ambiguous in Groovy, so it now
+    calls the DSL's own `setSigningConfig(ApkSigningConfig)` by reflection and throws a
+    `GradleException` if a signing config remains. The E-criteria above that build the sample (E5, E7
+    and E11) exercise that fix on a real Gradle and AGP for the first time.
+- The milestone 8 acceptance run (M8 plan, Task 11), recorded by the owner in
+  [`docs/acceptance-m8.md`](../acceptance-m8.md) (the scope line, a `# | Criterion | Result` table, the
+  steps, what was not checked), in its own pull request. The commands are in [overlays](../overlays.md),
+  [react-native](../react-native.md), [tauri](../tauri.md), [cargo](../cargo.md) and
+  [docker](../docker.md). On the owner's Mac and the test app only:
+  - G1. CI green, the `image` job building and scanning the base and the three kits; the `sample`
+    matrix (`hello-gradle`, `hello-tauri`, `hello-cargo`; the react-native samples wait for the
+    runner's `cmake;3.22.1`, D19) too if the owner has set `DROIDLESS_CI_ANDROID_SDK`.
+  - G2. `droidless setup` in each sample (and `--config` for the two overlays) lists the tools (D12)
+    ready; record what it found.
+  - G3. `setup --download` on the owner's SDK for `hello-react-native` and `hello-cargo`: the owner
+    accepts the licences; record which NDK and CMake packages were installed and whether Gradle then
+    asked for another CMake than 3.22.1 (D7, unverified).
+  - G4. `run --project samples/hello-expo --to check --version-code 1`: record the prebuild's
+    duration, whether Expo asked for anything, any login or token prompt, and the hosts it reached
+    (the Expo prebuild question, D9).
+  - G5. `run --project samples/hello-react-native --to check --version-code 1`: green without
+    `debug.keystore` proves signing off (D18).
+  - G6. `run --config samples/hello-tauri/hello-tauri.overlay.yml --to check --version-code 1`:
+    record whether D13's check passed (the init.d hook took effect), whether Tauri wrote a
+    `local.properties`, and that `git status samples/hello-tauri` is clean.
+  - G7. `run --config samples/hello-cargo/hello-cargo.overlay.yml --to check --version-code 1`:
+    record the 16 KB result (`check`), and, with the owner's own `bundletool`, that the app starts
+    on a device or emulator.
+  - G8. The same four with `--docker` after `setup --docker --download` (the owner accepts): record
+    each kit's build time under emulation, whether an in-place `node_modules` volume kept the Mac's
+    `node_modules` untouched (`ls` before and after), and the sign container on the base image.
+  - G9. Overlay rules: a second overlay file of the same name pointing elsewhere is refused (19); a
+    file deleted from the source disappears from the work copy on the next `prepare`.
+  - G10. **The owner chooses one real app per type** (react-native, tauri, cargo) and runs each to
+    `check`, through an overlay or a `droidless.yml`; record the app, the type, the command and the
+    result. droidless's plan does not choose them.
+  - G11. Only if the owner wants: `run --config samples/hello-cargo/hello-cargo.overlay.yml` to the
+    test app's internal track (code from `next-build`).
+  - G12. `samples/hello-gradle` built with droidless's init script on the plan's Android Gradle
+    plugin floor, 8.0, which was never run (the script is only known on AGP 9.5.3).
+  - Not checked: native Linux builds (CI's gated job, if enabled), Windows (never builds), bun,
+    GameActivity and `libc++_shared`, Tauri with `cargo tauri` in Docker (refused), monorepo
+    workspaces' nested `node_modules` in Docker in place, Podman.
 - The milestone 7b question (M7b pre-flight 18): whether droidless should mount a container-only
   `local.properties` over the project's, naming `/opt/android-sdk`, instead of refusing a Docker build
   whose `local.properties` names an SDK. The spec (lines 605–607) says droidless writes no
@@ -303,3 +348,11 @@ What the release milestone leaves for the packaging and release of droidless its
   outside the crate, so the same fix, once.
 - The sample's Gradle wrapper jar (`samples/hello-gradle/gradle/wrapper/gradle-wrapper.jar`) is a
   third-party binary (Apache-2.0, Gradle Inc.); it goes on the notices list if the sample ships.
+- M8 puts `gradle-wrapper.jar` and `gradlew` (Apache-2.0, Gradle Inc.) into droidless itself, as
+  `crates/droidless-build/shell/`, embedded to write a `cargo` project's Gradle shell: they go on the
+  notices list. The kits' downloads (Node.js, MIT; rustup and cargo-ndk, MIT or Apache-2.0) are made on
+  the user's machine, never shipped, and are named in the image docs ([docker](../docker.md#the-kits)).
+- GitHub's dependency graph raises Dependabot alerts on the samples' npm packages
+  (`samples/hello-expo`, `hello-react-native`, `hello-tauri`). They are samples, not shipped code (M8
+  D18); close them as such, or exclude `samples/` from Dependabot, rather than updating the pinned
+  versions the samples exist to show.

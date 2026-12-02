@@ -32,7 +32,6 @@ enum Kind {
 /// the `config` stage when an APK cannot be read; and in the `account` stage when Google refuses
 /// the upload or stored a file whose SHA-256 differs.
 pub(crate) fn share(context: &mut Context<'_>, args: &TestingShareArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let kind = kind_of(args)?;
     let app = context.require_app()?.to_owned();
     let file = args.file.display().to_string();

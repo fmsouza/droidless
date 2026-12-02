@@ -178,3 +178,30 @@ fn check_is_exit_64_when_the_bundle_is_of_another_app() {
     );
     assert!(!checked(&project).exists());
 }
+
+#[test]
+fn check_reads_the_staged_work_copy_when_config_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\ndir: mobile\n",
+        &[],
+    );
+    let work = home.work_copy("shop").join("mobile");
+    std::fs::create_dir_all(&work).unwrap();
+    let bytes = bundle(&ManifestFixture::default(), false);
+    built(&work, &bytes);
+    // Act
+    let ran = home.run(
+        &["check", "--config", &overlay.display().to_string()],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        std::fs::read(checked(&work).join("app.aab")).unwrap(),
+        bytes
+    );
+}

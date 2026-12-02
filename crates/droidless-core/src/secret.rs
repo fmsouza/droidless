@@ -47,6 +47,41 @@ impl fmt::Display for Secret {
     }
 }
 
+/// The words that make a variable name look like it holds a secret, upper-case.
+const SECRET_NAME_WORDS: [&str; 12] = [
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "PASSPHRASE",
+    "TOKEN",
+    "COOKIE",
+    "KEY",
+    "KEYSTORE",
+    "CREDENTIAL",
+    "CREDENTIALS",
+    "PRIVATE",
+    "AUTH",
+];
+
+/// Whether an environment variable's name looks like it holds a secret: split on `_` and `-`,
+/// any word, compared without regard to case, is one of `SECRET_NAME_WORDS`. `MAPS_API_KEY` and
+/// `db-password` do; `KEYBOARD_LAYOUT` and `MONKEY` do not, as only whole words count.
+///
+/// It is broader on purpose than `droidless-http`'s `SECRET_WORDS` and lanekeep's `secret-fields`
+/// rule, and is kept apart from them: those two decide which JSON keys and Rust fields must be
+/// redacted, by the word a name ends in, and must stay narrow enough that `token_uri` or
+/// `private_key_id` are left readable. This one decides which names a user may hand a build in
+/// `env:`, where a false alarm costs a rename and a miss leaks a secret into every tool: any whole
+/// word counts wherever it stands, and `KEY` and `AUTH` alone are enough. Do not merge the three.
+#[must_use]
+pub fn looks_secret_name(name: &str) -> bool {
+    name.split(['_', '-']).any(|word| {
+        SECRET_NAME_WORDS
+            .iter()
+            .any(|secret| secret.eq_ignore_ascii_case(word))
+    })
+}
+
 struct SecretVisitor;
 
 impl Visitor<'_> for SecretVisitor {

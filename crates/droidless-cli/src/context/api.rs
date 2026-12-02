@@ -148,31 +148,43 @@ impl Context<'_> {
         Ok(wanted.to_owned())
     }
 
-    /// Refuses `--config`: overlays are not read yet, and one silently ignored could pick the
-    /// wrong app. Every store command asks first.
+    /// The project directory: with `--config`, the overlay's project in its work copy; else
+    /// `--project`, else the current one.
     ///
     /// # Errors
     ///
-    /// Fails in the `usage` stage when `--config` is given.
-    pub(crate) fn require_no_overlay(&self) -> Result<()> {
-        if self.global.config.is_some() {
-            return Err(Error::new(Stage::Usage, "overlays are not read yet")
-                .with_fix("run the command in the app's project, or pass --project"));
+    /// Fails in the `config` stage when the overlay cannot be read.
+    pub(crate) fn project_dir(&self) -> Result<PathBuf> {
+        if let (Some(work), Some(overlay)) = (self.work_copy()?, self.overlay()?) {
+            return Ok(overlay
+                .dir
+                .components()
+                .filter(|part| !matches!(part, std::path::Component::CurDir))
+                .fold(work, |path, part| path.join(part)));
         }
-        Ok(())
-    }
-
-    /// The project directory: `--project`, else the current one.
-    pub(crate) fn project_dir(&self) -> PathBuf {
-        self.global
+        Ok(self
+            .global
             .project
             .clone()
-            .unwrap_or_else(|| PathBuf::from("."))
+            .unwrap_or_else(|| PathBuf::from(".")))
     }
 
-    /// The directory of the listing: `play/` in the project.
-    pub(crate) fn play_dir(&self) -> PathBuf {
-        self.project_dir().join(PLAY_DIR)
+    /// The directory of the listing: `play/` beside the overlay with `--config` (D4), else in
+    /// the project.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `config` stage when the overlay cannot be read.
+    pub(crate) fn play_dir(&self) -> Result<PathBuf> {
+        if let Some(overlay) = self.overlay()? {
+            let beside = overlay
+                .file
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."));
+            return Ok(beside.join(PLAY_DIR));
+        }
+        Ok(self.project_dir()?.join(PLAY_DIR))
     }
 
     fn find_app(&self) -> Result<String> {
@@ -193,7 +205,7 @@ impl Context<'_> {
     /// The package `droidless.yml` or `play/app.yml` names.
     fn app_from_files(&self) -> Result<String> {
         let project = self.project_file()?;
-        let app = load_app(&self.play_dir())?;
+        let app = load_app(&self.play_dir()?)?;
         if let Some((from_project, from_app)) = package_conflict(project, app.as_ref()) {
             return Err(Error::new(
                 Stage::Config,

@@ -34,6 +34,7 @@ fn sdk_pins_parse_when_read_from_versions_env() {
     assert_eq!(pins.platform, 36);
     assert_eq!(pins.build_tools, "36.0.0");
     assert_eq!(pins.ndk, "30.0.16248370");
+    assert_eq!(pins.cmake, "3.22.1");
     assert_eq!(pins.cmdline_tools_build, "15859902");
     assert_eq!(pins.cmdline_tools_mb, 182);
     assert_eq!(pins.cmdline_tools_sha256_linux, want_linux);
@@ -192,5 +193,54 @@ fn versions_error_is_a_run_error_with_one_dash_when_the_file_cannot_be_read() {
     assert_eq!(
         error.to_string(),
         "[run] versions.env cannot be read: PLAY_TARGET_API is missing — report this as a bug"
+    );
+}
+
+#[test]
+fn shell_pins_reads_the_three_keys_when_versions_env_has_them() {
+    // Arrange
+    let want = ShellPins {
+        gradle: "9.6.0".to_owned(),
+        gradle_sha256: "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01"
+            .to_owned(),
+        agp: "9.5.3".to_owned(),
+    };
+    // Act
+    let pins = shell_pins().unwrap();
+    // Assert
+    assert_eq!(pins, want);
+}
+
+#[test]
+fn tool_pins_reads_the_six_keys_when_versions_env_has_them() {
+    // Arrange
+    let want = ToolPins {
+        node: "24.23.0".to_owned(),
+        node_sha256_linux_x64: "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
+            .to_owned(),
+        rustup: "1.29.3".to_owned(),
+        rustup_init_sha256_linux_x64:
+            "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55".to_owned(),
+        rust: "1.100.1".to_owned(),
+        cargo_ndk: "4.1.2".to_owned(),
+    };
+    // Act
+    let pins = tool_pins().unwrap();
+    // Assert
+    assert_eq!(pins, want);
+}
+
+#[test]
+fn parse_tools_names_the_line_when_the_node_hash_is_not_a_sha_256() {
+    // Arrange
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))
+        .unwrap()
+        .replace("NODE_SHA256_LINUX_X64=2fc2", "NODE_SHA256_LINUX_X64=2FC2");
+    // Act
+    let error = parse_tools(&text).unwrap_err();
+    // Assert
+    assert!(
+        error.ends_with("NODE_SHA256_LINUX_X64 is not a SHA-256 in lower-case hex"),
+        "{error}"
     );
 }

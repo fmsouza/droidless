@@ -1113,3 +1113,26 @@ fn create_with_mode_refuses_an_existing_path_when_creating() {
     assert!(result.is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"old");
 }
+
+#[cfg(unix)]
+#[test]
+fn copy_with_mode_keeps_the_mode_given_when_copying() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    // 0o775 is one a usual umask (022) narrows, so the second copy shows the umask is undone.
+    let shared = dir.path().join("shared");
+    std::fs::write(&from, b"#!/bin/sh\n").unwrap();
+    let mode_of = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+
+    // Act
+    let copied = copy_with_mode(&from, &to, 0o755).unwrap();
+    copy_with_mode(&from, &shared, 0o775).unwrap();
+
+    // Assert
+    assert_eq!(copied, 10);
+    assert_eq!(std::fs::read(&to).unwrap(), b"#!/bin/sh\n");
+    assert_eq!(mode_of(&to), 0o755);
+    assert_eq!(mode_of(&shared), 0o775);
+}

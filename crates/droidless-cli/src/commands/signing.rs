@@ -8,7 +8,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use droidless_artifact::{Certificate, KeyAlgorithm};
-use droidless_core::{Error, OutputMode, Result, Secret, Stage, fs, quoted};
+use droidless_core::{Error, OutputMode, Result, Scrubbing, Secret, Stage, fs, quoted};
 use droidless_play::Play;
 use droidless_play::generated::appsigning;
 use droidless_play::types::{
@@ -275,7 +275,6 @@ const MAX_SHOWN: usize = 80;
 /// version, in the `config` stage when a file cannot be read or is over 1 MiB, in the `input`
 /// stage when the question cannot be asked, and in the `account` stage when Google refuses.
 pub(crate) fn enroll(context: &mut Context<'_>, args: &SigningEnrollArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let key = kms_key(&args.kms_key)?;
     let upload = match &args.upload_certificate {
@@ -334,7 +333,6 @@ pub(crate) fn enroll(context: &mut Context<'_>, args: &SigningEnrollArgs) -> Res
 ///
 /// Fails as `enroll` does.
 pub(crate) fn rotate(context: &mut Context<'_>, args: &SigningRotateArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let key = kms_key(&args.kms_key)?;
     let request = RotateAppSigningKeyRequest {
@@ -579,6 +577,16 @@ pub(super) fn key_variables(context: &Context<'_>, flag: Option<&str>) -> Vec<St
     names
 }
 
+/// The runner of the questions a prepare, a build or `setup` asks besides its steps: git, and each
+/// tool asked for its version. It keeps [`key_variables`] from each, as the steps are kept (M8
+/// D5), since such a question may run the project's code (a cargo alias, a toolchain file).
+pub(super) fn keyless_runner(context: &Context<'_>) -> Scrubbing {
+    Scrubbing::new(
+        Arc::clone(&context.seams.runner),
+        key_variables(context, None),
+    )
+}
+
 /// `signing.alias` of `droidless.yml`.
 pub(super) fn project_alias(context: &Context<'_>) -> Result<Option<String>> {
     Ok(context
@@ -597,7 +605,7 @@ pub(super) fn resolver<'c>(context: &'c Context<'_>) -> Resolver<'c> {
 pub(super) fn jdk(context: &Context<'_>, tools: &ToolFlags, scrub: &[String]) -> Result<Jdk> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = super::setup::jdk_minimum(context, &pins)?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
     let runner = Arc::clone(&context.seams.runner);
     let places = super::setup::places(context, &project, scrub);
     require_jdk(&places, tools.jdk.as_deref(), minimum, &*runner)

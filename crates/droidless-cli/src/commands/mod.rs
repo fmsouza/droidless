@@ -1,8 +1,11 @@
 //! The command handlers.
 
-use droidless_build::{FileRecord, Partial, StageName, StageRecord};
-use droidless_core::{Error, Result, fs, rfc3339};
+use std::path::Path;
+
+use droidless_build::{FileRecord, Partial, StageName, StageRecord, WorkCopyLock, lock_work_copy};
+use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_store::Rollout;
+use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
     AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
@@ -44,6 +47,7 @@ mod upload;
 mod users;
 
 pub(crate) use agent::agent;
+pub(crate) use sign::jdk_major;
 
 /// What a stage of the pipeline did: its human line and its JSON, which its own command shows
 /// as its result and `run` gathers.
@@ -95,6 +99,45 @@ fn in_stage<T>(partial: &Partial, work: impl FnOnce() -> Result<T>) -> Result<T>
     done
 }
 
+/// The work copy's lock, which a prepare, a build and a clean of an overlay hold while they run
+/// (D3); also removed if droidless is killed by a signal it can handle, so an interrupted run does
+/// not refuse the next one. Only a kill that cannot be handled leaves it (D3's fix says to remove
+/// it).
+#[derive(Debug)]
+struct HeldLock {
+    /// Dropped first: it removes the file.
+    _lock: WorkCopyLock,
+    /// Dropped after the file is gone, so a signal between the two finds it gone.
+    _guard: FileGuard,
+}
+
+impl HeldLock {
+    /// Takes the lock of the work copy at `work`, then registers it. Registered only once taken,
+    /// so a signal never removes the lock of another droidless.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`lock_work_copy`] does, and in the `prepare` stage when the signal cleanup holds
+    /// too many files.
+    fn take(work: &Path) -> Result<Self> {
+        let lock = lock_work_copy(work)?;
+        let guard = remove_on_signal(lock.path()).map_err(|e| {
+            Error::new(
+                Stage::Prepare,
+                format!(
+                    "cannot have {} removed if droidless is killed: {e}",
+                    lock.path().display()
+                ),
+            )
+            .with_fix("report this")
+        })?;
+        Ok(Self {
+            _lock: lock,
+            _guard: guard,
+        })
+    }
+}
+
 /// `text` when it is one email address: one `@`, no whitespace, no `/`; otherwise the caller's
 /// own refusal, worded for what it asked for.
 ///
@@ -114,8 +157,55 @@ pub(super) fn address(text: &str, refusal: impl FnOnce() -> Error) -> Result<&st
 ///
 /// # Errors
 ///
-/// Fails as the command does.
+/// Fails as the command does, its resume hints naming the command's own `--config` and
+/// `--docker` (see [`resumed_alike`]).
 pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
+    let config = context.global.config.clone();
+    dispatch(command, context)
+        .map_err(|error| resumed_alike(error, config.as_deref(), docker_of(command)))
+}
+
+/// Whether `command` runs its tools in Docker.
+fn docker_of(command: &Commands) -> bool {
+    match command {
+        Commands::Prepare(args) => args.docker,
+        Commands::Build(args) => args.docker,
+        Commands::Sign(args) => args.docker,
+        Commands::Run(args) => args.docker,
+        _ => false,
+    }
+}
+
+/// `error` with each resume hint of its fix, `droidless run --from <stage>`, naming the run's
+/// overlay (`--config <file>`) and, when it ran in Docker, `--docker`, so the hint followed as it
+/// is printed resumes the same project in the same mode. The one place a hint gets them: every
+/// hint is written as `droidless run --from <stage>`, or `droidless run --docker --from <stage>`
+/// where a Docker run must be prepared again in Docker (M8 D13). Its stage and status are kept.
+fn resumed_alike(error: Error, config: Option<&Path>, docker: bool) -> Error {
+    let mut options = String::new();
+    if let Some(file) = config {
+        options.push_str(" --config ");
+        options.push_str(&file.display().to_string());
+    }
+    if docker {
+        options.push_str(" --docker");
+    }
+    let Some(fix) = error.fix().filter(|_| !options.is_empty()) else {
+        return error;
+    };
+    let resumed = format!("{RESUME}{options} --from ");
+    let mut fix = fix.replace(&format!("{RESUME} --from "), &resumed);
+    if docker {
+        fix = fix.replace(&format!("{RESUME} --docker --from "), &resumed);
+    }
+    error.with_fix(fix)
+}
+
+/// The start of every resume hint.
+const RESUME: &str = "droidless run";
+
+/// Run a parsed command, as [`run()`] does but for its hints.
+fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
     match command {
         Commands::Store(store) => match &store.command {
             SecretsCommand::Status => secrets::status(context),

@@ -21,3 +21,6 @@ Task 0: complete (commits 7cbd6c0..d8ad8be, review clean)
 Draft PR #9 opened (CI runs on pull requests only).
 Task 1: implementer dispatched (opus), BASE 9d1b3c4.
 CI d8ad8be: test (windows-2025) failed prepare_is_exit_19_when_xdg_cache_home… (Windows reads LOCALAPPDATA, not XDG_CACHE_HOME). Controller fix: Home::with_cache_home sets the variable of the env's OS; test renamed prepare_is_exit_19_when_the_cache_is_inside_the_overlay_source.
+Task 1: review ✅ spec, approved: 0 Critical, 0 Important, 4 Minor (deferred; task-1-review in the workspace). Accepted deviations: the drift issue title carries the revision; drift.rs names its document; generated-api.md goes to Task 13.
+Task 1: complete (commits f0365eb..a7ee0b4, review clean)
+Task 2: implementer dispatched (sonnet), BASE a7ee0b4.

@@ -299,7 +299,9 @@ main() {
   stage="$(mktemp -d "$prefix/share/.droidless-install.XXXXXX")"
   [ -n "$stage" ] || die "mktemp made no directory"
   top="droidless-$version-$os-$arch"
-  tar -xzf "$tmp/$name" -C "$stage" || die "could not unpack $name"
+  # No path reaches tar: GNU tar reads backslash escapes in the directory of -C (1.35 turns a \n
+  # there into a newline), so it unpacks from stdin inside the stage instead.
+  (cd "$stage" && tar -xzf -) < "$tmp/$name" || die "could not unpack $name"
   if [ ! -f "$stage/$top/bin/droidless" ] || [ ! -f "$stage/$top/share/droidless/VERSION" ] \
     || [ ! -d "$stage/$top/share/droidless/licenses" ]; then
     die "$name does not hold $top/bin/droidless, share/droidless/VERSION and share/droidless/licenses/"

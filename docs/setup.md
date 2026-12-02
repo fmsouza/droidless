@@ -151,6 +151,14 @@ Tools: node v24.23.0, @tauri-apps/cli, rust targets
 
 With `--docker` they are in the [kit](docker.md#the-kits), and the Docker report has no `tools`.
 
+`cargo` and `rustup` are asked in the project, whose `rust-toolchain.toml` chooses the toolchain.
+With `--config`, before the first `prepare` has made the work copy, `setup` reads the source's
+`package.json` and lockfile, which the sync copies, and asks `cargo` and `rustup` in the nearest
+directory above the work copy that exists: they answer for the toolchain the work copy will get.
+When a `rust-toolchain.toml` (or `rust-toolchain`) in the source's project, its `src-tauri/` or a
+directory between it and `source` pins one, they are asked in the source's project instead.
+`setup` writes nothing, so it never makes the work copy.
+
 ## What a project needs
 
 droidless reads the packages from the module's `build.gradle` or `build.gradle.kts`, without running

@@ -11,8 +11,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_build::{
-    Abi, BuildDir, CargoApp, DEFAULT_ABIS, DEFAULT_MIN_SDK, HostTools, SHELL_DIR, SRC_TAURI, Shell,
-    StageName, StageRecord, Step, TAURI_TARGETS, ToolContainer, ToolStatus, cargo_app,
+    Abi, BuildDir, CargoApp, DEFAULT_ABIS, DEFAULT_MIN_SDK, HostTools, Probe, SHELL_DIR, SRC_TAURI,
+    Shell, StageName, StageRecord, Step, TAURI_TARGETS, ToolContainer, ToolStatus, cargo_app,
     cargo_tool_report, check_shell_keys, checkout_root, host_command, install_step, js_project,
     kit, layout, metadata_step, prepare_run_steps, react_native_steps, require_src_tauri,
     require_tools, run_steps, rustup_targets_step, should_install, shown, skipped_line, sync,
@@ -79,17 +79,18 @@ pub(super) fn cargo_min_sdk(file: Option<&ProjectFile>) -> u32 {
         .unwrap_or(DEFAULT_MIN_SDK)
 }
 
-/// The native tools of `kind` at `project` (D12), a `cargo` project's for its own ABIs.
+/// The native tools of `kind` that `probe` asks about (D12), a `cargo` project's for its own
+/// ABIs.
 pub(super) fn native_tools(
     kind: ProjectType,
     file: Option<&ProjectFile>,
-    project: &Path,
+    probe: Probe<'_>,
     runner: &dyn ProcessRunner,
 ) -> Vec<ToolStatus> {
     if kind == ProjectType::Cargo {
-        cargo_tool_report(&cargo_abis(file), project, runner)
+        cargo_tool_report(&cargo_abis(file), probe, runner)
     } else {
-        tool_report(kind, project, runner)
+        tool_report(kind, probe, runner)
     }
 }
 
@@ -138,7 +139,7 @@ fn work_copy(context: &Context<'_>) -> Result<Option<WorkCopy>> {
 }
 
 /// `base` with each plain part of `dir`, joined one at a time.
-fn joined(base: &Path, dir: &Path) -> PathBuf {
+pub(super) fn joined(base: &Path, dir: &Path) -> PathBuf {
     dir.components()
         .filter(|part| matches!(part, Component::Normal(_)))
         .fold(base.to_path_buf(), |path, part| path.join(part))
@@ -494,7 +495,7 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         None
     };
     if !args.docker {
-        require_tools(&native_tools(kind, file, &project, &*runner))?;
+        require_tools(&native_tools(kind, file, Probe::at(&project), &*runner))?;
     }
     // `tauri android init` needs the SDK and its NDK (D10), found on this system.
     let sdk = if kind == ProjectType::Tauri && !args.docker {

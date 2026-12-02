@@ -229,6 +229,17 @@ impl Home {
             .collect()
     }
 
+    /// The working directory of each command that ran in one that does not exist: the real
+    /// runner cannot start such a command, which the scripted one would answer all the same.
+    pub(crate) fn missing_cwds(&self) -> Vec<PathBuf> {
+        self.runner
+            .ran()
+            .into_iter()
+            .filter_map(|command| command.cwd)
+            .filter(|cwd| !cwd.is_dir())
+            .collect()
+    }
+
     /// A file under the scratch home, written with `content`.
     pub(crate) fn file(&self, name: &str, content: &str) -> PathBuf {
         let path = self.dir.path().join(name);

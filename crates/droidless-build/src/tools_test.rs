@@ -20,7 +20,7 @@ fn tool_report_is_empty_and_runs_nothing_when_the_type_is_gradle() {
     let runner = ScriptedProcessRunner::new();
 
     // Act
-    let report = tool_report(ProjectType::Gradle, project.path(), &runner);
+    let report = tool_report(ProjectType::Gradle, Probe::at(project.path()), &runner);
 
     // Assert
     assert!(report.is_empty());
@@ -96,7 +96,7 @@ fn tool_report_asks_node_alone_when_react_native_installs_with_npm() {
     let runner = ScriptedProcessRunner::new().then(version("v24.11.1\n"));
 
     // Act
-    let report = tool_report(ProjectType::ReactNative, project.path(), &runner);
+    let report = tool_report(ProjectType::ReactNative, Probe::at(project.path()), &runner);
 
     // Assert
     assert_eq!(
@@ -133,7 +133,7 @@ fn tool_report_asks_corepack_too_when_react_native_has_a_pnpm_lockfile() {
         });
 
     // Act
-    let report = tool_report(ProjectType::ReactNative, project.path(), &runner);
+    let report = tool_report(ProjectType::ReactNative, Probe::at(project.path()), &runner);
     let error = require_tools(&report).unwrap_err();
 
     // Assert
@@ -155,7 +155,7 @@ fn tool_report_marks_node_missing_when_it_cannot_be_run() {
     let runner = ScriptedProcessRunner::new();
 
     // Act
-    let report = tool_report(ProjectType::ReactNative, project.path(), &runner);
+    let report = tool_report(ProjectType::ReactNative, Probe::at(project.path()), &runner);
     let error = require_tools(&report).unwrap_err();
 
     // Assert
@@ -207,7 +207,7 @@ fn tool_report_asks_node_then_rustup_for_the_targets_when_the_type_is_tauri() {
         ]));
 
     // Act
-    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+    let report = tool_report(ProjectType::Tauri, Probe::at(project.path()), &runner);
 
     // Assert
     let names: Vec<&str> = report.iter().map(|row| row.name.as_str()).collect();
@@ -237,7 +237,7 @@ fn require_tools_names_rustup_target_add_when_a_tauri_target_is_missing() {
             "aarch64-linux-android",
             "x86_64-linux-android",
         ]));
-    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+    let report = tool_report(ProjectType::Tauri, Probe::at(project.path()), &runner);
 
     // Act
     let error = require_tools(&report).unwrap_err();
@@ -262,7 +262,7 @@ fn tool_report_has_no_target_row_when_rustup_does_not_answer() {
     let runner = ScriptedProcessRunner::new().then(version("tauri-cli 2.13.0\n"));
 
     // Act
-    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+    let report = tool_report(ProjectType::Tauri, Probe::at(project.path()), &runner);
 
     // Assert
     let names: Vec<&str> = report.iter().map(|row| row.name.as_str()).collect();
@@ -285,7 +285,7 @@ fn tool_report_finds_the_npm_cli_without_running_it_when_package_json_names_it()
     let runner = ScriptedProcessRunner::new().then(version("v24.11.1\n"));
 
     // Act
-    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+    let report = tool_report(ProjectType::Tauri, Probe::at(project.path()), &runner);
 
     // Assert
     assert_eq!(report.len(), 2);
@@ -325,7 +325,7 @@ fn tool_report_asks_cargo_tauri_when_package_json_names_no_tauri_cli() {
     });
 
     // Act
-    let report = tool_report(ProjectType::Tauri, project.path(), &runner);
+    let report = tool_report(ProjectType::Tauri, Probe::at(project.path()), &runner);
     let error = require_tools(&report).unwrap_err();
 
     // Assert
@@ -381,7 +381,7 @@ fn cargo_tool_report_asks_cargo_ndk_then_the_targets_of_its_abis_when_the_type_i
     // Act
     let report = cargo_tool_report(
         &[crate::Abi::Arm64V8a, crate::Abi::X86],
-        project.path(),
+        Probe::at(project.path()),
         &runner,
     );
     let error = require_tools(&report).unwrap_err();
@@ -417,7 +417,7 @@ fn require_tools_says_cargo_ndk_is_not_installed_when_cargo_ndk_does_not_answer(
     });
 
     // Act
-    let report = tool_report(ProjectType::Cargo, project.path(), &runner);
+    let report = tool_report(ProjectType::Cargo, Probe::at(project.path()), &runner);
     let error = require_tools(&report).unwrap_err();
 
     // Assert
@@ -449,9 +449,49 @@ fn tool_report_asks_the_default_abis_targets_when_the_type_is_cargo() {
         ));
 
     // Act
-    let report = tool_report(ProjectType::Cargo, project.path(), &runner);
+    let report = tool_report(ProjectType::Cargo, Probe::at(project.path()), &runner);
 
     // Assert
     assert_eq!(report.len(), 2);
     assert!(report.iter().all(|row| row.found), "{report:?}");
+}
+
+#[test]
+fn unprepared_cwd_is_the_nearest_existing_dir_above_the_work_copy_when_nothing_pins_rust() {
+    // Arrange
+    let home = tempfile::tempdir().unwrap();
+    let source = home.path().join("app");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(home.path().join("rust-toolchain.toml"), "[toolchain]\n").unwrap();
+    let cache = home.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let work = cache.join("work").join("app").join("mobile");
+
+    // Act
+    let cwd = unprepared_cwd(&source.join("mobile"), &source, &work);
+
+    // Assert
+    assert_eq!(cwd, cache);
+}
+
+#[test]
+fn unprepared_cwd_is_the_source_project_when_a_toolchain_file_in_the_source_pins_rust() {
+    // Arrange
+    let home = tempfile::tempdir().unwrap();
+    let source = home.path().join("app");
+    let files = source.join("mobile");
+    std::fs::create_dir_all(files.join(SRC_TAURI)).unwrap();
+    std::fs::write(files.join(SRC_TAURI).join("rust-toolchain"), "1.90\n").unwrap();
+    let work = home
+        .path()
+        .join("cache")
+        .join("work")
+        .join("app")
+        .join("mobile");
+
+    // Act
+    let cwd = unprepared_cwd(&files, &source, &work);
+
+    // Assert
+    assert_eq!(cwd, files);
 }

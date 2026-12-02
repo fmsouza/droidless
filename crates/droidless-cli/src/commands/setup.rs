@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use droidless_build::{Layout, ToolStatus, layout};
+use droidless_build::{Layout, Probe, ToolStatus, layout, unprepared_cwd};
 use droidless_core::{
     Dirs, Error, OutputMode, Random, Result, SdkPins, UserConfig, fs, licence_needed,
 };
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 mod docker;
 
-use super::prepare::native_tools;
+use super::prepare::{joined, native_tools};
 use super::signing::key_variables;
 use crate::cli::SetupArgs;
 use crate::context::Context;
@@ -103,7 +103,14 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         check_local_properties(&gradle_dir, sdk)?;
     }
     let tools = match &found {
-        Some(found) => native_tools(found.kind, context.project_file()?, &project, &*runner),
+        Some(found) => {
+            let (files, cwd) = asked_in(context, &project)?;
+            let probe = Probe {
+                files: &files,
+                cwd: &cwd,
+            };
+            native_tools(found.kind, context.project_file()?, probe, &*runner)
+        }
         None => Vec::new(),
     };
     // droidless.yml is read once: when it failed above, it fails here too.
@@ -516,6 +523,21 @@ fn chosen_without_flag(places: &SdkPlaces<'_>, target: &Path) -> bool {
         Ok(_) => same(&places.dirs.data.join("sdk"), target),
         // A place that is not an SDK: sdk.path will replace it, or stand behind it.
         Err(_) => false,
+    }
+}
+
+/// Where the report asks the project's tools (M8 D12): the project's files and the directory the
+/// version questions run in. Both are the project, but for an overlay whose work copy no prepare
+/// has made yet: then the source's files, which the sync copies, and a directory that exists
+/// ([`unprepared_cwd`]), since no command can start in one that does not.
+fn asked_in(context: &Context<'_>, project: &Path) -> Result<(PathBuf, PathBuf)> {
+    match context.overlay()? {
+        Some(overlay) if !fs::is_dir(project) => {
+            let files = joined(&overlay.source, &overlay.dir);
+            let cwd = unprepared_cwd(&files, &overlay.source, project);
+            Ok((files, cwd))
+        }
+        _ => Ok((project.to_path_buf(), project.to_path_buf())),
     }
 }
 

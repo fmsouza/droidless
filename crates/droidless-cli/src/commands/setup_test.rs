@@ -2136,3 +2136,69 @@ fn setup_reports_cargo_ndk_and_the_targets_of_cargo_abis_when_the_type_is_cargo(
     );
     assert_eq!(json["ready"], false);
 }
+
+/// The four targets Tauri builds, as `rustup target list --installed` prints them.
+const TAURI_TARGETS: &str =
+    "aarch64-linux-android\narmv7-linux-androideabi\ni686-linux-android\nx86_64-linux-android\n";
+
+#[test]
+fn setup_asks_the_source_and_no_missing_directory_when_a_tauri_overlay_was_never_prepared() {
+    // Arrange
+    let (home, _) = home();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "v24.11.1\n"))
+        .then(answered(0, TAURI_TARGETS));
+    let home = home.with_runner(runner);
+    home.project(&[
+        (
+            "package.json",
+            br#"{"devDependencies": {"@tauri-apps/cli": "2.9.0"}}"#,
+        ),
+        ("package-lock.json", b"{}\n"),
+        ("src-tauri/Cargo.toml", b"[package]\nname = \"app\"\n"),
+    ]);
+    let overlay = home.overlay("tauri", "type: tauri\nsource: ../project\n", &[]);
+    // Act
+    let ran = home.run(&["--json", "setup", "--config", &shown(&overlay)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["tools"],
+        serde_json::json!([
+            {"name": "node", "found": true, "version": "v24.11.1", "fix": null},
+            {"name": "@tauri-apps/cli", "found": true, "version": null, "fix": null},
+            {"name": "rust targets", "found": true, "version": null, "fix": null},
+        ])
+    );
+    assert_eq!(home.missing_cwds(), Vec::<PathBuf>::new());
+    assert!(!home.work_copy("tauri").exists());
+}
+
+#[test]
+fn setup_asks_no_missing_directory_when_a_cargo_overlay_was_never_prepared() {
+    // Arrange
+    let (home, _) = home();
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "cargo-ndk 4.1.2\n"))
+        .then(answered(0, TAURI_TARGETS));
+    let home = home.with_runner(runner);
+    home.project(&[("Cargo.toml", b"[package]\nname = \"game\"\n")]);
+    let overlay = home.overlay(
+        "game",
+        "type: cargo\nsource: ../project\npackage: com.example.game\n",
+        &[],
+    );
+    // Act
+    let ran = home.run(&["--json", "setup", "--config", &shown(&overlay)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["tools"],
+        serde_json::json!([
+            {"name": "cargo-ndk", "found": true, "version": "cargo-ndk 4.1.2", "fix": null},
+            {"name": "rust targets", "found": true, "version": null, "fix": null},
+        ])
+    );
+    assert_eq!(home.missing_cwds(), Vec::<PathBuf>::new());
+    assert!(!home.work_copy("game").exists());
+}

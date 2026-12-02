@@ -156,7 +156,9 @@ The rules:
   from the source disappears from the work copy on the next `prepare`.
 - **Everything else in the work copy is kept**: `node_modules`, Cargo's `target/`, an Expo
   project's generated `android/`, Tauri's `src-tauri/gen/android`, `.droidless/build`. That is what
-  makes the second `prepare` quick.
+  makes the second `prepare` quick. So when the source starts to commit what was generated (an Expo
+  app's `android/`, or `src-tauri/gen/android`), remove `<work>` once: the generated files the sync
+  does not replace would stay beside the committed ones.
 - **A tracked symlink or submodule is refused**, because droidless copies files only: `[prepare]
   <path> in <source> is a symlink (or a submodule); droidless copies files only — replace it with a
   file, or build in place` (exit 19). The sync never follows a link in the work copy either: it

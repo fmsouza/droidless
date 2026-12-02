@@ -477,7 +477,8 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         let wanted = file
             .and_then(|file| file.cargo.as_ref())
             .and_then(|cargo| cargo.package.as_deref());
-        let app = cargo_app(&output.stdout, wanted)?;
+        // cargo names paths as it found them from the project's own directory: canonical.
+        let app = cargo_app(&output.stdout, wanted, &fs::canonicalize(&project)?)?;
         let pins = (context.seams.sdk_pins)()?;
         shell_of(
             context,

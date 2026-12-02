@@ -9,8 +9,14 @@ use super::*;
 /// The test app's package, which every sample builds.
 const PACKAGE: &str = "io.github.fmsouza.droidless.sample";
 
-/// `cargo metadata` of a workspace at `/w` holding `packages`: each its name, its library
-/// target's name and that target's crate types, in `/w/<name>`.
+/// The root of the workspace the metadata of these tests describes: a rooted path on every
+/// system, never read.
+fn root() -> PathBuf {
+    Path::new(std::path::MAIN_SEPARATOR_STR).join("w")
+}
+
+/// `cargo metadata` of a workspace at [`root`] holding `packages`: each its name, its library
+/// target's name and that target's crate types, in `<root>/<name>`.
 fn metadata(packages: &[(&str, &str, &[&str])]) -> Vec<u8> {
     let packages: Vec<serde_json::Value> = packages
         .iter()
@@ -18,7 +24,7 @@ fn metadata(packages: &[(&str, &str, &[&str])]) -> Vec<u8> {
             json!({
                 "name": name,
                 "version": "0.1.0",
-                "manifest_path": format!("/w/{name}/Cargo.toml"),
+                "manifest_path": root().join(name).join("Cargo.toml"),
                 "targets": [
                     {"name": lib, "kind": types, "crate_types": types},
                     {"name": "build-script-build", "kind": ["custom-build"], "crate_types": ["bin"]},
@@ -29,8 +35,8 @@ fn metadata(packages: &[(&str, &str, &[&str])]) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "packages": packages,
         "workspace_members": [],
-        "workspace_root": "/w",
-        "target_directory": "/w/target",
+        "workspace_root": root(),
+        "target_directory": root().join("target"),
         "version": 1,
     }))
     .unwrap()
@@ -84,7 +90,7 @@ fn cargo_app_picks_the_only_cdylib_package_when_none_is_named() {
         ("hello-cargo", "hello_cargo", &["cdylib"]),
     ]);
     // Act
-    let app = cargo_app(&metadata, None).unwrap();
+    let app = cargo_app(&metadata, None, &root()).unwrap();
     // Assert
     assert_eq!(
         app,
@@ -105,7 +111,7 @@ fn cargo_app_is_exit_19_naming_cargo_package_when_two_packages_have_a_cdylib() {
         ("two", "two", &["rlib", "cdylib"]),
     ]);
     // Act
-    let error = cargo_app(&metadata, None).unwrap_err();
+    let error = cargo_app(&metadata, None, &root()).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 19);
     assert_eq!(
@@ -120,7 +126,7 @@ fn cargo_app_takes_the_named_package_when_cargo_package_is_set() {
     // Arrange
     let metadata = metadata(&[("one", "one", &["cdylib"]), ("two", "two", &["cdylib"])]);
     // Act
-    let app = cargo_app(&metadata, Some("two")).unwrap();
+    let app = cargo_app(&metadata, Some("two"), &root()).unwrap();
     // Assert
     assert_eq!(app.package, "two");
 }
@@ -130,7 +136,7 @@ fn cargo_app_is_exit_19_when_no_package_has_a_cdylib() {
     // Arrange
     let metadata = metadata(&[("helper", "helper", &["lib"])]);
     // Act
-    let error = cargo_app(&metadata, None).unwrap_err();
+    let error = cargo_app(&metadata, None, &root()).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 19);
     assert_eq!(
@@ -145,7 +151,7 @@ fn cargo_app_is_exit_19_when_the_named_package_has_no_cdylib() {
     // Arrange
     let metadata = metadata(&[("helper", "helper", &["lib"]), ("app", "app", &["cdylib"])]);
     // Act
-    let error = cargo_app(&metadata, Some("helper")).unwrap_err();
+    let error = cargo_app(&metadata, Some("helper"), &root()).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 19);
     assert_eq!(
@@ -160,7 +166,7 @@ fn cargo_app_is_exit_19_when_the_named_package_is_not_in_the_project() {
     // Arrange
     let metadata = metadata(&[("app", "app", &["cdylib"])]);
     // Act
-    let error = cargo_app(&metadata, Some("other")).unwrap_err();
+    let error = cargo_app(&metadata, Some("other"), &root()).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 19);
     assert_eq!(
@@ -171,11 +177,45 @@ fn cargo_app_is_exit_19_when_the_named_package_is_not_in_the_project() {
 }
 
 #[test]
+fn cargo_app_takes_the_manifest_from_the_project_when_the_workspace_root_is_above_it() {
+    // Arrange
+    let metadata = metadata(&[
+        ("helper", "helper", &["lib"]),
+        ("game", "game", &["cdylib"]),
+    ]);
+    let project = root().join("game");
+    // Act
+    let app = cargo_app(&metadata, None, &project).unwrap();
+    // Assert
+    assert_eq!(app.manifest_path, PathBuf::from("Cargo.toml"));
+}
+
+#[test]
+fn cargo_app_is_exit_19_naming_dir_when_the_package_is_outside_the_project() {
+    // Arrange
+    let metadata = metadata(&[("game", "game", &["cdylib"])]);
+    let project = root().join("tools");
+    // Act
+    let error = cargo_app(&metadata, None, &project).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] the package game is outside the project {}, in {} — point dir: at a \
+             directory that holds it, or build it from there",
+            project.display(),
+            root().join("game").display()
+        )
+    );
+}
+
+#[test]
 fn cargo_app_takes_the_targets_name_as_lib_when_lib_name_differs_from_the_package() {
     // Arrange
     let metadata = metadata(&[("hello-cargo", "native", &["cdylib"])]);
     // Act
-    let app = cargo_app(&metadata, None).unwrap();
+    let app = cargo_app(&metadata, None, &root()).unwrap();
     // Assert
     assert_eq!(app.package, "hello-cargo");
     assert_eq!(app.lib, "native");
@@ -186,7 +226,7 @@ fn cargo_app_is_exit_19_when_the_metadata_is_not_cargos() {
     // Arrange
     let metadata = b"warning: something\n";
     // Act
-    let error = cargo_app(metadata, None).unwrap_err();
+    let error = cargo_app(metadata, None, &root()).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 19);
     assert!(

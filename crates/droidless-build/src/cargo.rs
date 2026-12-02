@@ -81,7 +81,6 @@ pub struct CargoApp {
 #[derive(Deserialize)]
 struct Metadata {
     packages: Vec<Package>,
-    workspace_root: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -145,14 +144,15 @@ fn listed(names: &[&str], word: &str) -> String {
 
 /// The package of `metadata` (`cargo metadata`'s output) the app is (D11): `wanted`, the
 /// `cargo.package` of `droidless.yml`, else the only package with a `cdylib` target; its
-/// library is that target's name. Its `Cargo.toml` is given relative to the workspace's root,
-/// which is the project when the metadata was read there.
+/// library is that target's name. Its `Cargo.toml` is given relative to `project`, the canonical
+/// project the metadata was read in, where cargo ndk runs: the workspace's root may be above it.
 ///
 /// # Errors
 ///
 /// Fails in the `prepare` stage when the output is not cargo's metadata, when `wanted` is not a
-/// package or has no `cdylib` target, and, without `wanted`, when no package or several have one.
-pub fn cargo_app(metadata: &[u8], wanted: Option<&str>) -> Result<CargoApp> {
+/// package or has no `cdylib` target, without `wanted` when no package or several have one, and
+/// when the package's `Cargo.toml` is outside `project`.
+pub fn cargo_app(metadata: &[u8], wanted: Option<&str>, project: &Path) -> Result<CargoApp> {
     let metadata: Metadata = serde_json::from_slice(metadata).map_err(|e| {
         Error::new(
             Stage::Prepare,
@@ -194,20 +194,26 @@ pub fn cargo_app(metadata: &[u8], wanted: Option<&str>) -> Result<CargoApp> {
             }
         },
     };
+    // Compared part by part, never as text.
     let manifest_path = package
         .manifest_path
-        .strip_prefix(&metadata.workspace_root)
+        .strip_prefix(project)
         .map(Path::to_path_buf)
         .map_err(|_| {
+            let dir = package
+                .manifest_path
+                .parent()
+                .unwrap_or(&package.manifest_path);
             Error::new(
                 Stage::Prepare,
                 format!(
-                    "the package {} is outside its Cargo workspace {}",
+                    "the package {} is outside the project {}, in {}",
                     package.name,
-                    metadata.workspace_root.display()
+                    project.display(),
+                    dir.display()
                 ),
             )
-            .with_fix("build it from its workspace's root")
+            .with_fix("point dir: at a directory that holds it, or build it from there")
         })?;
     Ok(CargoApp {
         package: package.name.clone(),

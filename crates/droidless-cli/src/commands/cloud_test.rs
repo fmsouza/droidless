@@ -581,6 +581,45 @@ fn bootstrap_is_exit_64_when_the_repository_id_is_given_without_github() {
     assert!(home.transport.sent().is_empty());
 }
 
+/// The arguments of `cloud bootstrap --project-id p1` with these two options, as clap would never
+/// give them alone.
+fn github_args(github: Option<&str>, repository_id: Option<u64>) -> crate::cli::BootstrapArgs {
+    crate::cli::BootstrapArgs {
+        project_id: String::from("p1"),
+        parent: None,
+        account_id: String::from("droidless"),
+        github: github.map(str::to_owned),
+        github_repository_id: repository_id,
+        dry: crate::cli::DryRun { dry_run: false },
+    }
+}
+
+#[test]
+fn github_repository_is_a_usage_error_when_one_of_the_two_options_is_missing() {
+    // Arrange
+    let halves = [
+        github_args(Some("acme/app"), None),
+        github_args(None, Some(123_456)),
+    ];
+    // Act
+    let refused: Vec<_> = halves
+        .iter()
+        .map(|args| super::github_repository(args).map_err(|error| error.exit_code()))
+        .collect();
+    // Assert
+    assert_eq!(refused, [Err(64), Err(64)]);
+}
+
+#[test]
+fn github_repository_is_the_pair_when_both_options_are_given() {
+    // Arrange
+    let args = github_args(Some("acme/app"), Some(123_456));
+    // Act
+    let pair = super::github_repository(&args).unwrap();
+    // Assert
+    assert_eq!(pair, Some((String::from("acme/app"), 123_456)));
+}
+
 /// Stores an entry for the developer whose metadata holds `fields`.
 fn entry_with(home: &Home, fields: &[(&str, &str)]) {
     let entry = Entry {

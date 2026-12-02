@@ -183,7 +183,8 @@ jobs:
           tool: cargo-nextest@0.9.140
       - run: cargo nextest run -p droidless-sign --locked --all-features --run-ignored only
 
-  # samples/hello-gradle built, checked and signed by droidless, as a user would; nothing uploads.
+  # Every sample built and checked by droidless, as a user would; nothing uploads. samples/hello-gradle
+  # is also signed with a throwaway key.
   # D33: it runs only once the owner sets the repository variable DROIDLESS_CI_ANDROID_SDK to
   # `accepted`. ubuntu-24.04 ships an Android SDK at ANDROID_HOME (/usr/local/lib/android/sdk)
   # whose licences the image's maintainers accepted, and using it accepts them in the owner's
@@ -191,20 +192,50 @@ jobs:
   # images/ubuntu/Ubuntu2404-Readme.md, image 20261122.23.1) names the Android SDK Platforms
   # android-36 (rev 2), android-36.1, android-36-ext18 and android-36-ext19, and the Build-tools
   # 36.0.0 among 34.0.0 to 37.0.0: the sample's compileSdk 36 and AGP 9.5's build tools are there.
-  # droidless's CI never runs sdkmanager and accepts nothing.
+  # The same list names the NDK 27.3.13750724 (default), 29.0.14206865 and 30.0.16248370, which is
+  # SDK_NDK in versions.env, so the tauri and cargo samples find their NDK. It names the CMake
+  # 3.31.5 and 4.1.2, not `cmake;3.22.1` (SDK_CMAKE): a React Native sample needs that package, so
+  # none is in the matrix until the image lists it (M8 D19); CI never runs sdkmanager, and
+  # overriding CMake through local.properties or a sample's build file would prove a build no user
+  # runs. droidless's CI never runs sdkmanager and accepts nothing.
   # The sample uses AGP 9.5.3, the latest 9.5.x, with Gradle 9.6.0, the version AGP 9.5's
   # compatibility table names (https://developer.android.com/build/releases/gradle-plugin). The
   # wrapper's distributionSha256Sum and the wrapper jar are the SHA-256s that
-  # https://gradle.org/release-checksums/ lists for 9.6.0; wrapper-validation checks the jar.
+  # https://gradle.org/release-checksums/ lists for 9.6.0; wrapper-validation checks every wrapper
+  # jar in the repository.
+  # `how` is how droidless is pointed at the sample: a project directory, or an overlay (the
+  # tauri and cargo samples are described only by theirs, and are built in a work copy).
   # Not in `ci`'s needs: a skipped job would fail the aggregator.
   sample:
+    name: sample (${{ matrix.sample }})
     if: vars.DROIDLESS_CI_ANDROID_SDK == 'accepted'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [hello-gradle, hello-tauri, hello-cargo]
+        include:
+          - sample: hello-gradle
+            how: --project samples/hello-gradle
+            overlay: false
+            node: false
+            rust: false
+          - sample: hello-tauri
+            how: --config samples/hello-tauri/hello-tauri.overlay.yml
+            overlay: true
+            node: true
+            rust: true
+          - sample: hello-cargo
+            how: --config samples/hello-cargo/hello-cargo.overlay.yml
+            overlay: true
+            node: false
+            rust: true
     env:
       DROIDLESS_NO_SECRET_STORE: "1"
-      SAMPLE: samples/hello-gradle
-      SIGNED: samples/hello-gradle/.droidless/build/sign/app.aab
+      HOW: ${{ matrix.how }}
+      SAMPLE: samples/${{ matrix.sample }}
+      SIGNED: samples/${{ matrix.sample }}/.droidless/build/sign/app.aab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -214,21 +245,38 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - if: matrix.node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Add the Rust targets and cargo-ndk
+        if: matrix.rust
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          . ./versions.env
+          cargo install cargo-ndk --locked --version "$CARGO_NDK_VERSION"
       - run: cargo build -p droidless-cli --locked
       - name: setup reports the SDK and the JDK ready
         run: |
-          target/debug/droidless setup --project "$SAMPLE" --json | tee "$RUNNER_TEMP/setup.json"
+          read -ra how <<< "$HOW"
+          target/debug/droidless setup "${how[@]}" --json | tee "$RUNNER_TEMP/setup.json"
           jq -e '.ready == true' "$RUNNER_TEMP/setup.json"
-      - run: target/debug/droidless build --project "$SAMPLE" --version-code 1
-      - run: target/debug/droidless check --project "$SAMPLE" --app io.github.fmsouza.droidless.sample
+      - name: Build and check
+        run: |
+          read -ra how <<< "$HOW"
+          target/debug/droidless run "${how[@]}" --to check --version-code 1
+      - name: The overlay left the sample's source untouched
+        if: matrix.overlay
+        run: test -z "$(git status --porcelain samples/)"
       # A throwaway upload key: its password is generated here, held only in DROIDLESS_CI_STOREPASS
       # (keytool reads it with -storepass:env), handed to droidless as the upload key's environment,
       # and gone with the step, as is the keystore.
       - name: Sign with a throwaway upload key
+        if: matrix.sample == 'hello-gradle'
         run: |
           keystore="$RUNNER_TEMP/droidless-ci-upload.p12"
           trap 'rm -f "$keystore"' EXIT
@@ -238,11 +286,14 @@ jobs:
           "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$keystore" -storetype PKCS12 \
             -storepass:env DROIDLESS_CI_STOREPASS -alias upload -keyalg RSA -keysize 4096 \
             -validity 10000 -dname "CN=io.github.fmsouza.droidless.sample"
+          read -ra how <<< "$HOW"
           DROIDLESS_UPLOAD_KEYSTORE_FILE="$keystore" \
             DROIDLESS_UPLOAD_KEYSTORE_PASSWORD="$DROIDLESS_CI_STOREPASS" \
-            target/debug/droidless sign --project "$SAMPLE"
-      - run: '"$JAVA_HOME/bin/jarsigner" -verify "$SIGNED"'
-      - run: target/debug/droidless inspect "$SIGNED"
+            target/debug/droidless sign "${how[@]}"
+      - if: matrix.sample == 'hello-gradle'
+        run: '"$JAVA_HOME/bin/jarsigner" -verify "$SIGNED"'
+      - if: matrix.sample == 'hello-gradle'
+        run: target/debug/droidless inspect "$SIGNED"
 
   # M7b D3(b), (c): droidless's build image holds nothing of Google's Android SDK. The image is
   # made exactly as droidless makes it, by `setup --docker --image-only`, which returns before

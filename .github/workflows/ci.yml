@@ -460,9 +460,17 @@ jobs:
           DROIDLESS_TEST_DOCKER: "1"
         run: cargo nextest run -p droidless-build --locked --run-ignored only
 
+  # Every release archive built, packaged and installed as a user would, from a file:// release on
+  # clean runners, with a version no release takes; nothing is published (M10 D12). The jobs of
+  # package.yml carry their own timeouts: a job that calls a workflow cannot take one.
+  package:
+    uses: ./.github/workflows/package.yml
+    with:
+      version: 0.0.0-dev
+
   ci:
     if: always()
-    needs: [lint, test, system-store, lanekeep, hygiene, scripts, real-jdk, image]
+    needs: [lint, test, system-store, lanekeep, hygiene, real-jdk, image, scripts, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

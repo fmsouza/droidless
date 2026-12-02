@@ -30,3 +30,8 @@ Task 1: re-review clean; three non-blocking notes parked for the final review (t
 Task 1: complete (commits b69f5b6..85e8b32, review clean)
 Task 2: implementer dispatched (sonnet), BASE 85e8b32.
 Task 2: implementer DONE_WITH_CONCERNS (commit c9d3618; 10/10 script tests). Controller fetched the public licence texts: the three Rust files match tag 1.100.1 byte for byte; musl 1.2.5's COPYRIGHT is vendored (sha256 f9bc4423…); linux-keyutils' vendored Apache text did not match its stated source, so it is replaced by the repository's LICENSE-APACHE (identical to apache.org's, cfc7749b…). All four targets now produce notices.
+Task 2: review ✅ spec, approved (C0 I0 M5, deferred to the final review). The musl text was fetched from upstream by the controller, so it is verified.
+Task 2: complete (commits c9d3618..732acf0, review clean)
+Task 3: implementer dispatched (sonnet), BASE 732acf0.
+CI on 5eda509: all green including scripts (ubuntu, macos) except real-jdk (macos-15), where setup-java timed out on Adoptium's API; re-run.
+Task 3: implementer DONE_WITH_CONCERNS (commit 59b3080; 17 shell tests). The GNU tar branch first runs in CI. Reviewer dispatched (sonnet).

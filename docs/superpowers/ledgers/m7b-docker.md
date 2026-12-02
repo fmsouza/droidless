@@ -55,3 +55,11 @@ Task 3: fix round 1/5 (1 Important + 2 Minor addressed, 0 open; commits 778e977.
 Task 3: complete (commits 911f743..52c2b1a, review clean)
 Task 3: minor (deferred): M3-2 Docker's stderr quoted unsanitised (pack.rs failed, with M2-5); M3-5 container tests not run red first; M3-6 docker version runs before cheap local refusals; M3-7 the Gradle cache volume can be unwritable with a project image.
 Task 4: dispatched (opus implementer), BASE 52c2b1a.
+Task 4: implementer DONE_WITH_CONCERNS (70cea8a): ran the ignored sign-container test once on colima with a throwaway key; prepare_for_docker added; script prints the certificate before choosing sigalg; signed-already text copied; pack size from docker system df; clean --all asks both questions first; sign --dry-run --docker runs context inspect; DOCKER_HOST honoured by context inspect on Docker 29.10.1. Review dispatched (opus).
+Task 4: review ✅ spec, Needs fixes: 0 Critical, 1 Important (most sign-container tests lack the no-secret-outside-stdin assertion the Global Constraints require; sign_test.rs:512 partial), 8 Minor. Review Focus 3: no leak found in the code; the unix:// check through docker context inspect judged safe (fails closed on an old CLI).
+Task 4: fix round 1 dispatched (resumed implementer), FIX_BASE 70cea8a.
+Task 4: fix round 1 returned (d65ddf3): testkit secrets_outside_stdin (every 8-byte window raw and base64, -e names) in every listed test; proven red with two planted leaks; testkit gains base64. Re-review dispatched (sonnet).
+Task 4: minor (deferred): M4-1 a failed keytool -list is hidden in the script's $(…) (container.rs:195–200); M4-2 no exec-format mapping for the sign container; M4-3 sign.partial path computed twice; M4-4 --pids-limit 256 counts JVM threads (may starve jarsigner on many-core hosts — final review to judge); M4-5 pack size is on-disk, not download; M4-6 clean --all hides Docker::require's Windows refusal; M4-7 signed-already text duplicated; M4-8 coverage gaps.
+Task 4: fix round 1/5 (1 addressed, 0 open; commits 70cea8a..d65ddf3). New minors: the leak check is vacuous below 8 bytes; URL-safe base64 not scanned; sign_test's sign_container takes the first docker run.
+Task 4: complete (commits 42e7352..d65ddf3, review clean)
+Task 5: dispatched (sonnet implementer), BASE d65ddf3.

@@ -25,7 +25,7 @@ setup() {
   mkdir -p "$rel" "$home" "$scratch" "$t/tools"
   tools="$t/tools"
   local c p
-  for c in uname mktemp cp mv rm rmdir mkdir chmod tar gzip awk grep sha256sum shasum stat id cat curl; do
+  for c in uname mktemp cp mv rm rmdir mkdir chmod tar gzip awk grep ls sha256sum shasum stat id cat curl; do
     p="$(command -v "$c" 2> /dev/null || true)"
     case "$p" in /*) ln -s "$p" "$tools/$c" ;; esac
   done
@@ -123,6 +123,8 @@ installs_the_latest_when_no_version_is_given() {
   # Assert
   installed "$p" 1.2.3
   said "$out" "downloading droidless-1.2.3-linux-x86_64.tar.gz"
+  # shellcheck disable=SC2012 # as in snapshot.
+  [ "$(ls -ld "$p/share/droidless" | cut -c1-10)" = drwx------ ] || fail "the data directory is not private"
   said "$out" "droidless 1.2.3 installed to $p/bin/droidless"
   [ "$(tail -n 1 "$out")" = "$next_line" ] || fail "the last line is: $(tail -n 1 "$out")"
   [ ! -s "$err" ] || fail "stderr: $(cat "$err")"
@@ -236,25 +238,42 @@ keeps_the_vault_and_the_sdk_when_upgrading() {
   [ ! -e "$data/licenses/crates/v1.2.3" ] || fail "the old licences are still there"
 }
 
-keeps_the_vault_when_the_install_fails_after_the_swap() {
-  # Arrange
-  setup
-  release 1.2.3 latest
-  release 1.3.0
-  local p="$t/p" data before real_mv
-  data="$p/share/droidless"
+# A mv in $t/mv, to put first on the tool PATH: the first call whose last argument is <target>
+# fails (fail) or sends TERM to install.sh and then moves (term); every call's last argument is
+# written to $t/mv.log, and every other call goes to the real mv. It needs no permission trick,
+# so it holds when the test runs as root (pre-flight 5).
+mv_stub() {
+  local real_mv act
+  real_mv="$(command -v mv)"
+  # shellcheck disable=SC2016 # the stub's own variable, expanded when it runs.
+  case "$2" in
+    fail) act='exit 1' ;;
+    term) act='kill -TERM "$PPID"' ;;
+  esac
+  mkdir -p "$t/mv"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs.
+  printf '#!/bin/sh\nfor a; do last="$a"; done\nprintf "%%s\\n" "$last" >> "%s"\nif [ "$last" = "%s" ] && [ ! -e "%s" ]; then\n  : > "%s"\n  %s\nfi\nexec "%s" "$@"\n' \
+    "$t/mv.log" "$1" "$t/mv.once" "$t/mv.once" "$act" "$real_mv" > "$t/mv/mv"
+  chmod 755 "$t/mv/mv"
+}
+
+# Installs 1.2.3 into $p with a vault beside it, and keeps its snapshot in $before.
+installed_with_a_vault() {
+  p="$t/p" data="$t/p/share/droidless"
   ok inst DROIDLESS_PREFIX="$p" DROIDLESS_VERSION=1.2.3
   mkdir -m 700 "$data/vault"
   printf 'sealed\n' > "$data/vault/x"
   chmod 600 "$data/vault/x"
   before="$(snapshot "$p")"
-  # A mv that fails the final rename only, whoever runs it, and passes every other call on.
-  real_mv="$(command -v mv)"
-  mkdir "$t/mv"
-  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs.
-  printf '#!/bin/sh\nfor a; do last="$a"; done\nprintf "%%s\\n" "$last" >> "%s"\n[ "$last" != "%s" ] || exit 1\nexec "%s" "$@"\n' \
-    "$t/mv.log" "$p/bin/droidless" "$real_mv" > "$t/mv/mv"
-  chmod 755 "$t/mv/mv"
+}
+
+keeps_the_vault_when_the_install_fails_after_the_swap() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  release 1.3.0
+  installed_with_a_vault
+  mv_stub "$p/bin/droidless" fail
   # Act
   exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_VERSION=1.3.0 PATH="$t/mv:$tools"
   # Assert
@@ -262,6 +281,53 @@ keeps_the_vault_when_the_install_fails_after_the_swap() {
   said "$err" "install.sh: could not install $p/bin/droidless"
   [ "$(snapshot "$p")" = "$before" ] || fail "the prefix was not put back: $(snapshot "$p")"
   installed "$p" 1.2.3
+}
+
+keeps_the_old_files_when_the_swap_fails_halfway() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  release 1.3.0
+  installed_with_a_vault
+  # VERSION is swapped and the old licenses/ are aside when the new ones fail to move in.
+  mv_stub "$data/licenses" fail
+  # Act
+  exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_VERSION=1.3.0 PATH="$t/mv:$tools"
+  # Assert
+  said "$err" "install.sh: could not install $data/licenses"
+  [ "$(snapshot "$p")" = "$before" ] || fail "the prefix was not put back: $(snapshot "$p")"
+  installed "$p" 1.2.3
+}
+
+puts_the_old_files_back_when_a_signal_comes_during_the_swap() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  release 1.3.0
+  installed_with_a_vault
+  mv_stub "$data/licenses" term
+  # Act
+  exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_VERSION=1.3.0 PATH="$t/mv:$tools"
+  # Assert
+  [ -e "$t/mv.once" ] || fail "the signal was not sent"
+  [ "$(snapshot "$p")" = "$before" ] || fail "the prefix was not put back: $(snapshot "$p")"
+  installed "$p" 1.2.3
+}
+
+refuses_when_bin_droidless_is_a_link_to_a_directory() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p"
+  mkdir -p "$p/bin" "$t/elsewhere"
+  ln -s "$t/elsewhere" "$p/bin/droidless"
+  # Act
+  exits 1 inst DROIDLESS_PREFIX="$p"
+  # Assert
+  said "$err" "install.sh: $p/bin/droidless is a directory"
+  [ -z "$(ls -A "$t/elsewhere")" ] || fail "written into the link's directory: $(ls -A "$t/elsewhere")"
+  [ "$(find "$p" -mindepth 1 | LC_ALL=C sort | tr '\n' ' ')" = "$p/bin $p/bin/droidless " ] \
+    || fail "the prefix holds $(find "$p" -mindepth 1)"
 }
 
 warns_naming_the_other_when_another_droidless_is_earlier_on_path() {
@@ -282,6 +348,34 @@ warns_naming_the_other_when_another_droidless_is_earlier_on_path() {
   [ "$(snapshot "$other")" = "$before" ] || fail "the other droidless changed"
   [ ! -e "$t/ran" ] || fail "the other droidless was run"
   installed "$p" 1.2.3
+}
+
+warns_of_nothing_when_the_prefix_comes_before_another_droidless() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p" other="$t/other"
+  mkdir "$other"
+  printf '#!/bin/sh\n: > "%s"\n' "$t/ran" > "$other/droidless"
+  chmod 755 "$other/droidless"
+  # Act
+  ok inst DROIDLESS_PREFIX="$p" PATH="$p/bin:$other:$tools"
+  # Assert
+  [ ! -s "$err" ] || fail "stderr: $(cat "$err")"
+  [ ! -e "$t/ran" ] || fail "the other droidless was run"
+}
+
+warns_of_nothing_when_the_earlier_droidless_is_a_link_to_the_installed_one() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p" other="$t/other"
+  mkdir "$other"
+  ln -s "$p/bin/droidless" "$other/droidless"
+  # Act
+  ok inst DROIDLESS_PREFIX="$p" PATH="$other:$p/bin:$tools"
+  # Assert
+  [ ! -s "$err" ] || fail "stderr: $(cat "$err")"
 }
 
 prints_no_path_hint_when_the_prefix_is_on_path() {
@@ -334,6 +428,19 @@ installs_when_the_prefix_holds_a_space() {
   ! grep -q 'not on PATH' "$out" || fail "a PATH hint: $(cat "$out")"
 }
 
+prints_the_prefix_as_it_is_when_it_holds_a_backslash() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/back\slash\n"
+  # Act
+  ok inst DROIDLESS_PREFIX="$p" SHELL=/bin/sh
+  # Assert
+  installed "$p" 1.2.3
+  said "$out" "droidless 1.2.3 installed to $p/bin/droidless"
+  said "$out" "  export PATH=\"$p/bin:\$PATH\""
+}
+
 picks_arm64_when_rosetta_reports_x86_64_on_a_mac() {
   # Arrange
   setup
@@ -361,6 +468,22 @@ refuses_on_a_mac_when_root_runs_it_with_another_users_home() {
   # Assert
   said "$err" "install.sh: this runs as root, and $home is another user's: run it without sudo (it needs none), or set DROIDLESS_PREFIX"
   nothing_written "$home/.local"
+}
+
+installs_on_a_mac_when_root_names_a_prefix() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p" real_id
+  real_id="$(command -v id)"
+  stub id "if [ \"\$*\" = -u ]; then echo 0; else exec \"$real_id\" \"\$@\"; fi"
+  stub sysctl 'exit 1'
+  if [ "$(id -u)" = 0 ]; then chown 12345 "$home"; fi
+  # Act
+  ok inst DROIDLESS_PREFIX="$p" DROIDLESS_UNAME_S=Darwin DROIDLESS_UNAME_M=arm64
+  # Assert
+  installed "$p" 1.2.3 macos arm64
+  [ -z "$(ls -A "$home")" ] || fail "HOME holds $(ls -A "$home")"
 }
 
 refuses_the_architecture_when_uname_reports_riscv64() {
@@ -438,23 +561,69 @@ cp '$rel'/\"\$u\" \"\$o\""
     || fail "the archive is not the pinned one: $(cat "$t/curl.log")"
 }
 
+# A GNU wget, the only fetcher, that serves https://rel.test/ from the release directory, writes
+# down its arguments in $t/wget.log, and logs its requests to stderr as `wget -S` does. An archive
+# reaches it through the redirects <hops> names: none, https (one absolute https:// Location, then a
+# relative one) or http (a Location to http://).
+gnu_wget() {
+  rm -f "$tools/curl"
+  stub wget "[ \"\$*\" != --version ] || { echo 'GNU Wget 1.24.5 built on linux-gnu.'; exit 0; }
+printf '%s\\n' \"\$*\" >> '$t/wget.log'
+o='' u=''
+while [ \$# -gt 0 ]; do case \"\$1\" in -O) o=\"\$2\"; shift 2 ;; https://rel.test/*) u=\"\$1\"; shift ;; *) shift ;; esac; done
+req() { printf -- '--2026-12-02 10:00:00--  %s\\n' \"\$1\" >&2; }
+req \"\$u\"
+case '$1:'\"\$u\" in
+  https:*.tar.gz)
+    printf '  HTTP/1.1 302 Found\\n  Location: https://objects.rel.test/a [following]\\n' >&2
+    req https://objects.rel.test/a
+    printf '  HTTP/1.1 302 Found\\n  Location: /b [following]\\n' >&2
+    req https://objects.rel.test/b ;;
+  http:*.tar.gz)
+    printf '  HTTP/1.1 302 Found\\n  Location: http://objects.rel.test/a [following]\\n' >&2
+    req http://objects.rel.test/a ;;
+esac
+printf '  HTTP/1.1 200 OK\\n' >&2
+cp '$rel'/\"\${u#https://rel.test/}\" \"\$o\""
+}
+
 fetches_with_gnu_wget_when_curl_is_absent_and_the_base_is_https() {
   # Arrange
   setup
   release 1.2.3 latest
   local p="$t/p"
-  rm -f "$tools/curl"
-  stub wget "[ \"\$*\" != --version ] || { echo 'GNU Wget 1.24.5 built on linux-gnu.'; exit 0; }
-printf '%s\\n' \"\$*\" >> '$t/wget.log'
-o='' u=''
-while [ \$# -gt 0 ]; do case \"\$1\" in -O) o=\"\$2\"; shift 2 ;; https://rel.test/*) u=\"\${1#https://rel.test/}\"; shift ;; *) shift ;; esac; done
-cp '$rel'/\"\$u\" \"\$o\""
+  gnu_wget none
   # Act
   ok inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
   # Assert
   installed "$p" 1.2.3
-  [ "$(grep -c -e "--https-only" "$t/wget.log")" = "$(wc -l < "$t/wget.log" | tr -d ' ')" ] \
-    || fail "a fetch is not https only: $(cat "$t/wget.log")"
+  [ "$(grep -c -e "--https-only --secure-protocol=TLSv1_2 -S " "$t/wget.log")" = "$(wc -l < "$t/wget.log" | tr -d ' ')" ] \
+    || fail "a fetch is not https only, or not logged: $(cat "$t/wget.log")"
+}
+
+installs_when_every_redirect_wget_follows_is_https() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p"
+  gnu_wget https
+  # Act
+  ok inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
+  # Assert
+  installed "$p" 1.2.3
+}
+
+refuses_the_download_when_wget_is_redirected_to_http() {
+  # Arrange
+  setup
+  release 1.2.3 latest
+  local p="$t/p"
+  gnu_wget http
+  # Act
+  exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
+  # Assert
+  said "$err" "install.sh: could not confirm that every request wget made for https://rel.test/download/v1.2.3/droidless-1.2.3-linux-x86_64.tar.gz was https://; nothing was installed"
+  nothing_written "$p"
 }
 
 refuses_busybox_wget_when_the_base_is_https() {
@@ -469,7 +638,7 @@ exit 1"
   # Act
   exits 1 inst DROIDLESS_PREFIX="$p" DROIDLESS_RELEASE_BASE=https://rel.test
   # Assert
-  said "$err" "install.sh: an https:// release base needs curl or GNU wget (BusyBox wget cannot refuse a downgrade to http)"
+  said "$err" "install.sh: an https:// release base needs curl or GNU wget (BusyBox wget cannot be held to https:// and TLS 1.2)"
   [ "$(cat "$t/wget.log")" = --version ] || fail "wget was asked to fetch: $(cat "$t/wget.log")"
   nothing_written "$p"
 }
@@ -498,18 +667,27 @@ run_tests \
   refuses_when_sha256sums_does_not_list_the_archive \
   keeps_the_vault_and_the_sdk_when_upgrading \
   keeps_the_vault_when_the_install_fails_after_the_swap \
+  keeps_the_old_files_when_the_swap_fails_halfway \
+  puts_the_old_files_back_when_a_signal_comes_during_the_swap \
+  refuses_when_bin_droidless_is_a_link_to_a_directory \
   warns_naming_the_other_when_another_droidless_is_earlier_on_path \
+  warns_of_nothing_when_the_prefix_comes_before_another_droidless \
+  warns_of_nothing_when_the_earlier_droidless_is_a_link_to_the_installed_one \
   prints_no_path_hint_when_the_prefix_is_on_path \
   finds_the_prefix_on_path_when_the_entry_ends_with_a_slash \
   prints_the_export_line_when_the_prefix_is_not_on_path \
   installs_when_the_prefix_holds_a_space \
+  prints_the_prefix_as_it_is_when_it_holds_a_backslash \
   picks_arm64_when_rosetta_reports_x86_64_on_a_mac \
   refuses_on_a_mac_when_root_runs_it_with_another_users_home \
+  installs_on_a_mac_when_root_names_a_prefix \
   refuses_the_architecture_when_uname_reports_riscv64 \
   refuses_the_system_when_uname_reports_freebsd \
   refuses_the_version_when_it_is_not_a_version \
   runs_nothing_when_the_script_is_truncated \
   fetches_over_https_only_when_the_base_is_https \
   fetches_with_gnu_wget_when_curl_is_absent_and_the_base_is_https \
+  installs_when_every_redirect_wget_follows_is_https \
+  refuses_the_download_when_wget_is_redirected_to_http \
   refuses_busybox_wget_when_the_base_is_https \
   refuses_when_neither_sha256sum_nor_shasum_is_there

@@ -23,7 +23,7 @@ main() {
   homeprefix=0
 
   die() {
-    echo "install.sh: $*" >&2
+    printf 'install.sh: %s\n' "$*" >&2
     exit 1
   }
   usage() {
@@ -108,7 +108,7 @@ main() {
       elif command -v wget > /dev/null 2>&1 && wget --version 2> /dev/null | grep -q 'GNU Wget'; then
         fetcher=wget
       else
-        die "an https:// release base needs curl or GNU wget (BusyBox wget cannot refuse a downgrade to http)"
+        die "an https:// release base needs curl or GNU wget (BusyBox wget cannot be held to https:// and TLS 1.2)"
       fi
       ;;
   esac
@@ -125,12 +125,40 @@ main() {
     case "$fetcher" in
       # https only, redirects included, TLS 1.2 or newer.
       curl) curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1" ;;
-      wget) wget -q --https-only --secure-protocol=TLSv1_2 -O "$2" "$1" ;;
+      # --secure-protocol=TLSv1_2 is a floor on OpenSSL (1.1.0 on) and GnuTLS (3.6.3 on) builds.
+      # --https-only guards recursion only, so the redirects of this one download are read from
+      # its -S log and checked before the file is used.
+      wget)
+        fetched=0
+        wget --https-only --secure-protocol=TLSv1_2 -S -O "$2" "$1" 2> "$tmp/wget.log" || fetched=$?
+        if ! hops_are_https "$tmp/wget.log"; then
+          rm -f "$2"
+          die "could not confirm that every request wget made for $1 was https://; nothing was installed"
+        fi
+        return "$fetched"
+        ;;
       cp)
         [ -f "${1#file://}" ] || return 1
         cp "${1#file://}" "$2"
         ;;
     esac
+  }
+  # Whether the log <file> shows a request, and every URL wget asked for and every Location it was
+  # sent to is https://. A Location without a scheme stays on the scheme of the URL that sent it.
+  # No request seen (a wgetrc that sets quiet, say) is not taken as safe.
+  hops_are_https() {
+    awk '
+      { line = $0; sub(/^[ \t]+/, "", line) }
+      tolower(substr(line, 1, 9)) == "location:" {
+        url = substr(line, 10); sub(/^[ \t]+/, "", url); sub(/[ \t].*$/, "", url); url = tolower(url)
+        if (url ~ /^[a-z][a-z0-9+.-]*:/ && url !~ /^https:\/\//) bad = 1
+      }
+      line ~ /^--[0-9][0-9-]* [0-9][0-9:]*--[ \t]/ {
+        url = line; sub(/^--[0-9][0-9-]* [0-9][0-9:]*--[ \t]+/, "", url)
+        if (tolower(url) !~ /^https:\/\//) bad = 1
+        seen = 1
+      }
+      END { exit bad || !seen }' "$1"
   }
   # The sha256 of <file>, read from stdin so that no name is escaped in the output.
   sha256_of() {
@@ -148,6 +176,18 @@ main() {
       *) set -- "./$1" ;;
     esac
     [ "$(cd "$1" 2> /dev/null && pwd -P)" = "$bin_real" ]
+  }
+
+  # The inode, mode, links, owner, group, size and time of <file>, through links, as `ls -L` reads
+  # them (POSIX test has no -ef); empty when it cannot be read.
+  # shellcheck disable=SC2012 # only the fields before the name are read.
+  identity() {
+    ls -dLin "$1" 2> /dev/null | awk 'NR == 1 { print $1, $2, $3, $4, $5, $6, $7, $8, $9 }'
+  }
+  # Whether <file> is the installed binary, a link to it included. Unreadable is not the same.
+  is_installed() {
+    candidate="$(identity "$1")"
+    [ -n "$candidate" ] && [ -n "$installed_id" ] && [ "$candidate" = "$installed_id" ]
   }
 
   # Each removed only when mktemp returned it, and so only when it is non-empty.
@@ -180,7 +220,7 @@ main() {
     [ -z "$newbin" ] || rm -f "$newbin"
     [ -z "$tmp" ] || rm -rf "$tmp"
     if [ "$kept" = 1 ]; then
-      echo "install.sh: could not put the previous share/droidless/VERSION and licenses/ back; they are in $stage/previous" >&2
+      printf 'install.sh: could not put the previous share/droidless/VERSION and licenses/ back; they are in %s\n' "$stage/previous" >&2
     else
       [ -z "$stage" ] || rm -rf "$stage"
     fi
@@ -227,7 +267,7 @@ main() {
   want="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1; exit }' "$tmp/SHA256SUMS")"
   [ -n "$want" ] || die "SHA256SUMS does not list $name"
 
-  echo "downloading $name"
+  printf 'downloading %s\n' "$name"
   fetch "$dl/$name" "$tmp/$name" || die "could not download $dl/$name"
   got="$(sha256_of "$tmp/$name")"
   [ "$got" = "$want" ] || die "sha256 mismatch for $name (got $got, want $want); nothing was installed"
@@ -236,8 +276,13 @@ main() {
   [ -e "$prefix/bin" ] || made_bin=1
   [ -e "$prefix/share" ] || made_share=1
   [ -e "$data" ] || made_data=1
-  mkdir -p "$prefix/bin" "$data" || die "could not create $prefix/bin and $data"
-  [ ! -d "$prefix/bin/droidless" ] || [ -L "$prefix/bin/droidless" ] || die "$prefix/bin/droidless is a directory"
+  mkdir -p "$prefix/bin" "$prefix/share" || die "could not create $prefix/bin and $prefix/share"
+  # Private, as droidless itself makes its data directory.
+  if [ "$made_data" = 1 ]; then
+    mkdir -m 700 "$data" || die "could not create $data"
+  fi
+  # A directory, or a link to one: mv would put the binary inside it.
+  [ ! -d "$prefix/bin/droidless" ] || die "$prefix/bin/droidless is a directory"
   stage="$(mktemp -d "$prefix/share/.droidless-install.XXXXXX")"
   [ -n "$stage" ] || die "mktemp made no directory"
   top="droidless-$version-$os-$arch"
@@ -254,7 +299,7 @@ main() {
   if ! { cp "$stage/$top/bin/droidless" "$newbin" && chmod 755 "$newbin"; }; then
     die "could not write $newbin (is $prefix/bin writable, and is the disk full?)"
   fi
-  mkdir "$stage/previous"
+  mkdir "$stage/previous" || die "could not create $stage/previous"
   swapping=1
   for f in VERSION licenses; do
     if [ -e "$data/$f" ] || [ -L "$data/$f" ]; then
@@ -265,11 +310,12 @@ main() {
   mv -f "$newbin" "$prefix/bin/droidless" || die "could not install $prefix/bin/droidless"
   swapping="done"
 
-  echo "droidless $version installed to $prefix/bin/droidless"
+  printf 'droidless %s installed to %s\n' "$version" "$prefix/bin/droidless"
 
   # Where <prefix>/bin is on PATH, and the first other droidless before it, read as `command -v`
   # would find it, but without running anything.
   bin_real="$(cd "$prefix/bin" && pwd -P)"
+  installed_id="$(identity "$prefix/bin/droidless")"
   on_path=0
   other=""
   rest="${PATH:-}:"
@@ -281,7 +327,8 @@ main() {
       break
     fi
     while [ "$entry" != / ] && [ "${entry%/}" != "$entry" ]; do entry="${entry%/}"; done
-    if [ -z "$other" ] && [ -f "${entry:-.}/droidless" ] && [ -x "${entry:-.}/droidless" ]; then
+    if [ -z "$other" ] && [ -f "${entry:-.}/droidless" ] && [ -x "${entry:-.}/droidless" ] \
+      && ! is_installed "${entry:-.}/droidless"; then
       other="${entry:-.}/droidless"
     fi
   done
@@ -293,9 +340,9 @@ main() {
     esac
     # A terminal on macOS starts login shells, which read ~/.bash_profile, not ~/.bashrc.
     if [ "$os" = macos ] && [ "$profile" = .bashrc ]; then profile=.bash_profile; fi
-    echo "$prefix/bin is not on PATH in this shell. Run:"
-    echo "  export PATH=\"$prefix/bin:\$PATH\""
-    echo "and add that line to ${home:-~}/$profile."
+    printf '%s is not on PATH in this shell. Run:\n' "$prefix/bin"
+    printf '  export PATH="%s:%s"\n' "$prefix/bin" "\$PATH"
+    printf 'and add that line to %s.\n' "${home:-~}/$profile"
   fi
   if [ -n "$other" ]; then
     # The dash is U+2014, written as its UTF-8 bytes so that this file stays ASCII.

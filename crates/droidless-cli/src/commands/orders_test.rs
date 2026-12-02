@@ -228,3 +228,33 @@ fn orders_refund_is_exit_23_and_mints_no_token_when_no_input_and_no_credential()
     assert!(ran.refused_to_ask(), "{} {}", ran.code, ran.messages);
     assert!(home.transport.sent().is_empty());
 }
+
+#[test]
+fn orders_show_says_so_when_google_returns_none_of_the_orders() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({}));
+    // Act
+    let ran = run(&home, &["orders", "show", "GPA.1", "GPA.2"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, "No orders found.\n");
+}
+
+#[test]
+fn orders_show_names_the_ids_google_did_not_return_when_some_are_missing() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({"orders": [order("GPA.2")]}));
+    // Act
+    let ran = run(&home, &["orders", "show", "GPA.1", "GPA.2", "GPA.3"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("Google returned no order for GPA.1, GPA.3."),
+        "{}",
+        ran.messages
+    );
+    assert!(ran.out.contains("\"orderId\": \"GPA.2\""), "{}", ran.out);
+}

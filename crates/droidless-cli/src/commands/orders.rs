@@ -77,11 +77,30 @@ pub(crate) fn show(context: &mut Context<'_>, args: &OrderIds) -> Result<()> {
         }
     };
     let found: Vec<Value> = found.into_iter().map(redacted).collect();
-    let human = found
+    let returned: Vec<&str> = found
         .iter()
-        .map(|order| format!("{order:#}"))
-        .collect::<Vec<_>>()
-        .join("\n");
+        .filter_map(|order| order.get("orderId").and_then(Value::as_str))
+        .collect();
+    let missing: Vec<&str> = ids
+        .iter()
+        .copied()
+        .filter(|id| !returned.contains(id))
+        .collect();
+    if !found.is_empty() && !missing.is_empty() {
+        context.ui.message(&format!(
+            "Google returned no order for {}.",
+            missing.join(", ")
+        ));
+    }
+    let human = if found.is_empty() {
+        "No orders found.".to_owned()
+    } else {
+        found
+            .iter()
+            .map(|order| format!("{order:#}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     context
         .ui
         .result(&human, &json!({"packageName": app, "orders": found}))

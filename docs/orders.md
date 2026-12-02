@@ -32,7 +32,8 @@ droidless orders show GPA.1234-5678-9012-34567 GPA.2345-6789-0123-45678
 Prints each order as Google sends it, as indented JSON, with its tokens hidden. One ID is
 `orders.get`; two to 1000 are one `orders.batchget`. The same ID given twice is read once. More than
 1000 is `[usage] 1001 order IDs are more than Google reads at once — pass at most 1000 order IDs to
-one command` (exit 64).
+one command` (exit 64). When Google returns none of the orders, it prints `No orders found.`; when
+it returns some, it names the others on standard error: `Google returned no order for GPA.2.`
 
 ```json
 {

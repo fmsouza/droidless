@@ -1,7 +1,7 @@
 //! `droidless provision …`: what the account lacks for a project.
 
 use droidless_core::{Error, Result, Stage};
-use droidless_manifest::{PlayDir, ProjectFile, load};
+use droidless_manifest::{Parts, PlayDir, ProjectFile, load_for};
 use droidless_play::Play;
 use droidless_store::provision::{
     Applied, ApplyOptions, CredentialSeen, Observed, ProvisionPlan, apply as apply_steps,
@@ -31,7 +31,9 @@ fn read(context: &mut Context<'_>) -> Result<Read> {
     let app = context.require_app()?.to_owned();
     let developer = context.developer()?.map(str::to_owned);
     let project = context.project_file()?.cloned();
-    let local = load(&context.play_dir()?)?;
+    // The catalog files are read for each part whose directory `play/` holds (D22).
+    let play_dir = context.play_dir()?;
+    let local = load_for(&play_dir, &Parts::all())?;
     let workers = context.seams.media_workers;
     let (client, api_access, app_opens, play) = match context.play() {
         // A locked vault that may not be asked for its passphrase holds a credential: no blocker.
@@ -82,8 +84,9 @@ pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
 }
 
 /// `droidless provision apply`: makes the plan the way `provision plan` does, then, after one
-/// question, does the `listing`, `data-safety` and `testing` steps droidless can do itself and
-/// stops at the first failure. Manual and `[web]` steps stay listed; nothing is deleted on Play.
+/// question, does the `listing`, `data-safety`, `testing` and `products` steps droidless can do
+/// itself and stops at the first failure. Manual and `[web]` steps stay listed; nothing is
+/// deleted or deactivated on Play.
 /// `--dry-run` asks nothing and sends nothing.
 ///
 /// # Errors

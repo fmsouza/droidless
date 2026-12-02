@@ -512,7 +512,7 @@ fn push_treats_a_400_as_refused_when_the_cause_text_says_nothing_of_it() {
         was_refused_as_wrong(&refused),
         was_refused_as_wrong(&unread),
     );
-    let fix = form_failed_after_commit(&refused);
+    let fix = form_failed_after_commit(&refused, false);
     // Assert
     assert!(with_status);
     assert!(!without);
@@ -792,4 +792,43 @@ fn push_reads_images_of_every_local_and_remote_locale_when_media_is_asked() {
         ]
     ));
     assert!(pushed.plan.remote_only.is_empty());
+}
+
+#[test]
+fn push_opens_no_edit_when_a_catalog_body_does_not_fit_the_schema() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    transport.then_json(200, json!({}));
+    let pro = crate::fixture_test::pro_file("ACTIVE", "4.99 USD").replacen(
+        "newSubscriberAvailability: true\n        price",
+        "newSubscriberAvailability: \"yes\"\n        price",
+        1,
+    );
+    let (_dir, local) = crate::fixture_test::catalog_tree(&[
+        ("listings/en-US/title.txt", "Droidless\n"),
+        ("subscriptions/pro.yml", &pro),
+    ]);
+    // Act
+    let error = run(
+        &play,
+        &local,
+        &options(&["text", "subscriptions"]),
+        &mut yes,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), droidless_core::Stage::Listing);
+    assert!(
+        error
+            .cause()
+            .starts_with("play/subscriptions/pro.yml does not fit Google's Subscription: "),
+        "{error}"
+    );
+    assert_eq!(
+        reads(&transport),
+        [format!("{BASE}/subscriptions")],
+        "the catalog is read, nothing else"
+    );
+    assert!(writes(&transport).is_empty());
 }

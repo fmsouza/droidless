@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use droidless_core::{Error, Random, Result, Stage, fs};
 use droidless_manifest::{
-    DATA_SAFETY, DATA_SAFETY_LOCK, ImageFile, ImageKind, MEDIA_LOCK, Parts, PlayDir,
+    DATA_SAFETY, DATA_SAFETY_LOCK, ImageFile, ImageKind, MEDIA_LOCK, Part, Parts, PlayDir,
     render_data_safety_lock,
 };
 use droidless_play::generated::applications;
@@ -13,6 +13,9 @@ use droidless_play::types::SafetyLabelsUpdateRequest;
 use droidless_play::{Change, CommitOptions, Edit, Play};
 
 use crate::build::{PlanOptions, shown};
+use crate::catalog::{
+    Catalog, CatalogStep, check_bodies, plan_catalog, read_catalog, send_catalog,
+};
 use crate::plan::{Step, StorePlan};
 use crate::pool::each_group;
 use crate::remote::{Remote, read_remote};
@@ -41,6 +44,8 @@ pub struct Pushed {
     /// The user refused the plan; nothing was sent.
     pub declined: bool,
     pub data_safety_sent: bool,
+    /// Requests sent for the one-time products and subscriptions (D7).
+    pub catalog_sent: usize,
     pub warnings: Vec<String>,
 }
 
@@ -207,13 +212,15 @@ fn in_edit(
     local: &PlayDir,
     options: &PushOptions,
     plan_options: &PlanOptions,
+    catalog: &Catalog,
     approve: &mut dyn FnMut(&StorePlan) -> Result<bool>,
 ) -> Result<Change<Outcome>> {
     // The plan compares the images of the languages `play/` has; a language only Play has is
     // read too when `--prune` may remove it.
     let local_languages: BTreeSet<String> = local.listings.keys().cloned().collect();
     let image_languages = (!options.prune).then_some(&local_languages);
-    let remote = read_remote(edit, &options.parts, image_languages, options.workers)?;
+    let mut remote = read_remote(edit, &options.parts, image_languages, options.workers)?;
+    remote.catalog = catalog.clone();
     let plan = crate::build::plan(edit.package(), local, &remote, plan_options)?;
     let mut outcome = Outcome {
         plan,
@@ -336,18 +343,83 @@ fn was_refused_as_wrong(error: &Error) -> bool {
     error.stage() == Stage::Account && error.status() == Some(400)
 }
 
-/// The error of a data safety form that failed after the commit, worded by its cause.
-fn form_failed_after_commit(error: &Error) -> Error {
+/// The error of a data safety form that failed after the commit, worded by its cause; it says
+/// so when the catalog's steps, due after the form, were not sent (pre-flight 21).
+fn form_failed_after_commit(error: &Error, catalog_due: bool) -> Error {
     let fix = if error.stage() == Stage::Config || was_refused_as_wrong(error) {
         "fix play/data-safety.csv, then run droidless store data-safety push"
     } else {
         "run droidless store data-safety push to send the form"
     };
+    let tail = if catalog_due {
+        "; products and subscriptions were not sent"
+    } else {
+        ""
+    };
     Error::new(
+        Stage::Account,
+        format!("the listing was committed, but {}{tail}", error.cause()),
+    )
+    .with_fix(fix)
+}
+
+/// What sends the catalog again after a failure.
+const SEND_CATALOG: &str = "run droidless store push --only products,subscriptions";
+
+/// The error of the catalog failing after the commit: the cause's own fix is kept (a 403 names
+/// its permission), then how to send the catalog again (D7, pre-flight 21).
+fn catalog_failed_after_commit(error: &Error) -> Error {
+    let fix = error.fix().map_or_else(
+        || SEND_CATALOG.to_string(),
+        |fix| format!("{fix}, then {SEND_CATALOG}"),
+    );
+    let failed = Error::new(
         Stage::Account,
         format!("the listing was committed, but {}", error.cause()),
     )
-    .with_fix(fix)
+    .with_fix(fix);
+    match error.status() {
+        Some(status) => failed.with_status(status),
+        None => failed,
+    }
+}
+
+/// Whether `parts` reads a catalog part of `local` (D6).
+fn reads_catalog(parts: &Parts, local: &PlayDir) -> bool {
+    [Part::Products, Part::Subscriptions]
+        .into_iter()
+        .any(|part| parts.reads(part, local))
+}
+
+/// Play's catalog for the parts `options` reads of `local`, read before any edit opens so the
+/// one question covers it (D8); each body the plan would send is typed before the edit, so a file
+/// that does not fit Google's schema opens none.
+fn catalog_before_edit(
+    play: &Play,
+    package: &str,
+    local: &PlayDir,
+    plan_options: &PlanOptions,
+) -> Result<Catalog> {
+    if !reads_catalog(&plan_options.parts, local) {
+        return Ok(Catalog::default());
+    }
+    let catalog = read_catalog(play, package, &plan_options.parts, local)?;
+    let mut planned = StorePlan::new(package);
+    plan_catalog(local, &catalog, plan_options, &mut planned)?;
+    let steps: Vec<CatalogStep> = catalog_steps(&planned);
+    check_bodies(&steps)?;
+    Ok(catalog)
+}
+
+/// The catalog's steps of `plan`, in their order.
+fn catalog_steps(plan: &StorePlan) -> Vec<CatalogStep> {
+    plan.steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Catalog(step) => Some(step.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The error of `play/media.lock` failing to be written after the commit.
@@ -367,16 +439,19 @@ fn media_lock_failed(error: &Error, form_waiting: bool) -> Error {
     .with_fix("make play/ writable, then run droidless store push again")
 }
 
-/// Plans inside an edit, asks `approve` (never under dry run, never for an empty plan), sends and
-/// commits; then writes `play/media.lock`; then sends the data safety form and writes its lock.
-/// A failure of the media lock after the commit skips the form, and says so.
+/// Reads Play's catalog when a catalog part is read; plans inside an edit, asks `approve` (never
+/// under dry run, never for an empty plan), sends and commits; then writes `play/media.lock`;
+/// then sends the data safety form and writes its lock; then sends the catalog (D7). With only
+/// catalog parts no edit opens. A failure of the media lock after the commit skips the form, and
+/// says so.
 ///
 /// # Errors
 ///
 /// Fails when reading Play, planning or a request fails (the edit is then deleted and no lock is
-/// written), when `approve` fails, in the `config` stage when `play/media.lock` cannot be written
-/// after the commit, and in the `account` stage when the data safety form is refused after the
-/// commit, saying so.
+/// written), in the `listing` stage before any edit when a catalog body does not fit Google's
+/// schema, when `approve` fails, in the `config` stage when `play/media.lock` cannot be written
+/// after the commit, and in the `account` stage when the data safety form or the catalog is
+/// refused after the commit, saying so.
 pub fn push(
     play: &Play,
     package: &str,
@@ -389,15 +464,22 @@ pub fn push(
         parts: options.parts.clone(),
         prune: options.prune,
     };
+    // Never send a catalog step Play's catalog was not read for: the patch would hold the file
+    // alone.
+    let catalog = catalog_before_edit(play, package, local, &plan_options)?;
     let mut committed = false;
     let outcome = if options.parts.edit() {
         let changed = play.change(package, options.commit, |edit| {
-            in_edit(edit, local, options, &plan_options, approve)
+            in_edit(edit, local, options, &plan_options, &catalog, approve)
         })?;
         committed = changed.committed.is_some();
         changed.value
     } else {
-        let plan = crate::build::plan(package, local, &Remote::default(), &plan_options)?;
+        let remote = Remote {
+            catalog,
+            ..Remote::default()
+        };
+        let plan = crate::build::plan(package, local, &remote, &plan_options)?;
         let declined = declined(&plan, options.dry_run, approve)?;
         Outcome {
             plan,
@@ -411,7 +493,9 @@ pub fn push(
         .iter()
         .any(|step| matches!(step, Step::SendDataSafety));
     let form_due = asked && !outcome.declined && !options.dry_run;
-    if committed && options.parts.has(droidless_manifest::Part::Media) {
+    let catalog = catalog_steps(&outcome.plan);
+    let catalog_due = !catalog.is_empty() && !outcome.declined && !options.dry_run;
+    if committed && options.parts.has(Part::Media) {
         write_media_lock(local, &outcome.sends, random)
             .map_err(|error| media_lock_failed(&error, form_due))?;
     }
@@ -419,7 +503,7 @@ pub fn push(
     if form_due {
         let sha256 = send_form(play, package, local).map_err(|error| {
             if committed {
-                form_failed_after_commit(&error)
+                form_failed_after_commit(&error, catalog_due)
             } else {
                 error
             }
@@ -427,12 +511,23 @@ pub fn push(
         write_form_lock(local, &sha256, random, committed)?;
         data_safety_sent = true;
     }
+    let mut catalog_sent = 0;
+    if catalog_due {
+        catalog_sent = send_catalog(play, package, &catalog).map_err(|error| {
+            if committed {
+                catalog_failed_after_commit(&error)
+            } else {
+                error
+            }
+        })?;
+    }
     Ok(Pushed {
         plan: outcome.plan,
         uploaded: outcome.sends.uploaded,
         committed,
         declined: outcome.declined,
         data_safety_sent,
+        catalog_sent,
         warnings: outcome.sends.warnings,
     })
 }

@@ -3,7 +3,8 @@
 use droidless_manifest::{ClosedTrack, Part, ProjectFile};
 
 use super::{
-    Blocker, CredentialSeen, DataSafetySeen, Drift, Observed, PlaySeen, ProvisionPlan, Step,
+    Blocker, CatalogSeen, CredentialSeen, DataSafetySeen, Drift, Observed, PlaySeen, ProvisionPlan,
+    Step,
 };
 use crate::web::{ConsolePage, WebStep, console_url};
 use crate::{Action, FormFactor, StorePlan, form_factor};
@@ -48,18 +49,13 @@ pub fn plan(
     if let Some(play) = &observed.play {
         testing(&mut out, project, play);
     }
-    out.steps.push(Step {
-        area: "products",
-        action: "none",
-        subject: String::from("products and subscriptions"),
-        details: String::from("not managed yet"),
-        web: false,
-        checked: false,
-        checklist: None,
-    });
-    out.notes.push(String::from(
-        "products and subscriptions are managed from milestone 9",
-    ));
+    products(
+        &mut out,
+        observed
+            .play
+            .as_ref()
+            .and_then(|play| play.catalog.as_ref()),
+    );
     out
 }
 
@@ -322,6 +318,54 @@ fn listing(out: &mut ProvisionPlan, store: Option<&StorePlan>) {
         checked: true,
         ..step("listing", action, "the listing", &details)
     });
+}
+
+/// What `provision apply` tells to run for what only Play holds of the catalog (D22).
+const CATALOG_PRUNE: &str = "droidless store push --only products,subscriptions --prune";
+
+/// One step per catalog file: `create` when Play lacks it, `send` when it differs, `none` when
+/// they agree; Play-only items are drift. Without a file, one `none` step (D22).
+fn products(out: &mut ProvisionPlan, seen: Option<&CatalogSeen>) {
+    for only in seen.map_or(&[][..], |seen| seen.plan.remote_only.as_slice()) {
+        out.drift.push(Drift {
+            area: "products",
+            subject: only.subject.clone(),
+            details: String::from("only on Play"),
+            fix: String::from(CATALOG_PRUNE),
+        });
+    }
+    let Some(seen) = seen.filter(|seen| !seen.files.is_empty()) else {
+        out.steps.push(step(
+            "products",
+            "none",
+            "products and subscriptions",
+            "no products or subscriptions in play/",
+        ));
+        return;
+    };
+    for file in &seen.files {
+        let nested = format!("{file}/");
+        let changes: Vec<_> = seen
+            .plan
+            .changes
+            .iter()
+            .filter(|change| change.subject == *file || change.subject.starts_with(&nested))
+            .collect();
+        let created = changes
+            .iter()
+            .any(|change| change.subject == *file && change.action == Action::Create);
+        let (action, details) = if created {
+            ("create", String::from("Play lacks it"))
+        } else if changes.is_empty() {
+            ("none", String::from("Play matches play/"))
+        } else {
+            ("send", format!("{} changes to send", changes.len()))
+        };
+        out.steps.push(Step {
+            checked: true,
+            ..step("products", action, file, &details)
+        });
+    }
 }
 
 fn data_safety(seen: DataSafetySeen) -> Step {

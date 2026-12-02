@@ -155,10 +155,6 @@ pub(crate) enum Step {
     },
     SendDataSafety,
     /// A request outside the edit, after the data safety form (D7).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Task 5's push sends the catalog's steps")
-    )]
     Catalog(CatalogStep),
 }
 

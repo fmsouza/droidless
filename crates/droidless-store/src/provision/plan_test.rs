@@ -14,6 +14,7 @@ fn play(bundles: usize) -> PlaySeen {
         groups: BTreeMap::new(),
         store_plan: Some(StorePlan::new("com.example.app")),
         data_safety: DataSafetySeen::NoFile,
+        catalog: None,
     }
 }
 
@@ -86,7 +87,7 @@ fn plan_lists_the_eleven_areas_in_order_when_everything_is_read() {
     assert_eq!(areas(&plan), AREAS.to_vec());
     assert_eq!(plan.developer.as_deref(), Some("4976052831"));
     assert!(plan.blockers.is_empty());
-    assert!(plan.notes.iter().any(|note| note.contains("milestone 9")));
+    assert!(plan.notes.iter().all(|note| !note.contains("milestone 9")));
 }
 
 #[test]
@@ -350,4 +351,41 @@ fn plan_makes_a_tv_track_manual_when_droidless_yml_names_one() {
         );
     }
     assert!(plan.to_do().is_empty());
+}
+
+#[test]
+fn plan_gives_each_catalog_file_its_step_when_one_differs_and_one_matches() {
+    // Arrange
+    let mut store = StorePlan::new("com.example.app");
+    store.changes.push(StoreChange {
+        action: Action::Update,
+        part: Part::Subscriptions,
+        subject: String::from("subscriptions/pro/monthly/trial"),
+        fields: vec![field("phases[0].duration", Some("P7D"), Some("P14D"))],
+    });
+    let mut seen = play(1);
+    seen.catalog = Some(crate::provision::CatalogSeen {
+        files: vec![
+            String::from("products/coins"),
+            String::from("subscriptions/pro"),
+        ],
+        plan: store,
+    });
+    // Act
+    let plan = plan(None, None, &observed(seen));
+    // Assert
+    let products: Vec<(&str, &str, bool)> = plan
+        .steps
+        .iter()
+        .filter(|step| step.area == "products")
+        .map(|step| (step.action, step.subject.as_str(), step.checked))
+        .collect();
+    assert_eq!(
+        products,
+        [
+            ("none", "products/coins", true),
+            ("send", "subscriptions/pro", true),
+        ]
+    );
+    assert_eq!(plan.to_do().len(), 1);
 }

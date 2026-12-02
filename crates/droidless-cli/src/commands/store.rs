@@ -2,11 +2,13 @@
 
 use droidless_core::{Error, Result, Stage, fs};
 use droidless_manifest::{
-    DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, Severity, data_safety_findings, errors,
-    load, load_app, load_for, render_data_safety_lock, sha256_hex, validate as check,
+    DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, ProjectFile, Severity,
+    data_safety_findings, errors, load, load_app, load_for, render_data_safety_lock, sha256_hex,
+    validate as check,
 };
 use droidless_store::{
-    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, render,
+    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, catalog_findings,
+    render,
 };
 use serde_json::json;
 
@@ -26,7 +28,7 @@ pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> R
     let parts = Parts::only(&args.parts.only)?;
     let dir = load_play(context, &parts)?;
     let project = context.project_file()?.cloned();
-    let findings = check(&dir, project.as_ref(), &parts);
+    let findings = findings_of(&dir, project.as_ref(), &parts);
     let problems = errors(&findings);
     let mut human: Vec<String> = findings.iter().map(line).collect();
     if problems == 0 {
@@ -43,6 +45,14 @@ pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> R
         );
     }
     Ok(())
+}
+
+/// What `store validate` finds in `dir`: the manifest's checks, then the catalog files' against
+/// Google's schemas, so it finds what push refuses (pre-flight 30).
+fn findings_of(dir: &PlayDir, project: Option<&ProjectFile>, parts: &Parts) -> Vec<Finding> {
+    let mut findings = check(dir, project, parts);
+    findings.extend(catalog_findings(dir, parts));
+    findings
 }
 
 /// `play/`, read with the catalog files `parts` asks for; a project without one is a config error.
@@ -73,7 +83,7 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
     let dir = load_play(context, &parts)?;
     let app = context.listing_app(dir.app.as_ref())?;
     let project = context.project_file()?.cloned();
-    let findings = check(&dir, project.as_ref(), &parts);
+    let findings = findings_of(&dir, project.as_ref(), &parts);
     for finding in &findings {
         context.ui.message(&line(finding));
     }
@@ -104,13 +114,10 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
             },
         );
         context.ui.message(&shown);
-        let deletions = plan.deletions();
-        if deletions == 0 {
-            return Ok(true);
+        match question(plan.deletions(), plan.deactivations()) {
+            Some(question) => context.confirm(&question),
+            None => Ok(true),
         }
-        context.confirm(&format!(
-            "Delete {deletions} item(s) that exist only on Play?"
-        ))
     };
     let pushed = droidless_store::push(&play, &app, &dir, &options, &mut approve, &*random)?;
     for warning in &pushed.warnings {
@@ -149,8 +156,26 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
             "committed": pushed.committed,
             "sentForReview": sent_for_review,
             "dataSafetySent": pushed.data_safety_sent,
+            "catalogSent": pushed.catalog_sent,
+            "notes": pushed.plan.notes,
         }),
     )
+}
+
+/// What a push asks before it drops what only Play holds or stops new buyers (D8); `None` when
+/// it does neither.
+fn question(deletions: usize, deactivations: usize) -> Option<String> {
+    const STOPS: &str = "base plan(s), offer(s) or purchase option(s)";
+    match (deletions, deactivations) {
+        (0, 0) => None,
+        (deleted, 0) => Some(format!("Delete {deleted} item(s) that exist only on Play?")),
+        (0, stopped) => Some(format!(
+            "Deactivate {stopped} {STOPS}, which new buyers then cannot buy?"
+        )),
+        (deleted, stopped) => Some(format!(
+            "Delete {deleted} item(s) that exist only on Play, and deactivate {stopped} {STOPS}?"
+        )),
+    }
 }
 
 /// What a push that was not a dry run did, in a sentence or two.
@@ -171,6 +196,12 @@ fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -
     }
     if pushed.data_safety_sent {
         parts.push("Sent the data safety form.".to_owned());
+    }
+    if pushed.catalog_sent > 0 {
+        parts.push(format!(
+            "Sent {} product and subscription change(s).",
+            pushed.catalog_sent
+        ));
     }
     if pushed.uploaded > 0 {
         parts.push(format!("Uploaded {} image(s).", pushed.uploaded));

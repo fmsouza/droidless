@@ -911,3 +911,721 @@ fn store_pull_only_text_ignores_a_broken_catalog_file_when_given() {
         BROKEN.1
     );
 }
+
+const SUBSCRIPTIONS: &str = "/androidpublisher/v3/applications/com.example.app/subscriptions";
+const PRODUCTS: &str = "/androidpublisher/v3/applications/com.example.app/oneTimeProducts";
+const LIST_SUBSCRIPTIONS: &str =
+    "GET /androidpublisher/v3/applications/com.example.app/subscriptions?pageSize=1000";
+const LIST_PRO_OFFERS: &str = "GET /androidpublisher/v3/applications/com.example.app/subscriptions/pro/basePlans/-/offers?pageSize=1000";
+const LIST_PRODUCTS: &str =
+    "GET /androidpublisher/v3/applications/com.example.app/oneTimeProducts?pageSize=1000";
+const ONLY_CATALOG: &str = "run droidless store push --only products,subscriptions";
+
+/// `play/subscriptions/pro.yml` with the base plan's `state` and title given.
+fn pro_yml(state: &str, title: &str) -> String {
+    format!(
+        r#"regionsVersion: "2022/02"
+listings:
+  - languageCode: en-US
+    title: {title}
+basePlans:
+  - basePlanId: monthly
+    state: {state}
+    autoRenewingBasePlanType:
+      billingPeriodDuration: P1M
+    regionalConfigs:
+      - regionCode: US
+        newSubscriberAvailability: true
+        price: 4.99 USD
+    offers:
+      - offerId: trial
+        state: ACTIVE
+        phases:
+          - duration: P7D
+            recurrenceCount: 1
+            regionalConfigs:
+              - regionCode: US
+                free: {{}}
+        regionalConfigs:
+          - regionCode: US
+            newSubscriberAvailability: true
+"#
+    )
+}
+
+/// What Play holds of `pro`: the file at `ACTIVE`, titled `title`, with Google's defaults.
+fn held_pro(title: &str) -> serde_json::Value {
+    json!({
+        "packageName": APP,
+        "productId": "pro",
+        "listings": [{"languageCode": "en-US", "title": title}],
+        "basePlans": [{
+            "basePlanId": "monthly",
+            "state": "ACTIVE",
+            "autoRenewingBasePlanType": {
+                "billingPeriodDuration": "P1M",
+                "resubscribeState": "RESUBSCRIBE_STATE_ACTIVE"
+            },
+            "regionalConfigs": [{
+                "regionCode": "US",
+                "newSubscriberAvailability": true,
+                "price": {"currencyCode": "USD", "units": "4", "nanos": 990_000_000}
+            }]
+        }]
+    })
+}
+
+fn held_trial() -> serde_json::Value {
+    json!({
+        "packageName": APP,
+        "productId": "pro",
+        "basePlanId": "monthly",
+        "offerId": "trial",
+        "state": "ACTIVE",
+        "phases": [{
+            "duration": "P7D",
+            "recurrenceCount": 1,
+            "regionalConfigs": [{"regionCode": "US", "free": {}}]
+        }],
+        "regionalConfigs": [{"regionCode": "US", "newSubscriberAvailability": true}]
+    })
+}
+
+/// The answers of the catalog's read when Play holds `pro` titled `title` and its offer.
+fn script_held_pro(home: &Home, title: &str) {
+    home.answer(200, json!({"subscriptions": [held_pro(title)]}));
+    home.answer(200, json!({"subscriptionOffers": [held_trial()]}));
+}
+
+fn bodies_of(home: &Home, method: droidless_http::Method) -> Vec<serde_json::Value> {
+    home.transport
+        .sent()
+        .iter()
+        .filter(|request| request.method == method)
+        .filter_map(|request| match &request.body {
+            droidless_http::Body::Json(value) => Some(value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn push_creates_a_subscription_and_activates_it_when_play_has_none() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({}));
+    for _ in 0..4 {
+        home.answer(200, json!({}));
+    }
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(&home, &project, &["--only", "subscriptions", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [
+            LIST_SUBSCRIPTIONS.to_string(),
+            format!("PATCH {SUBSCRIPTIONS}/pro?allowMissing=true&regionsVersion.version=2022%2F02"),
+            format!(
+                "PATCH {SUBSCRIPTIONS}/pro/basePlans/monthly/offers/trial?allowMissing=true&regionsVersion.version=2022%2F02"
+            ),
+            format!("POST {SUBSCRIPTIONS}/pro/basePlans/monthly:activate"),
+            format!("POST {SUBSCRIPTIONS}/pro/basePlans/monthly/offers/trial:activate"),
+        ]
+    );
+    let json = ran.json();
+    assert_eq!(json["catalogSent"], 4);
+    assert_eq!(json["committed"], false);
+    assert_eq!(json["notes"], json!([]));
+}
+
+#[test]
+fn push_sends_only_the_listing_mask_when_a_title_changed() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_held_pro(&home, "Old");
+    home.answer(200, json!({}));
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(&home, &project, &["--only", "subscriptions", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [
+            LIST_SUBSCRIPTIONS.to_string(),
+            LIST_PRO_OFFERS.to_string(),
+            format!(
+                "PATCH {SUBSCRIPTIONS}/pro?allowMissing=true&regionsVersion.version=2022%2F02&updateMask=listings"
+            ),
+        ]
+    );
+    let mut held_plans = held_pro("Old")["basePlans"].clone();
+    held_plans[0].as_object_mut().unwrap().remove("state");
+    let patched = bodies_of(&home, droidless_http::Method::Patch);
+    assert_eq!(patched[0]["basePlans"], held_plans);
+    assert_eq!(patched[0]["listings"][0]["title"], "Pro");
+    assert_eq!(ran.json()["catalogSent"], 1);
+}
+
+#[test]
+fn push_asks_before_deactivating_when_a_base_plan_goes_inactive() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_held_pro(&home, "Pro");
+    home.answer(200, json!({}));
+    let pro = pro_yml("INACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    let path = project.display().to_string();
+    // Act
+    let ran = home.run_typing(
+        &[
+            "store",
+            "push",
+            "--project",
+            &path,
+            "--only",
+            "subscriptions",
+        ],
+        true,
+        "y\n",
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "Deactivate 1 base plan(s), offer(s) or purchase option(s), which new buyers then cannot buy?"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(
+        home.calls().last().map(String::as_str),
+        Some(&*format!(
+            "POST {SUBSCRIPTIONS}/pro/basePlans/monthly:deactivate"
+        ))
+    );
+}
+
+#[test]
+fn push_is_exit_23_when_a_deactivation_needs_an_answer_under_no_input() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_held_pro(&home, "Pro");
+    let pro = pro_yml("INACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(&home, &project, &["--only", "subscriptions", "--no-input"]);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [LIST_SUBSCRIPTIONS.to_string(), LIST_PRO_OFFERS.to_string()]
+    );
+    assert!(
+        ran.messages.contains("basePlans[monthly].state"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn push_dry_run_sends_nothing_when_the_catalog_differs() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({}));
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "subscriptions", "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        home.calls().iter().all(|call| call.starts_with("GET ")),
+        "{:?}",
+        home.calls()
+    );
+    let json = ran.json();
+    assert_eq!(json["dryRun"], true);
+    assert_eq!(json["catalogSent"], 0);
+    let subjects: Vec<&str> = json["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| change["subject"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        subjects,
+        ["subscriptions/pro", "subscriptions/pro/monthly/trial"]
+    );
+}
+
+#[test]
+fn push_names_the_commit_when_the_catalog_fails_after_it() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let shot = png(1080, 1920, false, 1);
+    home.answer(200, json!({}));
+    script_text(&home, old_listing());
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(
+        200,
+        json!({"image": {"id": "n", "sha256": droidless_testkit::sha256_hex(&shot)}}),
+    );
+    home.answer(200, json!({"id": "e1"}));
+    home.answer(
+        400,
+        json!({"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}}),
+    );
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[
+        APP_YML,
+        DESCRIPTION,
+        (
+            "play/listings/en-US/screenshots/phoneScreenshots/01.png",
+            &shot,
+        ),
+        ("play/subscriptions/pro.yml", pro.as_bytes()),
+    ]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text,media,subscriptions"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        home.calls().iter().any(|call| call.contains(":commit")),
+        "{:?}",
+        home.calls()
+    );
+    let last = ran.messages.lines().last().unwrap();
+    assert!(
+        last.starts_with(&format!(
+            "[account] the listing was committed, but PATCH {SUBSCRIPTIONS}/pro answered 400"
+        )),
+        "{last}"
+    );
+    assert!(
+        last.ends_with(&format!(
+            " — check the request's name, parameters and body, then {ONLY_CATALOG}"
+        )),
+        "{last}"
+    );
+}
+
+#[test]
+fn push_says_the_catalog_was_not_sent_when_the_form_fails_after_the_commit() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({}));
+    script_text(&home, old_listing());
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    home.answer(
+        403,
+        json!({"error": {"code": 403, "message": "no", "status": "PERMISSION_DENIED"}}),
+    );
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[
+        APP_YML,
+        DESCRIPTION,
+        ("play/data-safety.csv", FORM.as_bytes()),
+        ("play/subscriptions/pro.yml", pro.as_bytes()),
+    ]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "text,data-safety,subscriptions"],
+    );
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    let last = ran.messages.lines().last().unwrap();
+    assert!(
+        last.starts_with("[account] the listing was committed, but POST "),
+        "{last}"
+    );
+    assert!(
+        last.contains("; products and subscriptions were not sent — "),
+        "{last}"
+    );
+    assert!(
+        home.calls().iter().all(|call| !call.starts_with("PATCH")),
+        "{:?}",
+        home.calls()
+    );
+}
+
+#[test]
+fn push_counts_the_sent_changes_when_the_catalog_fails_after_some_requests() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(
+        400,
+        json!({"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}}),
+    );
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(&home, &project, &["--only", "subscriptions"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    let last = ran.messages.lines().last().unwrap();
+    assert!(
+        last.starts_with(&format!(
+            "[account] PATCH {SUBSCRIPTIONS}/pro/basePlans/monthly/offers/trial answered 400"
+        )),
+        "{last}"
+    );
+    assert!(
+        last.contains(", after 1 catalog change(s) were sent — "),
+        "{last}"
+    );
+}
+
+#[test]
+fn push_reads_no_catalog_when_play_has_no_catalog_directory() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, old_listing());
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[APP_YML, DESCRIPTION]);
+    // Act
+    let ran = push(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.contains("/subscriptions") && !call.contains("/oneTimeProducts")),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&format!("PUT {EDIT}/listings/en-US")),
+        "{calls:?}"
+    );
+    assert_eq!(ran.json()["committed"], true);
+}
+
+#[test]
+fn push_opens_no_edit_when_only_catalog_parts_are_asked() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    for _ in 0..4 {
+        home.answer(200, json!({}));
+    }
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "products,subscriptions", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    assert!(
+        calls.iter().all(|call| !call.contains("/edits")),
+        "{calls:?}"
+    );
+    assert_eq!(calls[..2], [LIST_PRODUCTS, LIST_SUBSCRIPTIONS]);
+    assert_eq!(ran.json()["catalogSent"], 4);
+}
+
+#[test]
+fn push_refuses_a_file_before_any_edit_when_it_does_not_fit_the_schema() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let pro = pro_yml("ACTIVE", "Pro").replacen(
+        "newSubscriberAvailability: true\n        price",
+        "newSubscriberAvailability: \"yes\"\n        price",
+        1,
+    );
+    let project = home.project(&[
+        APP_YML,
+        DESCRIPTION,
+        ("play/subscriptions/pro.yml", pro.as_bytes()),
+    ]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text,subscriptions"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "play/subscriptions/pro.yml  basePlans[monthly].regionalConfigs[US].newSubscriberAvailability does not fit Subscription:"
+        ),
+        "{}",
+        ran.messages
+    );
+    let calls = home.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.contains("/edits") && !call.starts_with("PATCH")),
+        "{calls:?}"
+    );
+}
+
+const PREMIUM: &str = r#"regionsVersion: "2022/02"
+listings:
+  - languageCode: en-US
+    title: Premium
+purchaseOptions:
+  - purchaseOptionId: buy
+    state: ACTIVE
+    buyOption:
+      legacyCompatible: true
+    regionalPricingAndAvailabilityConfigs:
+      - regionCode: US
+        price: 0.99 USD
+        availability: AVAILABLE
+"#;
+
+#[test]
+fn push_sends_purchase_option_states_when_a_product_option_is_activated() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(
+        200,
+        json!({"oneTimeProducts": [{
+            "packageName": APP,
+            "productId": "premium",
+            "regionsVersion": {"version": "2022/02"},
+            "listings": [{"languageCode": "en-US", "title": "Premium"}],
+            "purchaseOptions": [{
+                "purchaseOptionId": "buy",
+                "state": "DRAFT",
+                "buyOption": {"legacyCompatible": true},
+                "regionalPricingAndAvailabilityConfigs": [{
+                    "regionCode": "US",
+                    "price": {"currencyCode": "USD", "units": "0", "nanos": 990_000_000},
+                    "availability": "AVAILABLE"
+                }]
+            }]
+        }]}),
+    );
+    home.answer(200, json!({}));
+    let project = home.project(&[APP_YML, ("play/products/premium.yml", PREMIUM.as_bytes())]);
+    // Act
+    let ran = push(&home, &project, &["--only", "products", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [
+            LIST_PRODUCTS.to_string(),
+            format!("POST {PRODUCTS}/premium/purchaseOptions:batchUpdateStates"),
+        ]
+    );
+    let sent = bodies_of(&home, droidless_http::Method::Post);
+    assert_eq!(
+        sent.last().unwrap(),
+        &json!({"requests": [{"activatePurchaseOptionRequest": {
+            "packageName": APP,
+            "productId": "premium",
+            "purchaseOptionId": "buy"
+        }}]})
+    );
+}
+
+#[test]
+fn store_validate_reports_catalog_findings_when_a_file_has_an_unknown_key() {
+    // Arrange
+    let home = Home::new(&[]);
+    let pro = pro_yml("ACTIVE", "Pro").replace(
+        "    regionalConfigs:\n      - regionCode: US\n        newSubscriberAvailability: true\n        price",
+        "    regionalConfig:\n      - regionCode: US\n        newSubscriberAvailability: true\n        price",
+    );
+    let project = home.project(&[TITLE, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = validate(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        "error  play/subscriptions/pro.yml  basePlans[].regionalConfig is not a field of BasePlan\n"
+    );
+}
+
+#[test]
+fn push_dry_run_is_exit_20_before_any_read_when_a_file_holds_a_base_plan_twice() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let pro = pro_yml("ACTIVE", "Pro");
+    let twice = pro.replacen(
+        "basePlans:\n",
+        "basePlans:\n  - basePlanId: monthly\n    autoRenewingBasePlanType:\n      billingPeriodDuration: P1M\n",
+        1,
+    );
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", twice.as_bytes())]);
+    // Act
+    let ran = push(&home, &project, &["--only", "subscriptions", "--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("holds monthly twice"),
+        "{}",
+        ran.messages
+    );
+    assert!(ran.messages.contains("[listing] play/ has 1 problem(s)"));
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn push_sends_nothing_when_play_holds_the_same_price_in_units_only() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let mut held = held_pro("Pro");
+    held["basePlans"][0]["regionalConfigs"][0]["price"] =
+        json!({"currencyCode": "USD", "units": "5"});
+    home.answer(200, json!({"subscriptions": [held]}));
+    home.answer(200, json!({"subscriptionOffers": [held_trial()]}));
+    let pro = pro_yml("ACTIVE", "Pro").replace("4.99 USD", "5 USD");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(&home, &project, &["--only", "subscriptions", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [LIST_SUBSCRIPTIONS.to_string(), LIST_PRO_OFFERS.to_string()]
+    );
+    let json = ran.json();
+    assert_eq!(json["changes"], json!([]));
+    assert_eq!(json["catalogSent"], 0);
+}
+
+/// `pro_yml` whose base plan holds `offers` as given: `None` leaves the key out.
+fn pro_with_offers(offers: Option<&str>) -> String {
+    let pro = pro_yml("ACTIVE", "Pro");
+    let at = pro.find("    offers:\n").unwrap();
+    let mut text = pro[..at].to_string();
+    if let Some(offers) = offers {
+        text.push_str(&format!("    offers: {offers}\n"));
+    }
+    text
+}
+
+#[test]
+fn push_keeps_plays_offers_under_prune_when_a_base_plan_has_no_offers_key() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_held_pro(&home, "Pro");
+    let pro = pro_with_offers(None);
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "subscriptions", "--prune", "--no-input", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [LIST_SUBSCRIPTIONS.to_string(), LIST_PRO_OFFERS.to_string()]
+    );
+    assert_eq!(ran.json()["changes"], json!([]));
+}
+
+#[test]
+fn push_deletes_plays_offer_under_prune_when_a_base_plan_has_empty_offers() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_held_pro(&home, "Pro");
+    home.answer(200, json!({}));
+    let pro = pro_with_offers(Some("[]"));
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "subscriptions", "--prune", "--yes", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls().last().map(String::as_str),
+        Some(&*format!(
+            "DELETE {SUBSCRIPTIONS}/pro/basePlans/monthly/offers/trial"
+        ))
+    );
+    assert!(
+        ran.messages
+            .contains("- subscriptions subscriptions/pro/monthly/trial"),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(ran.json()["catalogSent"], 1);
+}
+
+#[test]
+fn push_asks_nothing_when_a_draft_base_plan_is_inactive_in_the_file() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let mut held = held_pro("Pro");
+    held["basePlans"][0]["state"] = json!("DRAFT");
+    home.answer(200, json!({"subscriptions": [held]}));
+    home.answer(200, json!({"subscriptionOffers": [held_trial()]}));
+    let pro = pro_yml("INACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.yml", pro.as_bytes())]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "subscriptions", "--no-input", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [LIST_SUBSCRIPTIONS.to_string(), LIST_PRO_OFFERS.to_string()]
+    );
+    assert!(!ran.messages.contains("Deactivate"), "{}", ran.messages);
+    assert_eq!(ran.json()["catalogSent"], 0);
+}
+
+#[test]
+fn push_reads_the_catalog_before_it_opens_the_edit_when_both_are_asked() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, json!({}));
+    script_text(&home, old_listing());
+    home.empty(204);
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[
+        APP_YML,
+        DESCRIPTION,
+        ("play/subscriptions/pro.yml", pro.as_bytes()),
+    ]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "text,subscriptions", "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    assert_eq!(calls[0], LIST_SUBSCRIPTIONS, "{calls:?}");
+    assert_eq!(calls[1], format!("POST {}", EDIT.trim_end_matches("/e1")));
+    assert_eq!(ran.json()["changes"].as_array().map(Vec::len), Some(3));
+}

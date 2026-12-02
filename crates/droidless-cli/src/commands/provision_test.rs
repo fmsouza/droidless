@@ -542,3 +542,237 @@ fn provision_plan_is_exit_23_and_sends_nothing_when_the_vault_is_locked_under_no
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }
+
+const APP_PROJECT: &[u8] = b"package: com.example.app\n";
+const SUBSCRIPTIONS: &str = "/androidpublisher/v3/applications/com.example.app/subscriptions";
+const PRO_YML: &str = r#"regionsVersion: "2022/02"
+listings:
+  - languageCode: en-US
+    title: Pro
+basePlans:
+  - basePlanId: monthly
+    state: ACTIVE
+    autoRenewingBasePlanType:
+      billingPeriodDuration: P1M
+    regionalConfigs:
+      - regionCode: US
+        newSubscriberAvailability: true
+        price: 4.99 USD
+"#;
+
+fn held_pro() -> Value {
+    json!({
+        "packageName": "com.example.app",
+        "productId": "pro",
+        "listings": [{"languageCode": "en-US", "title": "Pro"}],
+        "basePlans": [{
+            "basePlanId": "monthly",
+            "state": "ACTIVE",
+            "autoRenewingBasePlanType": {"billingPeriodDuration": "P1M"},
+            "regionalConfigs": [{
+                "regionCode": "US",
+                "newSubscriberAvailability": true,
+                "price": {"currencyCode": "USD", "units": "4", "nanos": 990_000_000}
+            }]
+        }]
+    })
+}
+
+/// The plan's read of a project whose `play/` holds no listing: an edit `e1` holding a bundle,
+/// no track, Play's empty listing, the edit's deletion, then the catalog's `answers`.
+fn reading_catalog(home: &Home, answers: &[Value]) {
+    home.edit("e1");
+    home.answer(200, json!({"bundles": [{"versionCode": 3}]}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.answer(200, json!({"listings": []}));
+    home.empty(204);
+    for answer in answers {
+        home.answer(200, answer.clone());
+    }
+}
+
+fn products_steps(document: &Value) -> Vec<Value> {
+    document["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|step| step["area"] == "products")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn provision_plan_lists_a_create_step_when_a_subscription_file_is_missing_on_play() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    reading_catalog(&home, &[json!({})]);
+    let project = home.project(&[
+        ("droidless.yml", APP_PROJECT),
+        ("play/subscriptions/pro.yml", PRO_YML.as_bytes()),
+    ]);
+    // Act
+    let ran = run(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let document = ran.json();
+    let steps = products_steps(&document);
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0]["action"], "create");
+    assert_eq!(steps[0]["subject"], "subscriptions/pro");
+    assert_eq!(steps[0]["checked"], true);
+    assert_eq!(
+        home.calls().last().map(String::as_str),
+        Some(&*format!("GET {SUBSCRIPTIONS}?pageSize=1000"))
+    );
+    assert!(
+        document["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|note| !note.as_str().unwrap().contains("milestone 9")),
+        "{document}"
+    );
+}
+
+#[test]
+fn provision_plan_keeps_one_none_step_when_play_holds_no_catalog_file() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    holding_a_bundle(&home, json!(["dev@example.com"]));
+    let project = home.project(&[
+        ("droidless.yml", PROJECT_FILE),
+        ("play/data-safety.csv", b"a,b\n1,2\n"),
+    ]);
+    // Act
+    let ran = run(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let steps = products_steps(&ran.json());
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0]["action"], "none");
+    assert_eq!(steps[0]["details"], "no products or subscriptions in play/");
+    assert!(
+        home.calls()
+            .iter()
+            .all(|call| !call.contains("/subscriptions") && !call.contains("/oneTimeProducts")),
+        "{:?}",
+        home.calls()
+    );
+}
+
+#[test]
+fn provision_plan_marks_a_play_only_subscription_as_drift_when_no_file_has_it() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    reading_catalog(&home, &[json!({"subscriptions": [held_pro()]}), json!({})]);
+    let project = home.project(&[("droidless.yml", APP_PROJECT)]);
+    std::fs::create_dir_all(project.join("play/subscriptions")).unwrap();
+    // Act
+    let ran = run(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let document = ran.json();
+    assert_eq!(
+        document["drift"],
+        json!([{
+            "area": "products",
+            "subject": "subscriptions/pro",
+            "details": "only on Play",
+            "fix": "droidless store push --only products,subscriptions --prune",
+        }])
+    );
+    let steps = products_steps(&document);
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0]["action"], "none");
+}
+
+#[test]
+fn provision_apply_sends_the_catalog_when_the_products_area_has_steps() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    reading_catalog(&home, &[json!({})]);
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    let project = home.project(&[
+        ("droidless.yml", APP_PROJECT),
+        ("play/data-safety.csv", b"a,b\n1,2\n"),
+        ("play/subscriptions/pro.yml", PRO_YML.as_bytes()),
+    ]);
+    // Act
+    let ran = apply(&home, &project, &["--yes", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let calls = home.calls();
+    let form = calls
+        .iter()
+        .position(|call| call.ends_with("/dataSafety"))
+        .unwrap();
+    let patch = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("PATCH {SUBSCRIPTIONS}/pro?")))
+        .unwrap();
+    assert!(form < patch, "{calls:?}");
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some(&*format!(
+            "POST {SUBSCRIPTIONS}/pro/basePlans/monthly:activate"
+        ))
+    );
+    let document = ran.json();
+    let done: Vec<&str> = document["done"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["area"].as_str().unwrap())
+        .collect();
+    assert_eq!(done, ["data-safety", "products"]);
+}
+
+#[test]
+fn provision_apply_refuses_a_deactivation_when_a_file_says_inactive() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    let catalog = [json!({"subscriptions": [held_pro()]}), json!({})];
+    reading_catalog(&home, &catalog);
+    for answer in &catalog {
+        home.answer(200, answer.clone());
+    }
+    let inactive = PRO_YML.replace("state: ACTIVE", "state: INACTIVE");
+    let project = home.project(&[
+        ("droidless.yml", APP_PROJECT),
+        ("play/subscriptions/pro.yml", inactive.as_bytes()),
+    ]);
+    // Act
+    let ran = apply(&home, &project, &["--yes", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    let document = ran.json();
+    assert_eq!(
+        document["failed"]["error"],
+        "[listing] the products area now deactivates 1 item(s) \u{2014} run droidless store push --only products,subscriptions, which asks first"
+    );
+    assert_eq!(document["failed"]["step"]["subject"], "subscriptions/pro");
+    let calls = home.calls();
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.starts_with("GET ") || call == EDITS || call == EDIT),
+        "{calls:?}"
+    );
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| call.contains("/subscriptions?"))
+            .count(),
+        2
+    );
+}

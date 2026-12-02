@@ -3,20 +3,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use droidless_core::Result;
-use droidless_manifest::{Parts, PlayDir, ProjectFile};
+use droidless_manifest::{PRODUCTS_DIR, Parts, PlayDir, ProjectFile, SUBSCRIPTIONS_DIR};
 use droidless_play::generated::edits::{self, apks, bundles, testers, tracks};
 use droidless_play::types::AppEdit;
 use droidless_play::{Edit, Play, refused_status};
 
-use super::{DataSafetySeen, PlaySeen};
-use crate::{PlanOptions, plan, read_remote};
+use super::{CatalogSeen, DataSafetySeen, PlaySeen};
+use crate::catalog::plan_catalog;
+use crate::{PlanOptions, StorePlan, plan, read_catalog, read_remote};
 
 /// The parts the `listing` area compares; data safety is its own area (pre-flight D5).
 const LISTING_PARTS: [&str; 3] = ["text", "media", "details"];
 
 /// Reads what Play holds of `package` in one edit that is deleted afterwards: the bundles and
 /// APKs, the tracks, the tester groups of the tracks `project` names that Play has, and the
-/// listing against `local`. Nothing is changed.
+/// listing against `local`; then, outside the edit, the catalog parts `local` holds a directory
+/// of, planned without pruning (D22). Nothing is changed.
 ///
 /// `Ok(None)` is Google's 403 or 404 to opening the edit: it answers alike for an app that does
 /// not exist and one the account cannot see (acceptance C10). A 404 inside the edit is an error:
@@ -37,7 +39,10 @@ pub fn observe_play(
     // The request that opens an edit, to tell its refusal from another call's (M3).
     let opening = edits::insert(package, &AppEdit::default())?.request;
     match play.read(package, |edit| read(edit, local, project, workers)) {
-        Ok(seen) => Ok(Some(seen)),
+        Ok(mut seen) => {
+            seen.catalog = local.map(|dir| catalog(play, package, dir)).transpose()?;
+            Ok(Some(seen))
+        }
         Err(error) if matches!(refused_status(&error, &opening), Some(403 | 404)) => Ok(None),
         Err(error) => Err(error),
     }
@@ -94,7 +99,37 @@ fn read(
         groups,
         store_plan,
         data_safety: data_safety(local),
+        catalog: None,
     })
+}
+
+/// The catalog files of `local` against Play's catalog, read for each part whose directory
+/// `play/` holds (D6) and planned with `prune: false`.
+fn catalog(play: &Play, package: &str, local: &PlayDir) -> Result<CatalogSeen> {
+    let parts = Parts::all();
+    let held = read_catalog(play, package, &parts, local)?;
+    let mut plan = StorePlan::new(package);
+    plan_catalog(
+        local,
+        &held,
+        &PlanOptions {
+            parts,
+            prune: false,
+        },
+        &mut plan,
+    )?;
+    let files = local
+        .products
+        .keys()
+        .map(|id| format!("{PRODUCTS_DIR}/{id}"))
+        .chain(
+            local
+                .subscriptions
+                .keys()
+                .map(|id| format!("{SUBSCRIPTIONS_DIR}/{id}")),
+        )
+        .collect();
+    Ok(CatalogSeen { files, plan })
 }
 
 /// The tracks `droidless.yml` gives testers: `internal`, then the closed ones.

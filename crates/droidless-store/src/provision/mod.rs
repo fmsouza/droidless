@@ -110,6 +110,17 @@ pub struct PlaySeen {
     /// `None`: the project has no `play/`.
     pub store_plan: Option<StorePlan>,
     pub data_safety: DataSafetySeen,
+    /// `None`: the project has no `play/`.
+    pub catalog: Option<CatalogSeen>,
+}
+
+/// The catalog files of `play/` against what Play holds, read outside the edit (D22).
+#[derive(Debug, Clone)]
+pub struct CatalogSeen {
+    /// Each catalog file as a subject: `products/<id>` or `subscriptions/<id>`.
+    pub files: Vec<String>,
+    /// What a push of the files would change, never pruning.
+    pub plan: StorePlan,
 }
 
 /// What a read found; `None` is "not read" because a blocker came first.

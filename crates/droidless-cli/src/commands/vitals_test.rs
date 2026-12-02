@@ -279,7 +279,7 @@ fn vitals_query_is_exit_64_when_from_is_after_to() {
     assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(
         ran.messages
-            .contains("[usage] --from is after --to — swap them"),
+            .contains("[usage] --from is not before --to — pass a --to after --from"),
         "{}",
         ran.messages
     );
@@ -438,5 +438,73 @@ fn vitals_query_names_the_permission_when_google_answers_403() {
         ),
         "{}",
         ran.messages
+    );
+}
+
+#[test]
+fn vitals_query_is_exit_64_and_sends_nothing_when_from_is_to() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "vitals",
+            "query",
+            "crash",
+            "--from",
+            "2026-11-20",
+            "--to",
+            "2026-11-20",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[usage] --from is not before --to — pass a --to after --from"
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn vitals_query_names_the_end_of_googles_data_when_from_is_not_before_it_and_to_is_not_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, fresh());
+    // Act
+    let ran = run(&home, &["vitals", "query", "crash", "--from", "2026-11-30"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[usage] --from is not before the end of Google's data, 2026-11-30 — pass an earlier --from"
+    );
+    assert_eq!(home.calls(), [format!("GET {CRASH}")]);
+}
+
+#[test]
+fn vitals_query_reads_the_last_day_hourly_when_from_is_that_day_and_to_is_not_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.answer(200, fresh());
+    home.answer(200, json!({}));
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "vitals",
+            "query",
+            "crash",
+            "--hourly",
+            "--from",
+            "2026-11-30",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        body(&home, 1)["timelineSpec"]["endTime"]["hours"],
+        json!(22)
     );
 }

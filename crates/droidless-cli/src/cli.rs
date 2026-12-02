@@ -1538,7 +1538,7 @@ pub(crate) struct VitalsQuery {
     /// The first day to read; by default 28 days before the end
     #[arg(long, value_name = "YYYY-MM-DD")]
     pub(crate) from: Option<String>,
-    /// The day the period ends; by default the last day Google has data for
+    /// The day the period ends, not included; by default the end of Google's freshest data
     #[arg(long, value_name = "YYYY-MM-DD")]
     pub(crate) to: Option<String>,
     /// One row per hour, in UTC, instead of one per day, in America/Los_Angeles

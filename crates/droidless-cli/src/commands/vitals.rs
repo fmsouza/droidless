@@ -387,19 +387,24 @@ fn moved(time: &Value, day: Civil, zone: &str) -> Value {
     moved
 }
 
+/// The refusal of a `--from` that is not before `--to`, which the period does not include.
+fn not_before_to() -> Error {
+    Error::new(Stage::Usage, "--from is not before --to").with_fix("pass a --to after --from")
+}
+
 /// `droidless vitals query`.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app`, with a date that is not one or a `--from`
-/// after `--to`, and in the `account` stage when Google refuses a read or has no data to end on.
+/// that is not before the end of the period, and in the `account` stage when Google refuses a read or has no data to end on.
 pub(crate) fn query(context: &mut Context<'_>, args: &VitalsQuery) -> Result<()> {
     let from = args.from.as_deref().map(day).transpose()?;
     let to = args.to.as_deref().map(day).transpose()?;
     if let (Some(from), Some(to)) = (from, to)
-        && from > to
+        && from >= to
     {
-        return Err(Error::new(Stage::Usage, "--from is after --to").with_fix("swap them"));
+        return Err(not_before_to());
     }
     let app = context.require_app()?.to_owned();
     let play = context.play()?;
@@ -448,8 +453,20 @@ pub(crate) fn query(context: &mut Context<'_>, args: &VitalsQuery) -> Result<()>
         None => moved(&end, end_day.back(DEFAULT_DAYS)?, zone),
     };
     let start_day = civil_of(&start).ok_or_else(unreadable)?;
-    if start_day > end_day {
-        return Err(Error::new(Stage::Usage, "--from is after --to").with_fix("swap them"));
+    // `--to` is not included, so the period is empty unless it ends after midnight of its day.
+    let end_hours = end.get("hours").and_then(Value::as_u64).unwrap_or(0);
+    if start_day > end_day || (start_day == end_day && end_hours == 0) {
+        if to.is_some() {
+            return Err(not_before_to());
+        }
+        return Err(Error::new(
+            Stage::Usage,
+            format!(
+                "--from is not before the end of Google's data, {:04}-{:02}-{:02}",
+                end_day.year, end_day.month, end_day.day
+            ),
+        )
+        .with_fix("pass an earlier --from"));
     }
     let metrics: Vec<&str> = if args.metrics.is_empty() {
         args.set.default_metrics().to_vec()

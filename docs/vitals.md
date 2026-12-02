@@ -62,8 +62,10 @@ Reads the set's freshness first, then queries it.
   with `--hourly`, one row per hour, in UTC.
 - **`--to <YYYY-MM-DD>`** is where the period ends, and **that day is not included**: Google's
   interval ends before it. By default it is the end of the freshest data Google has.
-- **`--from <YYYY-MM-DD>`** is the first day. By default, 28 days before the end. A `--from` after
-  `--to` is `[usage] --from is after --to — swap them` (exit 64).
+- **`--from <YYYY-MM-DD>`** is the first day. By default, 28 days before the end. A `--from` that
+  is not before `--to` is `[usage] --from is not before --to — pass a --to after --from` (exit 64).
+  Without `--to`, a `--from` that leaves no data before the end of Google's is `[usage] --from is
+  not before the end of Google's data, 2026-11-30 — pass an earlier --from` (exit 64).
 - **`--by <dimension>`**, repeated, slices the rows: Google's dimension names (`versionCode`,
   `apiLevel`, `countryCode`, `deviceModel`, …), passed as they are.
 - **`--metric <name>`**, repeated, reads those metrics instead of the set's defaults.
@@ -144,4 +146,4 @@ droidless errors reports --issue <id> --days 90
 |---|---|
 | 0 | Done, also when Google has nothing to list. |
 | 20 | `account`: no credential, Google refused (a 403 names the permission and the API), no data to end a query on, or paging that does not stop. |
-| 64 | `usage`: a date that is not one, `--from` after `--to`, a `--days` outside 1 to 365, an issue ID that is not one, a set that is not one, no app. |
+| 64 | `usage`: a date that is not one, `--from` not before `--to` or the end of Google's data, a `--days` outside 1 to 365, an issue ID that is not one, a set that is not one, no app. |

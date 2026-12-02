@@ -19,3 +19,6 @@ Ruling: the trust drift fix tells the user to update the provider's attribute co
 Task 0: fix round 1/5 dispatched (I1, I2, all Minors).
 Task 0: fix round 1/5 (commits 632401c..5ef46f4; just check green, 3211 tests). The Windows `\\?\` long-path Minor is skipped (MAX_PATH documented). Plan D15 and D17 amended to match.
 Ruling: the older trust fixes that say "remove it in the Cloud console" (another issuer, another claim mapping, a disabled pool or provider) are parked for the final review — they are M2b text with the same 30-day dead end — cost: a misleading fix until then.
+Task 0: re-review clean. complete (commits 36f570b..5ef46f4, review clean)
+Task 1: implementer dispatched (opus, agent a6978fd3da22e8d1e), BASE c04d88d.
+CI on 5456a85: every Linux and Windows job green (including the Windows rename and junction tests); the three macos-15 jobs got no runner (0 steps). Re-checked by the next push.

@@ -14,3 +14,8 @@ Ruling (pre-flight 1): droidless-core and droidless-sys are packaged together (`
 Pre-flight amendments applied (commit cbbab82). The scan's refusal of an install.ps1 prefix inside droidless's data directory is kept.
 Task 0: implementer dispatched (opus, agent a85051cb83b7d99ab), BASE cbbab82.
 Task 0: implementer DONE_WITH_CONCERNS (commits 36f570b, 24f7f53, f54eb95). The docs-index failure it saw was the controller's (M10 plan and ledger unlinked), fixed. Reviewer dispatched (opus), asked to check Google's soft-delete of providers against the drift fix text.
+Task 0: review ✅ spec, needs fixes (C0 I2 M4). I1: macOS RENAME_EXCL has no fallback on exFAT (ENOTSUP, reproduced). I2: the drift fix "delete the provider github" is a dead end (Google soft-deletes providers for 30 days).
+Ruling: the trust drift fix tells the user to update the provider's attribute condition (`gcloud iam workload-identity-pools providers update-oidc …`), not to delete it — this overrides D15's text (pre-flight 14) — Google's docs say a deleted provider's ID is blocked for 30 days — cost: none.
+Task 0: fix round 1/5 dispatched (I1, I2, all Minors).
+Task 0: fix round 1/5 (commits 632401c..5ef46f4; just check green, 3211 tests). The Windows `\\?\` long-path Minor is skipped (MAX_PATH documented). Plan D15 and D17 amended to match.
+Ruling: the older trust fixes that say "remove it in the Cloud console" (another issuer, another claim mapping, a disabled pool or provider) are parked for the final review — they are M2b text with the same 30-day dead end — cost: a misleading fix until then.

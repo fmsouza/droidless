@@ -58,7 +58,7 @@ impl StageName {
     }
 
     /// The error stage of a failure in this stage.
-    fn error_stage(self) -> Stage {
+    pub(crate) fn error_stage(self) -> Stage {
         match self {
             Self::Prepare => Stage::Prepare,
             Self::Build => Stage::Build,
@@ -91,7 +91,7 @@ impl FileRecord {
 }
 
 /// The SHA-256 of a file, lower-case hex, read a megabyte at a time.
-fn sha256_of(path: &Path) -> Result<String> {
+pub(crate) fn sha256_of(path: &Path) -> Result<String> {
     const BLOCK: usize = 1 << 20;
     let mut file = fs::open(path)?;
     let mut hasher = Sha256::new();

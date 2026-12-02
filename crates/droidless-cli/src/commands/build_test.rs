@@ -451,6 +451,34 @@ fn build_is_exit_10_when_the_type_is_not_gradle() {
     assert!(home.runner.ran().is_empty());
 }
 
+#[test]
+fn build_is_exit_12_telling_to_prepare_when_config_is_given_and_no_work_copy_exists() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.project(&[("mobile/gradlew", GRADLEW)]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\ndir: mobile\nbuild: 43\n",
+        &[],
+    );
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["build", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[build] {} does not exist yet; droidless prepare makes the work copy — run \
+             droidless prepare --config {path}",
+            home.work_copy("shop").join("mobile").display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+    assert!(!home.work_copy("shop").exists());
+}
+
 // `build --docker` (M7b Task 3): every `docker` command is answered by the scripted runner.
 
 const PACK_VOLUME: &str = "droidless-sdk";

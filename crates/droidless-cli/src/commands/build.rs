@@ -341,6 +341,29 @@ pub(super) fn pull_unless(dry_run: bool) -> Pull {
     if dry_run { Pull::Never } else { Pull::Missing }
 }
 
+/// Refuses to build an overlay whose project is not in its work copy yet: `prepare` makes it.
+///
+/// # Errors
+///
+/// Fails in the `build` stage when `--config` names an overlay and its project does not exist.
+fn require_work_copy(context: &Context<'_>) -> Result<()> {
+    let Some(file) = context.overlay()?.map(|overlay| overlay.file.clone()) else {
+        return Ok(());
+    };
+    let project = context.project_dir()?;
+    if fs::is_dir(&project) {
+        return Ok(());
+    }
+    Err(Error::new(
+        Stage::Build,
+        format!(
+            "{} does not exist yet; droidless prepare makes the work copy",
+            project.display()
+        ),
+    )
+    .with_fix(format!("run droidless prepare --config {}", file.display())))
+}
+
 /// The build stage, on this system or, with `--docker`, in a container (M7b D9).
 ///
 /// # Errors
@@ -350,8 +373,9 @@ pub(super) fn pull_unless(dry_run: bool) -> Pull {
 /// in the `run` stage with `--docker` on Windows, without Docker, without an SDK pack holding what
 /// the module needs, or when the container cannot run; in the
 /// `config` stage for a type other than `gradle` or a module or variant Gradle cannot take; as
-/// Play's read does for `next` and `dated`; and in the `build` stage when the project has no
-/// wrapper, Gradle fails, or the bundle it wrote is not the one droidless asked for (D13).
+/// Play's read does for `next` and `dated`; and in the `build` stage when an overlay's work copy
+/// was not prepared, the project has no wrapper, Gradle fails, or the bundle it wrote is not the
+/// one droidless asked for (D13).
 pub(crate) fn build_stage(
     context: &mut Context<'_>,
     args: &BuildStageArgs,
@@ -368,6 +392,7 @@ pub(crate) fn build_stage(
         None
     };
     require_gradle(context)?;
+    require_work_copy(context)?;
     let file = context.project_file()?;
     let gradle = file.and_then(|file| file.gradle.as_ref());
     let module = gradle

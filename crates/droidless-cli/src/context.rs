@@ -285,7 +285,7 @@ impl<'a> Context<'a> {
     pub(crate) fn work_copy(&self) -> Result<Option<PathBuf>> {
         Ok(self
             .overlay()?
-            .map(|overlay| self.dirs.cache.join("work").join(&overlay.name)))
+            .map(|overlay| droidless_build::work_copy_path(&self.dirs.cache, &overlay.name)))
     }
 
     /// The user's home, which a leading `~/` in an overlay's `source` names: `HOME`, and

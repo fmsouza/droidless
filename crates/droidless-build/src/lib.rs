@@ -1,12 +1,15 @@
 //! The build: the staged directory under `<project>/.droidless/build` (D15), the Gradle init
 //! script that sets the version and switches Gradle's signing off (D12), the Gradle command
-//! (D14), the same build in a container (M7b D9), the sign container (M7b D11), and the checks on
-//! the bundle Gradle wrote (D13).
+//! (D14), the same build in a container (M7b D9), the sign container (M7b D11), the checks on
+//! the bundle Gradle wrote (D13), the tools a prepare or a build runs (M8 D5), and an overlay's
+//! work copy (M8 D3).
 
 mod container;
 mod gradle;
 mod init_script;
 mod stages;
+mod steps;
+mod workcopy;
 
 pub use container::{
     BuildContainer, GRADLE_VOLUME, SIGN_INPUT, SIGN_SCRIPT, build_container_command,
@@ -18,3 +21,7 @@ pub use gradle::{
 };
 pub use init_script::init_script;
 pub use stages::{BuildDir, FileRecord, Partial, StageName, StageRecord};
+pub use steps::{
+    HostTools, Step, Tool, host_command, prepare_run_steps, run_steps, shown, step_failed,
+};
+pub use workcopy::{Synced, WorkCopyLock, lock_work_copy, skipped_line, sync, work_copy_path};

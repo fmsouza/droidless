@@ -1,6 +1,6 @@
 //! What the bootstrap would change: every step is read from Google first.
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::{Error, Result, Stage, quoted};
 use droidless_http::{Method, api_error};
 
 use crate::federation::{check_repository, project_number};
@@ -14,6 +14,9 @@ const IAM_API: &str = "iam.googleapis.com";
 pub(crate) const NONE: &str = "none";
 pub(crate) const CREATE: &str = "create";
 const ENABLE: &str = "enable";
+
+/// How much of a typed name a refusal shows.
+const MAX_SHOWN: usize = 60;
 
 /// The service account's address.
 pub(crate) fn account_email(request: &Bootstrap) -> String {
@@ -36,7 +39,7 @@ fn plain(text: &str) -> bool {
 pub(crate) fn check_project(project: &str) -> Result<()> {
     if project.is_empty() || !plain(project) {
         return Err(usage(
-            format!("{project:?} is not a Cloud project ID"),
+            format!("{} is not a Cloud project ID", quoted(project, MAX_SHOWN)),
             "use lower-case letters, digits and hyphens",
         ));
     }
@@ -48,7 +51,10 @@ pub(crate) fn check_account_id(account_id: &str) -> Result<()> {
     let length = account_id.chars().count();
     if !(6..=30).contains(&length) || !plain(account_id) {
         return Err(usage(
-            format!("{account_id:?} is not a service account ID"),
+            format!(
+                "{} is not a service account ID",
+                quoted(account_id, MAX_SHOWN)
+            ),
             "use 6 to 30 lower-case letters, digits and hyphens",
         ));
     }
@@ -64,7 +70,10 @@ pub(crate) fn check_email(project: &str, email: &str) -> Result<()> {
     match ours {
         Some((account_id, _)) => check_account_id(account_id),
         None => Err(usage(
-            format!("{email:?} is not a service account of project {project}"),
+            format!(
+                "{} is not a service account of project {project}",
+                quoted(email, MAX_SHOWN)
+            ),
             "use <account>@<project>.iam.gserviceaccount.com",
         )),
     }
@@ -77,7 +86,7 @@ pub(crate) fn check_key_id(key_id: &str) -> Result<()> {
         || !key_id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
     {
         return Err(usage(
-            format!("{key_id:?} is not a key ID"),
+            format!("{} is not a key ID", quoted(key_id, MAX_SHOWN)),
             "use the key's ID as Google shows it: hexadecimal digits",
         ));
     }

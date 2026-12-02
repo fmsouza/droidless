@@ -218,6 +218,7 @@ jobs:
         include:
           - sample: hello-gradle
             how: --project samples/hello-gradle
+            app: io.github.fmsouza.droidless.sample
             overlay: false
             node: false
             rust: false
@@ -234,6 +235,7 @@ jobs:
     env:
       DROIDLESS_NO_SECRET_STORE: "1"
       HOW: ${{ matrix.how }}
+      APP: ${{ matrix.app }}
       SAMPLE: samples/${{ matrix.sample }}
       SIGNED: samples/${{ matrix.sample }}/.droidless/build/sign/app.aab
     steps:
@@ -255,9 +257,15 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Add the Rust targets and cargo-ndk
         if: matrix.rust
+        # Outside the repository, so rust-toolchain.toml does not apply: the overlay samples build
+        # in a work copy under droidless's cache, where cargo uses the runner's default toolchain,
+        # and the targets must be on that one.
+        working-directory: ${{ runner.temp }}
         run: |
+          rustup show
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-          . ./versions.env
+          rustup show
+          . "$GITHUB_WORKSPACE/versions.env"
           cargo install cargo-ndk --locked --version "$CARGO_NDK_VERSION"
       - run: cargo build -p droidless-cli --locked
       - name: setup reports the SDK and the JDK ready
@@ -268,6 +276,8 @@ jobs:
       - name: Build and check
         run: |
           read -ra how <<< "$HOW"
+          # The check stage needs the app's package; the overlays set theirs, hello-gradle has none.
+          if [ -n "$APP" ]; then how+=(--app "$APP"); fi
           target/debug/droidless run "${how[@]}" --to check --version-code 1
       - name: The overlay left the sample's source untouched
         if: matrix.overlay

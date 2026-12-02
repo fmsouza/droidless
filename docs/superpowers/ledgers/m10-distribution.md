@@ -43,3 +43,11 @@ Task 4: implementer DONE_WITH_CONCERNS (commit 5b180f1; 24/24 under dash, macOS 
 Ruling: install.sh as root on macOS is refused only for the default prefix ($HOME/.local); sudo with an explicit --prefix (e.g. /usr/local) is allowed — D9 is silent and that is the usual use of sudo — cost: none.
 Task 4: reviewer dispatched (opus); asked to check wget's --secure-protocol=TLSv1_2 (floor or pin).
 CI on 65b41de: scripts (ubuntu-24.04) failed shellcheck 0.9.0's SC2015 on four 'A && B || C' lines that 0.11.0 accepts; rewritten as ifs by the controller.
+Task 4: review ✅ spec, needs fixes (C0 I1 plan-mandated, M7). I1: GNU wget's --https-only applies only to recursive downloads, so a redirect to http is not refused.
+Ruling: wget stays; install.sh runs it with --server-response and refuses (deleting the file) if any Location hop is not https, before anything downloaded is used — curl is often missing on minimal Debian, and the sums come from the same base, so a downgrade must be refused, not just warned about — cost: a log parse in the script. D9 is amended in the final docs.
+Ruling: wget's --secure-protocol=TLSv1_2 stays — it is a floor on OpenSSL and GnuTLS builds (the reviewer read the source) — cost: an exact pin on LibreSSL builds.
+Task 4: fix round 1/5 dispatched.
+Task 4: fix round 1/5 (commit 169b824). Re-review (opus): all addressed; the redirect check holds under macOS awk, BusyBox and mawk. Two new Minors (retries and a quiet wgetrc are refused with a misleading message; locale not forced): fix round 2/5 dispatched.
+CI: no Actions run was created for e8dd15e (GitHub missed the event); the next push re-triggers.
+CI on e8dd15e: scripts (macos-15) failed package-sums' bash-3.2 regex (${ext//./\.} inside quotes is literal under 3.2); fixed by the controller, and test-scripts now also runs every test under /bin/bash 3.2 where present.
+Task 4: fix round 2/5 (commit 8c42dbe; 37/37 under dash and bash 3.2). Re-review dispatched (sonnet).

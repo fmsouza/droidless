@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use droidless_core::{Error, Result, Stage, fs};
 
 use crate::app::{AppFile, load_app};
+use crate::catalog::CatalogFile;
 use crate::image::{ImageFile, ImageKind, image_info, sha256_hex};
 use crate::layout::{Slot, classify, is_locale_file};
 use crate::lock::{DATA_SAFETY_LOCK, MEDIA_LOCK, MediaLock, parse_data_safety_lock};
+use crate::parts::Part;
 use crate::project::not_utf8;
 use crate::text::{TextField, TextFile, normalise};
 
@@ -27,6 +29,8 @@ pub enum UnreadWhy {
     File,
     /// A directory under `screenshots/` that is no image type.
     ImageType,
+    /// A `.yaml` file in a catalog directory.
+    CatalogYaml(Part),
 }
 
 /// Something in a locale directory that droidless does not read.
@@ -54,6 +58,10 @@ pub struct PlayDir {
     pub media_lock: MediaLock,
     pub data_safety_lock: Option<String>,
     pub unread: Vec<Unread>,
+    /// `products/<id>.yml`, by ID.
+    pub products: BTreeMap<String, CatalogFile>,
+    /// `subscriptions/<id>.yml`, by ID.
+    pub subscriptions: BTreeMap<String, CatalogFile>,
 }
 
 fn shown(name: &str) -> String {
@@ -121,6 +129,8 @@ pub fn load(root: &Path) -> Result<Option<PlayDir>> {
         media_lock: MediaLock::default(),
         data_safety_lock: None,
         unread: Vec::new(),
+        products: BTreeMap::new(),
+        subscriptions: BTreeMap::new(),
     };
     let mut unknown_types = BTreeSet::new();
     for relative in fs::walk(root)? {
@@ -152,6 +162,19 @@ pub fn load(root: &Path) -> Result<Option<PlayDir>> {
                     path,
                 });
             }
+            Slot::Catalog(part, stem) => {
+                let file = CatalogFile::read(path, stem, &shown(&names.join("/")))?;
+                let files = if part == Part::Products {
+                    &mut play.products
+                } else {
+                    &mut play.subscriptions
+                };
+                files.insert(stem.to_string(), file);
+            }
+            Slot::CatalogYaml(part) => play.unread.push(Unread {
+                path,
+                why: UnreadWhy::CatalogYaml(part),
+            }),
             Slot::ReleaseNotes(locale) => {
                 play.release_notes
                     .insert(locale.to_string(), read_text(path)?);

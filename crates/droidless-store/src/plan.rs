@@ -103,7 +103,7 @@ impl StorePlan {
     pub fn in_edit(&self) -> usize {
         self.changes
             .iter()
-            .filter(|change| change.part != Part::DataSafety)
+            .filter(|change| change.part != Part::DataSafety && !change.part.is_catalog())
             .count()
     }
 }

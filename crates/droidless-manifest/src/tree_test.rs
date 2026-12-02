@@ -66,7 +66,7 @@ fn load_reads_texts_and_screenshots_in_name_order_when_a_locale_has_them() {
     put(&root, "data-safety.csv", b"a,b\n");
     put(&root, "data-safety.lock", format!("{A}\n").as_bytes());
     put(&root, "media.lock", format!("{A} {B}\n").as_bytes());
-    put(&root, "products/x.yml", b"not read: [");
+    put(&root, "other/x.yml", b"not read: [");
     // Act
     let play = load(&root).unwrap().unwrap();
     // Assert

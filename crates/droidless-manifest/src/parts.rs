@@ -2,10 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use droidless_core::{Error, Result, Stage};
+use droidless_core::{Error, Result, Stage, fs};
 use serde::Serialize;
 
 use crate::app::AppFile;
+use crate::catalog::{PRODUCTS_DIR, SUBSCRIPTIONS_DIR};
+use crate::tree::PlayDir;
 
 /// A part the Play Developer API manages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -15,6 +17,8 @@ pub enum Part {
     Media,
     Details,
     DataSafety,
+    Products,
+    Subscriptions,
 }
 
 /// A part only the Play Console holds.
@@ -29,7 +33,14 @@ pub enum WebPart {
 }
 
 impl Part {
-    pub const ALL: [Self; 4] = [Self::Text, Self::Media, Self::Details, Self::DataSafety];
+    pub const ALL: [Self; 6] = [
+        Self::Text,
+        Self::Media,
+        Self::Details,
+        Self::DataSafety,
+        Self::Products,
+        Self::Subscriptions,
+    ];
 
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -38,7 +49,15 @@ impl Part {
             Self::Media => "media",
             Self::Details => "details",
             Self::DataSafety => "data-safety",
+            Self::Products => PRODUCTS_DIR,
+            Self::Subscriptions => SUBSCRIPTIONS_DIR,
         }
+    }
+
+    /// Whether this is a catalog part: a directory of files, read only when asked for or held.
+    #[must_use]
+    pub const fn is_catalog(self) -> bool {
+        matches!(self, Self::Products | Self::Subscriptions)
     }
 }
 
@@ -81,7 +100,7 @@ impl WebPart {
     }
 }
 
-const NAMES: &str = "text, media, details, data-safety, settings, availability, pricing, declarations or custom-listings";
+const NAMES: &str = "text, media, details, data-safety, products, subscriptions, settings, availability, pricing, declarations or custom-listings";
 
 /// The parts a command works on: all of them, or the ones `--only` names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,12 +136,7 @@ impl Parts {
             } else if let Some(part) = WebPart::ALL.into_iter().find(|part| part.as_str() == name) {
                 parts.web.insert(part);
             } else {
-                let what = if matches!(name.as_str(), "products" | "subscriptions") {
-                    "is not managed yet"
-                } else {
-                    "is not a part"
-                };
-                return Err(Error::new(Stage::Usage, format!("{name} {what}"))
+                return Err(Error::new(Stage::Usage, format!("{name} is not a part"))
                     .with_fix(format!("use {NAMES}")));
             }
         }
@@ -132,6 +146,25 @@ impl Parts {
     #[must_use]
     pub fn has(&self, part: Part) -> bool {
         self.api.contains(&part)
+    }
+
+    /// Whether a command reads, plans and pulls `part` of `local`. A part that is not a catalog
+    /// part is read when it is among them. A catalog part is read when it is among them and was
+    /// named, or `play/` already holds its directory: `play/products/` or `play/subscriptions/`.
+    #[must_use]
+    pub fn reads(&self, part: Part, local: &PlayDir) -> bool {
+        if !self.has(part) {
+            return false;
+        }
+        if !part.is_catalog() {
+            return true;
+        }
+        self.asked
+            || fs::is_dir(&local.root.join(part.as_str()))
+            || match part {
+                Part::Products => !local.products.is_empty(),
+                _ => !local.subscriptions.is_empty(),
+            }
     }
 
     /// Whether text, media or details is among them: the parts that go in one edit.

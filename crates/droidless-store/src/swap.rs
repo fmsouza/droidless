@@ -171,7 +171,8 @@ pub(crate) fn write_partial(
     fs::create_dirs(partial)?;
     if let Some(old) = old {
         for relative in fs::walk(old)? {
-            if owner(&relative).is_none() {
+            // The catalog parts are not pulled yet, so their files are carried over as they are.
+            if owner(&relative).is_none_or(droidless_manifest::Part::is_catalog) {
                 create(&partial.join(&relative), &fs::read(&old.join(&relative))?)?;
             }
         }

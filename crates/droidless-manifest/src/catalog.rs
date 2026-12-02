@@ -51,13 +51,15 @@ pub struct CatalogFile {
 impl CatalogFile {
     /// Reads `path`, shown in messages as `shown`.
     pub(crate) fn read(path: PathBuf, id: &str, shown: &str) -> Result<Self> {
-        let bytes = fs::read(&path)?;
-        if bytes.len() > MAX_CATALOG_BYTES {
+        // The size is checked before the read, so a huge file is never read into memory.
+        let mut file = fs::open(&path)?;
+        if file.len() > u64::try_from(MAX_CATALOG_BYTES).unwrap_or(u64::MAX) {
             return Err(
                 Error::new(Stage::Config, format!("{shown} is larger than 1 MiB"))
                     .with_fix("split it: one product or subscription to a file"),
             );
         }
+        let bytes = file.read_at(0, MAX_CATALOG_BYTES)?;
         let text = String::from_utf8(bytes).map_err(|_| not_utf8(shown))?;
         Self::parse(id, path, &text, shown)
     }

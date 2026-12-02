@@ -193,8 +193,10 @@ A dry run takes no lock.
 `build` of an overlay needs its work copy, and a finished `prepare` of the same type and mode (the
 [type's page](build.md#prepare) says why): `[build] <project> does not exist yet; droidless prepare
 makes the work copy — run droidless prepare --config <file>` (exit 12), or `[build] droidless
-prepare has not finished for this <type> project — run droidless run --from prepare`. `run` does
-both stages in order.
+prepare has not finished for this <type> project — run droidless run --config <file> --from
+prepare`. `run` does both stages in order. Every hint that says to run droidless again names
+`--config <file>`, and `--docker` when the command had it: followed in the source without them,
+droidless would take the source for a project of its own.
 
 [`clean`](build.md#clean) removes the project's `.droidless/build/` in the work copy. `clean --all`
 empties droidless's cache, work copies included; they are made again by the next `prepare`.

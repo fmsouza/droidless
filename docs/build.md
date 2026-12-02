@@ -381,7 +381,9 @@ droidless run --dry-run
 
 A stage that fails stops the run with its own error and its own exit code, and its fix ends with
 `then run droidless run --from <stage>`. droidless does not guess where to resume: you say, with
-`--from`. A bundle that Play already holds, by SHA-256, is not sent again (see [`upload`](release.md#upload)),
+`--from`. Every such hint, of `run` and of each stage's own command, names the `--config <file>`
+and the `--docker` the command was given, so it resumes the same project in the same mode:
+`droidless run --config shop.yml --docker --from build`. A bundle that Play already holds, by SHA-256, is not sent again (see [`upload`](release.md#upload)),
 so running `upload` again after a failure is safe.
 
 ### In CI

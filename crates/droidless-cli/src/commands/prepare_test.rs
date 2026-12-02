@@ -336,6 +336,36 @@ fn prepare_syncs_the_work_copy_then_runs_steps_there_when_config_is_given() {
 }
 
 #[test]
+fn prepare_names_config_in_the_fix_when_an_overlay_step_fails() {
+    // Arrange
+    let runner = git(
+        ScriptedProcessRunner::new(),
+        &[
+            "mobile/app/build.gradle",
+            "mobile/droidless.yml",
+            "mobile/settings.gradle",
+        ],
+    )
+    .then(status(3));
+    let home = Home::new(&[]).with_runner(runner);
+    home.project(SOURCE_FILES);
+    let overlay = home.overlay("shop", OVERLAY, &[]);
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[prepare] prepare.run: ./gen.sh failed with exit 3 — read its output above, fix \
+             it, then run droidless run --config {} --from prepare",
+            overlay.display()
+        )),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
 fn prepare_dry_run_lists_the_sync_and_steps_and_writes_nothing_when_config_is_given() {
     // Arrange
     let runner = git(ScriptedProcessRunner::new(), &["mobile/settings.gradle"]);
@@ -1513,7 +1543,7 @@ fn prepare_docker_names_the_step_when_its_command_is_not_found() {
     assert!(
         ran.messages.contains(
             "[prepare] prepare.run: ./gen.sh failed with exit 127 — read its output above, fix \
-             it, then run droidless run --from prepare"
+             it, then run droidless run --docker --from prepare"
         ),
         "{}",
         ran.messages

@@ -514,12 +514,13 @@ pub(super) fn pull_unless(dry_run: bool) -> Pull {
     if dry_run { Pull::Never } else { Pull::Missing }
 }
 
-/// Refuses to build an overlay whose project is not in its work copy yet: `prepare` makes it.
+/// Refuses to build an overlay whose project is not in its work copy yet: `prepare` makes it, in
+/// Docker when the build runs there (`docker`).
 ///
 /// # Errors
 ///
 /// Fails in the `build` stage when `--config` names an overlay and its project does not exist.
-fn require_work_copy(context: &Context<'_>) -> Result<()> {
+fn require_work_copy(context: &Context<'_>, docker: bool) -> Result<()> {
     let Some(file) = context.overlay()?.map(|overlay| overlay.file.clone()) else {
         return Ok(());
     };
@@ -534,7 +535,11 @@ fn require_work_copy(context: &Context<'_>) -> Result<()> {
             project.display()
         ),
     )
-    .with_fix(format!("run droidless prepare --config {}", file.display())))
+    .with_fix(format!(
+        "run droidless prepare --config {}{}",
+        file.display(),
+        if docker { " --docker" } else { "" }
+    )))
 }
 
 /// Refuses to build a project of another type than `gradle`, or any overlay, without a finished
@@ -610,7 +615,7 @@ pub(super) struct Buildable {
 /// another droidless holds the work copy; in the `config` stage when `droidless.yml` or the
 /// overlay cannot be read or `gradle.dir` is not inside the project.
 pub(super) fn buildable(context: &Context<'_>, dry_run: bool, docker: bool) -> Result<Buildable> {
-    require_work_copy(context)?;
+    require_work_copy(context, docker)?;
     let lock = match context.work_copy()? {
         Some(work) if !dry_run => Some(HeldLock::take(&work)?),
         _ => None,

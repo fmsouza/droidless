@@ -627,6 +627,32 @@ fn run_is_exit_2_when_bundle_is_given_without_from_check() {
 }
 
 #[test]
+fn run_names_config_in_the_fix_when_an_overlay_has_not_been_prepared() {
+    // Arrange
+    let home = home();
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: react-native\npackage: com.example.app\nsource: ../project\nbuild: 43\n",
+        &[],
+    );
+    std::fs::create_dir_all(home.work_copy("shop").join("android")).unwrap();
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["run", "--config", &path, "--from", "build"], false);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[build] droidless prepare has not finished for this react-native project — run \
+             droidless run --config {path} --from prepare"
+        )),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
 fn run_stops_with_the_stages_exit_and_names_from_when_sign_fails() {
     // Arrange
     let runner = ScriptedProcessRunner::new()

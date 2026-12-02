@@ -637,6 +637,32 @@ fn build_holds_the_work_copy_lock_while_gradle_runs_when_config_names_an_overlay
 }
 
 #[test]
+fn build_names_config_in_the_fix_when_an_overlay_has_not_been_prepared() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: react-native\npackage: com.example.app\nsource: ../project\nbuild: 43\n",
+        &[],
+    );
+    std::fs::create_dir_all(home.work_copy("shop").join("android")).unwrap();
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["build", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[build] droidless prepare has not finished for this react-native project — run \
+             droidless run --config {path} --from prepare"
+        )),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
 fn build_is_exit_12_telling_to_prepare_when_config_is_given_and_no_work_copy_exists() {
     // Arrange
     let home = Home::new(&[]);
@@ -785,6 +811,32 @@ fn docker_steps(home: &Home) -> Vec<String> {
         .iter()
         .map(|command| command.args[0].clone())
         .collect()
+}
+
+#[test]
+fn build_docker_names_docker_in_the_prepare_fix_when_an_overlay_has_no_work_copy() {
+    // Arrange
+    let home =
+        Home::new(&[]).with_runner(ScriptedProcessRunner::new().then(answered(0, "linux\n")));
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\nbuild: 43\n",
+        &[],
+    );
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["build", "--docker", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "droidless prepare makes the work copy — run droidless prepare --config {path} \
+             --docker"
+        )),
+        "{}",
+        ran.messages
+    );
 }
 
 #[test]

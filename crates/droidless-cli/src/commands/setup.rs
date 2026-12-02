@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use droidless_build::{Layout, ToolStatus, layout, tool_report};
+use droidless_build::{Layout, ToolStatus, layout};
 use droidless_core::{
     Dirs, Error, OutputMode, Random, Result, SdkPins, UserConfig, fs, licence_needed,
 };
@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 mod docker;
 
+use super::prepare::native_tools;
 use super::signing::key_variables;
 use crate::cli::SetupArgs;
 use crate::context::Context;
@@ -101,10 +102,10 @@ fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     if let Ok(sdk) = &sdk {
         check_local_properties(&gradle_dir, sdk)?;
     }
-    let tools = found
-        .as_ref()
-        .map(|found| tool_report(found.kind, &project, &*runner))
-        .unwrap_or_default();
+    let tools = match &found {
+        Some(found) => native_tools(found.kind, context.project_file()?, &project, &*runner),
+        None => Vec::new(),
+    };
     // droidless.yml is read once: when it failed above, it fails here too.
     let needs = if project_problem.is_some() {
         None

@@ -5,7 +5,7 @@ use droidless_core::{Error, Result, Stage};
 use crate::gradle::module_path;
 
 /// Single-quotes `text` for Groovy, escaping `\` and `'`.
-fn groovy_string(text: &str) -> String {
+pub(crate) fn groovy_string(text: &str) -> String {
     let mut out = String::from("'");
     for c in text.chars() {
         if matches!(c, '\\' | '\'') {

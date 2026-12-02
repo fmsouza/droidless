@@ -333,6 +333,10 @@ fn check_cargo(cargo: &CargoSection, shown: &str) -> Result<()> {
         )
         .with_fix("raise it"));
     }
+    // Its files are copied into the shell (D11): never from outside the project.
+    if let Some(res) = cargo.res.as_deref() {
+        relative_dir(res, "cargo.res", shown)?;
+    }
     Ok(())
 }
 

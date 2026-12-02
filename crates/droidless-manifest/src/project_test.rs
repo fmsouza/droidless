@@ -331,6 +331,24 @@ fn load_project_is_exit_10_when_cargo_abis_names_mips() {
 }
 
 #[test]
+fn load_project_is_exit_10_when_cargo_res_is_outside_the_project() {
+    // Arrange / Act
+    let climbs = refusal_of("type: cargo\ncargo:\n  res: ../icons\n");
+    let rooted = refusal_of("type: cargo\ncargo:\n  res: /etc\n");
+    let inside = project_with("type: cargo\ncargo:\n  res: assets/res\n");
+    // Assert
+    for error in [climbs, rooted] {
+        assert_eq!(error.exit_code(), 10);
+        assert_eq!(
+            error.to_string(),
+            "[config] cargo.res in droidless.yml must be a relative path inside the project — \
+             fix cargo.res"
+        );
+    }
+    assert!(load_project(inside.path()).is_ok());
+}
+
+#[test]
 fn load_project_is_exit_10_when_cargo_min_sdk_is_below_21() {
     // Arrange / Act
     let low = refusal_of("type: cargo\ncargo:\n  minSdk: 19\n");

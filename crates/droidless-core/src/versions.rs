@@ -78,6 +78,40 @@ pub fn sdk_pins() -> Result<SdkPins> {
         .map_err(|reason| unreadable(&reason))
 }
 
+/// The Gradle and Android Gradle plugin of the shell droidless generates for a `cargo` project
+/// (M8 D11): the same as `samples/hello-gradle`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellPins {
+    /// The Gradle version of the wrapper's distribution.
+    pub gradle: String,
+    /// The SHA-256 of that distribution, which the wrapper checks.
+    pub gradle_sha256: String,
+    /// The Android Gradle plugin's version.
+    pub agp: String,
+}
+
+/// The shell's pins, parsed once.
+///
+/// # Errors
+///
+/// Fails in the `run` stage when `versions.env` cannot be read; a test proves it can, so this
+/// is a bug in droidless.
+pub fn shell_pins() -> Result<ShellPins> {
+    static PINS: OnceLock<core::result::Result<ShellPins, String>> = OnceLock::new();
+    PINS.get_or_init(|| parse_shell(TEXT))
+        .clone()
+        .map_err(|reason| unreadable(&reason))
+}
+
+fn parse_shell(text: &str) -> core::result::Result<ShellPins, String> {
+    let found = lines(text)?;
+    Ok(ShellPins {
+        gradle: text_of(&found, "SHELL_GRADLE")?,
+        gradle_sha256: sha256_of(&found, "SHELL_GRADLE_SHA256")?,
+        agp: text_of(&found, "SHELL_AGP")?,
+    })
+}
+
 /// The JDK of droidless's build image when `droidless.yml` names none (D1).
 pub const IMAGE_JDK_DEFAULT: u32 = 17;
 
@@ -141,7 +175,7 @@ fn parse_images(text: &str) -> core::result::Result<ImageBases, String> {
 }
 
 /// The keys of the file, each once.
-const KEYS: [&str; 19] = [
+const KEYS: [&str; 22] = [
     "PLAY_TARGET_API",
     "PLAY_TARGET_API_WEAR",
     "PLAY_TARGET_API_AUTOMOTIVE",
@@ -161,6 +195,9 @@ const KEYS: [&str; 19] = [
     "JDK_MIN",
     "IMAGE_BASE_17",
     "IMAGE_BASE_21",
+    "SHELL_GRADLE",
+    "SHELL_GRADLE_SHA256",
+    "SHELL_AGP",
 ];
 
 /// Each key's line number and value; a line that is not a known key, or a key twice, is refused.

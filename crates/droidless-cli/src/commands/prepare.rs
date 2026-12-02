@@ -2,19 +2,24 @@
 //! copy from its source (D3); then it checks the type's native tools (D12) and runs the type's
 //! steps, which hold `prepare.run` (D2, D5): a `gradle` project has `prepare.run` alone, a
 //! `react-native` one the JS install, `prepare.run` and `expo prebuild` (D8, D9), a `tauri` one
-//! the JS install, `prepare.run` and `tauri android init` with the SDK and its NDK (D10), and the
-//! `cargo` steps come with their task.
+//! the JS install, `prepare.run` and `tauri android init` with the SDK and its NDK (D10), and a
+//! `cargo` one `prepare.run`, then `cargo metadata`, whose app the Gradle shell written into the
+//! stage loads (D11).
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_build::{
-    BuildDir, HostTools, StageName, StageRecord, Step, checkout_root, host_command, install_step,
-    js_project, layout, prepare_run_steps, react_native_steps, require_src_tauri, require_tools,
-    run_steps, should_install, shown, skipped_line, sync, tauri_cli, tauri_steps, tool_report,
+    Abi, BuildDir, CargoApp, DEFAULT_ABIS, DEFAULT_MIN_SDK, HostTools, SHELL_DIR, Shell, StageName,
+    StageRecord, Step, ToolStatus, cargo_app, cargo_tool_report, check_shell_keys, checkout_root,
+    host_command, install_step, js_project, layout, metadata_step, prepare_run_steps,
+    react_native_steps, require_src_tauri, require_tools, run_steps, should_install, shown,
+    skipped_line, sync, tauri_cli, tauri_steps, tool_report, write_shell,
 };
-use droidless_core::{Error, Result, Stage, fs, rfc3339};
-use droidless_manifest::{PROJECT_FILE, ProjectType};
+use droidless_core::{
+    Error, ProcessRunner, Result, SdkPins, Stage, fs, quoted, rfc3339, shell_pins,
+};
+use droidless_manifest::{PROJECT_FILE, ProjectFile, ProjectType};
 use droidless_sdk::require_native_build_host;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -34,6 +39,44 @@ pub(crate) struct PrepareRecord {
     /// `ProjectType::name`.
     #[serde(rename = "type")]
     pub(crate) kind: String,
+    /// A `cargo` project's app, whose library the shell loads (D11, D13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cargo: Option<CargoApp>,
+}
+
+/// The ABIs a `cargo` project builds: `cargo.abis`, else [`DEFAULT_ABIS`].
+pub(super) fn cargo_abis(file: Option<&ProjectFile>) -> Vec<Abi> {
+    let named: Vec<Abi> = file
+        .and_then(|file| file.cargo.as_ref())
+        .and_then(|cargo| cargo.abis.as_ref())
+        .map(|abis| abis.iter().filter_map(|abi| Abi::parse(abi)).collect())
+        .unwrap_or_default();
+    if named.is_empty() {
+        DEFAULT_ABIS.to_vec()
+    } else {
+        named
+    }
+}
+
+/// The `minSdk` of a `cargo` project: `cargo.minSdk`, else [`DEFAULT_MIN_SDK`].
+pub(super) fn cargo_min_sdk(file: Option<&ProjectFile>) -> u32 {
+    file.and_then(|file| file.cargo.as_ref())
+        .and_then(|cargo| cargo.min_sdk)
+        .unwrap_or(DEFAULT_MIN_SDK)
+}
+
+/// The native tools of `kind` at `project` (D12), a `cargo` project's for its own ABIs.
+pub(super) fn native_tools(
+    kind: ProjectType,
+    file: Option<&ProjectFile>,
+    project: &Path,
+    runner: &dyn ProcessRunner,
+) -> Vec<ToolStatus> {
+    if kind == ProjectType::Cargo {
+        cargo_tool_report(&cargo_abis(file), project, runner)
+    } else {
+        tool_report(kind, project, runner)
+    }
 }
 
 /// The project's `type`: `gradle` when `droidless.yml` names none.
@@ -287,7 +330,9 @@ fn tauri(
 fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcome> {
     let dry_run = args.dry.dry_run;
     let project = context.project_dir()?;
-    let file = context.project_file()?;
+    // Owned, so the stage can borrow the context while it reads the file's keys.
+    let owned = context.project_file()?.cloned();
+    let file = owned.as_ref();
     let layout = layout(file, &project)?;
     let kind = layout.kind;
     let commands = file
@@ -332,8 +377,26 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
             dry_run,
         )?,
         ProjectType::Tauri => tauri(context, &project, work.as_ref(), &commands, dry_run)?,
-        // Its steps come with its own task; until then it prepares nothing.
-        ProjectType::Cargo => (project.clone(), Vec::new()),
+        ProjectType::Cargo => {
+            // The shell's keys are checked before anything runs.
+            context.require_app()?;
+            check_shell_keys(
+                cargo_min_sdk(file),
+                cargo_permissions(file),
+                &(context.seams.sdk_pins)()?,
+                &shown_file(context)?,
+            )?;
+            let root = work
+                .as_ref()
+                .map_or_else(|| project.clone(), |work| work.path.clone());
+            let metadata = metadata_step(&root, &project);
+            let mut steps = prepare_run_steps(&commands);
+            for step in &mut steps {
+                step.tool.dir.clone_from(&metadata.tool.dir);
+            }
+            steps.push(metadata);
+            (root, steps)
+        }
     };
     let json = json!({
         "type": kind.name(),
@@ -364,7 +427,7 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         });
     }
     let runner = Arc::clone(&context.seams.runner);
-    require_tools(&tool_report(kind, &project, &*runner))?;
+    require_tools(&native_tools(kind, file, &project, &*runner))?;
     // `tauri android init` needs the SDK and its NDK (D10), found on this system.
     let sdk = if kind == ProjectType::Tauri {
         let sdk = host_sdk(context, &layout.gradle_dir, &args.tools)?;
@@ -382,15 +445,59 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         env: &env,
         scrub: key_variables(context, None),
     };
-    in_stage(&partial, || {
-        run_steps(&steps, StageName::Prepare, &mut |step| {
+    let cargo = in_stage(&partial, || {
+        // A cargo project's last step is `cargo metadata`, whose output is read.
+        let (run, metadata) = match steps.split_last() {
+            Some((last, rest)) if kind == ProjectType::Cargo => (rest, Some(last)),
+            _ => (steps.as_slice(), None),
+        };
+        run_steps(run, StageName::Prepare, &mut |step| {
             context.ui.message(&format!("Running {} …", step.what));
             runner.run(&host_command(&root, &step.tool, &host))
-        })
+        })?;
+        let Some(metadata) = metadata else {
+            return Ok(None);
+        };
+        context.ui.message(&format!("Running {} …", metadata.what));
+        let output = runner.run(&host_command(&root, &metadata.tool, &host))?;
+        if output.status != 0 {
+            let said = String::from_utf8_lossy(&output.stderr);
+            if !said.trim().is_empty() {
+                context.ui.message(said.trim_end());
+            }
+            return Err(Error::new(
+                Stage::Prepare,
+                format!("cargo metadata failed with exit {}", output.status),
+            )
+            .with_fix(
+                "install the project's toolchain with rustup toolchain install, then run \
+                 droidless run --from prepare",
+            ));
+        }
+        let wanted = file
+            .and_then(|file| file.cargo.as_ref())
+            .and_then(|cargo| cargo.package.as_deref());
+        let app = cargo_app(&output.stdout, wanted)?;
+        let pins = (context.seams.sdk_pins)()?;
+        shell_of(
+            context,
+            file,
+            &project,
+            &app,
+            &pins,
+            &partial.path().join(SHELL_DIR),
+        )?;
+        context.ui.message(&format!(
+            "Wrote the Gradle shell of {} ({}) into the prepare stage.",
+            app.package,
+            quoted(&app.lib, 64)
+        ));
+        Ok(Some(app))
     })?;
     let record = PrepareRecord {
         stage: stage_record(context, StageName::Prepare, &started, None, None),
         kind: kind.name().to_owned(),
+        cargo,
     };
     partial.finish(&record)?;
     let human = if nothing {
@@ -407,6 +514,59 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         human,
         json,
     })
+}
+
+/// `cargo.permissions`, none when it names none.
+fn cargo_permissions(file: Option<&ProjectFile>) -> &[String] {
+    file.and_then(|file| file.cargo.as_ref())
+        .and_then(|cargo| cargo.permissions.as_deref())
+        .unwrap_or_default()
+}
+
+/// The file that describes the project, as an error names it: the overlay, else `droidless.yml`.
+fn shown_file(context: &Context<'_>) -> Result<String> {
+    Ok(context.overlay()?.map_or_else(
+        || PROJECT_FILE.to_owned(),
+        |overlay| overlay.file.display().to_string(),
+    ))
+}
+
+/// Writes the Gradle shell of the `cargo` project at `project`, whose app is `app`, into `dir`
+/// (D11): the package droidless builds, `cargo.label` (else the Cargo package's name), the
+/// library, `cargo.minSdk`, `version:` (else the Cargo package's), `cargo.permissions` and
+/// `cargo.res`, a directory of the project.
+fn shell_of(
+    context: &Context<'_>,
+    file: Option<&ProjectFile>,
+    project: &Path,
+    app: &CargoApp,
+    sdk: &SdkPins,
+    dir: &Path,
+) -> Result<()> {
+    let package = context.require_app()?.to_owned();
+    let cargo = file.and_then(|file| file.cargo.as_ref());
+    let res = cargo
+        .and_then(|cargo| cargo.res.as_deref())
+        .map(|res| joined(project, Path::new(res)));
+    let pins = shell_pins()?;
+    write_shell(
+        dir,
+        &Shell {
+            package: &package,
+            label: cargo
+                .and_then(|cargo| cargo.label.as_deref())
+                .unwrap_or(&app.package),
+            lib: &app.lib,
+            min_sdk: cargo_min_sdk(file),
+            version_name: file
+                .and_then(|file| file.version.as_deref())
+                .unwrap_or(&app.version),
+            permissions: cargo_permissions(file),
+            res: res.as_deref(),
+            pins: &pins,
+            sdk,
+        },
+    )
 }
 
 /// `droidless prepare`.

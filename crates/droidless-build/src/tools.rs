@@ -8,11 +8,15 @@ use droidless_core::{Command, EnvPolicy, Error, ProcessRunner, Result, Stage, St
 use droidless_manifest::ProjectType;
 use serde::Serialize;
 
+use crate::cargo::{Abi, DEFAULT_ABIS};
 use crate::node::{JsManager, names_tauri_cli, nearest_manager};
 use crate::tauri::{NO_CLI, NO_CLI_FIX, TAURI_TARGETS};
 
 /// How long a tool may take to say its version.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(30);
+/// What is wrong, and its fix, when cargo-ndk does not answer (D12).
+const NO_CARGO_NDK: &str = "cargo-ndk is not installed";
+const NO_CARGO_NDK_FIX: &str = "run cargo install cargo-ndk --locked";
 
 /// One tool of the report: whether it answered, the version it gave, and what to do when it did
 /// not.
@@ -32,8 +36,8 @@ pub struct ToolStatus {
 /// `runner` (D12). A `gradle` project needs none; a `react-native` one `node` (its install,
 /// prebuild and Gradle's bundling all run it), and `corepack` when its lockfile is pnpm's or
 /// yarn's; a `tauri` one the same when it has a JavaScript side, its CLI as the prepare chooses
-/// it, and, when `rustup` answers, the four Rust targets Tauri builds; the rows of cargo come with
-/// its task.
+/// it, and, when `rustup` answers, the four Rust targets Tauri builds; a `cargo` one the rows of
+/// [`cargo_tool_report`] for [`DEFAULT_ABIS`], which a project's `cargo.abis` replaces there.
 #[must_use]
 pub fn tool_report(
     kind: ProjectType,
@@ -55,11 +59,37 @@ pub fn tool_report(
             } else {
                 project
             };
-            rows.extend(targets_row(runner, dir));
+            rows.extend(targets_row(runner, dir, &TAURI_TARGETS));
             rows
         }
-        ProjectType::Gradle | ProjectType::Cargo => Vec::new(),
+        ProjectType::Cargo => cargo_tool_report(&DEFAULT_ABIS, project, runner),
+        ProjectType::Gradle => Vec::new(),
     }
+}
+
+/// The tools a `cargo` project at `project` building `abis` needs (D11, D12): cargo-ndk, asked
+/// for its version in the project, and, when `rustup` answers there, the Rust target of each ABI.
+#[must_use]
+pub fn cargo_tool_report(
+    abis: &[Abi],
+    project: &Path,
+    runner: &dyn ProcessRunner,
+) -> Vec<ToolStatus> {
+    let mut command = Command::new("cargo")
+        .arg("ndk")
+        .arg("--version")
+        .env_policy(EnvPolicy::Tool)
+        .streams(Streams::Captured)
+        .timeout(VERSION_TIMEOUT);
+    command.cwd = Some(project.to_path_buf());
+    let mut row = answered(runner, "cargo-ndk", &command, NO_CARGO_NDK_FIX);
+    if !row.found {
+        row.cause = Some(NO_CARGO_NDK.to_owned());
+    }
+    let targets: Vec<&str> = abis.iter().map(|abi| abi.triple()).collect();
+    std::iter::once(row)
+        .chain(targets_row(runner, project, &targets))
+        .collect()
 }
 
 /// `node`, and `corepack` when the nearest lockfile is pnpm's or yarn's.
@@ -103,9 +133,9 @@ fn tauri_cli_row(runner: &dyn ProcessRunner, project: &Path) -> ToolStatus {
 }
 
 /// Whether `rustup target list --installed`, run in `dir` (whose `rust-toolchain.toml` chooses
-/// the toolchain), holds [`TAURI_TARGETS`]; none when rustup does not answer, as with a Rust
-/// that rustup did not install.
-fn targets_row(runner: &dyn ProcessRunner, dir: &Path) -> Option<ToolStatus> {
+/// the toolchain), holds `targets`; none when rustup does not answer, as with a Rust that rustup
+/// did not install.
+fn targets_row(runner: &dyn ProcessRunner, dir: &Path, targets: &[&str]) -> Option<ToolStatus> {
     let mut command = Command::new("rustup")
         .arg("target")
         .arg("list")
@@ -120,8 +150,9 @@ fn targets_row(runner: &dyn ProcessRunner, dir: &Path) -> Option<ToolStatus> {
         .filter(|output| output.status == 0)?;
     let listed = String::from_utf8_lossy(&output.stdout);
     let have: Vec<&str> = listed.lines().map(str::trim).collect();
-    let absent: Vec<&str> = TAURI_TARGETS
-        .into_iter()
+    let absent: Vec<&str> = targets
+        .iter()
+        .copied()
         .filter(|target| !have.contains(target))
         .collect();
     let found = absent.is_empty();

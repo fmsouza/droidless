@@ -1,0 +1,5 @@
+type: cargo
+source: .
+package: io.github.fmsouza.droidless.sample
+cargo:
+  label: Hello droidless

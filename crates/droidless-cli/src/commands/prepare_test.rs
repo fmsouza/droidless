@@ -1009,3 +1009,204 @@ fn prepare_runs_tauri_init_in_the_work_copy_when_a_tauri_overlay_is_prepared() {
     assert!(Path::new(&commands[5].program).starts_with(&canonical_work));
     assert_eq!(tree(&source), before);
 }
+
+/// A pure-Rust app with its `droidless.yml`.
+const CARGO_FILES: &[(&str, &[u8])] = &[
+    (
+        "droidless.yml",
+        b"type: cargo\npackage: com.example.app\nsigning:\n  uploadKey: MY_KEY\n",
+    ),
+    (
+        "Cargo.toml",
+        b"[package]\nname = \"hello-cargo\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+    ),
+];
+
+/// What `cargo metadata` prints for the app at `project` (canonical): `hello-cargo` 0.1.0, its
+/// library `hello_cargo`.
+fn cargo_metadata(project: &Path) -> Output {
+    let metadata = serde_json::json!({
+        "packages": [{
+            "name": "hello-cargo",
+            "version": "0.1.0",
+            "manifest_path": project.join("Cargo.toml"),
+            "targets": [{"name": "hello_cargo", "kind": ["cdylib"], "crate_types": ["cdylib"]}],
+        }],
+        "workspace_root": project,
+    });
+    said(&metadata.to_string())
+}
+
+/// `rustup target list --installed` holding the targets of the default ABIs.
+fn default_targets() -> Output {
+    said("aarch64-linux-android\narmv7-linux-androideabi\nx86_64-linux-android\n")
+}
+
+#[test]
+fn prepare_is_exit_19_when_cargo_ndk_is_not_installed() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(status(101))
+        .then(default_targets());
+    let home = Home::new(&[]).with_runner(runner);
+    let project = home.project(CARGO_FILES);
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[prepare] cargo-ndk is not installed — run cargo install cargo-ndk --locked"
+        ),
+        "{}",
+        ran.messages
+    );
+    let commands = home.runner.ran();
+    let programs: Vec<String> = commands.iter().map(stem).collect();
+    assert_eq!(programs, ["cargo", "rustup"]);
+    assert_eq!(commands[0].args, ["ndk", "--version"]);
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("prepare")
+            .exists()
+    );
+}
+
+#[test]
+fn prepare_writes_the_shell_into_the_prepare_stage_when_the_type_is_cargo() {
+    // Arrange
+    let home = with_key(Home::new(&[]));
+    let project = home.project(CARGO_FILES);
+    let canonical = fs::canonicalize(&project).unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(said("cargo-ndk 4.1.2\n"))
+        .then(default_targets())
+        .then(cargo_metadata(&canonical));
+    let home = home.with_runner(runner);
+    // Act
+    let ran = prepare(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    let metadata = &commands[2];
+    assert_eq!(stem(metadata), "cargo");
+    assert_eq!(
+        metadata.args,
+        [
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+            "--manifest-path",
+            "Cargo.toml"
+        ]
+    );
+    assert_eq!(metadata.cwd.as_deref(), Some(project.as_path()));
+    assert_no_secret(&home, metadata);
+    let done = project.join(".droidless").join("build").join("prepare");
+    let shell = done.join("shell");
+    assert!(shell.join("gradlew").exists());
+    assert!(
+        shell
+            .join("gradle")
+            .join("wrapper")
+            .join("gradle-wrapper.jar")
+            .exists()
+    );
+    let manifest = std::fs::read_to_string(
+        shell
+            .join("app")
+            .join("src")
+            .join("main")
+            .join("AndroidManifest.xml"),
+    )
+    .unwrap();
+    assert!(
+        manifest.contains("android:value=\"hello_cargo\""),
+        "{manifest}"
+    );
+    assert!(
+        manifest.contains("android:label=\"hello-cargo\""),
+        "{manifest}"
+    );
+    let app = std::fs::read_to_string(shell.join("app").join("build.gradle")).unwrap();
+    assert!(app.contains("applicationId = 'com.example.app'"), "{app}");
+    assert!(app.contains("versionName = '0.1.0'"), "{app}");
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(done.join("stage.json")).unwrap()).unwrap();
+    assert_eq!(record["type"], "cargo");
+    assert_eq!(
+        record["cargo"],
+        serde_json::json!({"package": "hello-cargo", "lib": "hello_cargo", "version": "0.1.0",
+                           "manifestPath": "Cargo.toml"})
+    );
+    let what: Vec<String> = ran.json()["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["what"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(what, ["cargo metadata"]);
+}
+
+#[test]
+fn prepare_is_exit_19_naming_rustup_toolchain_install_when_cargo_metadata_fails() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new()
+        .then(said("cargo-ndk 4.1.2\n"))
+        .then(default_targets())
+        .then(status(101));
+    let home = Home::new(&[]).with_runner(runner);
+    let project = home.project(CARGO_FILES);
+    // Act
+    let ran = prepare(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[prepare] cargo metadata failed with exit 101 — install the project's toolchain \
+             with rustup toolchain install, then run droidless run --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !project
+            .join(".droidless")
+            .join("build")
+            .join("prepare")
+            .exists()
+    );
+}
+
+#[test]
+fn prepare_is_exit_10_naming_the_overlay_when_cargo_min_sdk_is_above_the_platform() {
+    // Arrange
+    let runner = git(ScriptedProcessRunner::new(), &["Cargo.toml"]);
+    let home = Home::new(&[]).with_runner(runner);
+    home.project(&CARGO_FILES[1..]);
+    let overlay = home.overlay(
+        "game",
+        "type: cargo\npackage: com.example.app\nsource: ../project\ncargo:\n  minSdk: 99\n",
+        &[],
+    );
+    let platform = droidless_core::sdk_pins().unwrap().platform;
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &[]);
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[config] cargo.minSdk in {} is 99, above the platform {platform} droidless builds \
+             with — lower it",
+            overlay.display()
+        )),
+        "{}",
+        ran.messages
+    );
+    let programs: Vec<String> = home.runner.ran().iter().map(stem).collect();
+    assert!(!programs.contains(&"cargo".to_owned()), "{programs:?}");
+}

@@ -2036,3 +2036,37 @@ fn setup_is_not_ready_naming_the_tauri_cli_when_neither_cli_is_installed() {
     );
     assert_eq!(json["ready"], false);
 }
+
+#[test]
+fn setup_reports_cargo_ndk_and_the_targets_of_cargo_abis_when_the_type_is_cargo() {
+    // Arrange
+    let (home, _) = home();
+    let android = sdk(&home, "android", &NEEDED);
+    let runner = ScriptedProcessRunner::new()
+        .then(answered(0, "cargo-ndk 4.1.2\n"))
+        .then(answered(0, "aarch64-linux-android\nx86_64-linux-android\n"));
+    let home = home
+        .with_env("ANDROID_HOME", &shown(&android))
+        .with_runner(runner);
+    let project = home.project(&[
+        (
+            "droidless.yml",
+            b"type: cargo\ncargo:\n  abis: [arm64-v8a, x86]\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = \"game\"\n"),
+    ]);
+    // Act
+    let ran = home.run(&["--json", "setup", "--project", &shown(&project)], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["tools"],
+        serde_json::json!([
+            {"name": "cargo-ndk", "found": true, "version": "cargo-ndk 4.1.2", "fix": null},
+            {"name": "rust targets", "found": false, "version": null,
+             "fix": "run rustup target add i686-linux-android"},
+        ])
+    );
+    assert_eq!(json["ready"], false);
+}

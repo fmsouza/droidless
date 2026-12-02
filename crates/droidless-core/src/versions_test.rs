@@ -195,3 +195,18 @@ fn versions_error_is_a_run_error_with_one_dash_when_the_file_cannot_be_read() {
         "[run] versions.env cannot be read: PLAY_TARGET_API is missing — report this as a bug"
     );
 }
+
+#[test]
+fn shell_pins_reads_the_three_keys_when_versions_env_has_them() {
+    // Arrange
+    let want = ShellPins {
+        gradle: "9.6.0".to_owned(),
+        gradle_sha256: "bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01"
+            .to_owned(),
+        agp: "9.5.3".to_owned(),
+    };
+    // Act
+    let pins = shell_pins().unwrap();
+    // Assert
+    assert_eq!(pins, want);
+}

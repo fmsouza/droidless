@@ -2,18 +2,19 @@
 //! type's Gradle project (on this system, or with `--docker` in droidless's image, M7b D9), and the
 //! unsigned bundle it wrote kept in `.droidless/build/build/` (D11–D16). A Tauri project's Gradle
 //! is run by `tauri android build`, which reaches the init script through droidless's Gradle home
-//! (M8 D10). Every type but `gradle` in place, and every overlay, builds only after its prepare
-//! (M8 D13).
+//! (M8 D10); a Cargo project's library is built by `cargo ndk` into the shell prepare wrote, whose
+//! wrapper then runs (M8 D11). Every type but `gradle` in place, and every overlay, builds only
+//! after its prepare (M8 D13).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_artifact::{Attr, BundleInfo, read_bundle};
 use droidless_build::{
-    BuildContainer, BuildDir, FileRecord, GradleBuild, HostTools, Layout, Partial, StageName,
-    build_container_command, build_container_failed, bundle_task, checkout_root, find_output,
-    gradle_command, gradle_failed, host_command, init_script, js_project, layout, step_failed,
-    tauri_build_step, tauri_cli, verify_built, write_gradle_home,
+    BuildContainer, BuildDir, CargoApp, FileRecord, GradleBuild, HostTools, Layout, Partial,
+    StageName, build_container_command, build_container_failed, bundle_task, checkout_root,
+    find_output, gradle_command, gradle_failed, host_command, init_script, js_project, layout,
+    ndk_step, step_failed, tauri_build_step, tauri_cli, verify_built, write_gradle_home,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
 use droidless_manifest::{BuildNumber, ProjectType};
@@ -27,7 +28,7 @@ use droidless_store::{codes_on_play, next_code};
 use serde_json::{Value, json};
 
 use super::next_build::today;
-use super::prepare::PrepareRecord;
+use super::prepare::{PrepareRecord, cargo_abis, cargo_min_sdk};
 use super::setup::{jdk_json, jdk_minimum, places, sdk_json};
 use super::signing::{DEFAULT_ENTRY, key_variables};
 use super::{HeldLock, StageOutcome, in_stage, stage_record};
@@ -414,19 +415,29 @@ fn require_work_copy(context: &Context<'_>) -> Result<()> {
 }
 
 /// Refuses to build a project of another type than `gradle`, or any overlay, without a finished
-/// prepare of its type (M8 D13): its Gradle project, or what Gradle reads, is prepare's work.
+/// prepare of its type (M8 D13): its Gradle project, or what Gradle reads, is prepare's work. A
+/// `cargo` project's prepare must have recorded its app, which is returned.
 ///
 /// # Errors
 ///
 /// Fails in the `build` stage without such a prepare; in the `prepare` stage when prepare's
 /// record cannot be read; in the `config` stage when the overlay cannot be read.
-fn require_prepared(context: &Context<'_>, layout: &Layout, project: &Path) -> Result<()> {
+fn require_prepared(
+    context: &Context<'_>,
+    layout: &Layout,
+    project: &Path,
+) -> Result<Option<CargoApp>> {
     if layout.kind == ProjectType::Gradle && context.overlay()?.is_none() {
-        return Ok(());
+        return Ok(None);
     }
     let record: Option<PrepareRecord> = BuildDir::new(project).record(StageName::Prepare)?;
-    if record.is_some_and(|record| record.kind == layout.kind.name()) {
-        return Ok(());
+    if let Some(record) = record.filter(|record| record.kind == layout.kind.name()) {
+        if layout.kind != ProjectType::Cargo {
+            return Ok(None);
+        }
+        if let Some(app) = record.cargo {
+            return Ok(Some(app));
+        }
     }
     Err(Error::new(
         Stage::Build,
@@ -466,6 +477,8 @@ fn refuse_docker_layout(layout: &Layout, project: &Path) -> Result<()> {
 pub(super) struct Buildable {
     pub(super) project: PathBuf,
     pub(super) layout: Layout,
+    /// A `cargo` project's app, as its prepare recorded it.
+    pub(super) cargo: Option<CargoApp>,
     /// Held while the build runs; none for a dry run or a project in place.
     _lock: Option<HeldLock>,
 }
@@ -487,10 +500,11 @@ pub(super) fn buildable(context: &Context<'_>, dry_run: bool) -> Result<Buildabl
     // Absolute, so the wrapper and the init script are found whatever the current directory.
     let project = fs::canonicalize(&context.project_dir()?)?;
     let layout = layout(context.project_file()?, &project)?;
-    require_prepared(context, &layout, &project)?;
+    let cargo = require_prepared(context, &layout, &project)?;
     Ok(Buildable {
         project,
         layout,
+        cargo,
         _lock: lock,
     })
 }
@@ -537,6 +551,8 @@ pub(crate) fn build_stage(
         .and_then(|file| file.env.clone())
         .map(|env| env.into_iter().collect())
         .unwrap_or_default();
+    // What cargo ndk builds of a cargo project (M8 D11).
+    let (abis, min_sdk) = (cargo_abis(file), cargo_min_sdk(file));
     let task = bundle_task(module, variant)?;
     let builder = match docker {
         Some(docker) => {
@@ -548,9 +564,11 @@ pub(crate) fn build_stage(
             Builder::Host { sdk, jdk }
         }
     };
-    // Tauri builds its Rust library for every target with the NDK (M8 D10).
+    // Tauri and cargo-ndk build the Rust library for each target with the NDK (M8 D10, D11).
     let ndk = match &builder {
-        Builder::Host { sdk, .. } if layout.kind == ProjectType::Tauri => {
+        Builder::Host { sdk, .. }
+            if matches!(layout.kind, ProjectType::Tauri | ProjectType::Cargo) =>
+        {
             Some(host_ndk(context, sdk, layout)?)
         }
         _ => None,
@@ -597,14 +615,35 @@ pub(crate) fn build_stage(
     }
 
     // Tauri's CLI runs Gradle itself (M8 D10): the CLI prepare chose, with the NDK.
-    let tauri = match ndk {
-        Some(ndk) => {
+    let tauri = match ndk.clone() {
+        Some(ndk) if layout.kind == ProjectType::Tauri => {
             let stop = js_stop(context, project)?;
             let js = js_project(project, &stop)?;
             let cli = tauri_cli(&*runner, js.as_ref(), false, project)?;
             Some((cli, ndk))
         }
-        None => None,
+        _ => None,
+    };
+    // cargo ndk builds the library prepare recorded into the shell's jniLibs (M8 D11).
+    let jni_libs = layout
+        .gradle_dir
+        .join("app")
+        .join("src")
+        .join("main")
+        .join("jniLibs");
+    let cargo = match (&buildable.cargo, ndk) {
+        (Some(app), Some(ndk)) => Some((
+            ndk_step(
+                app,
+                project,
+                project,
+                &abis,
+                min_sdk,
+                &jni_libs.to_string_lossy(),
+            ),
+            ndk,
+        )),
+        _ => None,
     };
     let started = rfc3339(context.seams.clock.now());
     let partial = BuildDir::new(project).begin(StageName::Build)?;
@@ -638,6 +677,26 @@ pub(crate) fn build_stage(
                 }
             }
             Builder::Host { sdk, jdk } => {
+                if let Some((step, ndk)) = &cargo {
+                    // Only this build's ABIs reach the bundle.
+                    fs::remove_tree(&jni_libs)?;
+                    let command = host_command(
+                        project,
+                        &step.tool,
+                        &HostTools {
+                            sdk: Some(sdk),
+                            jdk: Some(jdk),
+                            ndk: Some(ndk.clone()),
+                            env: &env,
+                            scrub: upload_key_variables(&key),
+                        },
+                    );
+                    context.ui.message(&format!("Running {} …", step.what));
+                    let ran = runner.run(&command)?;
+                    if ran.status != 0 {
+                        return Err(step_failed(StageName::Build, &step.what, ran.status));
+                    }
+                }
                 let command = gradle_command(&GradleBuild {
                     project: &layout.gradle_dir,
                     module,

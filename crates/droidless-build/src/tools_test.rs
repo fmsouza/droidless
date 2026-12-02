@@ -369,3 +369,89 @@ fn tool_status_keeps_its_cause_out_of_json_when_it_has_one() {
         })
     );
 }
+
+#[test]
+fn cargo_tool_report_asks_cargo_ndk_then_the_targets_of_its_abis_when_the_type_is_cargo() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(version("cargo-ndk 4.1.2\n"))
+        .then(version("aarch64-linux-android\naarch64-apple-darwin\n"));
+
+    // Act
+    let report = cargo_tool_report(
+        &[crate::Abi::Arm64V8a, crate::Abi::X86],
+        project.path(),
+        &runner,
+    );
+    let error = require_tools(&report).unwrap_err();
+
+    // Assert
+    let names: Vec<&str> = report.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["cargo-ndk", "rust targets"]);
+    assert_eq!(report[0].version.as_deref(), Some("cargo-ndk 4.1.2"));
+    assert_eq!(
+        error.to_string(),
+        "[prepare] the Rust targets i686-linux-android are not installed — run rustup target \
+         add i686-linux-android"
+    );
+    let ran = runner.ran();
+    assert_eq!(
+        std::path::Path::new(&ran[0].program).file_stem().unwrap(),
+        "cargo"
+    );
+    assert_eq!(ran[0].args, ["ndk", "--version"]);
+    assert_eq!(ran[0].cwd.as_deref(), Some(project.path()));
+    assert_eq!(ran[1].args, ["target", "list", "--installed"]);
+    assert_eq!(ran[1].cwd.as_deref(), Some(project.path()));
+}
+
+#[test]
+fn require_tools_says_cargo_ndk_is_not_installed_when_cargo_ndk_does_not_answer() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let runner = ScriptedProcessRunner::new().then(droidless_core::Output {
+        status: 101,
+        stdout: Vec::new().into(),
+        stderr: Vec::new().into(),
+    });
+
+    // Act
+    let report = tool_report(ProjectType::Cargo, project.path(), &runner);
+    let error = require_tools(&report).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        "[prepare] cargo-ndk is not installed — run cargo install cargo-ndk --locked"
+    );
+    let json = serde_json::to_value(&report[0]).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "name": "cargo-ndk",
+            "found": false,
+            "version": null,
+            "fix": "run cargo install cargo-ndk --locked",
+        })
+    );
+}
+
+#[test]
+fn tool_report_asks_the_default_abis_targets_when_the_type_is_cargo() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let runner = ScriptedProcessRunner::new()
+        .then(version("cargo-ndk 4.1.2\n"))
+        .then(version(
+            "aarch64-linux-android\narmv7-linux-androideabi\nx86_64-linux-android\n",
+        ));
+
+    // Act
+    let report = tool_report(ProjectType::Cargo, project.path(), &runner);
+
+    // Assert
+    assert_eq!(report.len(), 2);
+    assert!(report.iter().all(|row| row.found), "{report:?}");
+}

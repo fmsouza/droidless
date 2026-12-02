@@ -1609,3 +1609,306 @@ fn build_leaves_the_source_unchanged_when_a_tauri_overlay_is_built() {
         assert_eq!(std::fs::read(source.join(name)).unwrap(), *bytes, "{name}");
     }
 }
+
+// A Cargo build (M8 D11): cargo ndk builds the library into the prepared shell's `jniLibs`, then
+// the shell's wrapper runs Gradle with the init script.
+
+/// A pure-Rust app.
+#[cfg(unix)]
+const CARGO: &[(&str, &[u8])] = &[(
+    "Cargo.toml",
+    b"[package]\nname = \"game\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+)];
+
+#[cfg(unix)]
+const CARGO_YML: &str = "type: cargo\npackage: com.example.app\nbuild: 43\nversion: 1.2.3\n\
+                         signing:\n  uploadKey: MY_KEY\n";
+
+/// The app prepare recorded: the package `game`, its library `native`, in `crates/game`.
+#[cfg(unix)]
+fn cargo_record() -> Value {
+    json!({"package": "game", "lib": "native", "version": "0.3.0",
+           "manifestPath": "crates/game/Cargo.toml"})
+}
+
+/// A finished prepare of the cargo project at `project`: the record, with `cargo` when given, and
+/// the shell droidless writes.
+#[cfg(unix)]
+fn cargo_prepared(project: &Path, cargo: Option<Value>) {
+    let partial = droidless_build::BuildDir::new(project)
+        .begin(droidless_build::StageName::Prepare)
+        .unwrap();
+    let shell_pins = droidless_core::shell_pins().unwrap();
+    let sdk = droidless_testkit::tools_pins().unwrap();
+    droidless_build::write_shell(
+        &partial.path().join("shell"),
+        &droidless_build::Shell {
+            package: APP,
+            label: "Game",
+            lib: "native",
+            min_sdk: 24,
+            version_name: "0.3.0",
+            permissions: &[],
+            res: None,
+            pins: &shell_pins,
+            sdk: &sdk,
+        },
+    )
+    .unwrap();
+    let mut record = json!({
+        "stage": "prepare",
+        "droidless": "0.0.0",
+        "startedAt": "2026-12-02T10:00:00Z",
+        "finishedAt": "2026-12-02T10:00:01Z",
+        "input": null,
+        "output": null,
+        "type": "cargo",
+    });
+    if let (Some(cargo), Value::Object(fields)) = (cargo, &mut record) {
+        fields.insert("cargo".to_owned(), cargo);
+    }
+    partial.finish(&record).unwrap();
+}
+
+/// The prepared shell's `jniLibs` under the project.
+#[cfg(unix)]
+fn jni_libs(project: &Path) -> PathBuf {
+    stage_dir(project, "prepare")
+        .join("shell")
+        .join("app")
+        .join("src")
+        .join("main")
+        .join("jniLibs")
+}
+
+/// A home with an SDK holding the pinned NDK, a JDK and an upload key in the environment, whose
+/// runner runs cargo ndk (`seen` told whether an old library was still there), then Gradle
+/// writing code `code`.
+#[cfg(unix)]
+fn home_building_cargo(code: u32, seen: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Home {
+    let ndk_run = ScriptedProcessRunner::new().then_doing(
+        status(0),
+        Box::new(move |command| {
+            // A command without `-o` (Gradle run first) writes nothing.
+            let out = command
+                .args
+                .iter()
+                .skip_while(|arg| *arg != "-o")
+                .nth(1)
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("cargo ndk was not run first"))?;
+            let old = Path::new(&out).join("x86").join("libold.so");
+            seen.store(old.exists(), std::sync::atomic::Ordering::SeqCst);
+            let lib = Path::new(&out).join("arm64-v8a");
+            std::fs::create_dir_all(&lib)?;
+            std::fs::write(lib.join("libnative.so"), b"elf")
+        }),
+    );
+    let home = Home::new(&[])
+        .with_tools()
+        .with_env("MY_KEY", "a2V5c3RvcmU=")
+        .with_env("MY_KEY_PASSWORD", "hunter2")
+        .with_env("DROIDLESS_SERVICE_ACCOUNT", "{}")
+        .with_runner(gradle_writing(ndk_run, code));
+    let ndk = home
+        .sdk_dir()
+        .join("ndk")
+        .join(droidless_testkit::tools_pins().unwrap().ndk);
+    std::fs::create_dir_all(ndk).unwrap();
+    home
+}
+
+/// The prepared cargo project `<home>/project`.
+#[cfg(unix)]
+fn cargo_project(home: &Home) -> PathBuf {
+    let mut files = CARGO.to_vec();
+    files.push(("droidless.yml", CARGO_YML.as_bytes()));
+    let project = home.project(&files);
+    cargo_prepared(&project, Some(cargo_record()));
+    project
+}
+
+#[cfg(unix)]
+fn not_seen() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))
+}
+
+#[test]
+#[cfg(unix)]
+fn build_takes_the_cargo_package_from_the_prepare_record_when_the_type_is_cargo() {
+    // Arrange
+    let home = home_building_cargo(43, not_seen());
+    let project = cargo_project(&home);
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let ndk = &home.runner.ran()[0];
+    let jni = shown(&jni_libs(&fs::canonicalize(&project).unwrap()));
+    assert_eq!(
+        ndk.args,
+        [
+            "ndk",
+            "-t",
+            "arm64-v8a",
+            "-t",
+            "armeabi-v7a",
+            "-t",
+            "x86_64",
+            "-P",
+            "24",
+            "-o",
+            jni.as_str(),
+            "build",
+            "--release",
+            "--locked",
+            "--manifest-path",
+            "crates/game/Cargo.toml",
+            "-p",
+            "game"
+        ]
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_is_exit_12_when_the_cargo_prepare_record_names_no_package() {
+    // Arrange
+    let home = home_building_cargo(43, not_seen());
+    let mut files = CARGO.to_vec();
+    files.push(("droidless.yml", CARGO_YML.as_bytes()));
+    let project = home.project(&files);
+    cargo_prepared(&project, None);
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[build] droidless prepare has not finished for this cargo project — run droidless \
+             run --from prepare"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+#[cfg(unix)]
+fn build_clears_jni_libs_before_cargo_ndk_when_the_type_is_cargo() {
+    // Arrange
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let home = home_building_cargo(43, std::sync::Arc::clone(&seen));
+    let project = cargo_project(&home);
+    let old = jni_libs(&project).join("x86");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("libold.so"), b"old").unwrap();
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!seen.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!old.exists());
+    assert!(
+        jni_libs(&project)
+            .join("arm64-v8a")
+            .join("libnative.so")
+            .exists()
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_runs_cargo_ndk_then_the_shells_gradle_when_the_type_is_cargo() {
+    // Arrange
+    let home = home_building_cargo(43, not_seen());
+    let project = cargo_project(&home);
+    let canonical = fs::canonicalize(&project).unwrap();
+    let shell = stage_dir(&canonical, "prepare").join("shell");
+    // Act
+    let ran = build(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 2);
+    let (ndk, gradle) = (&commands[0], &commands[1]);
+    assert_eq!(Path::new(&ndk.program).file_stem().unwrap(), "cargo");
+    assert_eq!(ndk.cwd.as_deref(), Some(canonical.as_path()));
+    let env = env_of(&home, ndk);
+    let pinned = home
+        .sdk_dir()
+        .join("ndk")
+        .join(droidless_testkit::tools_pins().unwrap().ndk);
+    assert_eq!(value_of(&env, "ANDROID_NDK_HOME"), Some(shown(&pinned)));
+    assert_eq!(value_of(&env, "ANDROID_HOME"), Some(shown(&home.sdk_dir())));
+    for command in [ndk, gradle] {
+        let env = env_of(&home, command);
+        for secret in ["MY_KEY", "MY_KEY_PASSWORD", "MY_KEY_FILE"] {
+            assert_eq!(value_of(&env, secret), None, "{secret}");
+        }
+        let droidless: Vec<&str> = env
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .filter(|name| name.starts_with("DROIDLESS_"))
+            .collect();
+        assert_eq!(droidless, ["DROIDLESS_NO_SECRET_STORE"]);
+        assert!(!command.args.iter().any(|arg| arg.contains("hunter2")));
+    }
+    assert_eq!(gradle.program, shown(&shell.join("gradlew")));
+    assert_eq!(gradle.cwd.as_deref(), Some(shell.as_path()));
+    assert!(gradle.args.contains(&":app:bundleRelease".to_owned()));
+    let script = stage_dir(&canonical, "build.partial").join("droidless.init.gradle");
+    assert_eq!(
+        gradle.args[..2],
+        ["--init-script".to_owned(), shown(&script)]
+    );
+    let done = stage_dir(&project, "build");
+    assert_eq!(std::fs::read(done.join("app.aab")).unwrap(), unsigned(43));
+    assert_eq!(ran.json()["task"], ":app:bundleRelease");
+    assert!(
+        ran.messages.contains("Running cargo ndk …"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_leaves_the_source_unchanged_when_a_cargo_overlay_is_built() {
+    // Arrange
+    let home = home_building_cargo(43, not_seen());
+    let source = home.project(CARGO);
+    let before = fs::walk(&source).unwrap();
+    let overlay = home.overlay(
+        "game",
+        "type: cargo\npackage: com.example.app\nsource: ../project\nbuild: 43\n",
+        &[],
+    );
+    let work = home.work_copy("game");
+    for (name, bytes) in CARGO {
+        let path = work.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    cargo_prepared(&work, Some(cargo_record()));
+    let path = shown(&overlay);
+    // Act
+    let ran = home.run(&["build", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let commands = home.runner.ran();
+    assert_eq!(commands.len(), 2);
+    let canonical_work = fs::canonicalize(&work).unwrap();
+    assert_eq!(commands[0].cwd.as_deref(), Some(canonical_work.as_path()));
+    assert!(Path::new(&commands[1].program).starts_with(&canonical_work));
+    assert!(jni_libs(&work).join("arm64-v8a").exists());
+    assert_eq!(
+        std::fs::read(stage_dir(&work, "build").join("app.aab")).unwrap(),
+        unsigned(43)
+    );
+    assert_eq!(fs::walk(&source).unwrap(), before);
+    for (name, bytes) in CARGO {
+        assert_eq!(std::fs::read(source.join(name)).unwrap(), *bytes, "{name}");
+    }
+}

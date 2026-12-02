@@ -1,0 +1,16 @@
+The Gradle wrapper droidless writes into the shell of a cargo project (M8 D11). Both files are
+copied byte for byte from samples/hello-gradle, which `gradle wrapper` wrote for Gradle 9.6.0;
+CI's wrapper validation checks every gradle-wrapper.jar in the repository against Gradle's
+published checksums.
+
+gradlew
+  From:    samples/hello-gradle/gradlew (Gradle 9.6.0's wrapper script)
+  SHA-256: a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59
+  Copyright: "the original authors" (the script's own header), Gradle's
+  Licence: Apache-2.0 (SPDX-License-Identifier in its header)
+
+gradle-wrapper.jar
+  From:    samples/hello-gradle/gradle/wrapper/gradle-wrapper.jar (Gradle 9.6.0's wrapper)
+  SHA-256: 497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7
+  Copyright: Gradle Inc.
+  Licence: Apache-2.0

@@ -2,16 +2,17 @@
 //! copy from its source (D3); then it runs the type's steps, which hold `prepare.run` (D2, D5): a
 //! `gradle` project has `prepare.run` alone, and the other types' steps come with their tasks.
 
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_build::{
-    BuildDir, HostTools, StageName, StageRecord, Step, host_command, lock_work_copy,
+    BuildDir, HostTools, StageName, StageRecord, Step, WorkCopyLock, host_command, lock_work_copy,
     prepare_run_steps, run_steps, shown, skipped_line, sync,
 };
 use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_manifest::{PROJECT_FILE, ProjectType};
 use droidless_sdk::require_native_build_host;
+use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -93,6 +94,44 @@ pub(crate) fn prepare_for_docker(
         .with_fix("leave out --docker"));
     }
     prepared(context, args)
+}
+
+/// The work copy's lock, also removed if droidless is killed by a signal it can handle, so an
+/// interrupted prepare does not refuse the next one; only a kill that cannot be handled leaves it
+/// (D3's fix says to remove it).
+#[derive(Debug)]
+struct HeldLock {
+    /// Dropped first: it removes the file.
+    _lock: WorkCopyLock,
+    /// Dropped after the file is gone, so a signal between the two finds it gone.
+    _guard: FileGuard,
+}
+
+impl HeldLock {
+    /// Takes the lock of the work copy at `work`, then registers it. Registered only once taken,
+    /// so a signal never removes the lock of another droidless.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`lock_work_copy`] does, and in the `prepare` stage when the signal cleanup holds
+    /// too many files.
+    fn take(work: &Path) -> Result<Self> {
+        let lock = lock_work_copy(work)?;
+        let guard = remove_on_signal(lock.path()).map_err(|e| {
+            Error::new(
+                Stage::Prepare,
+                format!(
+                    "cannot have {} removed if droidless is killed: {e}",
+                    lock.path().display()
+                ),
+            )
+            .with_fix("report this")
+        })?;
+        Ok(Self {
+            _lock: lock,
+            _guard: guard,
+        })
+    }
 }
 
 /// What the overlay's work copy is synced from and into.
@@ -181,7 +220,7 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
     let work = work_copy(context)?;
     // Held until the stage ends, on every way out (D3).
     let _lock = match &work {
-        Some(work) if !dry_run => Some(lock_work_copy(&work.path)?),
+        Some(work) if !dry_run => Some(HeldLock::take(&work.path)?),
         _ => None,
     };
     let work_json = match &work {

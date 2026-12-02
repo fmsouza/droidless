@@ -476,6 +476,14 @@ pub struct WorkCopyLock {
     path: PathBuf,
 }
 
+impl WorkCopyLock {
+    /// The lock file, `<work>/.droidless/lock`.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
 impl Drop for WorkCopyLock {
     fn drop(&mut self) {
         // A lock that cannot be removed now says so on the next run, with its fix.

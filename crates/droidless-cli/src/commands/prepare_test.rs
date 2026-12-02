@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use droidless_core::{Command, Output, child_env, fs};
+use droidless_sys::cleanup::is_registered;
 use droidless_testkit::ScriptedProcessRunner;
 
 use crate::home::{Home, Ran};
@@ -352,6 +355,39 @@ fn prepare_is_exit_19_when_another_droidless_holds_the_work_copy_lock() {
     assert!(home.runner.ran().is_empty());
     assert!(lock.exists());
     assert_eq!(tree(&source), before);
+}
+
+#[test]
+fn prepare_registers_the_lock_for_removal_on_a_signal_when_it_runs_steps() {
+    // Arrange
+    let seen = Arc::new(AtomicBool::new(false));
+    let runner = git(ScriptedProcessRunner::new(), &["mobile/settings.gradle"]);
+    let home = Home::new(&[]);
+    let lock = home.work_copy("shop").join(".droidless").join("lock");
+    let (watched, observed) = (lock.clone(), Arc::clone(&seen));
+    let runner = runner.then_doing(
+        status(0),
+        Box::new(move |_| {
+            observed.store(
+                watched.exists() && is_registered(&watched),
+                Ordering::SeqCst,
+            );
+            Ok(())
+        }),
+    );
+    let home = home.with_runner(runner);
+    home.project(SOURCE_FILES);
+    let overlay = home.overlay("shop", OVERLAY, &[]);
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        seen.load(Ordering::SeqCst),
+        "the lock was not registered while the step ran"
+    );
+    assert!(!lock.exists());
+    assert!(!is_registered(&lock), "the lock is still registered");
 }
 
 #[test]

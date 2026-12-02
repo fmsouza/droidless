@@ -64,3 +64,7 @@ Ruling: D12's per-app match is amended. Six ASCII digits (YYYYMM) must follow `_
 Task 10: fix round 1/5 dispatched (resume implementer), all 6.
 Task 10: fix round 1/5 (I1–I3 and M1–M3 addressed, commit b29abb3; an extra rule drops a name with a `.` before `_<app>_`). Re-review: one new Minor, parked. A `subscriptions_com.a_b_<product>_…` file can still pass the per-app match for `com.a`, because a product ID has no delimiter. Task 13's docs must say so, along with both match rules.
 Task 10: complete (commits 8ba3f7b..b29abb3, review clean)
+Task 11: implementer dispatched (sonnet), BASE e4fff5d.
+Task 11: review ❌ spec, needs fixes: 0 Critical, 2 Important, 5 Minor. I1: recovery create runs with neither --versions nor --range. I2: device-tiers create never asks.
+Ruling: device-tiers create asks first, and --yes skips the question. The text is "Create device tier config for <package>? It can never be deleted." Why: the create is irreversible, and the spec's anti-goal ranks above D18's "does not ask". Cost if wrong: one question per create.
+Task 11: fix round 1/5 dispatched (resume implementer).

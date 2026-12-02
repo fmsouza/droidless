@@ -6,8 +6,8 @@ use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
 use droidless_core::{Arch, Command, Os, Output, Platform};
 use droidless_secrets::system_adapter;
 use droidless_testkit::{
-    BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, sha256_hex,
-    x509_certificate,
+    BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, secrets_outside_stdin,
+    sha256_hex, x509_certificate,
 };
 use serde_json::{Value, json};
 
@@ -717,6 +717,29 @@ fn containers(home: &Home) -> Vec<String> {
         .collect()
 }
 
+/// The `docker run` of the sign container, the one droidless names `droidless-sign-…`.
+fn sign_container(home: &Home) -> Command {
+    home.runner
+        .ran()
+        .into_iter()
+        .find(|command| {
+            command.args.first().is_some_and(|arg| arg == "run")
+                && command
+                    .args
+                    .iter()
+                    .any(|arg| arg.starts_with("droidless-sign-"))
+        })
+        .unwrap()
+}
+
+/// Fails when the sign container holds the upload key anywhere but on its stdin: the password or
+/// any 8-byte run of the keystore, raw or in base64, in an argument or the environment, or an `-e`
+/// naming a password.
+fn assert_no_secret_outside_stdin(container: &Command) {
+    let found = secrets_outside_stdin(container, &[PASSWORD.as_bytes()], KEYSTORE);
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn run_docker_builds_and_signs_in_containers_and_uploads_from_the_host_when_given_no_range() {
     // Arrange
@@ -728,6 +751,7 @@ fn run_docker_builds_and_signs_in_containers_and_uploads_from_the_host_when_give
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(containers(&home), ["cat", "./gradlew", "sh"]);
+    assert_no_secret_outside_stdin(&sign_container(&home));
     let ran_commands = home.runner.ran();
     assert!(
         ran_commands
@@ -832,4 +856,5 @@ fn run_docker_builds_when_the_platform_is_linux_arm64() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert_eq!(containers(&home), ["cat", "./gradlew", "sh"]);
+    assert_no_secret_outside_stdin(&sign_container(&home));
 }

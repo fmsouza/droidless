@@ -11,7 +11,8 @@ use droidless_core::{
 use droidless_sdk::Docker;
 use droidless_sign::UploadKey;
 use droidless_testkit::{
-    BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, x509_certificate,
+    BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, secrets_outside_stdin,
+    x509_certificate,
 };
 use tempfile::TempDir;
 
@@ -486,44 +487,13 @@ fn signing_container(
     )
 }
 
-/// Whether `text` holds any 8-byte run of the keystore, or any 16-character run of its base64.
-fn holds_keystore(text: &str) -> bool {
-    let encoded = STANDARD.encode(KEYSTORE);
-    let raw = KEYSTORE
-        .windows(8)
-        .any(|window| text.as_bytes().windows(8).any(|run| run == window));
-    let base64 = encoded
-        .as_bytes()
-        .windows(16)
-        .any(|window| text.as_bytes().windows(16).any(|run| run == window));
-    raw || base64
-}
-
-/// Fails when a password or the keystore is in an argument or the environment of `command`, or
-/// when an `-e` names a password variable.
-fn assert_no_secret_outside_stdin(command: &Command) {
-    for arg in &command.args {
-        assert!(!arg.contains(PASSWORD), "an argument holds the password");
-        assert!(
-            !arg.contains(KEY_PASSWORD),
-            "an argument holds the key password"
-        );
-        assert!(
-            !holds_keystore(arg),
-            "an argument holds the keystore: {arg}"
-        );
-    }
-    for pair in command.args.windows(2) {
-        if pair[0] == "-e" || pair[0] == "--env" {
-            assert!(
-                !pair[1].to_ascii_uppercase().contains("PASS"),
-                "-e names a password variable: {}",
-                pair[1]
-            );
-        }
-    }
-    assert!(command.env.is_empty(), "{:?}", command.env);
-    assert!(command.secret_env.is_empty());
+/// Fails when `command` holds `key` anywhere but on its stdin: a password or any 8-byte run of the
+/// keystore, raw or in base64, in an argument or the environment, or an `-e` naming a password.
+fn assert_no_secret_outside_stdin(command: &Command, key: &UploadKey) {
+    let mut passwords = vec![key.password.expose()];
+    passwords.extend(key.key_password.as_ref().map(Secret::expose));
+    let found = secrets_outside_stdin(command, &passwords, key.keystore.expose());
+    assert!(found.is_empty(), "{found:?}");
 }
 
 #[test]
@@ -531,9 +501,11 @@ fn sign_container_has_no_network_and_a_read_only_root_when_given_a_key() {
     // Arrange
     let dir = TempDir::new().unwrap();
     let project = sign_project(&dir);
+    let key = upload_key(None);
     // Act
-    let command = sign_command(&project, &upload_key(None), None);
+    let command = sign_command(&project, &key, None);
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     assert_eq!(command.program, "docker");
     let mut want = strings(&[
         "run",
@@ -576,9 +548,11 @@ fn sign_container_is_hardened_and_named_when_given_a_key() {
     // Arrange
     let dir = TempDir::new().unwrap();
     let project = sign_project(&dir);
+    let key = upload_key(None);
     // Act
-    let command = sign_command(&project, &upload_key(None), None);
+    let command = sign_command(&project, &key, None);
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     let after = |flag: &str| {
         let at = command.args.iter().position(|arg| arg == flag).unwrap();
         command.args[at + 1].clone()
@@ -609,14 +583,11 @@ fn sign_container_sends_the_key_only_on_stdin_when_given_a_key_with_a_password()
     // Arrange
     let dir = TempDir::new().unwrap();
     let project = sign_project(&dir);
+    let key = upload_key(Some(KEY_PASSWORD));
     // Act
-    let command = sign_command(
-        &project,
-        &upload_key(Some(KEY_PASSWORD)),
-        Some((1000, 1000)),
-    );
+    let command = sign_command(&project, &key, Some((1000, 1000)));
     // Assert
-    assert_no_secret_outside_stdin(&command);
+    assert_no_secret_outside_stdin(&command, &key);
     let stdin = command.stdin.as_deref().unwrap();
     let want = format!(
         "{PASSWORD}\n{KEY_PASSWORD}\n{}\n",
@@ -635,10 +606,11 @@ fn sign_container_sends_an_empty_key_password_line_when_the_key_has_none() {
     // Arrange
     let dir = TempDir::new().unwrap();
     let project = sign_project(&dir);
+    let key = upload_key(None);
     // Act
-    let command = sign_command(&project, &upload_key(None), None);
+    let command = sign_command(&project, &key, None);
     // Assert
-    assert_no_secret_outside_stdin(&command);
+    assert_no_secret_outside_stdin(&command, &key);
     let want = format!("{PASSWORD}\n\n{}\n", STANDARD.encode(KEYSTORE));
     assert_eq!(command.stdin.as_deref().unwrap(), want.as_bytes());
 }
@@ -720,6 +692,7 @@ fn sign_container_picks_ecdsa_when_the_upload_key_is_an_ec_key() {
     // Act
     let (certificate, signed) = sign_in_container(&docker, &command, NAME, &key, &output).unwrap();
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     assert_eq!(
         certificate.key_algorithm,
         droidless_artifact::KeyAlgorithm::Ec
@@ -755,6 +728,7 @@ fn sign_container_is_exit_14_when_its_algorithm_is_not_the_printed_certificate_s
     // Act
     let error = sign_in_container(&docker, &command, NAME, &key, &output).unwrap_err();
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     assert_eq!(error.exit_code(), 14);
     assert_eq!(
         error.to_string(),
@@ -784,6 +758,7 @@ fn sign_container_is_sigalg_s_refusal_when_the_key_is_neither_rsa_nor_ec() {
     // Act
     let error = sign_in_container(&docker, &command, NAME, &key, &output).unwrap_err();
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     let refusal =
         droidless_sign::sigalg(&Certificate::parse(&ed).unwrap().key_algorithm).unwrap_err();
     assert_eq!(error.to_string(), refusal.to_string());
@@ -804,6 +779,7 @@ fn sign_container_failure_withholds_its_output_when_it_could_show_the_password()
     // Act
     let error = sign_in_container(&docker, &command, NAME, &key, &output).unwrap_err();
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     assert_eq!(error.exit_code(), 14);
     assert!(!error.to_string().contains(PASSWORD), "{error}");
     assert!(
@@ -832,6 +808,7 @@ fn sign_container_failure_quotes_docker_on_one_line_when_no_password_can_show() 
     // Act
     let error = sign_in_container(&docker, &command, NAME, &key, &output).unwrap_err();
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     assert_eq!(error.exit_code(), 14);
     assert!(error.cause().contains("no such image"), "{error}");
     assert_eq!(error.to_string().matches(" — ").count(), 1, "{error}");
@@ -857,6 +834,7 @@ fn sign_container_is_removed_when_it_overruns_its_time() {
     // Act
     let error = sign_in_container(&docker, &command, NAME, &key, &output).unwrap_err();
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     assert_eq!(error.exit_code(), 14);
     let ran = runner.ran();
     assert_eq!(ran.len(), 3);
@@ -969,6 +947,7 @@ fn sign_container_signs_a_fixture_bundle_when_docker_runs() {
     // Act
     let (certificate, signed) = sign_in_container(&docker, &command, &name, &key, &output).unwrap();
     // Assert
+    assert_no_secret_outside_stdin(&command, &key);
     assert_eq!(certificate, made.certificate);
     assert_eq!(
         certificate.key_algorithm,

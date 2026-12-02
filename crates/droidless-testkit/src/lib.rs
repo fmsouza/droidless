@@ -5,6 +5,7 @@ mod bundle;
 mod clock;
 mod image;
 mod keys;
+mod leaks;
 mod loopback;
 #[cfg(unix)]
 mod mode;
@@ -27,6 +28,7 @@ pub use bundle::{
 pub use clock::FakeClock;
 pub use image::{jpeg, png, sha256_hex};
 pub use keys::{rsa_key_pem, rsa_public_key_pem, service_account_json};
+pub use leaks::secrets_outside_stdin;
 pub use loopback::{ClosedPort, LoopbackServer, Received};
 #[cfg(unix)]
 pub use mode::ModeGuard;

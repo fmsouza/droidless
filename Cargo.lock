@@ -648,6 +648,7 @@ dependencies = [
 name = "droidless-testkit"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",

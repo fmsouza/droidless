@@ -6,8 +6,8 @@ use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
 use droidless_core::{Arch, Command, Os, Output, Platform, child_env};
 use droidless_secrets::system_adapter;
 use droidless_testkit::{
-    BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, fake_jdk, sha256_hex,
-    x509_certificate,
+    BundleFixture, KeyAlgorithm, ManifestFixture, ScriptedProcessRunner, fake_jdk,
+    secrets_outside_stdin, sha256_hex, x509_certificate,
 };
 use serde_json::Value;
 
@@ -508,6 +508,14 @@ fn sign_container(home: &Home) -> Command {
         .unwrap()
 }
 
+/// Fails when the sign container holds the upload key anywhere but on its stdin: the password or
+/// any 8-byte run of the keystore, raw or in base64, in an argument or the environment, or an `-e`
+/// naming a password.
+fn assert_no_secret_outside_stdin(container: &Command) {
+    let found = secrets_outside_stdin(container, &[PASSWORD.as_bytes()], KEYSTORE);
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn sign_docker_signs_a_copy_and_mounts_only_out_when_given_a_check_stage() {
     // Arrange
@@ -541,17 +549,7 @@ fn sign_docker_signs_a_copy_and_mounts_only_out_when_given_a_check_stage() {
     assert!(!container.args.iter().any(|arg| arg.contains("/check")));
     assert!(container.args.contains(&own_tag()), "{:?}", container.args);
     assert!(container.stdin.is_some());
-    for arg in &container.args {
-        assert!(!arg.contains(PASSWORD), "an argument holds the password");
-        assert!(
-            !KEYSTORE
-                .windows(8)
-                .any(|window| arg.as_bytes().windows(8).any(|run| run == window)),
-            "an argument holds the keystore"
-        );
-        assert!(!arg.contains(&STANDARD.encode(KEYSTORE)[..16]));
-    }
-    assert!(container.secret_env.is_empty() && container.env.is_empty());
+    assert_no_secret_outside_stdin(&container);
     let done = signed_dir(&project);
     assert!(done.join("app.aab").exists());
     assert!(!done.join("unsigned.aab").exists());
@@ -580,6 +578,7 @@ fn sign_docker_removes_the_container_when_the_sign_fails() {
     // Act
     let ran = sign(&home, &project, &["--docker"]);
     // Assert
+    assert_no_secret_outside_stdin(&sign_container(&home));
     assert_eq!(ran.code, 14, "{}", ran.messages);
     let ran_commands = home.runner.ran();
     let name = after(&sign_container(&home), "--name");
@@ -607,6 +606,7 @@ fn sign_docker_is_exit_14_when_the_signer_is_not_the_printed_certificate() {
     // Act
     let ran = sign(&home, &project, &["--docker"]);
     // Assert
+    assert_no_secret_outside_stdin(&sign_container(&home));
     assert_eq!(ran.code, 14, "{}", ran.messages);
     assert!(
         ran.messages.contains("is not the upload key's"),
@@ -659,6 +659,7 @@ fn sign_docker_uses_droidless_image_when_droidless_yml_names_another_image() {
     // Act
     let ran = sign(&home, &project, &["--docker"]);
     // Assert
+    assert_no_secret_outside_stdin(&sign_container(&home));
     assert_eq!(ran.code, 0, "{}", ran.messages);
     for command in home.runner.ran() {
         assert!(
@@ -760,6 +761,7 @@ fn sign_container_runs_as_the_user_when_on_linux() {
     // Act
     let ran = home.run_seams(&["sign", "--docker", "--project", &path], false, "", seams);
     // Assert
+    assert_no_secret_outside_stdin(&sign_container(&home));
     assert_eq!(ran.code, 0, "{}", ran.messages);
     let info = &home.runner.ran()[3];
     assert_eq!(info.args, ["info", "--format", "{{.SecurityOptions}}"]);

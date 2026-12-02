@@ -56,3 +56,5 @@ Task 8: review ✅ spec, approved (security pass: the token reaches no output, e
 Ruling: `orders show` with up to 1000 IDs stays one batchGet GET. Task 13 adds to the acceptance list a check that Google accepts a ~34 KB URL. Why: D13 cites Google's 1000 bound. Cost if wrong: a large batch fails, and chunking is a small follow-up.
 Task 8: complete (commits dae5758..479d39d, review clean)
 Task 9: implementer dispatched (sonnet), BASE ef69b24.
+Task 9: review ✅ spec, approved: 0 Critical, 0 Important, 6 Minor (deferred). Task 13 docs: `--to` is exclusive; the DST rules are US-only, which is correct for America/Los_Angeles.
+Task 9: complete (commits ef69b24..2d3c416, review clean)

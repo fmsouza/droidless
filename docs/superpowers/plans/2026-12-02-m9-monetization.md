@@ -1,5 +1,7 @@
 # droidless Milestone 9 (Monetization and operations) Implementation Plan
 
+Amended by the pre-flight ([docs/superpowers/ledgers/m9-monetization-preflight.md](../ledgers/m9-monetization-preflight.md), rulings 1–30).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** One-time products and subscriptions (with their base plans and offers) live as files under
@@ -55,26 +57,26 @@ Each line is a ruling: what — why — cost if wrong. Sources were read on 2026
 | D1 | **One-time products go through `monetization.onetimeproducts` only; `inappproducts` is not used.** Google moved one-time products to a three-level model (product › purchase options › offers); products created or converted through the new service "can no longer be accessed through the inappproducts service", and products made through `inappproducts` stay on it until converted (https://support.google.com/googleplay/android-developer/answer/16430488, https://android-developers.googleblog.com/2025/07/new-tools-to-help-drive-success-for-one-time-products.html; the pin lists `inappproducts` without deprecation). `store push` reads with `onetimeproducts.list` and writes with `onetimeproducts.patch`, so the first push that sends a product converts it for good; the plan's `notes` say so whenever it updates an existing product: `one-time products are sent through Google's new one-time products API; a product it changes can no longer be managed through the older inappproducts API` — cost: a user whose backend still writes through `inappproducts` loses that path for the products droidless changes; the docs say so before the first push. Whether `onetimeproducts.list` lists a product never converted is acceptance H5. |
 | D2 | **The subscription file** (settles roadmap question 2). `play/subscriptions/<productId>.yml` is Google's `Subscription` resource as YAML, with three changes: `packageName`, `productId` and `archived` are left out (the file name is the ID); a top-level `regionsVersion` (D4); and each base plan holds its offers as `offers:`, each Google's `SubscriptionOffer` without `packageName`, `productId` and `basePlanId`. Prices are text (D5). Example: `regionsVersion: "2022/02"`, `listings: [{languageCode: en-US, title: Pro, benefits: [No ads]}]`, `basePlans: [{basePlanId: monthly, state: ACTIVE, autoRenewingBasePlanType: {billingPeriodDuration: P1M}, regionalConfigs: [{regionCode: US, newSubscriberAvailability: true, price: 4.99 USD}], offers: [{offerId: trial, state: ACTIVE, phases: [{duration: P7D, recurrenceCount: 1, regionalConfigs: [{regionCode: US, free: {}}]}], regionalConfigs: [{regionCode: US, newSubscriberAvailability: true}], targeting: {acquisitionRule: {scope: {thisSubscription: {}}}}}]}]`. Google's own field names keep the file one-to-one with the reference (https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.subscriptions) and let `SHAPES` check every key — cost: the file is more verbose than a hand-made format. |
 | D3 | **The product file.** `play/products/<productId>.yml` is Google's `OneTimeProduct` as YAML without `packageName`, `productId` and the output `regionsVersion`, plus the top-level `regionsVersion` key (D4). Purchase options are Google's (`purchaseOptionId`, `buyOption{legacyCompatible, multiQuantityEnabled}` or `rentOption{rentalPeriod, expirationPeriod}`, `regionalPricingAndAvailabilityConfigs[{regionCode, price, availability}]`, `newRegionsConfig{usdPrice, eurPrice, availability}`, `state`). One-time product offers (discounts, pre-orders) are not managed in M9: pull writes none, push never sends one, the docs say so (D25) — none. |
-| D4 | **`regionsVersion` is a key of every catalog file, and push never guesses it.** Google requires `regionsVersion.version` on every create and update and documents it only as "the version of available regions" (pin, `RegionsVersion`); `convertRegionPrices` answers the current one as `regionVersion.version` (https://developers.google.com/android-publisher/api-ref/rest/v3/monetization/convertRegionPrices). A file without it is the finding `has no regionsVersion — add regionsVersion: "<version>"; droidless pricing convert 1 USD prints the current one` (error). Pull writes the old file's value, else Play's `regionsVersion.version` of the product, else the one a single `convertRegionPrices` of `1 USD` answers (one call per pull, only when a file needs it). The value is text; an unquoted `2022/02` is still read as text — cost: a user copies an old version and Google refuses a new region's price; Google's message names it. |
-| D5 | **Prices are text: `<amount> <CURRENCY>`.** `^(0|[1-9][0-9]{0,17})(\.[0-9]{1,9})? [A-Z]{3}$`; `4.99 USD` is `{currencyCode: USD, units: "4", nanos: 990000000}`; written back as the shortest decimal with at least two decimals when it has a fraction (`4.90 EUR`, `5 JPY`, `0.000000001 USD`). Wherever `SHAPES` says a field is `Money` (`price`, `usdPrice`, `eurPrice`, `absoluteDiscount`, and any other), the file holds text, and a Money object written out in full is accepted too (`{currencyCode, units, nanos}`). A number (`price: 4.99`), a comma (`4,99 EUR`), a sign or a lower-case code is the finding `<key> is not a price droidless reads — write it as 4.99 USD` — cost: none. |
-| D6 | **How the catalog compares** (roadmap: "pull, then push sends nothing"). Only what the file holds is compared and sent ("An absent key is not managed", spec): a key absent from the file keeps Play's value, so Google's defaults (`resubscribeState`, `prorationMode`, `newSubscriberAvailability: false`) never show as changes. Arrays of objects are matched by their ID key, whatever their order: `listings` by `languageCode`, `regionalConfigs` and `regionalPricingAndAvailabilityConfigs` by `regionCode`, `basePlans` by `basePlanId`, `offers` by `offerId`, `purchaseOptions` by `purchaseOptionId`, `phases` by position; other arrays compare whole. Money compares by value (`5 USD` = `{units: "5"}`). A change's fields are leaf paths: `listings[en-US].title`, `basePlans[monthly].regionalConfigs[US].price`; `from`/`to` are the leaf as text (a price as D5 text, a string bare, anything else as compact JSON). `state` is managed: `ACTIVE` and `INACTIVE` are sent through the activate/deactivate endpoints (the resources' `state` "cannot be changed by updating the resource"); `DRAFT` only matches a draft on Play, otherwise it is the finding `state DRAFT cannot be set: Play holds <state> — write ACTIVE or INACTIVE` — none. |
-| D7 | **How the catalog is sent.** Every create and update is a `patch` with `allowMissing=true` (subscriptions, offers, one-time products: each "will be created" when missing, and then `updateMask` "is ignored"), `regionsVersion.version` from the file, `updateMask` the differing top-level fields joined by commas (subscription: of `listings, basePlans, taxAndComplianceSettings, restrictedPaymentCountries`; offer: of `phases, targeting, regionalConfigs, otherRegionsConfig, offerTags`; product: of `listings, purchaseOptions, offerTags, taxAndComplianceSettings, restrictedPaymentCountries`), and the body Play's resource with the file's keys written over it (so an unmanaged key keeps Play's value). `latencyTolerance` is left to Google's default (latency-sensitive). The catalog is outside the edit: push sends it after the edit's commit and the data safety form, in this order: products (patch, then purchase option states through `purchaseOptions.batchUpdateStates`), subscriptions (patch), offers (patch), base plan activations, offer activations, offer deactivations, base plan deactivations, then `--prune` deletions (offers, base plans, subscriptions, products). A failure after the commit is `[account] the listing was committed, but <cause> — fix the cause, then run droidless store push --only products,subscriptions` (20); one before any commit keeps the existing form. Editing a base plan's price changes it for new subscribers only; Google's price migration (`migratePrices`) is not in M9, and the docs say so — cost: a large catalog makes one request per changed item. |
+| D4 | **`regionsVersion` is a key of every catalog file, and push never guesses it.** Google requires `regionsVersion.version` on every create and update and documents it only as "the version of available regions" (pin, `RegionsVersion`); `convertRegionPrices` answers the current one as `regionVersion.version` (https://developers.google.com/android-publisher/api-ref/rest/v3/monetization/convertRegionPrices). A file without it is the finding `has no regionsVersion — add regionsVersion: "<version>"; droidless pricing convert 1 USD prints the current one` (error). Pull writes the old file's value, else Play's `regionsVersion.version` of the product, else the one a single `convertRegionPrices` of `1 USD` answers (one call per pull, only when a file needs it). The value is text: a YAML string, quoted or plain (`2022/02` is one), is kept as written, and a YAML number is the finding `regionsVersion is a number — quote it: regionsVersion: "<version>"` (error), since a number cannot give back its source text (`1.10` reads as `1.1`) (pre-flight 15) — cost: a user copies an old version and Google refuses a new region's price; Google's message names it. |
+| D5 | **Prices are text: `<amount> <CURRENCY>`.** `^(0|[1-9][0-9]{0,17})(\.[0-9]{1,9})? [A-Z]{3}$`; `4.99 USD` is `{currencyCode: USD, units: "4", nanos: 990000000}`; written back as the shortest decimal with at least two decimals when it has a fraction (`4.90 EUR`, `5 JPY`, `0.000000001 USD`). Wherever `SHAPES` says a field is `Money` (`price`, `usdPrice`, `eurPrice`, `absoluteDiscount`, and any other), the file holds text, and a Money object written out in full is accepted too (`{currencyCode, units, nanos}`). A catalog file is read with `droidless_core::parse_yaml_value` (YAML 1.2 booleans only), so an untyped `NO`, `yes` or `on` stays text and `to_wire` gives `"NO"` back; a `yes` written for a boolean field then fails Task 5's typed check instead of being sent changed (pre-flight 1). A number (`price: 4.99`), a comma (`4,99 EUR`), a sign or a lower-case code is the finding `<key> is not a price droidless reads — write it as 4.99 USD` — cost: none. |
+| D6 | **How the catalog compares** (roadmap: "pull, then push sends nothing"). Only what the file holds is compared and sent ("An absent key is not managed", spec): a key absent from the file keeps Play's value, so Google's defaults (`resubscribeState`, `prorationMode`, `newSubscriberAvailability: false`) never show as changes. Arrays of objects are matched by their ID key, whatever their order: `listings` by `languageCode`, `regionalConfigs` and `regionalPricingAndAvailabilityConfigs` by `regionCode`, `basePlans` by `basePlanId`, `offers` by `offerId`, `purchaseOptions` by `purchaseOptionId`, `phases` by position; other arrays compare whole. Money compares by value (`5 USD` = `{units: "5"}`). A change's fields are leaf paths: `listings[en-US].title`, `basePlans[monthly].regionalConfigs[US].price`; `from`/`to` are the leaf as text (a price as D5 text, a string bare, anything else as compact JSON). `state` is managed: `ACTIVE` and `INACTIVE` are sent through the activate/deactivate endpoints (the resources' `state` "cannot be changed by updating the resource"); `DRAFT` and `INACTIVE_PUBLISHED` (a purchase option state) only match what Play holds, otherwise it is a plan error (20) `state DRAFT cannot be set: Play holds <state> — write ACTIVE or INACTIVE`, not a finding, since `store validate` reads nothing from Play; `state` is left out of every patch body and of the `updateMask` computation, and is sent only through the activate and deactivate endpoints (pre-flight 18). A catalog part is read, planned and pulled when `--only` names it, or when `play/` already holds its directory (`play/products/`, `play/subscriptions/`); otherwise it is neither read nor reported, so M4's commands keep working on apps with no monetization, and a Play-only product is not listed as remote-only until the directory exists or the part is named (pre-flight 4) — none. |
+| D7 | **How the catalog is sent.** Every create and update is a `patch` with `allowMissing=true` (subscriptions, offers, one-time products: each "will be created" when missing, and then `updateMask` "is ignored"), `regionsVersion.version` from the file, `updateMask` the differing top-level fields joined by commas (subscription: of `listings, basePlans, taxAndComplianceSettings, restrictedPaymentCountries`; offer: of `phases, targeting, regionalConfigs, otherRegionsConfig, offerTags`; product: of `listings, purchaseOptions, offerTags, taxAndComplianceSettings, restrictedPaymentCountries`), and the body Play's resource with the file's keys written over it, merged per D6: a mapping key by key, an array with an ID key element by element on that key (the file's element merged over Play's element with the same ID, Play's elements without a file counterpart kept as Play holds them), other arrays (and `phases`, by position) replaced whole; a Play-only element leaves only through `--prune`'s delete endpoints, never by omission from a patch (so an unmanaged key or element keeps Play's value) (pre-flight 2); `state` is in neither body nor mask (D6). `latencyTolerance` is left to Google's default (latency-sensitive). The catalog is outside the edit: push sends it after the edit's commit and the data safety form, in this order: products (patch, then purchase option states through `purchaseOptions.batchUpdateStates`), subscriptions (patch), offers (patch), base plan activations, offer activations, offer deactivations, base plan deactivations, then `--prune` deletions (offers, base plans, subscriptions, products). A failure after the commit is `[account] the listing was committed, but <cause> — <the cause's fix>, then run droidless store push --only products,subscriptions` (20), so Google's own fix (a 403's permission) is kept; the data safety form's after-commit error gains `; products and subscriptions were not sent` when catalog steps were due; a catalog failure after n > 0 catalog requests adds `after <n> catalog change(s) were sent` to the cause (pre-flight 21); one before any commit keeps the existing form. Editing a base plan's price changes it for new subscribers only; Google's price migration (`migratePrices`) is not in M9, and the docs say so — cost: a large catalog makes one request per changed item. |
 | D8 | **What push asks first.** Deletions (as M4) and deactivations: a base plan, offer or purchase option going to `INACTIVE` stops new buyers, which is the anti-goal's "halts". `StorePlan::deactivations()` counts them; the question is `Delete <d> item(s) that exist only on Play?` (no deactivation, M4's text), `Deactivate <a> base plan(s), offer(s) or purchase option(s), which new buyers then cannot buy?` (no deletion), or `Delete <d> item(s) that exist only on Play, and deactivate <a> base plan(s), offer(s) or purchase option(s)?`. Google deletes only draft base plans and offers and subscriptions that never had a published base plan ("This action is irreversible"); push does not pre-check that, and Google's refusal is the error — cost: a pruned subscription that was ever published fails with Google's message after the question. |
 | D9 | **The Reporting API is generated from a pinned document** (settles roadmap question 4, with D10). `api/playdeveloperreporting-v1beta1.json` is pinned (`https://playdeveloperreporting.googleapis.com/$discovery/rest?version=v1beta1`, revision `20261130`; v1alpha1 has the same resources) and generated into `crates/droidless-play/src/generated/reporting/` by a profile in `droidless-play-gen` (Task 1): its calls are `Call::at(Api::Reporting, …)`, its schema names lose `GooglePlayDeveloperReportingV1beta1` and `GoogleType` (`ErrorIssue`, `DateTime`). Scope `https://www.googleapis.com/auth/playdeveloperreporting` (the document's only scope); the service account needs Play Console's "View app information" (M3 D-apps). Quota: "a default limit of 10 queries per second" (https://developers.google.com/play/developer/reporting/limits); droidless sends one request at a time and M2's retry handles a 429. `apps.search` (M3's hand-written call) moves to the generated one — cost: the generator learns one more document's quirks once. |
-| D10 | **`vitals`.** Metric sets and their default metrics (`--metric` replaces them): `crash` (`crashRate`, `userPerceivedCrashRate`, `distinctUsers`), `anr` (`anrRate`, `userPerceivedAnrRate`, `distinctUsers`), `excessive-wakeups` (`excessiveWakeupRate`, `distinctUsers`), `stuck-wakelocks` (`stuckBgWakelockRate`, `distinctUsers`), `slow-start` (`slowStartRate`, `distinctUsers`), `slow-rendering` (`slowRenderingRate20Fps`, `slowRenderingRate30Fps`, `distinctUsers`), `lmk` (`userPerceivedLmkRate`, `distinctUsers`), `errors` (`errorReportCount`, `distinctUsers`) (metric names from the pinned document; https://developers.google.com/play/developer/reporting/metricset-intro). The memory sets of v1beta1 are left out. `vitals freshness <set>` is the set's `get` (its `freshnessInfo`); `vitals query <set>` reads the freshness first, then queries `DAILY` (time zone `America/Los_Angeles`, the only one Google supports) or `--hourly` (`UTC`) from `--from <YYYY-MM-DD>` (default 28 days before the end) to `--to` (default the freshness's `latestEndTime`), `--by <dimension>` repeated (Google's names: `versionCode`, `apiLevel`, `countryCode`, `deviceModel`, …, passed through), `pageSize` 10000 (Google's maximum), and follows `nextPageToken` by sending it in the body, at most `PAGE_LIMIT` pages. `vitals anomalies` is `anomalies.list`. A guide calls `errors` alpha-only, the pinned v1beta1 document has it; Google's answer decides — cost: the table is reviewed when the pin changes. |
+| D10 | **`vitals`.** Metric sets and their default metrics (`--metric` replaces them): `crash` (`crashRate`, `userPerceivedCrashRate`, `distinctUsers`), `anr` (`anrRate`, `userPerceivedAnrRate`, `distinctUsers`), `excessive-wakeups` (`excessiveWakeupRate`, `distinctUsers`), `stuck-wakelocks` (`stuckBgWakelockRate`, `distinctUsers`), `slow-start` (`slowStartRate`, `distinctUsers`), `slow-rendering` (`slowRenderingRate20Fps`, `slowRenderingRate30Fps`, `distinctUsers`), `lmk` (`userPerceivedLmkRate`, `distinctUsers`), `errors` (`errorReportCount`, `distinctUsers`) (metric names from the pinned document; https://developers.google.com/play/developer/reporting/metricset-intro). The memory sets of v1beta1 are left out. `vitals freshness <set>` is the set's `get` (its `freshnessInfo`); `vitals query <set>` reads the freshness first, then queries `DAILY` (time zone `America/Los_Angeles`, the only one Google supports) or `--hourly` (`UTC`) from `--from <YYYY-MM-DD>` (default 28 days before the end) to `--to` (default the freshness's `latestEndTime`), `--by <dimension>` repeated (Google's names: `versionCode`, `apiLevel`, `countryCode`, `deviceModel`, …, passed through), `pageSize` 10000 (Google's maximum), and follows `nextPageToken` by sending it in the body, at most `PAGE_LIMIT` pages. The loop is `fn query_pages(play, set, body) -> Result<Vec<Value>>` in `vitals.rs`, since the generator marks paging only for a query `pageToken` and `Paging` has no body variant: it sends the generated call through `call_value` with `pageToken` set from each answer's `nextPageToken`, and refuses a token that comes back with `pages_by`'s error text (pre-flight 16). `vitals anomalies` is `anomalies.list`. A guide calls `errors` alpha-only, the pinned v1beta1 document has it; Google's answer decides — cost: the table is reviewed when the pin changes. |
 | D11 | **`errors`.** `errors issues [--days <n>]` is `vitals.errors.issues.search` over the last `n` days (default 28, `interval` in `America/Los_Angeles`); `errors reports [--issue <id>] [--days <n>]` is `vitals.errors.reports.search` with `filter=errorIssueId = <id>` when given. The issue ID is checked `^[0-9A-Za-z_-]{1,200}$` before any token: `[usage] <id> is not an error issue ID — pass the ID droidless errors issues prints` (64) — none. |
 | D12 | **The report bucket** (settles roadmap question 3). No API names it: Play Console's "Download reports" page has "Copy Cloud Storage URI", and the bucket starts `pubsite_prod_` (`pubsite_prod_rev_01234567890987654321`; the same page also shows `pubsite_prod_0123456789`) (https://support.google.com/googleplay/android-developer/answer/6135870). `reports` takes `--bucket <id>`, else `reports.bucket` of the user config (new key, `docs/config.md`); `gs://` and a trailing `/` are stripped; the rest must match `^pubsite_prod_[a-z0-9_]{1,200}$`, else `[usage] <x> is not a Play report bucket — copy the Cloud Storage URI from Play Console › Download reports` (64); none is `[usage] droidless does not know your report bucket — pass --bucket, or set reports.bucket in config.yml` (64). Folders (`--kind`): `installs` `stats/installs/`, `crashes` `stats/crashes/`, `ratings` `stats/ratings/`, `store-performance` `stats/store_performance/`, `reviews` `reviews/`, `subscriptions` `financial-stats/subscriptions/`, `sales` `sales/`, `earnings` `earnings/`, `invoices` `invoice_billing_reports/`; the per-app kinds (all but `sales`, `earnings`, `invoices`) keep names holding `_<package>_` when an app is known. Files are downloaded as they are (UTF-16 CSV or ZIP). The calls are the Cloud Storage JSON API's `objects.list` (`GET storage/v1/b/<bucket>/o?prefix=`, `pageToken` paging) and `objects.get` with `alt=media`, scope `https://www.googleapis.com/auth/devstorage.read_only`, built by hand in `crates/droidless-play/src/bucket.rs` as `Call::at(Api::Storage, …)` and sent by `Play`: pinning Storage's whole document for two methods is out of proportion. Bulk reports need "View app information" set to Global, financial ones "View financial data" Global (same page); a 403's fix says so — cost: two hand-written calls to keep. |
 | D13 | **`orders`.** `orders show <orderId>…` is `orders.get` for one ID and `orders.batchget` for 2 to 1000 (Google's bound); `orders refund <orderId> [--revoke]` asks `Refund order <id>{ and revoke the purchased item}? This cannot be undone.` (refused under `--no-input` without `--yes`), with `--dry-run` reading the order and showing its `total` and `state`; Google refuses orders older than 3 years (pin). An order ID is checked `^[A-Za-z0-9._-]{1,100}$` before any token: `[usage] <id> is not an order ID — pass an ID such as GPA.1234-5678-9012-34567` (64) — none. |
-| D14 | **`purchases`: the token comes from standard input, never argv** (golden rule 6; the generator types `token` as `Secret`). `purchases show product|subscription`, `purchases acknowledge product --product <id> | subscription --subscription <id>`, `purchases consume --product <id>`, `purchases revoke --refund prorated|full`, `purchases defer --by <ISO 8601 duration>` read one token from standard input (trimmed, at most 4096 bytes). A terminal on standard input is `[usage] droidless reads the purchase token from standard input, which is a terminal — pipe it in: droidless purchases show product < token.txt` (64); an empty input `[usage] there is no purchase token on standard input — pipe the token into droidless` (64). Calls: `productsv2.getproductpurchasev2`, `subscriptionsv2.get`, `products.acknowledge`, `subscriptions.acknowledge`, `products.consume`, `subscriptionsv2.revoke` (`revocationContext.{proratedRefund|fullRefund}`), `subscriptionsv2.defer` (`deferralContext{etag from subscriptionsv2.get, deferDuration, validateOnly}`; `--dry-run` sends `validateOnly: true`, Google's own dry run). `consume` and `revoke` ask first (they end an entitlement) — none. |
-| D15 | **No purchase token is printed.** `droidless_play::redacted(value)` replaces every string under a secret-named key (`droidless_http::is_secret_field`: `purchaseToken`, `linkedPurchaseToken`, …) with `<redacted>`; every command that prints an order, a purchase or a voided purchase prints it through `redacted`, in human and JSON output. M3's note binds: the generated types' `Serialize` reveals secrets — cost: a user cannot copy a token from droidless's output; the order ID identifies the purchase. |
+| D14 | **`purchases`: the token comes from standard input, never argv** (golden rule 6; the generator types `token` as `Secret`). `purchases show product|subscription`, `purchases acknowledge product --product <id> | subscription --subscription <id>`, `purchases consume --product <id>`, `purchases revoke --refund prorated|full`, `purchases defer --by <ISO 8601 duration>` read one token from standard input (trimmed, at most 4096 bytes; at most 4097 bytes are read, and more is `[usage] the purchase token on standard input is longer than 4096 bytes — pipe the token alone` (64), pre-flight 22). A terminal on standard input is `[usage] droidless reads the purchase token from standard input, which is a terminal — pipe it in: droidless purchases show product < token.txt` (64); an empty input `[usage] there is no purchase token on standard input — pipe the token into droidless` (64). Calls: `productsv2.getproductpurchasev2`, `subscriptionsv2.get`, `products.acknowledge`, `subscriptions.acknowledge`, `products.consume`, `subscriptionsv2.revoke` (`revocationContext.{proratedRefund|fullRefund}`), `subscriptionsv2.defer` (`deferralContext{etag from subscriptionsv2.get, deferDuration, validateOnly}`; `--dry-run` sends `validateOnly: true`, Google's own dry run). `consume` and `revoke` ask first (they end an entitlement) (stdin holds the token, so the question is always refused without `--yes`: `[input] this would ask: <question> — pass --yes` (23); a vault must be unlocked with `droidless unlock`, or a system store used, since the token occupies stdin) (pre-flight 3) — none. |
+| D15 | **No purchase token is printed.** `droidless_play::redacted(value)` replaces every string under a secret-named key (`droidless_http::is_secret_field`: `purchaseToken`, `linkedPurchaseToken`, …) with `<redacted>`, through `droidless_http::redact_where(&mut Value, fn(&str) -> bool)`, the trace's own walk with the predicate as a parameter (the trace passes `is_secret_name`, which also hides `value`; `redacted` passes `is_secret_field`: one walk, two predicates) (pre-flight 19); every command that prints an order, a purchase or a voided purchase prints it through `redacted`, in human and JSON output. M3's note binds: the generated types' `Serialize` reveals secrets — cost: a user cannot copy a token from droidless's output; the order ID identifies the purchase. |
 | D16 | **`voided list`.** `purchases.voidedpurchases.list`, `--since <YYYY-MM-DD>` (default and floor: 30 days back, "The API can only show voided purchases that have occurred during the past 30 days"), `--subscriptions` (`type=1`), `--partial` (`includeQuantityBasedPartialRefund=true`), `maxResults=1000`, token paging (https://developers.google.com/android-publisher/voided-purchases; quota 6000 a day and 30 in any 30 seconds per app, which `PAGE_LIMIT` pages of 1000 never reach in practice) — none. |
-| D17 | **`recovery`** (`apprecovery`). `recovery list --version-code <n>` (Google requires it); `recovery create (--versions <c,…> | --range <start>-<end>) [--regions <CC,…>] [--sdks <n,…>] [--all-users]` makes a draft with `remoteInAppUpdate.isRemoteInAppUpdateRequested = true` (the only action the API has); `recovery deploy <id>` and `recovery cancel <id>` ask (`Deploy recovery action <id> to the users it targets? It cannot be undone.`, `Cancel recovery action <id>?`). `addTargeting` is not exposed (the spec lists four verbs). Statuses print as Google sends them (`RECOVERY_STATUS_DRAFT`, `…_ACTIVE`, `…_CANCELED`, `…_GENERATION_IN_PROGRESS`, `…_GENERATION_FAILED`) — none. |
-| D18 | **`device-tiers`.** `list`, `show <id>`, `create --file <config.json|.yml> [--allow-unknown-devices]`. The file is Google's `DeviceTierConfig` without `deviceTierConfigId`, checked by `SHAPES` (unknown keys refused) and by one rule Google states: no tier at `level: 0` ("tier 0 is implicitly defined as a global fallback") (https://developers.google.com/android-publisher/api-ref/rest/v3/applications.deviceTierConfigs). The API has no update or delete, so `create` says `Device tier configs cannot be changed or deleted afterwards.` and supports `--dry-run` (prints the body, sends nothing); it does not ask — cost: a mistaken config stays listed. |
-| D19 | **`notifications setup`** (Real-time developer notifications). `notifications setup --cloud-project <id> [--topic <name>]` (default `play-notifications`) with the person's Cloud login, as `cloud bootstrap` gets it (`Context::cloud_login`): enables `pubsub.googleapis.com` (Service Usage, as bootstrap enables APIs), creates `projects/<p>/topics/<t>` (`PUT https://pubsub.googleapis.com/v1/projects/<p>/topics/<t>`; 409 means it exists, which is fine), reads the topic's IAM policy (`:getIamPolicy`) and, if `serviceAccount:google-play-developer-notifications@system.gserviceaccount.com` lacks `roles/pubsub.publisher`, adds it with the policy's `etag` (`:setIamPolicy`); then prints the `[web]` step: Play Console › Monetize › Monetization setup › Real-time developer notifications: enable, enter the topic name, Send Test Message, choose the notification types (https://developer.android.com/google/play/billing/getting-ready). Without a Cloud login it prints the same steps by hand (`gcloud pubsub topics create`, `gcloud pubsub topics add-iam-policy-binding`). `--dry-run` reads and sends nothing. Exit 0 with the Console step listed as `left` (like bootstrap's invitation): the Cloud half is the command's job, and the Console half has no API. Topic names: `^[A-Za-z][A-Za-z0-9._~+%-]{2,254}$`, not starting `goog` (Pub/Sub's resource name rules, https://cloud.google.com/pubsub/docs/pubsub-basics). `pubsub.googleapis.com` joins `droidless-http`'s other hosts — cost: the spec's credentials table names the Cloud login for bootstrap only (see the contradictions). |
-| D20 | **`promo-codes`, `integrity show|link`, `inbox list|show` are checklists** (M6 has not run; roadmap). Each prints nothing on stdout and fails `[web] <what> needs a Play Console session, which droidless does not have yet — <checklist title>: <steps joined by "; ">; start at <console URL>` (24), with the title and steps of its `WebStep`: promo codes at Play Console › Monetize with Play › Promo codes; integrity at Release › App integrity (link a Cloud project, view settings); inbox at the Console's Inbox. Registered `Never` (they ask nothing) — none. |
-| D21 | **Single-item commands act on Play directly.** `products|subscriptions activate|deactivate|delete` and `offers activate|deactivate|delete` call the endpoints at once, deactivate and delete ask, and when `play/` holds a file for the item whose `state` now disagrees the command adds the line `play/<file> still says <state>; the next store push sets it back` — cost: none. |
-| D22 | **Provision's `products` area becomes real.** For each catalog file: `create` (missing on Play), `send` (differs), `none` (same), each `checked: true`; apply sends them with the push's catalog code after the other areas; the M5 note "managed from milestone 9" goes away. Without catalog files the area keeps one `none` step `no products or subscriptions in play/` — none. |
-| D23 | **`pricing convert <amount> <CURRENCY> [--tax-category <code>]`.** One `convertRegionPrices`; prints one line per region (`US  4.99 USD  (tax 0.00 USD)`), the other-regions prices, and `regions version 2022/02`; `--json` is Google's answer — none. |
+| D17 | **`recovery`** (`apprecovery`). `recovery list --version-code <n>` (Google requires it); `recovery create (--versions <c,…> | --range <start>-<end>) [--regions <CC,…>] [--sdks <n,…>] [--all-users]` makes a draft with `remoteInAppUpdate.isRemoteInAppUpdateRequested = true` (the only action the API has); `recovery create`, `deploy` and `cancel` take `--dry-run` (read, print, send nothing) (pre-flight 28); `recovery deploy <id>` and `recovery cancel <id>` ask (`Deploy recovery action <id> to the users it targets? It cannot be undone.`, `Cancel recovery action <id>?`). `addTargeting` is not exposed (the spec lists four verbs). Statuses print as Google sends them (`RECOVERY_STATUS_DRAFT`, `…_ACTIVE`, `…_CANCELED`, `…_GENERATION_IN_PROGRESS`, `…_GENERATION_FAILED`) — none. |
+| D18 | **`device-tiers`.** `list`, `show <id>`, `create --file <config.json|.yml> [--allow-unknown-devices]`. The file is Google's `DeviceTierConfig` without `deviceTierConfigId` (a top-level `deviceTierConfigId` is the problem `deviceTierConfigId is set by Google — remove it`, not a silent drop; pre-flight 29), a YAML file read with `parse_yaml_value` (pre-flight 1), checked by `SHAPES` (unknown keys refused) and by one rule Google states: no tier at `level: 0` ("tier 0 is implicitly defined as a global fallback") (https://developers.google.com/android-publisher/api-ref/rest/v3/applications.deviceTierConfigs). The API has no update or delete, so `create` says `Device tier configs cannot be changed or deleted afterwards.` and supports `--dry-run` (prints the body, sends nothing); it does not ask — cost: a mistaken config stays listed. |
+| D19 | **`notifications setup`** (Real-time developer notifications). `notifications setup --cloud-project <id> [--topic <name>]` (default `play-notifications`) with the person's Cloud login, as `cloud bootstrap` gets it (`Context::cloud_login`): enables `pubsub.googleapis.com` (Service Usage, as bootstrap enables APIs), creates `projects/<p>/topics/<t>` (`PUT https://pubsub.googleapis.com/v1/projects/<p>/topics/<t>`; 409 means it exists, which is fine), reads the topic's IAM policy (`:getIamPolicy`) and, if `serviceAccount:google-play-developer-notifications@system.gserviceaccount.com` lacks `roles/pubsub.publisher`, adds it with the policy's `etag` (`:setIamPolicy`); then prints the `[web]` step: Play Console › Monetize › Monetization setup › Real-time developer notifications: enable, enter the topic name, Send Test Message, choose the notification types (https://developer.android.com/google/play/billing/getting-ready). Without a Cloud login it prints the same steps by hand (`gcloud pubsub topics create`, `gcloud pubsub topics add-iam-policy-binding`). `--dry-run` reads and sends nothing. Exit 0 with the Console step listed as `left` (like bootstrap's invitation): the Cloud half is the command's job, and the Console half has no API. Topic names: `^[A-Za-z][A-Za-z0-9._~+%-]{2,254}$`, not starting `goog` (Pub/Sub's resource name rules, https://cloud.google.com/pubsub/docs/pubsub-basics). `pubsub.googleapis.com` joins `droidless-http`'s other hosts — cost: the spec's credentials table names the Cloud login for bootstrap only (see the contradictions); Task 13 amends the spec's credentials table and workspace row (pre-flight 8). |
+| D20 | **`promo-codes`, `integrity show|link`, `inbox list|show` are checklists** (M6 has not run; roadmap). Each prints nothing on stdout and fails `[web] <what> needs a Play Console session, which droidless does not have yet — <checklist title>: <steps joined by "; ">; start at <console URL>` (24), with `<what>` a singular noun phrase (`the promo codes page`, `Play Integrity`, `the Console inbox`), one template with no grammar branch (pre-flight 13), and with the title and steps of its `WebStep` (a step's own ` — ` written as `: `, so the text holds exactly one ` — `; pre-flight 23): promo codes at Play Console › Monetize with Play › Promo codes; integrity at Release › App integrity (link a Cloud project, view settings); inbox at the Console's Inbox. Registered `Never` (they ask nothing) — none. |
+| D21 | **Single-item commands act on Play directly.** `products|subscriptions activate|deactivate|delete` and `offers activate|deactivate|delete` call the endpoints at once, deactivate and delete ask, and when `play/` holds a file for the item whose `state` now disagrees the command adds the line `play/<file> still says <state>; the next store push sets it back`; the line is added only when `context.play_dir()` resolves and `load` finds the file, and any failure to find `play/` is silent, since it is a hint (pre-flight 27) — cost: none. |
+| D22 | **Provision's `products` area becomes real.** For each catalog file: `create` (missing on Play), `send` (differs), `none` (same), each `checked: true`; apply sends them with the push's catalog code after the other areas; the M5 note "managed from milestone 9" goes away. Without catalog files the area keeps one `none` step `no products or subscriptions in play/` (never `--prune`). `observe_play` reads the catalog (D6's rule for which parts) outside the edit and plans it with `prune: false`; Play-only items are `drift` with the fix `droidless store push --only products,subscriptions --prune`. Apply refuses a catalog plan whose `deactivations() > 0`, as it refuses drops for `listing`: `[listing] the products area now deactivates <n> item(s) — run droidless store push --only products,subscriptions, which asks first` (20), so provision keeps "never deletes" and D8's question, and a deactivation in a file is applied only by `store push` (pre-flight 5) — none. |
+| D23 | **`pricing convert <amount> <CURRENCY> [--tax-category <code>]`.** One `convertRegionPrices`; prints one line per region (`US  4.99 USD  (tax 0.00 USD)`), the other-regions prices, and `regions version 2022/02`; `--json` is `{packageName, conversion: Google's answer}` (pre-flight 24) — none. |
 | D24 | **Catalog file errors.** YAML that does not parse, a top level that is not a mapping, or a file over 1 MiB: `[config] play/<kind>/<file> …` (10), as `play/app.yml` is refused (M4). Everything else is a `store validate` finding (`[listing]`, 20, through "play/ has N problem(s)"): a file name that is not an ID (subscriptions `^[a-z0-9][a-z0-9._]{0,39}$`, products `^[a-z0-9][a-z0-9._]*$`, base plan, offer and purchase option IDs `^[a-z0-9][a-z0-9-]{0,62}$`, from the reference), a key `SHAPES` does not list (`<path> is not a field of <Schema>`), a price (D5), a state (D6), a missing `regionsVersion` (D4), the same ID twice in one array — none. |
 | D25 | **Not in M9:** one-time product offers, base plan price migration, `externaltransactions`, `orders.reviewrefund`, `apprecovery.addTargeting`, the Reporting API's memory metric sets. Each is reachable through `droidless api` — none. |
 | D26 | **`live-check` gains two read-only checks:** `catalog` (`monetization.subscriptions.list` and `onetimeproducts.list`, `unknown_fields`) and `vitals` (`vitals.crashrate.get`, `unknown_reporting_fields`) — none. |
@@ -106,28 +108,28 @@ Each line is a ruling: what — why — cost if wrong. Sources were read on 2026
   and the Pub/Sub and Service Usage calls of D19 (`droidless-cloud`). Nothing under
   `crates/droidless-play/src/generated/` is edited by hand.
 - **No test reaches the network.** Every test scripts the transport (`ScriptedTransport`;
-  `Home::with_play`, `edit`, `answer`, `empty`, `calls`, and Task 1's `Home::token`) and asserts the
+  `Home::with_play`, `edit`, `answer`, `empty`, `calls`, and Task 9's `Home::token`, pre-flight 14) and asserts the
   method, path, query and body sent. A command that uses two scopes needs one token answer per scope.
 - **Secrets:** a purchase token is never in argv, a log, `--verbose`, `--json`, a human line or an
   error (D14, D15); no new option is named like a secret (`cli_test.rs`). The Cloud login is used only
   by `cloud bootstrap` and `notifications setup`.
 - **What asks first** (through `context.confirm`; refused under `--no-input` without `--yes`, exit 23):
   every delete, deactivate, refund, consume, revoke, recovery deploy and cancel, and a push with
-  deletions or deactivations (D8). `--dry-run` on every command that changes something, sending
+  deletions or deactivations (D8). `purchases consume` and `purchases revoke` read the token from stdin, so their question is always refused without `--yes` (D14, pre-flight 3). `--dry-run` on every command that changes something, sending
   nothing (D14's `defer` sends Google's own `validateOnly`).
 - **Errors** are `[stage] cause — fix` with exactly one ` — `: usage 64, config 10, account and listing
   20, input 23, web 24 (`Stage::WebSession`). Google's refusals keep M3's `api_error` form; a 403 of
   the Reporting API, the bucket or a purchase names the Play Console permission (D9, D12, and "View
   financial data" for orders and purchases).
 - **JSON:** one document; Google's field names for Google's values; `dryRun` on every command that
-  changes something; `packageName` on every per-app command.
+  changes something; `packageName` on every per-app command, a Google answer wrapped as `{packageName, …Google's fields}` (freshness under `freshness`, anomalies under `anomalies`, errors under `issues`/`reports`, a conversion under `conversion`) (pre-flight 24).
 - **IDs a user types** are checked before any token (D11, D13, D24's patterns, recovery IDs
   `^[0-9]{1,20}$`, device tier config IDs `^[0-9]{1,20}$`) and quoted with `quoted` in refusals.
 - Test names `outcome_when_condition`, at most 90 characters; `// Arrange`, `// Act`, `// Assert`;
   sibling `*_test.rs`. A test that asserts nothing was sent also asserts one positive result.
 - **Every new command:** a variant and its `clap::Args` in `cli.rs`, a `REGISTRY` row and a `path_of`
   arm in `registry.rs`, a dispatch arm in `commands/mod.rs`, a row in `registry_test.rs` when it has
-  required arguments. API commands are `MayAsk` (the store may ask for a passphrase); D20's are `Never`.
+  required arguments. API commands are `MayAsk` (the store may ask for a passphrase), `notifications setup` among them, as `cloud bootstrap` is (pre-flight 28); D20's are `Never`.
 - The docs clause binds at the end: Task 13 writes the pages; the reviews of Tasks 0–12 do not ask
   for them. A test found green on its first run is reported as "green on first run" with its reason.
 - **Nothing dead at a commit**: an item built in one task and read in a later one carries
@@ -137,7 +139,7 @@ Each line is a ruling: what — why — cost if wrong. Sources were read on 2026
 list, plus `Play::{call, call_value, all, download, change, read}`, `call::{Call, segment, reserved,
 Paging, Empty, Download}`, `droidless_play::{unknown_fields, PAGE_LIMIT}`,
 `droidless_http::is_secret_field`, `droidless_manifest::{PlayDir, load, validate, Finding, Severity,
-Part, Parts, parse_yaml (crate-private: Task 3 reuses it inside the crate)}`,
+Part, Parts}`, `droidless_core::parse_yaml` (public; Task 2 adds `parse_yaml_value` beside it; pre-flight 15),
 `droidless_store::{StorePlan, StoreChange, FieldChange, Action, plan, push, pull, render, WebStep,
 console_url}`, `Context::{play, require_app, listing_app, play_dir, confirm, read_input,
 cloud_login, project_file}`, `droidless_cloud::{Cloud, Step}`, `Home::{new, with_play, edit,
@@ -149,11 +151,13 @@ answer, empty, bytes, calls, project, file, config, run, run_typing}`.
    (`price: 4.99`), `regionsVersion: 2022/02` unquoted, a duration `P1M` beside a boolean-looking
    `yes`: read as the text the user meant or refused as a finding naming the file and key, never
    sent changed. Tasks 2, 3, 4 (`to_wire_keeps_region_no_as_text_when_read_from_yaml`,
-   `catalog_file_reads_an_unquoted_regions_version_as_text_when_loaded`).
+   `catalog_file_reads_an_unquoted_regions_version_as_text_when_loaded`,
+   `catalog_file_keeps_region_no_as_text_when_loaded`; catalog files are read with `parse_yaml_value`, pre-flight 1).
 2. **A push that silently stops sales.** `state: INACTIVE` in a file, a base plan or offer removed
    under `--prune`, a single-item `deactivate`: asked first, refused under `--no-input` without
    `--yes`, nothing sent by `--dry-run`. Tasks 5, 7
-   (`push_is_exit_23_when_a_deactivation_needs_an_answer_under_no_input`).
+   (`push_is_exit_23_when_a_deactivation_needs_an_answer_under_no_input`); a patch body that drops a base plan or a region Play holds is the same harm
+   (`plan_keeps_a_play_only_base_plan_in_the_body_when_prune_is_off`, pre-flight 2).
 3. **A purchase token leaking.** From argv, into `--verbose`, into `--json` of an order, a
    subscription purchase (`linkedPurchaseToken`) or a voided purchase, into an error. Tasks 2, 8
    (`purchases_show_prints_no_linked_token_when_google_sends_one`).
@@ -169,18 +173,18 @@ answer, empty, bytes, calls, project, file, config, run, run_typing}`.
 |---|---|
 | `crates/droidless-cli/src/commands/{mod,build}.rs`, `commands/mod_test.rs` (new), `commands/{run,setup}_test.rs`, `crates/droidless-build/src/{workcopy,cargo}{,_test}.rs`, `crates/droidless-cli/tests/cli.rs`, `docs/docker.md` | carried items (Task 0) |
 | `crates/droidless-play-gen/src/{profile,model,emit,methods,types,names}.rs`, `api/playdeveloperreporting-v1beta1.json`, `justfile`, `scripts/gen-api-check.sh`, `.github/workflows/api-drift.yml`, `lanekeep/rules/generated-header.rule.ts`, `crates/droidless-play/src/{call,client,reporting,lib}.rs`, `generated/reporting/` | the second document (Task 1) |
-| `crates/droidless-play/src/{money,shape}.rs` | prices, YAML ↔ wire, redaction (Task 2) |
+| `crates/droidless-play/src/{money,shape}.rs`, `crates/droidless-core/src/config.rs`, `crates/droidless-http/src/trace.rs` | prices, YAML ↔ wire, redaction, `parse_yaml_value`, `redact_where` (Task 2; pre-flight 1, 19) |
 | `crates/droidless-manifest/src/{parts,layout,tree,catalog,validate}.rs` | catalog files and parts (Task 3) |
-| `crates/droidless-store/src/catalog/{mod,read,plan,send}.rs`, `{plan,build,remote,render}.rs` | the catalog's remote, plan and steps (Task 4) |
-| `crates/droidless-store/src/push.rs`, `provision/plan.rs`, `provision/apply.rs`, `crates/droidless-cli/src/commands/store.rs` | push and provision (Task 5) |
+| `crates/droidless-store/src/catalog/{mod,read,plan,send}.rs`, `{plan,build,remote,render,push}.rs`, `crates/droidless-store/Cargo.toml`, `crates/droidless-core/src/config.rs` | the catalog's remote, plan and steps (Task 4; pre-flight 9, 30) |
+| `crates/droidless-store/src/push.rs`, `provision/{observe,mod,plan,apply}.rs`, `crates/droidless-cli/src/commands/store.rs` | push and provision (Task 5; pre-flight 5) |
 | `crates/droidless-store/src/pull.rs` | pull (Task 6) |
 | `crates/droidless-cli/src/commands/{products,subscriptions,offers,pricing,live_check}.rs` | Task 7 |
 | `crates/droidless-cli/src/commands/{orders,purchases,voided}.rs` | Task 8 |
-| `crates/droidless-cli/src/commands/{vitals,errors,live_check}.rs` | Task 9 |
+| `crates/droidless-cli/src/commands/{vitals,errors,live_check}.rs`, `crates/droidless-cli/src/home_test.rs` | Task 9 (pre-flight 14) |
 | `crates/droidless-play/src/bucket.rs`, `crates/droidless-core/src/config.rs`, `crates/droidless-cli/src/commands/reports.rs` | Task 10 |
 | `crates/droidless-cli/src/commands/{recovery,device_tiers}.rs` | Task 11 |
 | `crates/droidless-cloud/src/pubsub.rs`, `crates/droidless-http/src/hosts.rs`, `crates/droidless-store/src/web.rs`, `crates/droidless-cli/src/commands/{notifications,promo_codes,integrity,inbox}.rs` | Task 12 |
-| `docs/{monetization,orders,vitals,reports,recovery,notifications,config,listing,README}.md`, `docs/acceptance-m9.md`, `docs/superpowers/program.md`, `AGENTS.md` | Task 13 |
+| `docs/{monetization,orders,vitals,reports,recovery,notifications,config,listing,generated-api,architecture,README}.md`, `docs/acceptance-m9.md`, `docs/superpowers/program.md`, `docs/superpowers/specs/2026-11-30-droidless-design.md`, `AGENTS.md` | Task 13 (pre-flight 8, 20) |
 
 Every task touching the CLI also edits `crates/droidless-cli/src/{cli,registry,registry_test}.rs`
 and `commands/mod.rs`.
@@ -226,7 +230,7 @@ test `crates/droidless-cli/src/commands/run_test.rs`.
 in-place mount finds it, M8 final ruling), `empty_jni_libs` calls `remove_tree_below(root, relative)`
 with the checkout root and the jniLibs path relative to it, so a symlink in any folder between the
 root and the project is refused too; outside a checkout it keeps the project as the root. The
-refusal becomes `[build] <link> is a symlink, which droidless does not follow to remove <relative> — replace the symlink <link> with a directory, or remove .droidless/build, then run droidless run --from prepare` (12); the existing test's expected fix is updated.
+refusal becomes `[build] <link> is a symlink, which droidless does not follow to remove <relative> — replace the symlink <link> with a directory, or remove .droidless/build, then run droidless run --from prepare` (12); the existing test's expected fix is updated. `empty_jni_libs` now runs `git rev-parse` through the build's runner, so the existing scripted cargo build tests in `build_test.rs` script that call too, answering 128 (no checkout) where the test is not about it, since the scripted runner answers in order (pre-flight 26).
 
 | Test | Assert |
 |---|---|
@@ -277,7 +281,7 @@ nearest existing ancestor canonicalised, then the rest joined): a work copy at o
 
 **Files:**
 - Create: `crates/droidless-play-gen/src/profile.rs`, `profile_test.rs`; `api/playdeveloperreporting-v1beta1.json` (through `just pin-api`, canonical form); `crates/droidless-play/src/generated/reporting/` (through `just gen-api`).
-- Modify: `crates/droidless-play-gen/src/{main,model,emit,methods,types,names}.rs` and their tests; `justfile` (`gen-api`, `pin-api`); `scripts/gen-api-check.sh`; `.github/workflows/api-drift.yml` (a second compare, the same summary form, its own issue title `Reporting API drift`); `lanekeep/rules/generated-header.rule.ts` (accepts either header) and its fixture; `crates/droidless-play/src/{call,client,reporting,lib}.rs`; `crates/droidless-cli/src/home_test.rs` (`Home::token`).
+- Modify: `crates/droidless-play-gen/src/{main,model,emit,methods,types,names}.rs` and their tests; `justfile` (`gen-api`, `pin-api`); `scripts/gen-api-check.sh`; `.github/workflows/api-drift.yml` (the reporting compare is a second job or matrix entry, the same summary form, its own issue title `Reporting API drift`, its own label `api-drift-reporting` and its own concurrency group; every `gh label create`, `gh issue list --label` and `gh issue create --label` in it uses that label, and the summary file names the document, since the label is the issue's identity in this workflow; pre-flight 7); `lanekeep/rules/generated-header.rule.ts` (accepts either header) and its fixture; `crates/droidless-play/src/{call,client,reporting,lib}.rs`. `Home::token` is Task 9's, its first user (pre-flight 14).
 
 **Interfaces:**
 - Produces (droidless-play):
@@ -294,9 +298,8 @@ nearest existing ancestor canonicalised, then the rest joined): a work copy at o
   pub fn unknown_reporting_fields(schema: &str, value: &Value) -> Vec<String>;
   ```
   `Play::{call, call_value, all, download}` ask for `call.api.scope()`; `Play::search_apps` sends the
-  generated `reporting::apps::search` (`pageSize=1000`) and keeps its signature.
+  generated `reporting::apps::search` (`pageSize=1000`) and keeps its signature and its own `SearchPage`/`ReportingApp` page types, so M3's `search_apps_is_a_shape_error_when_an_app_has_no_package_name` still decides (pre-flight 17).
 - Produces (gen): `pub(crate) struct Profile { document: &'static str, pin: &'static str, root_url: &'static str, api: Option<&'static str>, module: &'static str, strip: &'static [&'static str], own_modules: &'static [&'static str] }`; `pub(crate) fn profile_of(doc: &Document) -> Result<&'static Profile>`. Publisher: document `androidpublisher`, pin `api/androidpublisher-v3.json`, `api: None` (emits `Call::new`, byte-identical to today), module `crate::generated`, own modules `reporting, shapes, types`. Reporting: `playdeveloperreporting`, `api/playdeveloperreporting-v1beta1.json`, `api: Some("Reporting")` (emits `Call::at(Api::Reporting, Method::X, …)` and imports `crate::call::Api`), module `crate::generated::reporting`, strip `GooglePlayDeveloperReportingV1beta1` then `GoogleType`, own modules `shapes, types`. `Document` gains `name` (the document's `name`).
-- Produces (testkit home): `Home::token(&self)` scripts one more token answer.
 
 **Rules:**
 - An unknown document is `[run] droidless-play-gen knows no profile for the document <name> — generate api/androidpublisher-v3.json or api/playdeveloperreporting-v1beta1.json` (2). Two schemas stripping to one name is `[run] the schemas <a> and <b> both become <Name> — report this` (2).
@@ -328,10 +331,10 @@ nearest existing ancestor canonicalised, then the rest joined): a work copy at o
 ### Task 2: Prices, files and wire JSON, redaction
 
 **Files:** Create `crates/droidless-play/src/money.rs`, `money_test.rs`; modify
-`crates/droidless-play/src/{shape,shape_test,lib}.rs`.
+`crates/droidless-play/src/{shape,shape_test,lib}.rs`, `crates/droidless-core/src/{config,config_test}.rs` (`parse_yaml_value`; pre-flight 1), `crates/droidless-http/src/{trace,trace_test}.rs` (`redact_where`; pre-flight 19). droidless-play gains no YAML crate: its test reads YAML through the core helper (pre-flight 9).
 
 **Interfaces:**
-- Consumes: `generated::shapes::SHAPES`, `FieldShape` (M3).
+- Consumes: `generated::shapes::SHAPES`, `FieldShape` (M3), `droidless_http::{is_secret_field, redact_where}`.
 - Produces:
   ```rust
   /// `4.99 USD` → {"currencyCode":"USD","units":"4","nanos":990000000}; Err is the reason, unworded.
@@ -345,8 +348,15 @@ nearest existing ancestor canonicalised, then the rest joined): a work copy at o
   pub fn to_wire(schema: &str, value: &Value, extra: &[&str]) -> (Value, Vec<ShapeProblem>);
   /// Google's JSON as a file holds it: Money → D5 text; nothing else changes.
   pub fn from_wire(schema: &str, value: &Value) -> Value;
-  /// `value` with every string under a secret-named key (any depth) replaced by "<redacted>".
+  /// `value` with every string under a secret-named key (any depth) replaced by "<redacted>":
+  /// `redact_where(&mut value, is_secret_field)` (pre-flight 19).
   pub fn redacted(value: Value) -> Value;
+  // droidless-core, config.rs, beside `parse_yaml`: serde-saphyr with `strict_booleans: true` (YAML 1.2
+  // core booleans only), so an untyped `NO`, `yes` or `on` stays text; `parse_yaml` stays as it is (pre-flight 1)
+  pub fn parse_yaml_value(text: &str, shown: &str) -> Result<serde_json::Value>;
+  // droidless-http, trace.rs: the trace's walk with the predicate a parameter; the trace passes
+  // `is_secret_name` (pre-flight 19)
+  pub fn redact_where(value: &mut Value, secret: fn(&str) -> bool);
   ```
   Paths use M3's form (`basePlans[].regionalConfigs[].price`); reasons: `is not a field of <Schema>`,
   `is not a price droidless reads — write it as 4.99 USD`, `should be a list`, `should be a mapping`.
@@ -364,10 +374,12 @@ nearest existing ancestor canonicalised, then the rest joined): a work copy at o
 | `to_wire_accepts_a_money_object_when_written_in_full` | |
 | `to_wire_names_the_path_when_a_key_is_not_a_field` | `basePlans[].regionalConfig` → reason `is not a field of BasePlan` |
 | `to_wire_names_the_path_when_a_price_is_a_number` | `price: 4.99` (a YAML number) → the price reason |
-| `to_wire_keeps_region_no_as_text_when_read_from_yaml` | YAML `regionCode: NO` parsed by `serde_saphyr` into a `Value`, then `to_wire` → `"NO"` |
+| `to_wire_keeps_region_no_as_text_when_read_from_yaml` | YAML `regionCode: NO` parsed by `parse_yaml_value` into a `Value` (pre-flight 1), then `to_wire` → `"NO"` |
 | `to_wire_leaves_out_the_extra_keys_when_named` | `regionsVersion` absent from the result, no problem |
 | `from_wire_then_to_wire_gives_googles_json_back_when_round_tripped` | a full `Subscription` fixture with three prices |
-| `redacted_hides_purchase_tokens_at_any_depth_when_printed` | `purchaseToken`, `lineItems[0].linkedPurchaseToken` → `<redacted>`; `orderId`, `nextPageToken` unchanged |
+| `redacted_hides_purchase_tokens_at_any_depth_when_an_order_holds_two` | `purchaseToken`, `lineItems[0].linkedPurchaseToken` → `<redacted>`; `orderId`, `nextPageToken` unchanged (pre-flight 6) |
+| `parse_yaml_value_keeps_no_as_text_when_the_value_is_untyped` (core config_test) | `NO`, `yes`, `on` → strings; `true` → a boolean (pre-flight 1) |
+| `redact_where_keeps_a_value_key_when_only_secret_fields_are_named` (http trace_test) | `{"value": "5", "purchaseToken": "T"}` with `is_secret_field` → only the token replaced (pre-flight 19) |
 
 - [ ] **Steps 1–5** (red with `cargo nextest run -p droidless-play money to_wire from_wire redacted`; green; commit `feat(play): read prices as text and check catalog files against the schema`).
 
@@ -393,12 +405,11 @@ nearest existing ancestor canonicalised, then the rest joined): a work copy at o
   impl CatalogFile { pub fn to_yaml(&self) -> Result<String>; }  // regionsVersion first, offers nested back
   // PlayDir gains: pub products: BTreeMap<String, CatalogFile>, pub subscriptions: BTreeMap<String, CatalogFile>
   ```
-  `owner(play/products/x.yml) == Some(Part::Products)`, `owner(play/subscriptions/x.yml) == Some(Part::Subscriptions)`; another file in those directories is `Kept`. `Parts::only` accepts both names (the "is not managed yet" branch goes); `Parts::edit()` is unchanged; `NAMES` lists them.
+  `owner(play/products/x.yml) == Some(Part::Products)`, `owner(play/subscriptions/x.yml) == Some(Part::Subscriptions)`; another file in those directories is `Kept`. `Parts::only` accepts both names (the "is not managed yet" branch goes); `Parts::edit()` is unchanged; `NAMES` lists them. `Parts::reads(&self, part: Part, local: &PlayDir) -> bool`: the part is asked by name, or `play/` already holds its directory; a catalog part is read, planned and pulled only when it is true (D6, pre-flight 4).
 
 **Rules:** D24. Only `*.yml` directly in each directory is read; a `.yaml` file is the finding
 `play/<dir>/<file> is not read: droidless reads .yml files — rename it` (warning). A value read
-from YAML stays a `serde_json::Value`; `regionsVersion` is read as text whether quoted or not (a
-YAML number or a plain scalar like `2022/02` is kept as its source text). A base plan without
+from YAML stays a `serde_json::Value`; files are read with `droidless_core::parse_yaml_value` (strict booleans, so `NO`, `yes` and `on` stay text; pre-flight 1); `regionsVersion` is text when it is a YAML string, quoted or plain (`2022/02` is one), and a YAML number is the finding `regionsVersion is a number — quote it: regionsVersion: "<version>"`, with no lossy guess (pre-flight 15). A base plan without
 `offers` has an empty list. The findings (`validate`, only when the part is asked): the ID patterns,
 a duplicated `languageCode`/`regionCode`/`basePlanId`/`offerId`/`purchaseOptionId` in one array
 (`<path> holds <id> twice`), and the missing `regionsVersion` (D4). The schema checks are Task 4's.
@@ -409,6 +420,9 @@ a duplicated `languageCode`/`regionCode`/`basePlanId`/`offerId`/`purchaseOptionI
 | `owner_gives_products_when_the_file_is_a_product` | and `subscriptions`; `play/products/notes.txt` → `None` |
 | `load_reads_offers_by_base_plan_when_a_subscription_nests_them` | `offers["monthly"].len() == 1`; `body.basePlans[0]` has no `offers` |
 | `catalog_file_reads_an_unquoted_regions_version_as_text_when_loaded` | `regionsVersion: 2022/02` → `Some("2022/02")` |
+| `catalog_file_keeps_region_no_as_text_when_loaded` | `regionalConfigs: [{regionCode: NO}]` → the body holds the string `"NO"` (pre-flight 1) |
+| `validate_finds_a_numeric_regions_version_when_it_is_not_quoted` | `regionsVersion: 2022.02` → error `regionsVersion is a number — quote it: …` (pre-flight 15) |
+| `parts_reads_a_catalog_part_when_its_directory_exists` | named by `--only`, or `play/products/` exists → true; neither → false (pre-flight 4) |
 | `load_is_exit_10_naming_the_file_when_the_yaml_does_not_parse` | cause starts `play/subscriptions/pro.yml` |
 | `load_is_exit_10_when_a_catalog_file_is_larger_than_one_mebibyte` | |
 | `validate_finds_a_bad_id_when_the_file_name_has_a_capital` | `play/subscriptions/Pro.yml` → error |
@@ -421,7 +435,7 @@ a duplicated `languageCode`/`regionCode`/`basePlanId`/`offerId`/`purchaseOptionI
 ### Task 4: The catalog's remote and plan in `droidless-store`
 
 **Files:** Create `crates/droidless-store/src/catalog/{mod,read,plan}.rs` and `{read,plan}_test.rs`;
-modify `crates/droidless-store/src/{plan,build,remote,render,lib}.rs`.
+modify `crates/droidless-store/src/{plan,build,remote,render,push,lib}.rs`, `crates/droidless-store/Cargo.toml` (`serde_json` moves from `[dev-dependencies]` to `[dependencies]`), `crates/droidless-core/src/config.rs` and its test (`unquoted_reason`). `push.rs` gains an arm that skips `Step::Catalog` inside the edit, with the dead-code note until Task 5, so the crate compiles at this commit (pre-flight 9, 30).
 
 **Interfaces:**
 - Consumes: Task 2's `to_wire`, `money_text`; Task 3's `CatalogFile`, `PlayDir.{products, subscriptions}`.
@@ -432,10 +446,13 @@ modify `crates/droidless-store/src/{plan,build,remote,render,lib}.rs`.
       pub subscriptions: BTreeMap<String, Value>,        // Google's Subscription JSON by productId
       pub offers: BTreeMap<(String, String), Vec<Value>>,// (productId, basePlanId) → SubscriptionOffer JSON
   }
-  /// onetimeproducts.list (when Products is asked) and subscriptions.list, then offers.list(product, "-")
-  /// per subscription (when Subscriptions is asked); every page, PAGE_LIMIT.
-  pub fn read_catalog(play: &Play, package: &str, parts: &Parts) -> Result<Catalog>;
-  pub fn catalog_findings(local: &PlayDir, parts: &Parts) -> Vec<Finding>;  // to_wire problems, D5, D6 states
+  /// onetimeproducts.list (when `parts.reads(Products, local)`) and subscriptions.list (when it reads
+  /// Subscriptions), both with pageSize=1000 (pre-flight 25), then offers.list(product, "-") per
+  /// subscription; every page, PAGE_LIMIT. Takes `Parts::reads` (pre-flight 4).
+  pub fn read_catalog(play: &Play, package: &str, parts: &Parts, local: &PlayDir) -> Result<Catalog>;
+  // to_wire problems, D5, D6 states, and each file's wire JSON deserialized into its generated type,
+  // a misfit being a finding whose reason goes through `droidless_core::unquoted_reason` (pre-flight 30)
+  pub fn catalog_findings(local: &PlayDir, parts: &Parts) -> Vec<Finding>;
   // Remote gains `pub catalog: Catalog`; StorePlan gains `pub notes: Vec<String>` (serialized) and
   impl StorePlan { pub fn deactivations(&self) -> usize; }
   pub(crate) enum CatalogStep {
@@ -452,29 +469,33 @@ modify `crates/droidless-store/src/{plan,build,remote,render,lib}.rs`.
   }
   // Step gains Catalog(CatalogStep); in_edit() counts only Text, Media and Details
   ```
+- Produces (core): `pub fn unquoted_reason(reason: &str) -> String`, `parse_yaml`'s `without_quoted_value` made public: a serde reason without the quoted value (pre-flight 30).
 - Subjects: `products/<id>`, `subscriptions/<id>`, `subscriptions/<id>/<basePlanId>`,
   `subscriptions/<id>/<basePlanId>/<offerId>`; `mask: None` means a create.
 
-**Rules:** D6 (comparison, field paths, `state`), D7 (bodies: Play's JSON with the file's keys
-written over it, ordered steps), D8 (`deactivations` counts `state` fields whose `to` is
+**Rules:** D6 (comparison, field paths, `state`), D7 (bodies: Play's JSON with the file's values merged in by D6's rule, arrays with an ID key element by
+element and Play's other elements kept, `state` in no body or mask, ordered steps; pre-flight 2, 18), D8 (`deactivations` counts `state` fields whose `to` is
 `INACTIVE`, one per item), D1 (the note). What Play holds and the file lacks is `RemoteOnly` without
 `--prune` and a `Delete` with it, as M4 does for listings. `render` shows catalog changes after the
-data safety form, under the heading of their part, with `from → to` per field as M4 renders text.
+data safety form, under the heading of their part, with `from → to` per field as M4 renders text. `read_catalog` takes `Parts::reads` (pre-flight 4).
 
 | Test | Assert |
 |---|---|
-| `read_catalog_reads_offers_of_every_base_plan_when_subscriptions_are_asked` | calls `GET …/subscriptions?pageSize=…`, `GET …/subscriptions/pro/basePlans/-/offers`; offers keyed `("pro","monthly")` |
-| `read_catalog_reads_nothing_when_no_catalog_part_is_asked` | no call; one positive: an empty `Catalog` |
+| `read_catalog_reads_offers_of_every_base_plan_when_subscriptions_are_asked` | calls `GET …/subscriptions?pageSize=1000` (pre-flight 25), `GET …/subscriptions/pro/basePlans/-/offers`; offers keyed `("pro","monthly")` |
+| `read_catalog_reads_nothing_when_no_catalog_part_is_asked` | neither named nor a directory under `play/` (pre-flight 4): no call; one positive: an empty `Catalog` |
 | `plan_creates_a_subscription_with_its_offer_when_play_has_neither` | changes `Create subscriptions/pro`, `Create subscriptions/pro/monthly/trial`; steps PatchSubscription (`mask: None`), PatchOffer, BasePlanState activate, OfferState activate in that order |
 | `plan_sends_only_the_changed_top_level_field_when_a_listing_title_changes` | one `Update`, field `listings[en-US].title`, mask `listings` |
 | `plan_keeps_plays_value_when_the_file_omits_a_key` | body's `autoRenewingBasePlanType.resubscribeState` is Play's |
+| `plan_keeps_a_play_only_base_plan_in_the_body_when_prune_is_off` | Play holds `monthly` and `yearly`, the file only `monthly` with a new price: the PatchSubscription body holds both, mask `basePlans`, no delete step (pre-flight 2) |
+| `plan_keeps_a_region_the_file_omits_in_the_body_when_a_price_changes` | Play's `monthly` holds regions US and BR, the file only US with a new price: the body's `monthly` still holds BR (pre-flight 2) |
 | `pull_then_plan_sends_nothing_when_play_holds_defaults_the_file_omits` | file from `from_wire` of Play's JSON minus defaults, arrays reversed: empty plan |
 | `plan_compares_money_by_value_when_play_sends_units_only` | `5 USD` vs `{units:"5"}`: no change |
-| `plan_counts_a_deactivation_when_a_base_plan_goes_inactive` | `deactivations() == 1`; field `state`, `ACTIVE → INACTIVE` |
+| `plan_counts_a_deactivation_when_a_base_plan_goes_inactive` | `deactivations() == 1`; field `state`, `ACTIVE → INACTIVE`; steps: one BasePlanState deactivate and no PatchSubscription, `state` being in no mask (pre-flight 18) |
 | `plan_lists_a_play_only_offer_as_remote_only_when_prune_is_off` | and a `Delete` + `DeleteOffer` step with prune |
 | `plan_notes_the_one_time_products_api_when_it_updates_a_product` | `notes` holds D1's sentence |
 | `catalog_findings_names_file_and_path_when_a_key_is_unknown` | path `play/subscriptions/pro.yml`, message `basePlans[].regionalConfig is not a field of BasePlan` |
-| `plan_is_exit_20_when_a_file_says_draft_and_play_holds_active` | `plan` (which alone knows Play's state) fails `[listing] play/subscriptions/pro.yml: basePlans[monthly].state DRAFT cannot be set: Play holds ACTIVE — write ACTIVE or INACTIVE` (20) |
+| `catalog_findings_names_the_misfit_without_the_value_when_a_boolean_field_holds_text` | `newSubscriberAvailability: "yes"` → a finding naming the path and the type, not the text `yes` (pre-flight 30) |
+| `plan_is_exit_20_when_a_file_says_draft_and_play_holds_active` | `plan` (which alone knows Play's state) fails `[listing] play/subscriptions/pro.yml: basePlans[monthly].state DRAFT cannot be set: Play holds ACTIVE — write ACTIVE or INACTIVE` (20); `INACTIVE_PUBLISHED` on a purchase option likewise (pre-flight 18) |
 | `render_shows_a_price_change_when_a_regional_price_differs` | `basePlans[monthly].regionalConfigs[US].price: 4.99 USD → 5.99 USD` |
 
 - [ ] **Steps 1–5** (`cargo nextest run -p droidless-store catalog plan render`; commit `feat(store): plan products and subscriptions against play`).
@@ -482,7 +503,7 @@ data safety form, under the heading of their part, with `from → to` per field 
 ### Task 5: Push sends the catalog; provision's products area
 
 **Files:** Create `crates/droidless-store/src/catalog/send.rs`, `send_test.rs`; modify
-`crates/droidless-store/src/{push,lib}.rs`, `provision/{plan,apply}.rs` and tests;
+`crates/droidless-store/src/{push,lib}.rs`, `provision/{observe,mod,plan,apply}.rs` and tests (pre-flight 5);
 `crates/droidless-cli/src/commands/store.rs` (`check` adds `catalog_findings`; the question of D8)
 and `store_test.rs`, `provision_test.rs`.
 
@@ -494,19 +515,22 @@ and `store_test.rs`, `provision_test.rs`.
 
 **Rules:** D7's calls and order; each body is deserialized into the generated type
 (`OneTimeProduct`, `Subscription`, `SubscriptionOffer`) before sending, a misfit being
-`[listing] play/<file> does not fit Google's <Schema>: <serde's reason> — fix the file` (20), raised
-before the edit opens. Push reads the catalog before the edit, so the one question covers everything
-(D8); with only catalog parts no edit is opened. `latencyTolerance` is not sent. The D7 failure text
-after a commit; before any commit a failure stops at the first refused request with M3's error.
+`[listing] play/<file> does not fit Google's <Schema>: <serde's reason, through `droidless_core::unquoted_reason`> — fix the file` (20), raised
+before the edit opens; `store validate` reports the same misfit through `catalog_findings`, so it finds what push refuses (pre-flight 30). Push reads the catalog before the edit (the parts `Parts::reads` allows, pre-flight 4), so the one question covers everything
+(D8); with only catalog parts no edit is opened. `latencyTolerance` is not sent. The D7 failure texts
+after a commit (the cause's own fix kept, the form's error saying products and subscriptions were not sent, `after <n> catalog change(s) were sent`; pre-flight 21); before any commit a failure stops at the first refused request with M3's error. Provision (D22, pre-flight 5): `observe_play` reads the catalog outside the edit under the same rule and plans it with `prune: false`; apply refuses a plan whose `deactivations() > 0`.
 
 | Test | Assert |
 |---|---|
-| `push_creates_a_subscription_and_activates_it_when_play_has_none` (store_test) | with `--only subscriptions`, calls in order: token, `GET …/subscriptions`, then `PATCH …/subscriptions/pro?allowMissing=true&regionsVersion.version=2022%2F02`, `PATCH …/offers/trial?allowMissing=true&…`, `POST …/basePlans/monthly:activate`, `POST …/offers/trial:activate`; JSON `catalogSent: 4` |
+| `push_creates_a_subscription_and_activates_it_when_play_has_none` (store_test) | with `--only subscriptions`, calls in order: token, `GET …/subscriptions?pageSize=1000` (pre-flight 25), then `PATCH …/subscriptions/pro?allowMissing=true&regionsVersion.version=2022%2F02`, `PATCH …/offers/trial?allowMissing=true&…`, `POST …/basePlans/monthly:activate`, `POST …/offers/trial:activate`; JSON `catalogSent: 4` |
 | `push_sends_only_the_listing_mask_when_a_title_changed` | `updateMask=listings`; the body's base plans are Play's |
 | `push_asks_before_deactivating_when_a_base_plan_goes_inactive` | `--yes` absent at a terminal answering `y`: `POST …:deactivate` sent; the question is D8's text |
 | `push_is_exit_23_when_a_deactivation_needs_an_answer_under_no_input` | nothing after the reads; one positive: the plan printed |
 | `push_dry_run_sends_nothing_when_the_catalog_differs` | only GETs; JSON `dryRun: true`, the changes listed |
-| `push_names_the_commit_when_the_catalog_fails_after_it` | text and media changed, the subscription PATCH answers 400: exit 20, cause starts `the listing was committed, but`, fix D7's |
+| `push_names_the_commit_when_the_catalog_fails_after_it` | text and media changed, the subscription PATCH answers 400: exit 20, cause starts `the listing was committed, but`, fix D7's (the cause's own fix kept; pre-flight 21) |
+| `push_says_the_catalog_was_not_sent_when_the_form_fails_after_the_commit` | the data safety form fails after the commit with catalog steps due: the cause ends `; products and subscriptions were not sent` (pre-flight 21) |
+| `push_counts_the_sent_changes_when_the_catalog_fails_after_some_requests` | the second PATCH answers 400 after one 200: the cause holds `after 1 catalog change(s) were sent` (pre-flight 21) |
+| `push_reads_no_catalog_when_play_has_no_catalog_directory` | no `--only`, `play/` without `products/` and `subscriptions/`: no catalog call, a text change still pushed (pre-flight 4) |
 | `push_opens_no_edit_when_only_catalog_parts_are_asked` | no `POST …/edits` |
 | `push_refuses_a_file_before_any_edit_when_it_does_not_fit_the_schema` | exit 20; no edit, no PATCH |
 | `push_sends_purchase_option_states_when_a_product_option_is_activated` | `POST …/oneTimeProducts/premium/purchaseOptions:batchUpdateStates` with one `activatePurchaseOptionRequest` |
@@ -514,6 +538,8 @@ after a commit; before any commit a failure stops at the first refused request w
 | `provision_plan_lists_a_create_step_when_a_subscription_file_is_missing_on_play` (provision_test) | area `products`, action `create`, subject `subscriptions/pro`, `checked: true` |
 | `provision_plan_keeps_one_none_step_when_play_holds_no_catalog_file` | details `no products or subscriptions in play/` |
 | `provision_apply_sends_the_catalog_when_the_products_area_has_steps` | the PATCH sent after the other areas |
+| `provision_plan_marks_a_play_only_subscription_as_drift_when_no_file_has_it` | `play/subscriptions/` exists; action `drift`, fix `droidless store push --only products,subscriptions --prune` (pre-flight 5) |
+| `provision_apply_refuses_a_deactivation_when_a_file_says_inactive` | exit 20 `[listing] the products area now deactivates 1 item(s) — run droidless store push --only products,subscriptions, which asks first`; no PATCH (pre-flight 5) |
 
 - [ ] **Steps 1–5** (`cargo nextest run -p droidless-store -p droidless-cli push provision store_validate`; commit `feat(store): push products and subscriptions`).
 
@@ -526,7 +552,7 @@ after a commit; before any commit a failure stops at the first refused request w
 - Consumes: `read_catalog`, `from_wire`, `CatalogFile::to_yaml`, `generated::monetization::convert_region_prices`.
 - Produces: pull items with `part: products|subscriptions` and paths `play/products/<id>.yml`, `play/subscriptions/<id>.yml`.
 
-**Rules:** When a catalog part is asked, pull writes one file per item Play holds: `from_wire` of
+**Rules:** When a catalog part is asked (`Parts::reads`: named by `--only`, or its directory exists under `play/`; pre-flight 4), pull writes one file per item Play holds: `from_wire` of
 Play's JSON without `packageName`, `productId`, `archived`, the offers' `packageName`, `productId`,
 `basePlanId`, the product's output `regionsVersion`; offers nested by base plan; `regionsVersion` per
 D4 (old file, Play's product value, else one `convertRegionPrices` of `1 USD` per pull). An old file
@@ -542,6 +568,7 @@ they name a file: an ID that is not one is skipped with the warning `Play holds 
 | `pull_carries_the_old_file_when_play_matches_it` | no item; bytes unchanged |
 | `pull_deletes_a_product_file_when_play_no_longer_has_it` | a `Delete` item asked under the existing question |
 | `pull_skips_an_id_that_cannot_name_a_file_when_play_sends_one` | `../x` → warning, nothing written outside `play/products/` |
+| `pull_reads_no_catalog_when_neither_named_nor_present` | no `--only`, no `play/products/` or `play/subscriptions/`: no catalog call (pre-flight 4) |
 | `pull_then_push_sends_nothing_when_the_catalog_was_just_pulled` (store_test) | the second command's JSON `changes: []`, no PATCH |
 
 - [ ] **Steps 1–5** (`cargo nextest run -p droidless-store pull`; commit `feat(store): pull products and subscriptions into play/`).
@@ -554,9 +581,9 @@ and their `_test.rs`; modify `cli.rs`, `registry.rs`, `registry_test.rs`, `comma
 
 **Interfaces:**
 - Commands (arguments): `products list`; `products show <id>`; `products activate|deactivate <id> --option <purchaseOptionId>`; `products delete <id>`; `subscriptions list`; `subscriptions show <id>`; `subscriptions activate|deactivate <id> --base-plan <id>`; `subscriptions delete <id>`; `offers list --subscription <id> [--base-plan <id>]` (default `-`); `offers show|activate|deactivate|delete <offerId> --subscription <id> --base-plan <id>`; `pricing convert <amount> <CURRENCY> [--tax-category <code>]`. Every changing one has `--dry-run`.
-- JSON: lists `{packageName, products|subscriptions|offers: [Google's JSON]}`; show: Google's JSON under `product|subscription|offer`; changes `{packageName, subject, action, dryRun}`; `pricing convert` Google's answer.
+- JSON: lists `{packageName, products|subscriptions|offers: [Google's JSON]}`; show: Google's JSON under `product|subscription|offer`; changes `{packageName, subject, action, dryRun}`; `pricing convert` `{packageName, conversion: Google's answer}` (pre-flight 24).
 
-**Rules:** D21 (the line when `play/` disagrees), D23, D24's ID checks before any token
+**Rules:** D21 (the line when `play/` disagrees, added only when `context.play_dir()` resolves and `load` finds the file, any failure to find `play/` being silent; pre-flight 27), D23, D24's ID checks before any token
 (`[usage] <x> is not a subscription ID — use lower-case letters, digits, . and _, at most 40` (64), and
 the like for products, base plans, offers and purchase options). Questions: `Deactivate base plan <bp> of <id>? New subscribers then cannot buy it.`, `Delete subscription <id>? Google allows it only if no base plan was ever published, and it cannot be undone.`, `Deactivate offer <o> …?`, `Delete offer <o> …? It cannot be undone.`, `Deactivate purchase option <po> of <id>?`, `Delete one-time product <id>? It cannot be undone.`. `pricing convert` parses its price with `parse_money` (`[usage] <x> is not a price — write it as 4.99 USD` (64)).
 
@@ -567,12 +594,13 @@ the like for products, base plans, offers and purchase options). Questions: `Dea
 | `subscriptions_deactivate_asks_then_posts_when_answered_yes` | `POST …/subscriptions/pro/basePlans/monthly:deactivate` |
 | `subscriptions_deactivate_is_exit_23_when_no_input_and_no_yes` | nothing sent |
 | `subscriptions_deactivate_says_the_file_disagrees_when_play_dir_has_it` | message D21's line naming `play/subscriptions/pro.yml` and `ACTIVE` |
+| `subscriptions_deactivate_adds_no_line_when_there_is_no_play_dir` | no project: the command succeeds, no D21 line, no error (pre-flight 27) |
 | `offers_list_reads_every_base_plan_when_none_is_given` | `GET …/basePlans/-/offers` |
 | `offers_delete_dry_run_sends_nothing_when_asked` | JSON `dryRun: true`; no DELETE |
 | `products_activate_sends_a_batch_state_update_when_an_option_is_named` | `activatePurchaseOptionRequest.purchaseOptionId == "buy"` |
-| `pricing_convert_prints_the_regions_version_when_google_answers` | line `regions version 2022/02`; body `{"price":{"currencyCode":"USD","units":"4","nanos":990000000}}` |
+| `pricing_convert_prints_the_regions_version_when_google_answers` | line `regions version 2022/02`; body `{"price":{"currencyCode":"USD","units":"4","nanos":990000000}}`; `--json` holds `packageName` and `conversion` (pre-flight 24) |
 | `pricing_convert_is_exit_64_when_the_price_has_a_comma` | |
-| `live_check_reads_the_catalog_when_run` (live_check_test) | the `catalog` check is `ok` with no unknown field |
+| `live_check_reads_the_catalog_when_the_account_has_one_subscription` (live_check_test) | the `catalog` check is `ok` with no unknown field |
 
 - [ ] **Steps 1–5** (`cargo nextest run -p droidless-cli products subscriptions offers pricing live_check registry`; commit `feat(cli): read and act on products, subscriptions and offers`).
 
@@ -583,24 +611,25 @@ the like for products, base plans, offers and purchase options). Questions: `Dea
 
 **Interfaces:**
 - Commands: `orders show <orderId>…`; `orders refund <orderId> [--revoke] [--dry-run]`; `purchases show product|subscription`; `purchases acknowledge product --product <id> | subscription --subscription <id> [--dry-run]`; `purchases consume --product <id> [--dry-run]`; `purchases revoke --refund prorated|full [--dry-run]`; `purchases defer --by <duration> [--dry-run]`; `voided list [--since <YYYY-MM-DD>] [--subscriptions] [--partial]`.
-- Produces: `fn purchase_token(context: &mut Context<'_>) -> Result<Secret>` in `purchases.rs` (D14's checks; uses `Context::read_input` and the input-is-a-terminal flag the context already holds).
+- Produces: `fn purchase_token(context: &mut Context<'_>) -> Result<Secret>` in `purchases.rs` (D14's checks; reads at most 4097 bytes of standard input with `take`, since `Context::read_input` reads to the end first, and refuses more as `[usage] the purchase token on standard input is longer than 4096 bytes — pipe the token alone` (64), pre-flight 22; uses the input-is-a-terminal flag the context already holds).
 
 **Rules:** D13–D16. Every printed order, purchase and voided purchase goes through
 `droidless_play::redacted`. Durations for `--by`: `^P([0-9]+D|[0-9]+W|[0-9]+M|[0-9]+Y)$`, else
 `[usage] <x> is not a duration droidless sends — write it as P30D, P2W, P1M or P1Y` (64). A 403 adds
 to M3's fix: `the service account needs View financial data in Play Console › Users and permissions`.
-`--since` older than 30 days: `[usage] Google keeps voided purchases for 30 days — pass a date after <today − 30>` (64), today from `Clock`.
+`--since` older than 30 days: `[usage] Google keeps voided purchases for 30 days — pass a date after <today − 30>` (64), today from `Clock`. `purchases consume` and `purchases revoke` keep their question, which a piped stdin always refuses with `[input] this would ask: <question> — pass --yes` (23); their positive tests pass `--yes` and assert the body (pre-flight 3).
 
 | Test | Assert |
 |---|---|
-| `orders_show_batches_when_given_two_ids` | `GET …/orders:batchget?orderIds=GPA.1&orderIds=GPA.2` |
+| `orders_show_batches_when_given_two_ids` | `GET …/orders:batchGet?orderIds=GPA.1&orderIds=GPA.2` (the generated path; pre-flight 11) |
 | `orders_show_prints_no_purchase_token_when_google_sends_one` | `<redacted>` in human and JSON; the token text absent from stdout and messages |
 | `orders_refund_asks_then_sends_revoke_when_answered_yes` | `POST …/orders/GPA.1:refund?revoke=true`; question D13's |
-| `orders_refund_dry_run_reads_the_order_and_sends_no_refund` | only `GET …/orders/GPA.1`; the total shown |
+| `orders_refund_reads_the_order_and_sends_no_refund_when_dry_run` | only `GET …/orders/GPA.1`; the total shown |
 | `purchases_show_reads_the_token_from_standard_input_when_piped` | `GET …/purchases/productsv2/tokens/T0K` with stdin `T0K\n`; messages never hold `T0K` under `--verbose` |
 | `purchases_show_is_exit_64_when_standard_input_is_a_terminal` | no token request |
+| `purchases_show_is_exit_64_when_the_token_is_longer_than_4096_bytes` | stdin of 5000 bytes: exit 64 with the text above; no token request (pre-flight 22) |
 | `purchases_show_prints_no_linked_token_when_google_sends_one` | `subscription`: `linkedPurchaseToken` → `<redacted>` |
-| `purchases_revoke_sends_a_prorated_refund_when_asked_for_one` | body `{"revocationContext":{"proratedRefund":{}}}`; asked first |
+| `purchases_revoke_sends_a_prorated_refund_when_yes_is_given` | `--yes`: body `{"revocationContext":{"proratedRefund":{}}}` (pre-flight 3) |
 | `purchases_defer_sends_validate_only_when_dry_run` | `GET …/subscriptionsv2/tokens/T0K` then `POST …:defer` with `etag` from the get, `deferDuration: "P30D"`, `validateOnly: true` |
 | `purchases_consume_is_exit_23_when_no_input_and_no_yes` | nothing sent after the token is read |
 | `voided_list_follows_token_pages_when_google_sends_two` | second request `token=<page token>`; `type=1` with `--subscriptions` |
@@ -611,28 +640,30 @@ to M3's fix: `the service account needs View financial data in Play Console › 
 ### Task 9: `vitals` and `errors`
 
 **Files:** Create `crates/droidless-cli/src/commands/{vitals,errors}.rs` and tests; modify
-`cli.rs`, `registry.rs`, `registry_test.rs`, `commands/mod.rs`, `commands/live_check.rs` (D26 `vitals`).
+`cli.rs`, `registry.rs`, `registry_test.rs`, `commands/mod.rs`, `commands/live_check.rs` (D26 `vitals`), `home_test.rs` (`Home::token`, moved from Task 1; pre-flight 14).
 
 **Interfaces:**
-- Consumes: Task 1's `generated::reporting::{vitals, anomalies, types}`, `Home::token`.
+- Consumes: Task 1's `generated::reporting::{vitals, anomalies, types}`.
+- Produces: `Home::token(&self)` in `home_test.rs`, scripting one more token answer (a publisher and a reporting token for the live-check test, its first user; pre-flight 14); `fn query_pages(play, set, body) -> Result<Vec<Value>>` in `vitals.rs` (D10; pre-flight 16).
 - Commands: `vitals query <set> [--from <date>] [--to <date>] [--hourly] [--by <dimension>]… [--metric <name>]…`; `vitals freshness <set>`; `vitals anomalies`; `errors issues [--days <n>]`; `errors reports [--issue <id>] [--days <n>]`. `<set>` is a `clap::ValueEnum` of D10's eight names.
 - Produces: `enum MetricSet` with `fn metric_set_name(self, package: &str) -> String` (`apps/<package>/crashRateMetricSet`, …) and `fn default_metrics(self) -> &'static [&'static str]`.
-- JSON: `{packageName, metricSet, period, from, to, rows: [Google's MetricsRow]}`; freshness and anomalies Google's answers.
+- JSON: `{packageName, metricSet, period, from, to, rows: [Google's MetricsRow]}`; `vitals freshness` `{packageName, freshness: Google's answer}`, `vitals anomalies` `{packageName, anomalies: […]}`, `errors issues` `{packageName, issues: […]}`, `errors reports` `{packageName, reports: […]}` (pre-flight 24).
 
-**Rules:** D10, D11. Dates `YYYY-MM-DD` through `parse_date`, else `[usage] <x> is not a date — write it as 2026-11-30` (64); `--from` after `--to`: `[usage] --from is after --to — swap them` (64); `--days` 1 to 365. A 403: M3's fix plus `the service account needs View app information in Play Console, and the Play Developer Reporting API enabled in its Cloud project`. Human output: one line per row, the date or hour first, then the dimension values, then each metric's value (`decimalValue.value` as Google sends it).
+**Rules:** D10, D11. Dates `YYYY-MM-DD` through `parse_date`, else `[usage] <x> is not a date — write it as 2026-11-30` (64); `--from` after `--to`: `[usage] --from is after --to — swap them` (64); `--days` 1 to 365. A 403: M3's fix plus `the service account needs View app information in Play Console, and the Play Developer Reporting API enabled in its Cloud project`. Human output: one line per row, the date or hour first, then the dimension values, then each metric's value (`decimalValue.value` as Google sends it). Live-check's `read` picks `unknown_reporting_fields` when `call.api == Api::Reporting` and the publisher `unknown_fields` otherwise, so each check uses its own document's shapes (pre-flight 17).
 
 | Test | Assert |
 |---|---|
 | `vitals_query_reads_freshness_then_queries_28_days_when_no_dates_are_given` | `GET /v1beta1/apps/p/crashRateMetricSet`, then `POST …:query` with `timelineSpec.aggregationPeriod: DAILY`, `startTime` 28 days before `latestEndTime`, `timeZone.id: America/Los_Angeles`, `metrics` D10's three, `pageSize: 10000` |
 | `vitals_query_sends_utc_when_hourly` | `HOURLY`, `timeZone.id: UTC` |
-| `vitals_query_follows_the_next_page_token_in_the_body_when_google_sends_one` | the second body holds `pageToken`; rows of both pages |
+| `vitals_query_follows_the_next_page_token_in_the_body_when_google_sends_one` | through `query_pages`: the second body holds `pageToken`; rows of both pages (pre-flight 16) |
+| `vitals_query_refuses_a_repeated_page_token_when_google_sends_it_twice` | `query_pages` stops with `pages_by`'s error text (pre-flight 16) |
 | `vitals_query_passes_dimensions_through_when_by_is_given` | `dimensions: ["versionCode","countryCode"]` |
 | `vitals_query_is_exit_64_when_from_is_after_to` | no token |
 | `vitals_anomalies_lists_every_page_when_google_sends_two` | |
-| `errors_reports_filters_by_issue_when_one_is_given` | query `filter=errorIssueId%20%3D%20abc` |
+| `errors_reports_filters_by_issue_when_one_is_given` | query `filter=errorIssueId+%3D+abc` (form-urlencoded, as `Home::calls` prints it; pre-flight 12) |
 | `errors_issues_is_exit_64_when_days_is_zero` | |
 | `vitals_query_names_the_permission_when_google_answers_403` | fix holds `View app information` |
-| `live_check_reads_crash_freshness_when_run` | the `vitals` check is `ok` |
+| `live_check_reads_crash_freshness_when_the_reporting_api_answers` | the `vitals` check is `ok` |
 
 - [ ] **Steps 1–5** (`cargo nextest run -p droidless-cli vitals errors live_check registry`; commit `feat(cli): query android vitals and errors`).
 
@@ -681,9 +712,9 @@ no backslash, at most 1024 bytes: `[usage] <x> is not a report's name — pass a
 
 **Interfaces:**
 - Consumes: `generated::apprecovery::{list, create, deploy, cancel}`, `generated::applications::device_tier_configs::{list, get, create}`, Task 2's `to_wire`, `CreateParams.allow_unknown_devices`.
-- Commands: D17's and D18's. `recovery create`'s targeting group: exactly one of `--versions` / `--range` (clap `ArgGroup`, required).
+- Commands: D17's and D18's. `recovery create`'s targeting group: exactly one of `--versions` / `--range` (clap `ArgGroup`, required); `recovery create`, `deploy` and `cancel` take `--dry-run` (pre-flight 28).
 
-**Rules:** D17, D18. `--range` is `<start>-<end>` with `start ≤ end`, else `[usage] <x> is not a range of version codes — write it as 10-14` (64); region codes `^[A-Z]{2}$`; SDK levels 1 to 100. The device tier file: JSON when its name ends `.json`, YAML otherwise, at most 1 MiB; problems print one per line and end in `[usage] <file> is not a device tier config Google takes: <n> problem(s) — fix them` (64); `level: 0` is the problem `deviceTierSet.deviceTiers[].level 0 is Play's fallback tier — start at 1`.
+**Rules:** D17, D18. `--range` is `<start>-<end>` with `start ≤ end`, else `[usage] <x> is not a range of version codes — write it as 10-14` (64); region codes `^[A-Z]{2}$`; SDK levels 1 to 100. The device tier file: JSON when its name ends `.json`, YAML (read with `parse_yaml_value`, pre-flight 1) otherwise, at most 1 MiB; problems print one per line and end in `[usage] <file> is not a device tier config Google takes: <n> problem(s) — fix them` (64); `level: 0` is the problem `deviceTierSet.deviceTiers[].level 0 is Play's fallback tier — start at 1`. `to_wire` is called with no `extra`, and a top-level `deviceTierConfigId` is the problem `deviceTierConfigId is set by Google — remove it`, never a silent drop (pre-flight 29).
 
 | Test | Assert |
 |---|---|
@@ -692,10 +723,12 @@ no backslash, at most 1024 bytes: `[usage] <x> is not a report's name — pass a
 | `recovery_create_is_exit_64_when_the_range_is_reversed` | |
 | `recovery_deploy_asks_then_posts_when_answered_yes` | `POST …/appRecoveries/7:deploy`, D17's question |
 | `recovery_cancel_is_exit_23_when_no_input_and_no_yes` | nothing sent |
+| `recovery_deploy_dry_run_sends_nothing_when_asked` | `--dry-run`: no POST, the action printed (pre-flight 28) |
 | `device_tiers_create_sends_the_file_when_it_fits_the_schema` | `POST …/deviceTierConfigs?allowUnknownDevices=true`; the message D18's sentence |
 | `device_tiers_create_is_exit_64_when_a_tier_has_level_zero` | no token |
+| `device_tiers_create_is_exit_64_when_the_file_sets_the_config_id` | problem `deviceTierConfigId is set by Google — remove it`; no token (pre-flight 29) |
 | `device_tiers_create_is_exit_64_naming_the_path_when_a_key_is_unknown` | `deviceGroups[].deviceSelector` |
-| `device_tiers_create_dry_run_prints_the_body_and_sends_nothing` | |
+| `device_tiers_create_prints_the_body_and_sends_nothing_when_dry_run` | |
 
 - [ ] **Steps 1–5** (`cargo nextest run -p droidless-cli recovery device_tiers registry`; commit `feat(cli): manage app recovery actions and device tier configs`).
 
@@ -720,10 +753,10 @@ no backslash, at most 1024 bytes: `[usage] <x> is not a report's name — pass a
   pub fn notifications_by_hand(request: &Notifications) -> Vec<Step>;                  // gcloud commands
   ```
   Steps' `area` is `notifications`; actions `enable`, `create`, `grant`, `none`, `manual`.
-- Produces (store): `impl WebStep { pub fn refusal(&self, cause: &str) -> Error; }` (D20's form, `Stage::WebSession`).
+- Produces (store): `impl WebStep { pub fn refusal(&self, cause: &str) -> Error; }` (D20's form, `Stage::WebSession`; a step's own ` — ` is written as `: `, so the text holds one ` — `, pre-flight 23).
 - Commands: `notifications setup --cloud-project <id> [--topic <name>] [--dry-run]`; `promo-codes`; `integrity show`; `integrity link`; `inbox list`; `inbox show <id>`.
 
-**Rules:** D19, D20. `pubsub.googleapis.com` joins `OTHER_HOSTS`. The Cloud project ID is checked as
+**Rules:** D19, D20. `pubsub.googleapis.com` joins `OTHER_HOSTS`. `notifications setup` is registered `MayAsk`, as `cloud bootstrap` is (pre-flight 28). The Cloud project ID is checked as
 bootstrap checks `--project-id`. The topic is checked by D19's pattern before any request:
 `[usage] <x> is not a Pub/Sub topic name — start with a letter, 3 to 255 characters, not goog…` (64).
 The setIamPolicy body is the read policy with the binding added (or the member added to the
@@ -742,10 +775,10 @@ JSON: `{project, topic, steps: [Step], left: [WebStep], dryRun}`; `left` holds t
 | `notifications_setup_prints_the_steps_by_hand_when_there_is_no_cloud_login` (cli) | `gcloud pubsub topics create play-notifications --project p1` among the steps; exit 0; `left` holds the Console step |
 | `notifications_setup_dry_run_sends_no_change_when_a_login_exists` | only GETs and getIamPolicy |
 | `notifications_setup_is_exit_64_when_the_topic_starts_with_goog` | no request |
-| `promo_codes_is_exit_24_with_its_checklist_when_run` | stdout empty; messages start `[web] promo codes need a Play Console session` and hold `Monetize with Play › Promo codes` |
-| `integrity_link_is_exit_24_with_its_checklist_when_run` | `Release › App integrity` |
-| `inbox_list_is_exit_24_with_its_checklist_when_run` | |
-| `web_step_refusal_joins_the_steps_when_there_are_two` (store) | one ` — `, steps joined by `; ` |
+| `promo_codes_is_exit_24_with_its_checklist_when_there_is_no_console_session` | stdout empty; messages start `[web] the promo codes page needs a Play Console session` (pre-flights 6, 13) and hold `Monetize with Play › Promo codes` |
+| `integrity_link_is_exit_24_with_its_checklist_when_there_is_no_console_session` | `Release › App integrity` |
+| `inbox_list_is_exit_24_with_its_checklist_when_there_is_no_console_session` | |
+| `web_step_refusal_joins_the_steps_when_there_are_two` (store) | one ` — `, steps joined by `; `; a step text holding ` — ` is shown with `: ` (pre-flight 23) |
 
 - [ ] **Steps 1–5** (`cargo nextest run -p droidless-cloud -p droidless-http -p droidless-store -p droidless-cli notifications pubsub promo integrity inbox hosts web_step`; commit `feat(cli): set up real-time developer notifications and list console checklists`).
 
@@ -753,13 +786,13 @@ JSON: `{project, topic, steps: [Step], left: [WebStep], dryRun}`; `left` holds t
 
 **Files:** Create `docs/monetization.md` (the catalog files with D2/D3's examples, D4–D8, D21,
 `products`/`subscriptions`/`offers`/`pricing convert`, the one-time products API warning of D1, what
-is not managed, D25), `docs/orders.md` (`orders`, `purchases` with the token from stdin,
+is not managed, D25), `docs/orders.md` (`orders`, `purchases` with the token from stdin, `consume` and `revoke` needing `--yes` and a vault unlocked with `droidless unlock` or a system store (pre-flight 3),
 `voided`), `docs/vitals.md` (`vitals`, `errors`, the permission and quota), `docs/reports.md` (finding
 the bucket, `reports.bucket`, the kinds table, UTF-16), `docs/recovery.md` (`recovery`,
 `device-tiers`), `docs/notifications.md` (`notifications setup` and the three checklists),
 `docs/acceptance-m9.md`. Modify `docs/listing.md` (the two parts in `store push`/`pull`,
-`--only`), `docs/config.md` (`reports.bucket` row), `docs/provision.md` (the products area),
-`docs/README.md` (index), `docs/superpowers/program.md`, `AGENTS.md` ("Where does my code go?":
+`--only`; the first `store pull --only products,subscriptions` brings them in, a part being read only when named or when its `play/` directory exists; pre-flight 4), `docs/config.md` (`reports.bucket` row), `docs/provision.md` (the products area),
+`docs/README.md` (index), `docs/generated-api.md` (profiles, both documents, `pin-api`) and `docs/architecture.md` (the droidless-play and droidless-play-gen rows) (pre-flight 20), `docs/superpowers/program.md`, `docs/superpowers/specs/2026-11-30-droidless-design.md` (the credentials table: "`cloud bootstrap` and `notifications setup`"; the workspace row: droidless-cloud gets "Resource Manager, Service Usage, IAM, Pub/Sub: what bootstrap and `notifications setup` need"; committed with the docs and marked as amended by M9's ledger, as it carries out a ruling already made; pre-flight 8), `AGENTS.md` (golden rule 14 and its last "Where" row name both pinned documents, pre-flight 20; "Where does my code go?":
 the catalog files `droidless-manifest/src/catalog.rs`; the catalog plan `droidless-store/src/catalog/`;
 the report bucket `droidless-play/src/bucket.rs`; Pub/Sub `droidless-cloud/src/pubsub.rs`; "A Reporting
 API call: a generated function under `generated/reporting/`").

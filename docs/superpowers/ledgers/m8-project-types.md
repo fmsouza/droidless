@@ -102,3 +102,8 @@ Task 10: fix round 1 returned (558d24c): hello-gradle's matrix entry sets app an
 Task 10: fix round 1/5 (2 addressed, 0 open; commits a7a57cf..558d24c). Re-review: both overlay samples build in the cache work copy, whose default toolchain the targets now reach. Out of scope: the job builds on whatever stable the runner image ships (rustup show records it).
 Task 10: complete (commits 0e1d30a..558d24c, review clean)
 Task 11: implementer dispatched (sonnet), BASE HEAD.
+Task 11: implementer DONE_WITH_CONCERNS (7fdebfd). It found that `env:` never reached the Gradle wrapper, natively or in Docker.
+Ruling: `env:` goes to Gradle too (native `gradle_command`, Docker `gradle_step` as bare `-e NAME`). Why: D2 binds ("every prepare and build tool"), and D9's SENTRY_DISABLE_AUTO_UPLOAD answer depends on it. Cost if wrong: one more variable reaches Gradle; names are already secret-filtered.
+Ruling: native tools inherit the shell's environment minus the scrubbed names, per M7a's EnvPolicy::Tool; documented, not changed. Why: M7a's design. Cost if wrong: an exported EXPO_TOKEN reaches native tools; Docker stays clean.
+Routed to the final review: `prepare --jdk` is accepted and never used.
+Task 11: fix round 1 dispatched (resume implementer): env to gradle, then docs.

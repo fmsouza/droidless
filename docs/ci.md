@@ -48,8 +48,6 @@ attestations with the job's token:
   `install.ps1` with `DROIDLESS_RELEASE_BASE` and `DROIDLESS_ALLOW_ELEVATED=1`: a Windows runner's
   only user is an administrator ([Windows](install.md#windows)).
 
-The first release waits on the maintainer, so no version exists to pin yet.
-
 ## Reach Play with workload identity
 
 A job needs no service account key. GitHub signs a short-lived token that names the repository,

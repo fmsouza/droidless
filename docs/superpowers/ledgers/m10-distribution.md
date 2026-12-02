@@ -51,3 +51,8 @@ Task 4: fix round 1/5 (commit 169b824). Re-review (opus): all addressed; the red
 CI: no Actions run was created for e8dd15e (GitHub missed the event); the next push re-triggers.
 CI on e8dd15e: scripts (macos-15) failed package-sums' bash-3.2 regex (${ext//./\.} inside quotes is literal under 3.2); fixed by the controller, and test-scripts now also runs every test under /bin/bash 3.2 where present.
 Task 4: fix round 2/5 (commit 8c42dbe; 37/37 under dash and bash 3.2). Re-review dispatched (sonnet).
+Task 4: re-review of round 2 clean.
+Task 4: complete (commits 5b180f1..8c42dbe, review clean)
+Task 5: implementer dispatched (opus), BASE d9187ff.
+CI: GitHub Actions major outage (githubstatus.com) — no run created for d9187ff. Local work continues; CI is re-triggered after recovery.
+Task 5: implementer DONE_WITH_CONCERNS (commit 6c9d924). No PowerShell exists on this machine, so the .ps1 files first run in CI's Windows legs (5.1 and 7); Actions is still in an outage. Reviewer dispatched (opus) meanwhile.

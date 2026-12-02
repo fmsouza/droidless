@@ -1430,6 +1430,73 @@ fn prepare_docker_adds_rust_targets_before_cargo_metadata_when_the_type_is_cargo
 
 #[test]
 #[cfg(unix)]
+fn prepare_docker_adds_rust_targets_in_src_tauri_when_the_type_is_tauri() {
+    // Arrange: Tauri's CLI runs cargo in `src-tauri/`, whose `rust-toolchain.toml` rustup reads
+    // from there; the pack holds the NDK `tauri android init` needs.
+    use droidless_sdk::Kit;
+    let pins = droidless_testkit::tools_pins().unwrap();
+    let pack = serde_json::json!({
+        "packages": [
+            "platforms;android-36",
+            format!("build-tools;{}", pins.build_tools),
+            format!("ndk;{}", pins.ndk),
+        ],
+        "source": "download",
+        "createdAt": "2023-01-01T00:00:00Z",
+        "droidless": "0.0.0",
+    })
+    .to_string();
+    let runner = [Kit::Base, Kit::Node, Kit::NodeRust]
+        .iter()
+        .fold(
+            ScriptedProcessRunner::new()
+                .then(status(128))
+                .then(said("linux\n")),
+            |runner, kit| runner.then(said(&format!("{}\n", recipe(*kit)))),
+        )
+        .then(said("[]"))
+        .then(said(&pack))
+        .then(said(ROOTFUL))
+        .then(status(0))
+        .then(status(0))
+        .then_doing(
+            status(0),
+            Box::new(|command| {
+                let app = bound(command)
+                    .join("src-tauri")
+                    .join("gen")
+                    .join("android")
+                    .join("app");
+                std::fs::create_dir_all(&app)?;
+                std::fs::write(app.join("build.gradle.kts"), b"android {}\n")
+            }),
+        );
+    let home = with_key(Home::new(&[]).with_runner(runner));
+    let project = home.project(TAURI);
+    // Act
+    let ran = prepare(&home, &project, &["--docker"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let kit = kit_tag(Kit::NodeRust);
+    let containers = containers(&home);
+    let targets = containers
+        .iter()
+        .find(|container| {
+            running(container, &kit)
+                .first()
+                .is_some_and(|arg| arg == "rustup")
+        })
+        .unwrap();
+    assert_eq!(running(targets, &kit)[..3], ["rustup", "target", "add"]);
+    assert!(
+        has_pair(&targets.args, "-w", "/work/src-tauri"),
+        "{:?}",
+        targets.args
+    );
+}
+
+#[test]
+#[cfg(unix)]
 fn prepare_docker_names_the_step_when_its_command_is_not_found() {
     // Arrange: 127 is the shell's "command not found", not a directory Docker cannot see.
     use droidless_sdk::Kit;

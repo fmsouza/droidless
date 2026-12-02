@@ -41,8 +41,8 @@ pub use steps::{
     HostTools, Step, Tool, host_command, prepare_run_steps, run_steps, shown, step_failed,
 };
 pub use tauri::{
-    GRADLE_INIT_APPLIER, GRADLE_INIT_VARIABLE, TAURI_TARGETS, require_src_tauri, tauri_build_step,
-    tauri_cli, tauri_steps, write_gradle_home,
+    GRADLE_INIT_APPLIER, GRADLE_INIT_VARIABLE, SRC_TAURI, TAURI_TARGETS, require_src_tauri,
+    tauri_build_step, tauri_cli, tauri_steps, write_gradle_home,
 };
 pub use tools::{ToolStatus, cargo_tool_report, require_tools, tool_report};
 pub use workcopy::{Synced, WorkCopyLock, lock_work_copy, skipped_line, sync, work_copy_path};

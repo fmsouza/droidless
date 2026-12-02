@@ -11,12 +11,13 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use droidless_build::{
-    Abi, BuildDir, CargoApp, DEFAULT_ABIS, DEFAULT_MIN_SDK, HostTools, SHELL_DIR, Shell, StageName,
-    StageRecord, Step, TAURI_TARGETS, ToolContainer, ToolStatus, cargo_app, cargo_tool_report,
-    check_shell_keys, checkout_root, host_command, install_step, js_project, kit, layout,
-    metadata_step, prepare_run_steps, react_native_steps, require_src_tauri, require_tools,
-    run_steps, rustup_targets_step, should_install, shown, skipped_line, sync, tauri_cli,
-    tauri_steps, tool_container_command, tool_container_failed, tool_report, write_shell,
+    Abi, BuildDir, CargoApp, DEFAULT_ABIS, DEFAULT_MIN_SDK, HostTools, SHELL_DIR, SRC_TAURI, Shell,
+    StageName, StageRecord, Step, TAURI_TARGETS, ToolContainer, ToolStatus, cargo_app,
+    cargo_tool_report, check_shell_keys, checkout_root, host_command, install_step, js_project,
+    kit, layout, metadata_step, prepare_run_steps, react_native_steps, require_src_tauri,
+    require_tools, run_steps, rustup_targets_step, should_install, shown, skipped_line, sync,
+    tauri_cli, tauri_steps, tool_container_command, tool_container_failed, tool_report,
+    write_shell,
 };
 use droidless_core::{
     Error, Os, Output, ProcessRunner, Result, SdkPins, Stage, fs, quoted, rfc3339, shell_pins,
@@ -440,15 +441,20 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
         for step in &mut steps {
             step.tool.env = env.iter().cloned().chain(step.tool.env.drain(..)).collect();
         }
-        // A toolchain the project pins may lack the Android targets (D15).
-        let targets: Vec<&str> = match kind {
-            ProjectType::Tauri => TAURI_TARGETS.to_vec(),
-            ProjectType::Cargo => cargo_abis(file).iter().map(|abi| abi.triple()).collect(),
-            ProjectType::Gradle | ProjectType::ReactNative => Vec::new(),
+        // A toolchain the project pins may lack the Android targets (D15). rustup reads the
+        // pin from where cargo runs: Tauri's CLI runs it in `src-tauri/`, `cargo ndk` and
+        // `cargo metadata` in the project, so the targets are added there.
+        let (targets, dir): (Vec<&str>, PathBuf) = match kind {
+            ProjectType::Tauri => (TAURI_TARGETS.to_vec(), in_root.join(SRC_TAURI)),
+            ProjectType::Cargo => (
+                cargo_abis(file).iter().map(|abi| abi.triple()).collect(),
+                in_root.clone(),
+            ),
+            ProjectType::Gradle | ProjectType::ReactNative => (Vec::new(), in_root.clone()),
         };
         if !targets.is_empty() {
             let mut add = rustup_targets_step(&targets);
-            add.tool.dir.clone_from(&in_root);
+            add.tool.dir = dir;
             steps.insert(0, add);
         }
     }

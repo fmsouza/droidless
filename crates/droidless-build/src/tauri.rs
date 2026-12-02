@@ -35,7 +35,8 @@ pub(crate) const NO_CLI_FIX: &str =
     "add @tauri-apps/cli to devDependencies, or run cargo install tauri-cli --locked";
 /// How long `cargo tauri --version` may take.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(30);
-const SRC_TAURI: &str = "src-tauri";
+/// A Tauri project's Rust side, where Tauri's CLI runs cargo.
+pub const SRC_TAURI: &str = "src-tauri";
 
 /// The program and leading arguments of Tauri's CLI for the project at `project` (D10):
 /// `<js root>/node_modules/.bin/tauri` when the app's `package.json` names `@tauri-apps/cli`;

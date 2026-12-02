@@ -949,3 +949,38 @@ fn push_says_the_catalog_was_not_sent_when_the_form_lock_cannot_be_written() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn push_says_the_catalog_was_not_sent_when_google_refuses_the_form_before_any_commit() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    transport.then_json(200, json!({}));
+    transport.then_json(
+        400,
+        json!({"error": {"code": 400, "message": "bad form", "status": "INVALID_ARGUMENT"}}),
+    );
+    let (_dir, local) = with_pro(&[("data-safety.csv".to_string(), b"a,b\n".to_vec())]);
+    // Act
+    let result = run(
+        &play,
+        &local,
+        &options(&["data-safety", "subscriptions"]),
+        &mut yes,
+    );
+    // Assert
+    let error = result.unwrap_err();
+    assert_eq!(error.status(), Some(400));
+    assert!(
+        error
+            .cause()
+            .ends_with("; products and subscriptions were not sent"),
+        "{error}"
+    );
+    assert_eq!(error.to_string().matches(" — ").count(), 1, "{error}");
+    let sent = writes(&transport);
+    assert!(
+        sent.iter().all(|call| !call.starts_with("PATCH")),
+        "{sent:?}"
+    );
+}

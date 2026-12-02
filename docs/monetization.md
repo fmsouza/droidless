@@ -269,8 +269,8 @@ plan. Push does not check that first: Google's refusal is the error, after the q
 - After the listing's commit: `[account] the listing was committed, but <cause> — <Google's fix>,
   then run droidless store push --only products,subscriptions` (exit 20). Google's own fix stays,
   so a 403 still names its permission.
-- When the data safety form fails after the commit, its error adds `; products and subscriptions
-  were not sent`.
+- When the data safety form fails, with or without a commit before it, its error adds `; products
+  and subscriptions were not sent`. Run `droidless store push` again to send both.
 
 ### The JSON
 

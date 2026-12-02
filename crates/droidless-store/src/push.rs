@@ -358,6 +358,21 @@ fn was_refused_as_wrong(error: &Error) -> bool {
 
 /// The error of a data safety form that failed after the commit, worded by its cause; it says
 /// so when the catalog's steps, due after the form, were not sent (pre-flight 21).
+/// `error` with [`CATALOG_NOT_SENT`] added to its cause; its stage, fix and status are kept.
+fn catalog_not_sent(error: Error) -> Error {
+    let mut told = Error::new(
+        error.stage(),
+        format!("{}{CATALOG_NOT_SENT}", error.cause()),
+    );
+    if let Some(fix) = error.fix() {
+        told = told.with_fix(fix);
+    }
+    match error.status() {
+        Some(status) => told.with_status(status),
+        None => told,
+    }
+}
+
 fn form_failed_after_commit(error: &Error, catalog_due: bool) -> Error {
     let fix = if error.stage() == Stage::Config || was_refused_as_wrong(error) {
         "fix play/data-safety.csv, then run droidless store data-safety push"
@@ -515,6 +530,8 @@ pub fn push(
         let sha256 = send_form(play, package, local).map_err(|error| {
             if committed {
                 form_failed_after_commit(&error, catalog_due)
+            } else if catalog_due {
+                catalog_not_sent(error)
             } else {
                 error
             }

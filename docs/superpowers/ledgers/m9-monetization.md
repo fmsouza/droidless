@@ -32,3 +32,7 @@ Task 3: review ✅ spec, needs fixes: 0 Critical, 1 Important (I1: load(root) re
 Task 3: fix round 1/5 (I1, M1, M4, M8 addressed; Minors 2, 3, 5, 6, 7 deferred; commit 5cbcf2f). Re-review: clean.
 Task 3: complete (commits 590dba1..5cbcf2f, review clean)
 Task 4: implementer dispatched (opus), BASE 2171972.
+Task 4: review ✅ spec, needs fixes: 0 Critical, 1 Important (I1: state INACTIVE on a new or draft item plans a deactivation, counted as halting sales), 6 Minor. Fix round 1/5 dispatched (resume implementer).
+Ruling: catalog price changes print in M4's form (`"4.99 USD" -> "5.99 USD"`), not the brief's arrow. Why: it is consistent with listing text, and no later task depends on the arrow. Cost if wrong: a docs line in Task 13.
+Notes for Task 5, binding on its dispatch: push, --dry-run included, validates the catalog files before planning; push reads Play's catalog before it sends any catalog step, never sending with an unread catalog, which would overwrite Play's subscriptions with the file alone; a duplicate ID inside one array is caught by validation first.
+Deferred to after M9: delete steps for Play-only purchase options, listings and regions (the safe direction: Play keeps what the file omits).

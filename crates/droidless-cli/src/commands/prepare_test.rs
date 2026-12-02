@@ -288,9 +288,14 @@ fn prepare_is_exit_19_when_the_cache_is_inside_the_overlay_source() {
         "{}",
         ran.messages
     );
+    let variable = if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "XDG_CACHE_HOME"
+    };
     assert!(
         ran.messages
-            .contains("point droidless's cache (XDG_CACHE_HOME)"),
+            .contains(&format!("point droidless's cache ({variable})")),
         "{}",
         ran.messages
     );

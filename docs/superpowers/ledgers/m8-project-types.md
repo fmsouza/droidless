@@ -16,3 +16,4 @@ Pre-flight: dispatched (opus), BASE 620d492.
 Pre-flight: returned — [m8-project-types-preflight.md](m8-project-types-preflight.md), 50 findings: 3 blocking (1 the gated sample job's CMake 3.22.1 is absent on GitHub's runner; 2 tauri android init needs ANDROID_HOME/NDK_HOME but prepare resolves no SDK; 3 needs_prebuild runs git in a work copy, which has no .git), 21 should fix, 26 notes.
 Ruling: accept every proposed ruling 1–50 as written, including the react-native samples out of the gated matrix until the runner carries cmake;3.22.1, `prepare` gaining the tool flags, and needs_prebuild deciding from the sync's tracked list — each is argued against the spec and the code in the pre-flight — cost: one planning pass; a wrong ruling surfaces in its task's review.
 Plan amendment: dispatched (opus), applying rulings 1–50 to the plan text.
+Plan amended (rulings 1–50 applied; 971 lines). Task 0: next.

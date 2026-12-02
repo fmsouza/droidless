@@ -131,8 +131,8 @@ Natively, a React Native build needs these on this machine, and [`setup`](setup.
 - **The Android SDK and a JDK**, as for [any build](setup.md), with the NDK and CMake. React
   Native builds its C++ with CMake, and its Gradle plugin names no CMake version, so the Android
   Gradle plugin's default is used. droidless installs `cmake;3.22.1` (`SDK_CMAKE` in
-  [`versions.env`](setup.md#the-pins)) beside the platform, the build tools and the NDK
-  (`setup --download`). That version is AGP's default as far as droidless knows; Google's page still
+  [`crates/droidless-core/versions.env`](setup.md#the-pins)) beside the platform, the build tools
+  and the NDK (`setup --download`). That version is AGP's default as far as droidless knows; Google's page still
   says 3.10.2, so [acceptance G3](acceptance-m8.md) records what Gradle asked for.
 
 `setup` reads these from the project's Gradle files without running Gradle

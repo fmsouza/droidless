@@ -4,6 +4,9 @@ These commands put a build on Play and move it from track to track. They work on
 (`.aab`) that you built and signed yourself, or on the one droidless made: [`droidless
 run`](build.md#run) builds, checks, signs and calls `upload` for you.
 
+New to droidless? [Get started](get-started.md) first: it sets up the service account these
+commands use.
+
 ```bash
 droidless next-build --app com.example.app
 droidless upload app-release.aab --track internal --app com.example.app
@@ -620,8 +623,8 @@ after a rejection; whether Play accepts it is recorded in the acceptance run. A 
 
 ### `versions.env`
 
-What Google requires lives in one file of the repository, `versions.env`, which droidless reads
-when it is built. A floor or a date that Google moves is a one-line change and a new release.
+What Google requires lives in one file of the repository, `crates/droidless-core/versions.env`,
+which droidless reads when it is built. A floor or a date that Google moves is a one-line change and a new release.
 
 ```text
 PLAY_TARGET_API=36

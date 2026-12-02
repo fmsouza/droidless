@@ -126,7 +126,7 @@ overlay or `--app`.
 (shortened; the record also has the fields every [`stage.json`](build.md#the-stages) has). The shell is:
 
 - `settings.gradle` and `build.gradle`: one module, the Android Gradle plugin pinned
-  (`SHELL_AGP` in [`versions.env`](setup.md#the-pins), 9.5.3);
+  (`SHELL_AGP` in [`crates/droidless-core/versions.env`](setup.md#the-pins), 9.5.3);
 - the Gradle wrapper (`gradlew` and `gradle-wrapper.jar`, Apache-2.0, Gradle Inc.), embedded in droidless
   and the same files as `samples/hello-gradle`, with `gradle-wrapper.properties` pinning Gradle
   (`SHELL_GRADLE`, 9.6.0) and its SHA-256;

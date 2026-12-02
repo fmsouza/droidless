@@ -5,9 +5,16 @@ is `droidless-cli`, and it builds the `droidless` command.
 
 ## The rule
 
-Dependencies point toward `droidless-core`. Any crate may depend on it, and it depends on no other
-droidless crate, not even for tests. `droidless-cli` sits at the outer edge: it parses arguments,
-calls the other crates and renders their results, and no crate depends on it.
+Dependencies point toward `droidless-core`. Any crate may depend on it, and it depends only on
+`droidless-sys`, for its tests too:
+
+```text
+droidless-core → droidless-sys
+```
+
+`droidless-core`'s `fs::rename` needs a rename that never replaces its target, which only an OS call
+gives, and `unsafe` stays in `droidless-sys` (M10). `droidless-cli` sits at the outer edge: it
+parses arguments, calls the other crates and renders their results, and no crate depends on it.
 `droidless-testkit` holds test doubles and is only ever a dev-dependency.
 
 The secret store adds this line, from the outside in:
@@ -18,8 +25,9 @@ droidless-cli → droidless-agent → droidless-vault → droidless-secrets → 
 ```
 
 `droidless-cli` also uses `droidless-secrets`, `droidless-vault` and `droidless-sys` directly.
-`droidless-core` and `droidless-sys` depend on no other droidless crate. The vault is the only
-adapter outside `droidless-secrets`, so that the trait and the choice of store need no cryptography.
+`droidless-sys` depends on no other droidless crate; `droidless-core` depends only on
+`droidless-sys`. The vault is the only adapter outside `droidless-secrets`, so that the trait and the
+choice of store need no cryptography.
 
 The Google credentials add this one:
 
@@ -96,7 +104,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 
 | Crate | Exists | Role |
 |---|---|---|
-| `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config; Play's floors from `versions.env` |
+| `droidless-core` | yes | Errors, stages and exit codes; `Clock`, `Sleeper`, `ProcessRunner`; `Secret`; JSON output; prompts and `--no-input`; the only reader of environment and user config; Play's floors and the SDK pins from `crates/droidless-core/versions.env`, inside the crate so that it packages |
 | `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, the process at the other end of a socket, children in their own session, the time the machine has been awake, the screen lock, the Windows Credential Manager and named pipes |
 | `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), the allowed hosts, tracing with redaction, retry, paging, Google's error bodies, multipart and resumable upload; planned: rate limit |
 | `droidless-google-auth` | yes | Service-account JWT to access token, workload identity federation, Application Default Credentials |

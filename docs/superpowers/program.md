@@ -66,7 +66,7 @@ GitHub's Windows runner after that.
 | M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | merged into `main` ([#7](https://github.com/fmsouza/droidless/pull/7)): M7a (build and sign; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker; [docker](../docker.md), [systems](../systems.md)); the acceptance runs wait on the owner |
 | M8, other project types | `m8/project-types` | [plan](plans/2026-12-02-m8-project-types.md) | [ledger](ledgers/m8-project-types.md) | merged into `main` ([#8](https://github.com/fmsouza/droidless/pull/8)): overlays, React Native/Expo, Tauri, the Cargo shell, kit images, every type in Docker (the user docs are [overlays](../overlays.md), [react-native](../react-native.md), [tauri](../tauri.md) and [cargo](../cargo.md)); the [acceptance run](../acceptance-m8.md) waits on the owner |
 | M9, monetization and operations | `m9/monetization` | [plan](plans/2026-12-02-m9-monetization.md) | [ledger](ledgers/m9-monetization.md) | merged into `main` ([#9](https://github.com/fmsouza/droidless/pull/9)): products, subscriptions, orders, vitals, reports, recovery, device tiers, notifications (the user docs are [monetization](../monetization.md), [orders](../orders.md), [vitals](../vitals.md), [reports](../reports.md), [recovery](../recovery.md) and [notifications](../notifications.md)); the [acceptance run](../acceptance-m9.md) waits on the owner |
-| M10, distribution | `m10/distribution` | [plan](plans/2026-12-02-m10-distribution.md) | [ledger](ledgers/m10-distribution.md) | in progress: Tasks 0–9 ([#10](https://github.com/fmsouza/droidless/pull/10), draft) |
+| M10, distribution | `m10/distribution` | [plan](plans/2026-12-02-m10-distribution.md) | [ledger](ledgers/m10-distribution.md) | in progress: Tasks 0–9 done; final review next ([#10](https://github.com/fmsouza/droidless/pull/10), draft) |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
@@ -374,35 +374,59 @@ Collected here and sent as one message at the very end:
   - F7. `clean --all` with the pack kept (decline the second question), then `docker volume ls`.
   - Not checked: a Linux host's `--user` mapping, rootless Docker and Podman (CI's `sample` job is
     native, not Docker); a user's own `image:`.
-- Whether the GitHub trust that `cloud bootstrap --github` sets up should pin the repository's
-  numeric ID (`repository_id`) instead of its name, so a repository deleted and recreated under
-  the same name does not inherit it. It needs either a new option where the ID is pasted, or
-  `api.github.com` on the allowed hosts. Settle before M10 (M2b final review, D2).
+- Settled by M10 D15: whether the GitHub trust that `cloud bootstrap --github` sets up should pin
+  the repository's numeric ID (`repository_id`) instead of its name, so a repository deleted and
+  recreated under the same name does not inherit it (M2b final review, D2). It pins both now: the
+  ID is pasted with `--github-repository-id`, and `api.github.com` stays off the allowed hosts.
+- The milestone 10 acceptance run, I2–I10 (M10 plan, Task 9), recorded in
+  [`docs/acceptance-m10.md`](../acceptance-m10.md) (the scope line, a `# | Criterion | Result` table,
+  the steps, what was not checked), in its own pull request. I1 is CI on the milestone's pull
+  request; I2, the dry run of `nightly.yml`, publishes nothing and the controller may run it after
+  the merge. The owner runs I3–I10 on the owner's Mac, a Windows machine and a clean Linux machine:
+  I3 the macOS install from a `file://` release, I4 Windows against the real account, I6 the
+  installers from the published release, I7 `gh attestation verify` on the eight assets, I8 the
+  release binaries' strings, I9 the next night releasing nothing, I10 `cloud bootstrap --github …
+  --github-repository-id … --dry-run` and, with the owner's yes, one workload identity run (M2's
+  STS question). The commands are in [install](../install.md), [uninstall](../uninstall.md),
+  [security](../security.md) and [maintainers](../maintainers.md).
+- The first release (M10 I5, D3): only the owner says yes to
+  `gh workflow run nightly.yml -f first_version=0.1.0 -f publish=true`. Until then the schedule
+  releases nothing.
+- The samples' Dependabot alerts (M10 D16): the alerts on the npm packages of
+  `samples/hello-expo`, `hello-react-native` and `hello-tauri` are samples, not shipped code
+  (`SECURITY.md`). Dismiss them as such, or add a repository auto-triage rule on the samples'
+  manifest paths; droidless changes no alert state.
+- After the first release, remove the sentence that the first release waits on the maintainer
+  (M10 D19) from every file that carries it: `docs/install.md` (with its `cargo install`
+  paragraph), `docs/get-started.md`, `docs/ci.md`, `README.md` and `AGENTS.md` (line 4).
+  [Maintainers](../maintainers.md#the-first-release) lists the same.
 - The real Keychain contract run; `xss-lock` on a Linux desktop; the Keychain re-asking after an
   upgrade.
 - Windows: installing an MSVC SDK locally would need Microsoft's licence, so Windows is checked by
   GitHub's runner only.
 - The Play API usage-instructions concern recorded in the [program log](program-log.md).
 
-## Notes for M10
+## Done in M10
 
-What the release milestone leaves for the packaging and release of droidless itself:
+What the release milestone left for the packaging and release of droidless itself, and where M10
+did it:
 
-- The third-party notices list gains the vendored `.proto` files of `droidless-artifact`
-  (`Resources.proto`, `Configuration.proto`, `config.proto`: Apache-2.0, with `proto/NOTICE` and
-  `SOURCES.txt`), and `flate2`.
-- `droidless-core` reads `versions.env` with `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../versions.env"))`, which reaches
-  outside the crate, so `cargo package` fails. Copy the file into the crate at build time, or move
-  it into `droidless-core`, before the first publish (M5 pre-flight N4).
-- `versions.env` now also holds the SDK and JDK pins (`SDK_*`, `JDK_MIN`): the same `include_str!`
-  outside the crate, so the same fix, once.
-- The sample's Gradle wrapper jar (`samples/hello-gradle/gradle/wrapper/gradle-wrapper.jar`) is a
-  third-party binary (Apache-2.0, Gradle Inc.); it goes on the notices list if the sample ships.
-- M8 puts `gradle-wrapper.jar` and `gradlew` (Apache-2.0, Gradle Inc.) into droidless itself, as
-  `crates/droidless-build/shell/`, embedded to write a `cargo` project's Gradle shell: they go on the
-  notices list. The kits' downloads (Node.js, MIT; rustup and cargo-ndk, MIT or Apache-2.0) are made on
-  the user's machine, never shipped, and are named in the image docs ([docker](../docker.md#the-kits)).
-- GitHub's dependency graph raises Dependabot alerts on the samples' npm packages
-  (`samples/hello-expo`, `hello-react-native`, `hello-tauri`). They are samples, not shipped code (M8
-  D18); close them as such, or exclude `samples/` from Dependabot, rather than updating the pinned
-  versions the samples exist to show.
+- The third-party notices gain the vendored `.proto` files of `droidless-artifact`
+  (`Resources.proto`, `Configuration.proto`, `config.proto`, with `proto/NOTICE` and
+  `SOURCES.txt`) and `flate2`: `scripts/third-party-licenses.py` writes each archive's
+  `share/droidless/licenses/` (Task 2, D7).
+- `versions.env` reached outside `droidless-core` with `include_str!`, so `cargo package` failed: it
+  moved to `crates/droidless-core/versions.env`, and `hygiene` runs `cargo package -p droidless-sys
+  -p droidless-core` (`just package-check`) (Task 0.1, D14).
+- The SDK and JDK pins in `versions.env` (`SDK_*`, `JDK_MIN`) moved with it, the same fix, once
+  (Task 0.1, D14).
+- The sample's Gradle wrapper jar (`samples/hello-gradle/gradle/wrapper/gradle-wrapper.jar`): the
+  samples ship in no archive, so it is not on the notices list (Task 2, D7; `SECURITY.md`, "The
+  samples").
+- `gradle-wrapper.jar` and `gradlew` of `crates/droidless-build/shell/`, embedded in droidless: on
+  the notices list, from `crates/droidless-build/shell/SOURCES.txt` with the Apache-2.0 text
+  (Task 2, D7). The kits' downloads are made on the user's machine and still named in the image
+  docs ([docker](../docker.md#the-kits)).
+- The Dependabot alerts on the samples' npm packages: droidless changes no alert state;
+  `.github/dependabot.yml` says why the samples have no entry, and the alerts wait on the owner
+  above (D16).

@@ -45,7 +45,8 @@ See [systems](systems.md) for the machines this runs on.
 ## The image
 
 droidless's image is Eclipse Temurin's JDK on Ubuntu 24.04 (`eclipse-temurin:<major>-jdk-noble`,
-pinned by digest in [`versions.env`](setup.md#the-pins)) and an empty directory for Gradle's cache.
+pinned by digest in [`crates/droidless-core/versions.env`](setup.md#the-pins)) and an empty
+directory for Gradle's cache.
 The Dockerfile is in the program; it is built on your machine with the Dockerfile on standard input
 and no build context, and droidless never publishes or pulls it.
 
@@ -92,7 +93,8 @@ on the base image, on demand and on your machine, as the base is:
   and the old image is never trusted. The base's tag has no kit segment and is unchanged.
 - **What they download, at build time on your machine.** The node kit installs `ca-certificates`,
   `curl` and `xz-utils` with `apt`, and Node.js from `nodejs.org`, checked against a pinned SHA-256
-  before it is unpacked (`NODE_VERSION`, `NODE_SHA256_LINUX_X64` in [`versions.env`](setup.md#the-pins)).
+  before it is unpacked (`NODE_VERSION`, `NODE_SHA256_LINUX_X64` in
+  [`crates/droidless-core/versions.env`](setup.md#the-pins)).
   The rust kit installs `gcc` and `libc6-dev`, `rustup-init` from `static.rust-lang.org` checked
   against a pinned SHA-256 (`RUSTUP_VERSION`, `RUSTUP_INIT_SHA256_LINUX_X64`), the toolchain
   `IMAGE_RUST` with the four Android targets, and `cargo-ndk` (`CARGO_NDK_VERSION`) with

@@ -54,8 +54,9 @@ gh workflow run nightly.yml --ref main -f first_version=0.1.0 -f publish=true
 A dispatch only works from `main`; the `plan` job skips any other ref. After the first release:
 
 - the schedule releases whenever a version is due, with no input;
-- remove the sentence about the first release, and the `cargo install` paragraph, from
-  [install](install.md).
+- remove the sentence that the first release waits on the maintainer from every page that says
+  it: [install](install.md) (with its `cargo install` paragraph), [get started](get-started.md),
+  [CI](ci.md), the [README](../README.md) and [`AGENTS.md`](../AGENTS.md) (line 4).
 
 A dispatch without `first_version` after the first release is a dry run of whatever is due: it
 publishes only with `publish: true`.

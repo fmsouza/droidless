@@ -68,8 +68,9 @@ Apple's stub, so droidless asks `/usr/libexec/java_home` instead.
 A directory is a JDK when `<home>/release` says `JAVA_VERSION="<major>…"` and `bin/java`,
 `bin/keytool` and `bin/jarsigner` exist (with `.exe` on Windows). A JRE is not one. The major
 version must be at least the project's `jdk:` in `droidless.yml` when it names one, else 17, the
-floor in `versions.env`: Android Gradle Plugin 9 needs JDK 17. droidless does not read the plugin's
-version to decide; a project that needs an older JDK says `jdk: 11` and passes `--jdk`.
+floor in `crates/droidless-core/versions.env`: Android Gradle Plugin 9 needs JDK 17. droidless
+does not read the plugin's version to decide; a project that needs an older JDK says `jdk: 11`
+and passes `--jdk`.
 
 ```text
 [sdk] no JDK found — install a JDK 17 or later and set JAVA_HOME, or pass --jdk <path>
@@ -296,8 +297,9 @@ bundle, and run the later stages there.
 
 ## The pins
 
-`versions.env`, the file that holds [Play's floors](release.md#versionsenv), also holds what
-`setup` installs and checks. A change in Google's tools is a one-line change and a release.
+`crates/droidless-core/versions.env`, the file that holds [Play's floors](release.md#versionsenv),
+also holds what `setup` installs and checks. A change in Google's tools is a one-line change and a
+release.
 
 | Key | Meaning |
 |---|---|

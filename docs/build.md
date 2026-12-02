@@ -4,6 +4,9 @@ droidless builds a Gradle project into an Android App Bundle, checks it, signs i
 [upload key](signing.md) and sends it to Play, as five stages that you can run one at a time or as
 one command. [`setup`](setup.md) finds the SDK and the JDK they use.
 
+New to droidless? [Get started](get-started.md) first: `upload` needs the service account it
+sets up.
+
 ```bash
 droidless run                         # prepare, build, check, sign, upload
 droidless run --to check              # CI's first step: build and check

@@ -342,8 +342,10 @@ Gradle's output goes to droidless's standard error. The Gradle cache is the name
 The Docker CLI gets only the variables that reach its daemon (`DOCKER_HOST`, `DOCKER_CONTEXT`,
 `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, `SSH_AUTH_SOCK`, `XDG_RUNTIME_DIR`, `PATH`
 and `HOME`), plus the values of `env:`; the container only `ANDROID_HOME`, `ANDROID_SDK_ROOT`,
-`GRADLE_USER_HOME` and `HOME`, the names of `env:` and, by the kit, `COREPACK_HOME` and
-`ANDROID_NDK_HOME` and `NDK_HOME`. A project's path may not hold a comma, which Docker's `--mount` cannot take.
+`GRADLE_USER_HOME` and `HOME`, the names of `env:`, by the kit `COREPACK_HOME` and
+`ANDROID_NDK_HOME` and `NDK_HOME`, and the step's own: `CI=1`, `EXPO_NO_TELEMETRY=1` and
+`EXPO_NO_GIT_STATUS=1` for `expo prebuild`, `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` for a pnpm or yarn
+install, and `DROIDLESS_GRADLE_INIT` (the init script's path) for Tauri's build. A project's path may not hold a comma, which Docker's `--mount` cannot take.
 
 On Linux the container runs as your user and group, so the files it writes are yours; not when the
 daemon is rootless, where Docker maps the user itself. On macOS droidless passes no user: Docker

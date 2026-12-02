@@ -300,7 +300,9 @@ them with a secret it can avoid giving.
   program that runs as you or as root, as in [who droidless does not defend
   against](#who-droidless-defends-against).
 - **The sign container always runs droidless's own image.** `image:` in `droidless.yml` serves the
-  build container only, so a repository's file never chooses the image that receives the key.
+  build container only, so a repository's file never chooses the image that receives the key. That
+  image is never pulled (`--pull never`): it is the one droidless just checked by its recipe label,
+  or built.
 - **Nothing of Google's SDK is in droidless's image.** That promise (checked by a test and by CI)
   is for droidless's own image, not for a project's `image:`.
 - **The SDK pack's licences are yours.** You accept them at `setup --docker --download`, in

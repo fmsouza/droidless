@@ -280,7 +280,8 @@ pub fn require_sendable(key: &UploadKey) -> Result<()> {
 
 /// The `docker run` that signs `<project>/.droidless/build/sign.partial/unsigned.aab` into
 /// `app.aab` beside it (D11): droidless's own `image`, which the caller chose and never the
-/// project's, no network, a read-only root with a small private `/tmp`, no capability, no log, a
+/// project's, never pulled, so the image that receives the key is the one just inspected; no
+/// network, a read-only root with a small private `/tmp`, no capability, no log, a
 /// bounded number of processes, the name `name`, and that directory its only mount. The upload
 /// key goes on its stdin and nowhere else: not in an argument, not in `-e`, not on the host's
 /// disk. `user` is the user and group it runs as, as the build container's (pre-flight 9).
@@ -306,6 +307,8 @@ pub fn sign_container_command(
         .arg("run")
         .arg("--rm")
         .arg("-i")
+        .arg("--pull")
+        .arg("never")
         .arg("--platform")
         .arg("linux/amd64")
         .arg("--name")

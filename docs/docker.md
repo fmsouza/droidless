@@ -301,9 +301,11 @@ bundle that is signed already), then:
 2. It copies the checked bundle into the stage's directory and hashes the copy against what the
    check stage vouched for, so the container signs exactly those bytes, and `check/` is never
    mounted.
-3. It starts the container with the key on its standard input: the two passwords, then the keystore
-   in base64. No secret is in an argument, in `-e`, in the container's configuration (`docker
-   inspect` shows none) or on your disk. A password with a line break cannot be sent that way and is
+3. It starts the container from droidless's own image, never pulled (`--pull never`), so the image
+   that receives the key is the one droidless just checked or built, with the key on its standard
+   input: the two passwords, then the keystore in base64. No secret is in an argument, in `-e`, in
+   the container's configuration (`docker inspect` shows none) or on your disk. A password with a
+   line break cannot be sent that way and is
    `[sign] a password of the upload key holds a line break, which the sign container cannot read`
    (exit 14), before any container starts.
 4. In the container a script writes the keystore to the container's private `/tmp`, chooses

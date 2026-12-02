@@ -511,6 +511,8 @@ fn sign_container_has_no_network_and_a_read_only_root_when_given_a_key() {
         "run",
         "--rm",
         "-i",
+        "--pull",
+        "never",
         "--platform",
         "linux/amd64",
         "--name",
@@ -541,6 +543,21 @@ fn sign_container_has_no_network_and_a_read_only_root_when_given_a_key() {
     assert_eq!(command.streams, Streams::Captured);
     assert_eq!(command.timeout, Some(Duration::from_secs(300)));
     assert!(command.cwd.is_none());
+}
+
+#[test]
+fn sign_container_runs_only_an_image_that_is_here_when_given_a_key() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let project = sign_project(&dir);
+    let key = upload_key(None);
+    // Act
+    let command = sign_command(&project, &key, None);
+    // Assert
+    let at = command.args.iter().position(|arg| arg == "--pull").unwrap();
+    assert_eq!(command.args[at + 1], "never");
+    let image = command.args.iter().position(|arg| arg == IMAGE).unwrap();
+    assert!(at < image, "{:?}", command.args);
 }
 
 #[test]

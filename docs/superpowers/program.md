@@ -63,8 +63,9 @@ GitHub's Windows runner after that.
 | M3, the Play API client | `m3/play-api` | [plan](plans/2026-12-01-m3-play-api.md) | [ledger](ledgers/m3-play-api.md) | merged into `main` ([#4](https://github.com/fmsouza/droidless/pull/4)); its acceptance run waits on the owner |
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
 | M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
-| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | complete on the branch, merging: M7a (Tasks 0–19, whole-branch review, fix wave and re-review; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker: Tasks 0–5, whole-branch review, fix wave and re-review; the user docs are [docker](../docker.md) and [systems](../systems.md)) on one branch and pull request; the acceptance runs wait on the owner |
-| M8, M9, M10 | not yet | not yet written | | each gets a plan first |
+| M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | merged into `main` ([#7](https://github.com/fmsouza/droidless/pull/7)): M7a (build and sign; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker; [docker](../docker.md), [systems](../systems.md)); the acceptance runs wait on the owner |
+| M8, other project types | `m8/project-types` | being written | | the plan is being written |
+| M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines

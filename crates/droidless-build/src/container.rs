@@ -89,6 +89,7 @@ pub fn build_container_command(docker: &Docker<'_>, build: &BuildContainer<'_>) 
         build.module,
         build.variant,
         build.init_script,
+        &[],
     )?;
     tool_container_command(
         docker,
@@ -124,6 +125,7 @@ pub fn gradle_step(
     module: &str,
     variant: &str,
     init_script: &Path,
+    env: &[(String, String)],
 ) -> Result<Step> {
     let task = bundle_task(module, variant)?;
     let root = fs::canonicalize(root)?;
@@ -160,7 +162,7 @@ pub fn gradle_step(
                 task,
             ],
             dir: relative(&root, &gradle),
-            env: Vec::new(),
+            env: env.to_vec(),
             capture: false,
         },
     })

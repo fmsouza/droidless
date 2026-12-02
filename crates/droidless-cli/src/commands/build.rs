@@ -815,6 +815,7 @@ pub(crate) fn build_stage(
                     jdk,
                     init_script: &script,
                     scrub: upload_key_variables(&key),
+                    env: &env,
                 })?;
                 context.ui.message(&format!("{running} …"));
                 // A wrapper that cannot be started (one unpacked from a ZIP loses its execute
@@ -899,7 +900,8 @@ pub(crate) fn build_stage(
                         };
                         run_in_container(&docker.docker, &cargo, &step, StageName::Build)?;
                     }
-                    let step = gradle_step(&root, &layout.gradle_dir, module, variant, &script)?;
+                    let step =
+                        gradle_step(&root, &layout.gradle_dir, module, variant, &script, &env)?;
                     let command = tool_container_command(&docker.docker, &container, &step.tool)?;
                     context
                         .ui

@@ -18,6 +18,9 @@ pub struct GradleBuild<'a> {
     pub init_script: &'a Path,
     /// The project's `signing.uploadKey` name and `<name>_PASSWORD`, kept from Gradle.
     pub scrub: Vec<String>,
+    /// `env:` of `droidless.yml` (M8 D2): plain variables, given first so the ones droidless sets
+    /// below (which `env:` refuses by name) win.
+    pub env: &'a [(String, String)],
 }
 
 fn bad_module(module: &str) -> Error {
@@ -110,7 +113,11 @@ pub fn gradle_command(build: &GradleBuild<'_>) -> Result<Command> {
         .with_fix("add one with gradle wrapper"));
     }
     let sdk = build.sdk.path.to_string_lossy().into_owned();
-    let mut command = Command::new(wrapper.to_string_lossy().into_owned())
+    let mut command = Command::new(wrapper.to_string_lossy().into_owned());
+    for (name, value) in build.env {
+        command = command.env(name.clone(), value.clone());
+    }
+    let mut command = command
         .arg("--init-script")
         .arg(build.init_script.to_string_lossy().into_owned())
         .arg("--console=plain")

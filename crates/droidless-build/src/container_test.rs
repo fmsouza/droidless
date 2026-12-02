@@ -153,6 +153,47 @@ fn build_container_mounts_the_pack_read_only_with_both_sdk_variables_when_a_pack
 }
 
 #[test]
+fn gradle_container_passes_env_by_name_only_when_the_project_sets_env() {
+    // Arrange
+    let dir = TempDir::new().unwrap();
+    let (project, script) = project(&dir, "project");
+    let runner = runner(Vec::new());
+    let docker = Docker::require(&runner, LINUX).unwrap();
+    let env = vec![("SENTRY_DISABLE_AUTO_UPLOAD".to_owned(), "true".to_owned())];
+    let step = gradle_step(&project, &project, "app", "release", &script, &env).unwrap();
+    let tool = ToolContainer {
+        image: IMAGE,
+        own_image: false,
+        kit: Kit::Base,
+        root: &project,
+        user: None,
+        recipe: "",
+        node_modules: None,
+        gradle_init_d: None,
+        ndk: None,
+        pack: true,
+    };
+    // Act
+    let command = tool_container_command(&docker, &tool, &step.tool).unwrap();
+    // Assert
+    let at = command
+        .args
+        .iter()
+        .position(|arg| arg == "SENTRY_DISABLE_AUTO_UPLOAD")
+        .expect("the name is an argument");
+    assert_eq!(command.args[at - 1], "-e");
+    assert!(command.args.iter().all(|arg| !arg.contains("true")));
+    assert!(
+        command
+            .env
+            .iter()
+            .any(|(name, value)| name == "SENTRY_DISABLE_AUTO_UPLOAD" && value == "true"),
+        "{:?}",
+        command.env
+    );
+}
+
+#[test]
 fn build_container_runs_as_the_given_ids_when_a_user_is_given() {
     // Arrange
     let dir = TempDir::new().unwrap();

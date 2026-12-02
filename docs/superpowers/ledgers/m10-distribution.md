@@ -100,3 +100,10 @@ Task 9: minor (deferred): the spec's command table lists `developer list`, which
 Task 9: fix round 1/5 (1 addressed, 0 open — ci.md grants attestations read; commits ab19706..f1ba372)
 Task 9: complete (commits 7263c4d..f1ba372, review clean after 1 fix round)
 All tasks complete. Final review next.
+Final review dispatched (opus, split): code (final-code.diff) and docs (final-docs.diff), BASE c14d362, HEAD 3122721.
+Final review (code, opus): not ready — C0 I2 M15. I1 DRIFT_FIX sends users into the 30-day soft delete (the parked Task 0 ruling: must fix). I2 every package/install leg green on CI (merge gate).
+Final review (docs, opus): not ready — C0 I5 M15. I1 install commands before the no-release caveat (README, get-started); I2 install.md cargo install --path with no clone; I3 acceptance I4 runs import before developer use (exit 64); I4 I3/I4 artifacts expire in 3 days; I5 cloud.md quotes DRIFT_FIX (with code I1).
+Ruling: the fix wave takes every Important plus the cheap Minors (code M1 M2 M4 M9 M11 M12; docs M1 M3–M9 M11 M12 M14); the rest stay deferred — each is a few lines and several sit on the first-release path — cost if wrong: a larger fix wave to re-review.
+Final fix wave dispatched (opus), BASE 3122721.
+CI run 46950460206 (3122721): every leg green except package/build macos-x86_64 and macos-arm64 (cancelled, 0 steps: no runner). Windows build (CRLF fix) and scripts on ubuntu now pass. Rerun of the failed jobs requested.
+Final fix wave: DONE_WITH_CONCERNS (3122721..ed8ed3f, 7 commits; just check passes: 3212 tests, 312 script tests). Concerns: --no-disabled sourced from Google's guide, not the gcloud reference; the new install.ps1 rollback test first runs on Windows CI; no test for M11 (GNU tar only); docs M12 not possible (v0.2.5 has no LICENSE-APACHE; the vendored file matches main's blob). Scoped re-review dispatched (opus).

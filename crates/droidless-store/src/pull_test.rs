@@ -1261,3 +1261,63 @@ fn pull_then_plan_sends_nothing_when_a_pulled_catalog_meets_the_same_play_answer
     assert!(planned.changes.is_empty(), "{:?}", planned.changes);
     assert!(text(&root, "subscriptions/cheap.yml").contains("price: 0.99 USD"));
 }
+
+#[test]
+fn pull_leaves_out_a_field_the_pin_lacks_when_play_sends_one_and_push_then_sends_nothing() {
+    // Arrange
+    let (_dir, root) = scratch();
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    let mut pro = held_pro();
+    pro["newTopField"] = json!({"a": 1});
+    pro["basePlans"][0]["newPlanField"] = json!("x");
+    let mut coins = held_product("coins");
+    coins["purchaseOptions"][0]["newOptionField"] = json!(true);
+    script_products(&transport, &[coins.clone()]);
+    script_subscriptions(&transport, &[(pro.clone(), vec![held_offer("trial")])]);
+    script_conversion(&transport);
+    let both = parts(&["products", "subscriptions"]);
+    // Act
+    let result = pulled(
+        &play,
+        &root,
+        &options(&["products", "subscriptions"], false),
+        &mut yes,
+    )
+    .unwrap();
+    // Assert
+    let file = text(&root, "subscriptions/pro.yml");
+    assert!(
+        !file.contains("newTopField") && !file.contains("newPlanField"),
+        "{file}"
+    );
+    assert!(!text(&root, "products/coins.yml").contains("newOptionField"));
+    assert_eq!(
+        result.plan.warnings,
+        vec![
+            "Play's one-time product coins has fields droidless does not know (purchaseOptions[].newOptionField); they were not pulled — run droidless live-check".to_string(),
+            "Play's subscription pro has fields droidless does not know (basePlans[].newPlanField, newTopField); they were not pulled — run droidless live-check".to_string(),
+        ]
+    );
+    let local = droidless_manifest::load_for(&root, &both).unwrap().unwrap();
+    assert!(crate::catalog_findings(&local, &both).is_empty());
+    let mut catalog = crate::Catalog::default();
+    catalog.products.insert("coins".to_string(), coins);
+    catalog.subscriptions.insert("pro".to_string(), pro);
+    catalog.offers.insert(
+        ("pro".to_string(), "monthly".to_string()),
+        vec![held_offer("trial")],
+    );
+    let mut planned = crate::StorePlan::new(PACKAGE);
+    crate::catalog::plan_catalog(
+        &local,
+        &catalog,
+        &crate::PlanOptions {
+            parts: both,
+            prune: true,
+        },
+        &mut planned,
+    )
+    .unwrap();
+    assert!(planned.steps.is_empty(), "{:?}", planned.steps);
+}

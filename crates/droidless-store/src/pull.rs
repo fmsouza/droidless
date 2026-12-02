@@ -13,7 +13,7 @@ use droidless_manifest::{
 };
 use droidless_play::generated::monetization::convert_region_prices;
 use droidless_play::types::{ConvertRegionPricesRequest, Image, Listing, Money};
-use droidless_play::{Play, from_wire, image_address};
+use droidless_play::{Play, from_wire, image_address, to_wire};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -386,10 +386,35 @@ impl CurrentVersion<'_> {
     }
 }
 
+/// `value`, Google's JSON of `schema`, as a file holds it, without the keys the pinned schema
+/// does not list (Google adds fields, and a file holding one is a finding). Their paths are added
+/// to `unknown`, prefixed with `at`.
+fn known_file(schema: &str, value: &Value, at: &str, unknown: &mut Vec<String>) -> Value {
+    let (kept, problems) = to_wire(schema, value, &[]);
+    unknown.extend(
+        problems
+            .into_iter()
+            .filter(|problem| problem.reason.starts_with("is not a field of"))
+            .map(|problem| format!("{at}{}", problem.path)),
+    );
+    from_wire(schema, &kept)
+}
+
 /// Play's subscription `id` with its offers, as the file that holds them (D2). The regions
 /// version is left for the caller.
-fn subscription_file(id: &str, path: PathBuf, held: &Value, catalog: &Catalog) -> CatalogFile {
-    let body = from_wire("Subscription", &without(held, &SUBSCRIPTION_OMITTED));
+fn subscription_file(
+    id: &str,
+    path: PathBuf,
+    held: &Value,
+    catalog: &Catalog,
+    unknown: &mut Vec<String>,
+) -> CatalogFile {
+    let body = known_file(
+        "Subscription",
+        &without(held, &SUBSCRIPTION_OMITTED),
+        "",
+        unknown,
+    );
     let mut offers = BTreeMap::new();
     let base_plans = body.get("basePlans").and_then(Value::as_array);
     for base_plan in base_plans
@@ -403,7 +428,16 @@ fn subscription_file(id: &str, path: PathBuf, held: &Value, catalog: &Catalog) -
             .get(&(id.to_string(), base_plan.to_string()))
             .map(|list| {
                 list.iter()
-                    .map(|offer| from_wire("SubscriptionOffer", &without(offer, &OFFER_OMITTED)))
+                    .map(|offer| {
+                        let name = offer.get("offerId").and_then(Value::as_str).unwrap_or("");
+                        let at = format!("basePlans[{base_plan}].offers[{name}].");
+                        known_file(
+                            "SubscriptionOffer",
+                            &without(offer, &OFFER_OMITTED),
+                            &at,
+                            unknown,
+                        )
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -419,7 +453,7 @@ fn subscription_file(id: &str, path: PathBuf, held: &Value, catalog: &Catalog) -
 }
 
 /// Play's one-time product as the file that holds it (D3), with the version Play gives it.
-fn product_file(id: &str, path: PathBuf, held: &Value) -> CatalogFile {
+fn product_file(id: &str, path: PathBuf, held: &Value, unknown: &mut Vec<String>) -> CatalogFile {
     let version = held
         .get(REGIONS_VERSION)
         .and_then(|version| version.get("version"))
@@ -430,7 +464,12 @@ fn product_file(id: &str, path: PathBuf, held: &Value) -> CatalogFile {
         id: id.to_string(),
         path,
         regions_version: version,
-        body: from_wire("OneTimeProduct", &without(held, &PRODUCT_OMITTED)),
+        body: known_file(
+            "OneTimeProduct",
+            &without(held, &PRODUCT_OMITTED),
+            "",
+            unknown,
+        ),
         offers: BTreeMap::new(),
     }
 }
@@ -467,11 +506,19 @@ fn plan_catalog_part(
         }
         let relative = format!("{dir}/{id}.yml");
         let path = local.root.join(dir).join(format!("{id}.yml"));
+        let mut unknown = Vec::new();
         let mut file = if part == Part::Products {
-            product_file(id, path, item)
+            product_file(id, path, item, &mut unknown)
         } else {
-            subscription_file(id, path, item, catalog)
+            subscription_file(id, path, item, catalog, &mut unknown)
         };
+        if !unknown.is_empty() {
+            unknown.sort();
+            plan.warnings.push(format!(
+                "Play's {kind} {id} has fields droidless does not know ({}); they were not pulled — run droidless live-check",
+                unknown.join(", ")
+            ));
+        }
         let old_file = old.get(id);
         if let Some(kept) = old_file.and_then(|old| old.regions_version.clone()) {
             file.regions_version = Some(kept);

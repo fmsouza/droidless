@@ -64,7 +64,7 @@ GitHub's Windows runner after that.
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
 | M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
 | M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | merged into `main` ([#7](https://github.com/fmsouza/droidless/pull/7)): M7a (build and sign; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker; [docker](../docker.md), [systems](../systems.md)); the acceptance runs wait on the owner |
-| M8, other project types | `m8/project-types` | being written | | the plan is being written |
+| M8, other project types | `m8/project-types` | [plan](plans/2026-12-02-m8-project-types.md) | [ledger](ledgers/m8-project-types.md) | in progress: plan amended by the [pre-flight](ledgers/m8-project-types-preflight.md); Tasks 0–11 |
 | M9, M10 | not yet | not yet written | | each gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 

@@ -2,13 +2,14 @@
 //! the pinned discovery document does not list. It never changes anything: its edit is deleted.
 
 use droidless_core::{Error, Result, Stage};
-use droidless_play::call::Call;
+use droidless_play::call::{Api, Call};
 use droidless_play::generated::applications::tracks::releases;
 use droidless_play::generated::edits::{apks, bundles, details, images, listings, testers, tracks};
 use droidless_play::generated::monetization::{onetimeproducts, subscriptions};
+use droidless_play::generated::reporting::vitals::crashrate;
 use droidless_play::generated::{generatedapks, reviews, users};
 use droidless_play::types::{AppDetails, BundlesListResponse};
-use droidless_play::{Edit, PAGE_LIMIT, Play, unknown_fields};
+use droidless_play::{Edit, PAGE_LIMIT, Play, unknown_fields, unknown_reporting_fields};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -69,12 +70,18 @@ fn read<R: DeserializeOwned>(
         Ok(call) => call,
         Err(error) => return (Check::failed(id, &error), None),
     };
-    let schema = call.answer;
+    let (schema, api) = (call.answer, call.api);
     let value = match from.value(call) {
         Ok(value) => value,
         Err(error) => return (Check::failed(id, &error), None),
     };
-    let changed = schema.map_or_else(Vec::new, |name| unknown_fields(name, &value));
+    // Each API's answers are checked against its own document's shapes.
+    let unknown = if api == Api::Reporting {
+        unknown_reporting_fields
+    } else {
+        unknown_fields
+    };
+    let changed = schema.map_or_else(Vec::new, |name| unknown(name, &value));
     let typed = serde_json::from_value::<R>(value).ok();
     let mut check = if typed.is_some() {
         Check::new(id, true, "the answer has the shape droidless knows")
@@ -285,6 +292,15 @@ pub(crate) fn live_check(context: &mut Context<'_>) -> Result<()> {
             .0,
         ],
     ));
+
+    checks.push(
+        read(
+            "vitals",
+            crashrate::get(&format!("apps/{app}/crashRateMetricSet")),
+            Sender::Play(&play),
+        )
+        .0,
+    );
 
     let problems = checks.iter().filter(|check| !check.ok).count();
     let human = checks

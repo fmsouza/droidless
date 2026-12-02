@@ -80,6 +80,7 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "purchases acknowledge subscription" => vec!["--subscription", "s"],
                 "purchases revoke" => vec!["--refund", "full"],
                 "purchases defer" => vec!["--by", "P1D"],
+                "vitals query" | "vitals freshness" => vec!["crash"],
                 "builds show" | "builds wait" => vec!["1"],
                 "builds download" => vec!["1", "--out", "f"],
                 "builds symbols upload" => vec!["1", "--file", "f"],

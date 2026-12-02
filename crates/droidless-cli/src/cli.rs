@@ -68,6 +68,10 @@ pub(crate) enum Commands {
     Purchases(PurchasesArgs),
     /// The purchases Google voided in the last 30 days
     Voided(VoidedArgs),
+    /// Android vitals: crash, ANR and other quality metrics, read from Google
+    Vitals(VitalsArgs),
+    /// The error issues and reports Google groups for an app
+    Errors(ErrorsArgs),
     /// Get the project ready for a build
     Prepare(PrepareArgs),
     /// Build the unsigned bundle with Gradle, with the version code droidless chooses
@@ -1300,6 +1304,110 @@ pub(crate) struct VoidedList {
     /// Include quantity-based partial refunds
     #[arg(long)]
     pub(crate) partial: bool,
+}
+
+/// The metric sets of Android vitals that `vitals` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum MetricSet {
+    /// Crash rate
+    Crash,
+    /// Application not responding (ANR) rate
+    Anr,
+    /// Excessive wakeups
+    ExcessiveWakeups,
+    /// Stuck background wakelocks
+    StuckWakelocks,
+    /// Slow cold, warm and hot starts
+    SlowStart,
+    /// Slow rendering
+    SlowRendering,
+    /// Low memory killer (LMK) rate
+    Lmk,
+    /// Error report counts
+    Errors,
+}
+
+/// `droidless vitals …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct VitalsArgs {
+    #[command(subcommand)]
+    pub(crate) command: VitalsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum VitalsCommand {
+    /// Read a metric set over a period, sliced by dimensions
+    Query(VitalsQuery),
+    /// How recent the data of a metric set is
+    Freshness(VitalsSet),
+    /// The anomalies Google found in the app's metrics
+    Anomalies,
+}
+
+/// `droidless vitals query`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct VitalsQuery {
+    /// The metric set to read
+    #[arg(value_enum, value_name = "SET")]
+    pub(crate) set: MetricSet,
+    /// The first day to read; by default 28 days before the end
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) from: Option<String>,
+    /// The day the period ends; by default the last day Google has data for
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) to: Option<String>,
+    /// One row per hour, in UTC, instead of one per day, in America/Los_Angeles
+    #[arg(long)]
+    pub(crate) hourly: bool,
+    /// A dimension to slice by, as Google names it such as versionCode or countryCode; repeat it
+    /// for several
+    #[arg(long = "by", value_name = "DIMENSION")]
+    pub(crate) by: Vec<String>,
+    /// A metric to read instead of the set's defaults; repeat it for several
+    #[arg(long = "metric", value_name = "NAME")]
+    pub(crate) metrics: Vec<String>,
+}
+
+/// A metric set, for `droidless vitals freshness`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct VitalsSet {
+    /// The metric set
+    #[arg(value_enum, value_name = "SET")]
+    pub(crate) set: MetricSet,
+}
+
+/// `droidless errors …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ErrorsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ErrorsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ErrorsCommand {
+    /// The groups of related error reports, with how many reports and users each has
+    Issues(ErrorsIssues),
+    /// The error reports themselves
+    Reports(ErrorsReports),
+}
+
+/// `droidless errors issues`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ErrorsIssues {
+    /// How many days back to read, 1 to 365
+    #[arg(long, value_name = "N")]
+    pub(crate) days: Option<u32>,
+}
+
+/// `droidless errors reports`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ErrorsReports {
+    /// Only the reports of this issue, by the ID `errors issues` prints
+    #[arg(long, value_name = "ID")]
+    pub(crate) issue: Option<String>,
+    /// How many days back to read, 1 to 365
+    #[arg(long, value_name = "N")]
+    pub(crate) days: Option<u32>,
 }
 
 /// `--dry-run`, for a command that changes something.

@@ -3,11 +3,11 @@
 
 use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
-    Commands, DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
-    OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
+    Commands, DataSafetyCommand, DeveloperCommand, ErrorsCommand, GrantsCommand, ListingCommand,
+    OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
     PurchasesCommand, ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand,
     ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand,
-    TracksCommand, UploadKeyCommand, UsersCommand, VoidedCommand,
+    TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +85,11 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("purchases revoke", Prompts::MayAsk),
     ("purchases defer", Prompts::MayAsk),
     ("voided list", Prompts::MayAsk),
+    ("vitals query", Prompts::MayAsk),
+    ("vitals freshness", Prompts::MayAsk),
+    ("vitals anomalies", Prompts::MayAsk),
+    ("errors issues", Prompts::MayAsk),
+    ("errors reports", Prompts::MayAsk),
     ("builds list", Prompts::MayAsk),
     ("builds show", Prompts::MayAsk),
     ("builds wait", Prompts::MayAsk),
@@ -242,6 +247,15 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         },
         Commands::Voided(voided) => match voided.command {
             VoidedCommand::List(_) => "voided list",
+        },
+        Commands::Vitals(vitals) => match vitals.command {
+            VitalsCommand::Query(_) => "vitals query",
+            VitalsCommand::Freshness(_) => "vitals freshness",
+            VitalsCommand::Anomalies => "vitals anomalies",
+        },
+        Commands::Errors(errors) => match errors.command {
+            ErrorsCommand::Issues(_) => "errors issues",
+            ErrorsCommand::Reports(_) => "errors reports",
         },
         Commands::Provision(provision) => match provision.command {
             ProvisionCommand::Plan => "provision plan",

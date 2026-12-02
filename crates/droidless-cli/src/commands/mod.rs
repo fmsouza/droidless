@@ -10,11 +10,11 @@ use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
     AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
-    Commands, DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, OffersCommand,
-    OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
+    Commands, DataSafetyCommand, DeveloperCommand, ErrorsCommand, GrantsCommand, ListingCommand,
+    OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
     PurchasesCommand, ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand,
     ServiceAccountCommand, SigningCommand, SubscriptionsCommand, TestersCommand, TestingCommand,
-    TracksCommand, UploadKeyCommand, UsersCommand, VoidedCommand,
+    TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 use crate::context::Context;
 
@@ -29,6 +29,7 @@ mod check;
 mod clean;
 mod cloud;
 mod developer;
+mod errors;
 mod inspect;
 mod live_check;
 mod next_build;
@@ -55,6 +56,7 @@ mod tracks;
 mod unlock;
 mod upload;
 mod users;
+mod vitals;
 mod voided;
 
 pub(crate) use agent::agent;
@@ -367,6 +369,15 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         },
         Commands::Voided(voided) => match &voided.command {
             VoidedCommand::List(args) => voided::list(context, args),
+        },
+        Commands::Vitals(vitals) => match &vitals.command {
+            VitalsCommand::Query(args) => vitals::query(context, args),
+            VitalsCommand::Freshness(args) => vitals::freshness(context, args),
+            VitalsCommand::Anomalies => vitals::anomalies(context),
+        },
+        Commands::Errors(errors) => match &errors.command {
+            ErrorsCommand::Issues(args) => errors::issues(context, args),
+            ErrorsCommand::Reports(args) => errors::reports(context, args),
         },
         Commands::Pricing(pricing) => match &pricing.command {
             PricingCommand::Convert(args) => pricing::convert(context, args),

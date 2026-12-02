@@ -84,6 +84,7 @@ fn rest(home: &Home) {
         }]}),
     );
     catalog(home);
+    vitals(home);
 }
 
 /// The answers of the two catalog reads: one subscription, and no one-time product.
@@ -97,6 +98,21 @@ fn catalog(home: &Home) {
         }]}),
     );
     home.answer(200, json!({}));
+}
+
+/// The answer of the crash rate metric set read, the last of the checks. Its token is the one
+/// `apps.search` already minted for the Reporting scope, so no token answer is scripted.
+fn vitals(home: &Home) {
+    home.answer(
+        200,
+        json!({
+            "name": "apps/com.example.app/crashRateMetricSet",
+            "freshnessInfo": {"freshnesses": [{
+                "aggregationPeriod": "DAILY",
+                "latestEndTime": {"year": 2026, "month": 11, "day": 30},
+            }]},
+        }),
+    );
 }
 
 fn ids_ok(ran: &Ran) -> Vec<(String, bool)> {
@@ -138,6 +154,7 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
         "reviews.list",
         "releases.list",
         "catalog",
+        "vitals",
     ]
     .to_vec();
     let found = ids_ok(&ran);
@@ -167,6 +184,7 @@ fn live_check_reports_every_check_ok_when_google_answers_known_shapes() {
                 .to_owned(),
             "GET /androidpublisher/v3/applications/com.example.app/subscriptions".to_owned(),
             "GET /androidpublisher/v3/applications/com.example.app/oneTimeProducts".to_owned(),
+            "GET /v1beta1/apps/com.example.app/crashRateMetricSet".to_owned(),
         ]
     );
 }
@@ -203,6 +221,7 @@ fn live_check_names_a_field_google_added_when_a_subscription_has_one() {
         200,
         json!({"oneTimeProducts": [{"productId": "coins", "other": 1}]}),
     );
+    vitals(&home);
     // Act
     let ran = run(&home);
     // Assert
@@ -328,6 +347,7 @@ fn live_check_deletes_its_edit_when_a_read_fails() {
     home.answer(200, json!({}));
     home.answer(200, json!({}));
     catalog(&home);
+    vitals(&home);
     // Act
     let ran = run(&home);
     // Assert
@@ -393,6 +413,7 @@ fn live_check_fails_the_edit_checks_and_goes_on_when_the_edit_cannot_be_opened()
     home.answer(200, json!({}));
     home.answer(200, json!({}));
     catalog(&home);
+    vitals(&home);
     // Act
     let ran = run(&home);
     // Assert
@@ -401,10 +422,48 @@ fn live_check_fails_the_edit_checks_and_goes_on_when_the_edit_cannot_be_opened()
     assert_eq!(
         found.iter().map(|(_, ok)| *ok).collect::<Vec<_>>(),
         [
-            false, false, false, false, false, false, false, false, true, true, true, true, true
+            false, false, false, false, false, false, false, false, true, true, true, true, true,
+            true
         ]
     );
     assert_eq!(found[10], ("reviews.list".to_owned(), true));
+}
+
+#[test]
+fn live_check_reads_crash_freshness_when_the_reporting_api_answers() {
+    // Arrange
+    let home = opened();
+    edit_reads(&home, release());
+    rest(&home);
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ids_ok(&ran)[13], ("vitals".to_owned(), true));
+    assert_eq!(ran.json()["checks"][13]["changed"], json!([]));
+}
+
+#[test]
+fn live_check_names_a_field_google_added_when_the_crash_freshness_has_one() {
+    // Arrange
+    let home = opened();
+    edit_reads(&home, release());
+    home.empty(204);
+    home.answer(200, json!({"generatedApks": []}));
+    home.answer(200, json!({"users": []}));
+    home.answer(200, json!({"reviews": []}));
+    home.answer(200, json!({"releases": []}));
+    catalog(&home);
+    home.answer(
+        200,
+        json!({"name": "apps/com.example.app/crashRateMetricSet", "newThing": true}),
+    );
+    // Act
+    let ran = run(&home);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(ids_ok(&ran)[13], ("vitals".to_owned(), false));
+    assert_eq!(ran.json()["checks"][13]["changed"], json!(["newThing"]));
 }
 
 #[test]

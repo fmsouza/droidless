@@ -271,7 +271,7 @@ fn prepare_is_exit_19_naming_the_command_when_prepare_run_fails() {
 }
 
 #[test]
-fn prepare_is_exit_19_when_xdg_cache_home_is_inside_the_overlay_source() {
+fn prepare_is_exit_19_when_the_cache_is_inside_the_overlay_source() {
     // Arrange
     let runner = git(ScriptedProcessRunner::new(), &["mobile/droidless.yml"]);
     let home = Home::new(&[]).with_runner(runner);

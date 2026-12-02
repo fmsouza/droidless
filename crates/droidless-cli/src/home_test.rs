@@ -129,8 +129,14 @@ impl Home {
     }
 
     /// The same home, whose cache directory is `XDG_CACHE_HOME`, `cache`.
+    /// On Windows the cache is `<LOCALAPPDATA>\droidless\cache`, so the cache lands below `cache`.
     pub(crate) fn with_cache_home(mut self, cache: &Path) -> Self {
-        self = self.with_env("XDG_CACHE_HOME", &cache.display().to_string());
+        let name = if self.env.os() == Os::Windows {
+            "LOCALAPPDATA"
+        } else {
+            "XDG_CACHE_HOME"
+        };
+        self = self.with_env(name, &cache.display().to_string());
         self.dirs = Dirs::from_env(&self.env).unwrap();
         self
     }

@@ -11,7 +11,7 @@ use droidless_testkit::{
 };
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, Ran, hint};
 
 // The tests that run Gradle, and what only they use, are `#[cfg(unix)]`: droidless builds on
 // Linux and macOS only (D11), and on Windows the wrapper would be `gradlew.bat`.
@@ -533,7 +533,7 @@ fn run_dry_run_is_exit_12_naming_prepare_when_the_type_is_tauri() {
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this tauri project — run droidless \
              run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -646,7 +646,8 @@ fn run_names_config_in_the_fix_when_an_overlay_has_not_been_prepared() {
     assert!(
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this react-native project — run \
-             droidless run --config {path} --from prepare"
+             droidless run --config {} --from prepare",
+            hint(Path::new(&path))
         )),
         "{}",
         ran.messages
@@ -678,7 +679,7 @@ fn run_stops_with_the_stages_exit_and_names_from_when_sign_fails() {
     assert!(
         line.ends_with(&format!(
             "; then run droidless run --project {} --from sign",
-            shown(&project)
+            hint(&project)
         )),
         "{line}"
     );
@@ -702,7 +703,7 @@ fn run_keeps_the_stages_fix_when_it_names_run_already() {
         ran.messages.contains(&format!(
             "[build] gradle failed with exit 1 — read its output above, fix the build, then run \
              droidless run --project {} --from build\n",
-            shown(&project)
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -724,7 +725,7 @@ fn run_hint_names_project_and_app_when_a_stage_fails_after_both_were_given() {
     assert!(
         ran.messages.contains(&format!(
             "droidless run --project {} --app com.example.app --from build",
-            shown(&project)
+            hint(&project)
         )),
         "{}",
         ran.messages

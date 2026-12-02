@@ -52,6 +52,12 @@ pub(crate) struct Home {
     pub(crate) runner: Arc<ScriptedProcessRunner>,
 }
 
+/// `path` as a resume hint prints it: one POSIX shell word, quoted when it holds a backslash or a
+/// space, as a Windows path does.
+pub(crate) fn hint(path: &Path) -> String {
+    crate::commands::shell_word(&path.display().to_string()).into_owned()
+}
+
 /// What a run wrote.
 pub(crate) struct Ran {
     pub(crate) code: u8,

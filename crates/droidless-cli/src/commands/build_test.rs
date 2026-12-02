@@ -10,7 +10,7 @@ use droidless_testkit::{BundleFixture, ManifestFixture, ScriptedProcessRunner};
 use serde_json::Value;
 use serde_json::json;
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, Ran, hint};
 
 // The tests that run Gradle, and what only they use, are `#[cfg(unix)]`: droidless builds on
 // Linux and macOS only (D11), and on Windows the wrapper would be `gradlew.bat`.
@@ -246,7 +246,7 @@ fn build_is_exit_12_when_gradle_fails() {
         ran.messages.contains(&format!(
             "[build] gradle failed with exit 1 — read its output above, fix the build, then run \
              droidless run --project {} --from build",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -507,7 +507,7 @@ fn build_is_exit_12_naming_prepare_when_a_react_native_project_was_not_prepared(
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this react-native project — run \
              droidless run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -529,7 +529,7 @@ fn build_is_exit_12_when_the_prepare_record_is_of_another_type() {
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this tauri project — run droidless \
              run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -658,7 +658,8 @@ fn build_names_config_in_the_fix_when_an_overlay_has_not_been_prepared() {
     assert!(
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this react-native project — run \
-             droidless run --config {path} --from prepare"
+             droidless run --config {} --from prepare",
+            hint(Path::new(&path))
         )),
         "{}",
         ran.messages
@@ -1662,7 +1663,7 @@ fn build_is_exit_12_naming_the_step_when_tauri_fails() {
         ran.messages.contains(&format!(
             "[build] tauri android build failed with exit 1 — read its output above, fix it, \
              then run droidless run --project {} --from build",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -1931,7 +1932,7 @@ fn build_is_exit_12_when_cargo_min_sdk_changed_since_the_prepare() {
         ran.messages.contains(&format!(
             "[build] cargo.minSdk is 28, and droidless prepare wrote the shell for 24 — run \
              droidless run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -1956,7 +1957,7 @@ fn build_is_exit_12_when_the_cargo_prepare_record_names_no_package() {
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this cargo project — run droidless \
              run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -2225,7 +2226,7 @@ fn build_is_exit_12_when_prepare_ran_in_docker_and_the_build_does_not() {
         ran.messages.contains(&format!(
             "[build] droidless prepare ran in Docker for this project, and this build does not — \
              run droidless run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -2249,7 +2250,7 @@ fn build_docker_is_exit_12_when_prepare_ran_natively_for_the_project() {
         ran.messages.contains(&format!(
             "[build] droidless prepare ran natively for this project, and this build runs in \
              Docker — run droidless run --project {} --docker --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages

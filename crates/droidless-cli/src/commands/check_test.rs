@@ -4,7 +4,7 @@ use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
 use droidless_testkit::{BundleFixture, ManifestFixture, fake_certificate, sha256_hex};
 use serde_json::Value;
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, Ran, hint};
 
 const YML: &[u8] = b"package: com.example.app\n";
 
@@ -155,7 +155,7 @@ fn check_is_exit_13_naming_droidless_build_when_there_is_no_built_bundle() {
         ran.messages
             .contains(&format!(
             "[check] droidless build has not finished — run droidless run --project {} --from build",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages

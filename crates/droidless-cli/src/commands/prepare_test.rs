@@ -7,7 +7,7 @@ use droidless_core::{Command, Output, child_env, fs};
 use droidless_sys::cleanup::is_registered;
 use droidless_testkit::ScriptedProcessRunner;
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, Ran, hint};
 
 fn prepare(home: &Home, project: &Path, extra: &[&str]) -> Ran {
     let path = project.display().to_string();
@@ -259,7 +259,7 @@ fn prepare_is_exit_19_naming_the_command_when_prepare_run_fails() {
         ran.messages.contains(&format!(
             "[prepare] prepare.run: exit 3 failed with exit 3 — read its output above, fix it, \
              then run droidless run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -386,7 +386,7 @@ fn prepare_names_config_in_the_fix_when_an_overlay_step_fails() {
         ran.messages.contains(&format!(
             "[prepare] prepare.run: ./gen.sh failed with exit 3 — read its output above, fix \
              it, then run droidless run --config {} --from prepare",
-            overlay.display()
+            hint(&overlay)
         )),
         "{}",
         ran.messages
@@ -1207,7 +1207,7 @@ fn prepare_is_exit_19_naming_rustup_toolchain_install_when_cargo_metadata_fails(
         ran.messages.contains(&format!(
             "[prepare] cargo metadata failed with exit 101 — install the project's toolchain \
              with rustup toolchain install, then run droidless run --project {} --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages
@@ -1740,7 +1740,7 @@ fn prepare_docker_names_the_step_when_its_command_is_not_found() {
         ran.messages.contains(&format!(
             "[prepare] prepare.run: ./gen.sh failed with exit 127 — read its output above, fix \
              it, then run droidless run --project {} --docker --from prepare",
-            project.display()
+            hint(&project)
         )),
         "{}",
         ran.messages

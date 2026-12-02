@@ -101,7 +101,7 @@ pub fn sync(
         return Err(git_failed(source, &listed));
     }
     let (files, skipped) = tracked(&listed.stdout, source)?;
-    let canonical = fs::canonicalize(source)?.to_string_lossy().into_owned();
+    let canonical = canonical_source.to_string_lossy().into_owned();
     let own = work.join(OWN);
     // A link where droidless keeps its own files is never read; a sync removes it.
     let own_linked = fs::is_symlink(&own);
@@ -467,6 +467,8 @@ fn resolved(path: &Path) -> Result<PathBuf> {
         below.push(name);
         ancestor = parent;
     }
+    // A dangling symlink does not exist, so it is joined by name, not followed: a work copy that
+    // is one into the source is not seen.
     let mut resolved = if fs::exists(ancestor) {
         fs::canonicalize(ancestor)?
     } else {

@@ -774,6 +774,8 @@ pub(crate) fn build_stage(
     // (M8 D3, D11; M9 task 0.2). Outside a checkout the project is the root.
     let git = keyless_runner(context);
     let empty_jni_libs = || -> Result<()> {
+        // `checkout_root` canonicalises git's answer, as the Docker mount does, so it compares
+        // with the canonical `jni_libs` on every system.
         let root = checkout_root(&git, project)?
             .filter(|top| jni_libs.starts_with(top))
             .unwrap_or_else(|| project.to_path_buf());

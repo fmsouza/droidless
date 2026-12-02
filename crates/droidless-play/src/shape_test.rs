@@ -49,3 +49,19 @@ fn unknown_fields_is_empty_when_every_key_is_known() {
     assert!(no_schema.is_empty(), "{no_schema:?}");
     assert!(free_form.is_empty(), "{free_form:?}");
 }
+
+#[test]
+fn unknown_reporting_fields_names_a_new_field_when_google_adds_one() {
+    // Arrange
+    let set = json!({
+        "name": "apps/com.example/crashRateMetricSet",
+        "freshnessInfo": {"freshnesses": [{"aggregationPeriod": "DAILY"}]},
+        "newThing": 1,
+    });
+    // Act
+    let found = unknown_reporting_fields("CrashRateMetricSet", &set);
+    let publisher = unknown_fields("CrashRateMetricSet", &set);
+    // Assert
+    assert_eq!(found, ["newThing"]);
+    assert!(publisher.is_empty());
+}

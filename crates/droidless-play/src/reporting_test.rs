@@ -114,3 +114,35 @@ fn search_apps_is_a_shape_error_when_an_app_has_no_package_name() {
         "{error}"
     );
 }
+
+#[test]
+fn search_apps_sends_the_generated_search_when_listing() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    transport.then_json(200, json!({"apps": [{"packageName": "com.example.a"}]}));
+    let generated = crate::generated::reporting::apps::search(
+        &crate::generated::reporting::apps::SearchParams {
+            page_size: Some(1000),
+            page_token: None,
+        },
+    )
+    .unwrap();
+    // Act
+    let apps = play.search_apps(PAGE_LIMIT).unwrap();
+    // Assert
+    assert_eq!(apps.len(), 1);
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        scope(&sent[0]),
+        "https://www.googleapis.com/auth/playdeveloperreporting"
+    );
+    assert_eq!(sent[1].method, droidless_http::Method::Get);
+    assert_eq!(sent[1].url.as_str(), generated.request.url.as_str());
+    assert_eq!(
+        sent[1].url.as_str(),
+        "https://playdeveloperreporting.googleapis.com/v1beta1/apps:search?pageSize=1000"
+    );
+    assert_eq!(generated.api.scope(), scope(&sent[0]));
+}

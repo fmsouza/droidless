@@ -163,3 +163,68 @@ fn empty_accepts_any_body_when_deserialized() {
     // Assert
     assert_eq!(parsed, vec![true; bodies.len()]);
 }
+
+#[test]
+fn call_at_builds_on_the_reporting_root_when_the_api_is_reporting() {
+    // Arrange
+    let path = "v1beta1/apps/p/crashRateMetricSet";
+    // Act
+    let call = Call::<Empty>::at(Api::Reporting, Method::Get, path, None).unwrap();
+    // Assert
+    assert_eq!(call.api, Api::Reporting);
+    assert_eq!(
+        call.request.url.as_str(),
+        "https://playdeveloperreporting.googleapis.com/v1beta1/apps/p/crashRateMetricSet"
+    );
+}
+
+#[test]
+fn call_new_and_its_upload_stay_on_the_publisher_when_given_no_api() {
+    // Arrange
+    let path = "androidpublisher/v3/applications/p/edits";
+    // Act
+    let plain = Call::<Empty>::new(Method::Post, path, None).unwrap();
+    let upload = Call::<Empty>::upload(&format!("/upload/{path}"), spec(), None).unwrap();
+    let download = Call::<Download>::download_service(path, None).unwrap();
+    // Assert
+    for call_api in [plain.api, upload.api, download.api] {
+        assert_eq!(call_api, Api::Publisher);
+    }
+    assert_eq!(
+        plain.request.url.as_str(),
+        "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/p/edits"
+    );
+}
+
+#[test]
+fn api_names_the_root_and_scope_droidless_http_allows_when_asked() {
+    // Arrange
+    let apis = [Api::Publisher, Api::Reporting, Api::Storage];
+    // Act
+    let named: Vec<(&str, &str)> = apis.iter().map(|api| (api.root(), api.scope())).collect();
+    // Assert
+    assert_eq!(
+        named,
+        [
+            (
+                "https://androidpublisher.googleapis.com/",
+                "https://www.googleapis.com/auth/androidpublisher"
+            ),
+            (
+                "https://playdeveloperreporting.googleapis.com/",
+                "https://www.googleapis.com/auth/playdeveloperreporting"
+            ),
+            (
+                "https://storage.googleapis.com/",
+                "https://www.googleapis.com/auth/devstorage.read_only"
+            ),
+        ]
+    );
+    for (root, scope) in named {
+        let host = root.trim_start_matches("https://").trim_end_matches('/');
+        assert!(
+            droidless_http::API_HOSTS.contains(&(host, scope)),
+            "{host} {scope}"
+        );
+    }
+}

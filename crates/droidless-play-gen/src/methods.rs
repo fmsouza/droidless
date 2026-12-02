@@ -8,6 +8,7 @@ use droidless_http::is_secret_field;
 
 use crate::model::{Document, Kind, Method, Parameter, Resource};
 use crate::names::{ident, pascal, snake};
+use crate::profile::Profile;
 use crate::types::{Place, doc_lines, refused, scalar, wire_enum};
 
 /// The names a function's arguments cannot take: the generated code uses them itself.
@@ -15,7 +16,7 @@ const TAKEN_ARGUMENTS: &[&str] = &["body", "params", "reserved", "segment"];
 
 /// The file of the top-level resource `name`: its own functions at the top level, each
 /// sub-resource as a nested `pub mod`.
-pub(crate) fn resource_rs(doc: &Document, name: &str) -> Result<String> {
+pub(crate) fn resource_rs(doc: &Document, profile: &Profile, name: &str) -> Result<String> {
     let resource = doc.resources.get(name).ok_or_else(|| {
         Error::new(
             Stage::Run,
@@ -25,13 +26,13 @@ pub(crate) fn resource_rs(doc: &Document, name: &str) -> Result<String> {
     })?;
     Ok(format!(
         "//! The calls of the `{name}` resource.\n\n{}",
-        module(doc, name, resource)?
+        module(doc, profile, name, resource)?
     ))
 }
 
 /// The items of one resource: imports, parameter enums, then per method its `Params` and its
 /// function, then the sub-resources.
-fn module(doc: &Document, at: &str, resource: &Resource) -> Result<String> {
+fn module(doc: &Document, profile: &Profile, at: &str, resource: &Resource) -> Result<String> {
     let mut types = Names::new(at, "type");
     let mut values = Names::new(at, "function");
     let enums = parameter_enums(resource, &mut types)?;
@@ -41,6 +42,7 @@ fn module(doc: &Document, at: &str, resource: &Resource) -> Result<String> {
         values.claim(&ident(&snake(name)), &method.id)?;
         items.push(function(
             doc,
+            profile,
             name,
             method,
             &enums,
@@ -54,11 +56,11 @@ fn module(doc: &Document, at: &str, resource: &Resource) -> Result<String> {
         types.claim(&module_name, &format!("the resource {path}"))?;
         items.push(format!(
             "/// The calls of the `{path}` resource.\npub mod {module_name} {{\n{}}}\n",
-            module(doc, &path, inner)?
+            module(doc, profile, &path, inner)?
         ));
     }
     imports.claim(&mut types, &mut values)?;
-    Ok(format!("{}{}", imports.text(), items.join("\n")))
+    Ok(format!("{}{}", imports.text(profile), items.join("\n")))
 }
 
 /// The enums of a resource's enumerated parameters: by method and wire name, the enum's name,
@@ -226,6 +228,7 @@ struct Argument<'a> {
 /// parameters.
 fn function(
     doc: &Document,
+    profile: &Profile,
     method_name: &str,
     method: &Method,
     enums: &Enums,
@@ -233,8 +236,8 @@ fn function(
     types: &mut Names,
 ) -> Result<String> {
     let arguments = arguments(method_name, method, enums)?;
-    let answer = answer(doc, method, imports)?;
-    let head = head(method, &arguments, imports)?;
+    let answer = answer(doc, profile, method, imports)?;
+    let head = head(profile, method, &arguments, imports)?;
     let mut modifiers = String::new();
     for argument in arguments
         .iter()
@@ -262,7 +265,7 @@ fn function(
     if let Some(request) = &method.request {
         signature.push(format!(
             "body: &{}",
-            schema_type(doc, method, request, imports)?
+            schema_type(doc, profile, method, request, imports)?
         ));
     }
     let mut out = String::new();
@@ -439,13 +442,18 @@ fn note_shape(shape: &Shape, imports: &mut Imports) {
 }
 
 /// `R` of the function's `Call<R>`.
-fn answer(doc: &Document, method: &Method, imports: &mut Imports) -> Result<String> {
+fn answer(
+    doc: &Document,
+    profile: &Profile,
+    method: &Method,
+    imports: &mut Imports,
+) -> Result<String> {
     if method.supports_media_download {
         imports.call.insert("Download");
         return Ok("Download".to_string());
     }
     match &method.response {
-        Some(response) => schema_type(doc, method, response, imports),
+        Some(response) => schema_type(doc, profile, method, response, imports),
         None => {
             imports.call.insert("Empty");
             Ok("Empty".to_string())
@@ -456,6 +464,7 @@ fn answer(doc: &Document, method: &Method, imports: &mut Imports) -> Result<Stri
 /// The schema `name` as the Rust type the function names, imported from the generated types.
 fn schema_type(
     doc: &Document,
+    profile: &Profile,
     method: &Method,
     name: &str,
     imports: &mut Imports,
@@ -466,17 +475,32 @@ fn schema_type(
             method.id
         )));
     }
-    let rust_name = pascal(name);
+    let rust_name = pascal(profile.schema_name(name));
     imports.types.insert(rust_name.clone());
     Ok(rust_name)
 }
 
-/// `Call::new(…)` or `Call::upload(…)`, with the path built from the arguments.
-fn head(method: &Method, arguments: &[Argument<'_>], imports: &mut Imports) -> Result<String> {
+/// `Call::new(…)`, `Call::at(Api::…, …)` when the profile names its API, or `Call::upload(…)`,
+/// with the path built from the arguments. An upload and a download from the download service
+/// are built on the publisher host alone.
+fn head(
+    profile: &Profile,
+    method: &Method,
+    arguments: &[Argument<'_>],
+    imports: &mut Imports,
+) -> Result<String> {
     let answer = match (&method.response, method.supports_media_download) {
-        (Some(response), false) => format!("Some({response:?})"),
+        (Some(response), false) => format!("Some({:?})", profile.schema_name(response)),
         _ => "None".to_string(),
     };
+    if let Some(api) = profile.api
+        && (method.media_upload.is_some() || method.use_media_download_service)
+    {
+        return Err(refused(format!(
+            "{} takes a media upload or uses the download service, which droidless-play builds on the publisher host alone, not for the {api} API",
+            method.id
+        )));
+    }
     if let Some(media) = &method.media_upload {
         if method.http_method != "POST" {
             return Err(refused(format!(
@@ -524,10 +548,14 @@ fn head(method: &Method, arguments: &[Argument<'_>], imports: &mut Imports) -> R
         }
     };
     imports.http.insert("Method");
-    Ok(format!(
-        "Call::new(Method::{verb}, {}, {answer})",
-        path(method, &method.path, arguments, imports)?
-    ))
+    let path = path(method, &method.path, arguments, imports)?;
+    Ok(match profile.api {
+        None => format!("Call::new(Method::{verb}, {path}, {answer})"),
+        Some(api) => {
+            imports.call.insert("Api");
+            format!("Call::at(Api::{api}, Method::{verb}, {path}, {answer})")
+        }
+    })
 }
 
 /// The path `template` as a string literal, or a `format!` that puts each `{name}` through
@@ -646,7 +674,7 @@ impl Imports {
         Ok(())
     }
 
-    fn text(&self) -> String {
+    fn text(&self, profile: &Profile) -> String {
         let mut external = String::new();
         line(&mut external, "droidless_core", self.core.iter().copied());
         line(&mut external, "droidless_http", self.http.iter().copied());
@@ -654,7 +682,7 @@ impl Imports {
         line(&mut internal, "crate::call", self.call.iter().copied());
         line(
             &mut internal,
-            "crate::generated::types",
+            &format!("{}::types", profile.module),
             self.types.iter().map(String::as_str),
         );
         [external, internal]

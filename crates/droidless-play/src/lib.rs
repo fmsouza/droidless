@@ -1,5 +1,5 @@
-//! The Google Play Developer API: the calls the generated surface builds, how a path segment is
-//! encoded, and the helpers its types are written with.
+//! The Google Play Developer API and its Reporting API: the calls the generated surface builds,
+//! how a path segment is encoded, and the helpers its types are written with.
 
 pub mod call;
 mod client;
@@ -21,7 +21,7 @@ pub use edit::{
 pub use generated::types;
 pub use image::{MAX_IMAGE, image_address};
 pub use reporting::ReportingApp;
-pub use shape::unknown_fields;
+pub use shape::{unknown_fields, unknown_reporting_fields};
 
 #[cfg(test)]
 #[path = "generated_test.rs"]

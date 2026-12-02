@@ -1,7 +1,9 @@
 name: api-drift
-# Every night, compares Google's live androidpublisher v3 discovery document with the pinned copy in
-# api/. A difference is not a failure: it opens (or comments on) one `api-drift` issue. The job needs
-# no Google credential; the document is public.
+# Every night, compares Google's live discovery documents with the pinned copies in api/: the
+# androidpublisher v3 document and the playdeveloperreporting v1beta1 one. A difference is not a
+# failure: it opens (or comments on) one issue per document, found by that document's own label
+# (`api-drift`, `api-drift-reporting`), so the two reports never share an issue. The jobs need no
+# Google credential; the documents are public.
 on:
   schedule:
     - cron: '23 5 * * *'
@@ -9,11 +11,6 @@ on:
 
 permissions:
   contents: read
-
-# Two overlapping runs would both see no open issue and open two.
-concurrency:
-  group: api-drift
-  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -25,6 +22,24 @@ jobs:
     permissions:
       contents: read
       issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: api-drift
+            title: The Play API changed
+            description: Google changed the Play API document
+            pin: api/androidpublisher-v3.json
+            url: https://androidpublisher.googleapis.com/$discovery/rest?version=v3
+          - label: api-drift-reporting
+            title: Reporting API drift
+            description: Google changed the Play Developer Reporting API document
+            pin: api/playdeveloperreporting-v1beta1.json
+            url: https://playdeveloperreporting.googleapis.com/$discovery/rest?version=v1beta1
+    # Two overlapping runs for one document would both see no open issue and open two.
+    concurrency:
+      group: ${{ matrix.label }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,11 +47,14 @@ jobs:
       - run: rustup toolchain install
       - name: Compare the live document with the pin
         id: drift
+        env:
+          URL: ${{ matrix.url }}
+          PIN: ${{ matrix.pin }}
         run: |
-          curl -fsS --proto '=https' -o "$RUNNER_TEMP/live.json" 'https://androidpublisher.googleapis.com/$discovery/rest?version=v3'
+          curl -fsS --proto '=https' -o "$RUNNER_TEMP/live.json" "$URL"
           cargo run -q -p droidless-play-gen --locked -- canonical "$RUNNER_TEMP/live.json" "$RUNNER_TEMP/live-canonical.json"
           status=0
-          cargo run -q -p droidless-play-gen --locked -- drift api/androidpublisher-v3.json "$RUNNER_TEMP/live-canonical.json" --summary "$RUNNER_TEMP/summary.md" || status=$?
+          cargo run -q -p droidless-play-gen --locked -- drift "$PIN" "$RUNNER_TEMP/live-canonical.json" --summary "$RUNNER_TEMP/summary.md" || status=$?
           echo "status=$status" >> "$GITHUB_OUTPUT"
           if [ "$status" -gt 1 ]; then
             exit "$status"
@@ -45,18 +63,22 @@ jobs:
             revision=$(grep -m1 '^- Live revision: ' "$RUNNER_TEMP/summary.md" | sed 's/^- Live revision: `\(.*\)`$/\1/')
             echo "revision=$revision" >> "$GITHUB_OUTPUT"
           fi
-      - name: Make sure the api-drift label exists
+      - name: Make sure the document's label exists
         if: steps.drift.outputs.status == '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh label create api-drift --force --description 'Google changed the Play API document'
-      - name: Open or update the api-drift issue
+          LABEL: ${{ matrix.label }}
+          DESCRIPTION: ${{ matrix.description }}
+        run: gh label create "$LABEL" --force --description "$DESCRIPTION"
+      - name: Open or update the document's drift issue
         if: steps.drift.outputs.status == '1'
         env:
           GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ matrix.label }}
+          TITLE: ${{ matrix.title }}
           REVISION: ${{ steps.drift.outputs.revision }}
         run: |
-          open=$(gh issue list --label api-drift --state open --limit 1 --json number --jq '.[0].number // empty')
+          open=$(gh issue list --label "$LABEL" --state open --limit 1 --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then
             strip() { tr -d '\r' | grep -v '^- \(Pinned\|Live\) revision: ' || true; }
             last=$(gh issue view "$open" --json body,comments --jq 'if (.comments | length) > 0 then .comments[-1].body else .body end' | strip)
@@ -67,5 +89,5 @@ jobs:
               gh issue comment "$open" --body-file "$RUNNER_TEMP/summary.md"
             fi
           else
-            gh issue create --title "The Play API changed (revision $REVISION)" --label api-drift --body-file "$RUNNER_TEMP/summary.md"
+            gh issue create --title "$TITLE (revision $REVISION)" --label "$LABEL" --body-file "$RUNNER_TEMP/summary.md"
           fi

@@ -1,5 +1,6 @@
-//! A call to the Play Developer API as data: the request, what it sends and answers, and how its
-//! path segments are encoded. Building one does no I/O; `Play` sends it.
+//! A call to a Google API droidless reads Play through, as data: the API, the request, what it
+//! sends and answers, and how its path segments are encoded. Building one does no I/O; `Play`
+//! sends it.
 
 use std::marker::PhantomData;
 
@@ -9,10 +10,39 @@ use serde::de::{Deserialize, Deserializer, IgnoredAny};
 
 pub use droidless_http::Paging;
 
-/// The host every Play Developer API request goes to.
-pub const ROOT: &str = "https://androidpublisher.googleapis.com/";
-/// The OAuth scope of the Play Developer API.
-pub const SCOPE: &str = "https://www.googleapis.com/auth/androidpublisher";
+/// A Google API a call goes to: its host and the scope its token is minted for, as
+/// `droidless_http::API_HOSTS` lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Api {
+    /// The Play Developer API.
+    Publisher,
+    /// The Play Developer Reporting API.
+    Reporting,
+    /// Cloud Storage, read only: the Play Console's report bucket.
+    Storage,
+}
+
+impl Api {
+    /// The URL every request of the API starts with.
+    #[must_use]
+    pub const fn root(self) -> &'static str {
+        match self {
+            Self::Publisher => "https://androidpublisher.googleapis.com/",
+            Self::Reporting => "https://playdeveloperreporting.googleapis.com/",
+            Self::Storage => "https://storage.googleapis.com/",
+        }
+    }
+
+    /// The OAuth scope of the API.
+    #[must_use]
+    pub const fn scope(self) -> &'static str {
+        match self {
+            Self::Publisher => "https://www.googleapis.com/auth/androidpublisher",
+            Self::Reporting => "https://www.googleapis.com/auth/playdeveloperreporting",
+            Self::Storage => "https://www.googleapis.com/auth/devstorage.read_only",
+        }
+    }
+}
 
 /// What a method that takes a media upload accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,10 +55,12 @@ pub struct MediaSpec {
 /// A request to build and what is known about its answer; `R` is the answer's type.
 #[derive(Debug)]
 pub struct Call<R> {
+    /// The API the request goes to, which picks its token's scope.
+    pub api: Api,
     pub request: Request,
     pub media: Option<MediaSpec>,
     pub paging: Option<Paging>,
-    /// The name of the answer's schema, when it has one.
+    /// The name of the answer's schema, when it has one, as the generated code names it.
     pub answer: Option<&'static str>,
     marker: PhantomData<fn() -> R>,
 }
@@ -36,8 +68,14 @@ pub struct Call<R> {
 impl<R> Call<R> {
     /// A call to `path`, which has no leading slash, on the publisher host.
     pub fn new(method: Method, path: &str, answer: Option<&'static str>) -> Result<Self> {
+        Self::at(Api::Publisher, method, path, answer)
+    }
+
+    /// A call to `path`, which has no leading slash, on the host of `api`.
+    pub fn at(api: Api, method: Method, path: &str, answer: Option<&'static str>) -> Result<Self> {
         Ok(Self {
-            request: Request::new(method, on_root(path)?),
+            api,
+            request: Request::new(method, on_root(api, path)?),
             media: None,
             paging: None,
             answer,
@@ -91,8 +129,8 @@ impl<R> Call<R> {
     }
 }
 
-fn on_root(path: &str) -> Result<Url> {
-    Url::parse(&format!("{ROOT}{}", path.trim_start_matches('/')))
+fn on_root(api: Api, path: &str) -> Result<Url> {
+    Url::parse(&format!("{}{}", api.root(), path.trim_start_matches('/')))
 }
 
 /// The answer of a call that has none, or that is not read: any body is accepted and ignored.

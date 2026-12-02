@@ -1,6 +1,7 @@
-//! droidless-play-gen: turns Google's androidpublisher v3 discovery document into the Rust code of
-//! `droidless-play`. A developer tool, run by `just gen-api` and `just pin-api`; never part of the
-//! shipped binary, so this file alone reads its arguments, writes to stderr and sets the exit code.
+//! droidless-play-gen: turns Google's androidpublisher v3 and playdeveloperreporting v1beta1
+//! discovery documents into the Rust code of `droidless-play`. A developer tool, run by
+//! `just gen-api` and `just pin-api`; never part of the shipped binary, so this file alone reads
+//! its arguments, writes to stderr and sets the exit code.
 
 mod canonical;
 mod drift;
@@ -8,6 +9,7 @@ mod emit;
 mod methods;
 mod model;
 mod names;
+mod profile;
 mod types;
 
 use std::ffi::OsString;

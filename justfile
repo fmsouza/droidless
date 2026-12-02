@@ -46,19 +46,24 @@ machete:
 docs:
     python3 -I scripts/check-doc-links.py --index docs/README.md README.md AGENTS.md CONTRIBUTING.md SECURITY.md $(find docs -name '*.md' | sort)
 
-# Regenerate crates/droidless-play/src/generated from the pinned discovery document.
+# Regenerate crates/droidless-play/src/generated from the pinned discovery documents: the Play
+# Developer API at its top, the Reporting API in its reporting/ directory.
 gen-api:
     cargo run -q -p droidless-play-gen --locked -- generate api/androidpublisher-v3.json crates/droidless-play/src/generated
-    rustfmt --edition 2024 --config-path rustfmt.toml crates/droidless-play/src/generated/*.rs
+    cargo run -q -p droidless-play-gen --locked -- generate api/playdeveloperreporting-v1beta1.json crates/droidless-play/src/generated/reporting
+    rustfmt --edition 2024 --config-path rustfmt.toml crates/droidless-play/src/generated/*.rs crates/droidless-play/src/generated/reporting/*.rs
 
 # The generated code is what the pin gives: regenerate into a temporary directory and compare.
 gen-api-check:
     ./scripts/gen-api-check.sh
 
-# Pin Google's current androidpublisher v3 discovery document (public, no credential), then regenerate.
+# Pin Google's current androidpublisher v3 and playdeveloperreporting v1beta1 discovery documents
+# (public, no credential), then regenerate.
 pin-api:
     curl -fsS --proto '=https' --create-dirs -o target/androidpublisher-live.json 'https://androidpublisher.googleapis.com/$discovery/rest?version=v3'
     cargo run -q -p droidless-play-gen --locked -- canonical target/androidpublisher-live.json api/androidpublisher-v3.json
+    curl -fsS --proto '=https' --create-dirs -o target/playdeveloperreporting-live.json 'https://playdeveloperreporting.googleapis.com/$discovery/rest?version=v1beta1'
+    cargo run -q -p droidless-play-gen --locked -- canonical target/playdeveloperreporting-live.json api/playdeveloperreporting-v1beta1.json
     just gen-api
 
 # The version the next release will get, from conventional commits since the last tag.

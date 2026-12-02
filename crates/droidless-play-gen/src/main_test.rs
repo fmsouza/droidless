@@ -28,8 +28,7 @@ fn run_writes_the_generated_files_when_given_generate() {
     let dir = tempfile::tempdir().unwrap();
     let document = dir.path().join("api.json");
     let out = dir.path().join("generated");
-    let text =
-        r#"{"rootUrl":"https://androidpublisher.googleapis.com/","schemas":{},"resources":{}}"#;
+    let text = r#"{"name":"androidpublisher","rootUrl":"https://androidpublisher.googleapis.com/","schemas":{},"resources":{}}"#;
     fs::write_atomic(&document, text.as_bytes(), &OsRandom).unwrap();
     let words = vec![
         OsString::from("generate"),
@@ -40,7 +39,7 @@ fn run_writes_the_generated_files_when_given_generate() {
     run(&words, &OsRandom).unwrap();
     // Assert
     let module = String::from_utf8(fs::read(&out.join("mod.rs")).unwrap()).unwrap();
-    assert!(module.starts_with(emit::HEADER), "{module}");
+    assert!(module.starts_with(&profile::PUBLISHER.header()), "{module}");
 }
 
 #[test]

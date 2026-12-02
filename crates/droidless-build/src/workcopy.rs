@@ -290,13 +290,44 @@ fn within(root: &Path, relative: &Path) -> PathBuf {
 
 /// Whether a directory above `relative` in the work copy is a symlink.
 fn linked_above(work: &Path, relative: &Path) -> bool {
-    let mut dir = work.to_path_buf();
+    link_above(work, relative).is_some()
+}
+
+/// The first directory between `root` and `relative` under it that is a symlink.
+fn link_above(root: &Path, relative: &Path) -> Option<PathBuf> {
+    let mut dir = root.to_path_buf();
     let parts: Vec<Component<'_>> = relative.components().collect();
     let (_, parents) = parts.split_last().unwrap_or((&Component::CurDir, &[]));
-    parents.iter().any(|part| {
+    parents.iter().find_map(|part| {
         dir.push(part);
-        fs::is_symlink(&dir)
+        fs::is_symlink(&dir).then(|| dir.clone())
     })
+}
+
+/// Removes the directory `relative` under the project at `root`, and all it holds, once no
+/// directory between them is a symlink. What is under `.droidless/build` a container may have
+/// written (cargo runs every dependency's build script with the project writable), and such a
+/// link must not steer a removal on this system into a directory elsewhere (D3).
+///
+/// # Errors
+///
+/// Fails in the `build` stage when a directory on the way is a symlink, and when the directory
+/// cannot be removed.
+pub fn remove_tree_below(root: &Path, relative: &Path) -> Result<()> {
+    if let Some(link) = link_above(root, relative) {
+        return Err(Error::new(
+            Stage::Build,
+            format!(
+                "{} is a symlink, which droidless does not follow to remove {}",
+                link.display(),
+                relative.display()
+            ),
+        )
+        .with_fix(
+            "remove .droidless/build in the project, then run droidless run --from prepare",
+        ));
+    }
+    fs::remove_tree(&within(root, relative)).map(drop)
 }
 
 /// Whether the work copy holds `relative` as a file with `mode`'s executable bit and the content

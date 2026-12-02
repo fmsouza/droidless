@@ -45,4 +45,6 @@ pub use tauri::{
     tauri_build_step, tauri_cli, tauri_steps, write_gradle_home,
 };
 pub use tools::{Probe, ToolStatus, cargo_tool_report, require_tools, tool_report, unprepared_cwd};
-pub use workcopy::{Synced, WorkCopyLock, lock_work_copy, skipped_line, sync, work_copy_path};
+pub use workcopy::{
+    Synced, WorkCopyLock, lock_work_copy, remove_tree_below, skipped_line, sync, work_copy_path,
+};

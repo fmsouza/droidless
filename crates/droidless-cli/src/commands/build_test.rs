@@ -1869,6 +1869,36 @@ fn build_takes_the_cargo_package_from_the_prepare_record_when_the_type_is_cargo(
 
 #[test]
 #[cfg(unix)]
+fn build_is_exit_12_and_removes_nothing_elsewhere_when_the_shell_src_is_a_link() {
+    // Arrange: a container replaced the shell's `app/src` with a link to a directory elsewhere.
+    let home = home_building_cargo(43, not_seen());
+    let project = cargo_project(&home);
+    let elsewhere = home.dir.path().join("elsewhere");
+    let outside = elsewhere.join("main").join("jniLibs");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.so"), b"elf").unwrap();
+    let src = stage_dir(&project, "prepare")
+        .join("shell")
+        .join("app")
+        .join("src");
+    std::fs::remove_dir_all(&src).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &src).unwrap();
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("is a symlink, which droidless does not follow"),
+        "{}",
+        ran.messages
+    );
+    assert!(outside.join("keep.so").exists());
+    assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+#[cfg(unix)]
 fn build_is_exit_12_when_cargo_min_sdk_changed_since_the_prepare() {
     // Arrange: the shell says minSdk 24; the libraries would be built for 28.
     let home = home_building_cargo(43, not_seen());

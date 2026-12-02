@@ -463,3 +463,49 @@ fn lock_work_copy_is_exit_19_while_another_holds_it_and_frees_it_when_dropped() 
     );
     assert!(again.is_ok());
 }
+
+#[test]
+#[cfg(unix)]
+fn remove_tree_below_is_exit_12_and_removes_nothing_when_a_part_above_is_a_link() {
+    // Arrange: what a container wrote, `shell/app/src`, links to a directory elsewhere.
+    let root = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let outside = elsewhere.path().join("main").join("jniLibs");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.so"), b"elf").unwrap();
+    std::fs::create_dir_all(root.path().join("shell").join("app")).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), root.path().join("shell/app/src")).unwrap();
+
+    // Act
+    let error =
+        remove_tree_below(root.path(), Path::new("shell/app/src/main/jniLibs")).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 12);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[build] {} is a symlink, which droidless does not follow to remove \
+             shell/app/src/main/jniLibs — remove .droidless/build in the project, then run \
+             droidless run --from prepare",
+            root.path().join("shell/app/src").display()
+        )
+    );
+    assert!(outside.join("keep.so").exists());
+}
+
+#[test]
+fn remove_tree_below_removes_the_directory_when_no_part_is_a_link() {
+    // Arrange
+    let root = TempDir::new().unwrap();
+    let libs = root.path().join("shell").join("jniLibs").join("x86");
+    std::fs::create_dir_all(&libs).unwrap();
+    std::fs::write(libs.join("libold.so"), b"elf").unwrap();
+
+    // Act
+    remove_tree_below(root.path(), Path::new("shell/jniLibs")).unwrap();
+
+    // Assert
+    assert!(!root.path().join("shell").join("jniLibs").exists());
+    assert!(root.path().join("shell").exists());
+}

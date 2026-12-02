@@ -14,7 +14,7 @@ use droidless_build::{
     BuildDir, CargoApp, FileRecord, GradleBuild, HostTools, JsProject, Layout, Partial, StageName,
     Step, ToolContainer, build_container_failed, bundle_task, checkout_root, find_output,
     gradle_command, gradle_failed, gradle_step, host_command, in_container, init_script,
-    js_project, kit, layout, ndk_step, step_failed, tauri_build_step, tauri_cli,
+    js_project, kit, layout, ndk_step, remove_tree_below, step_failed, tauri_build_step, tauri_cli,
     tool_container_command, tool_container_failed, verify_built, write_gradle_home,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
@@ -769,6 +769,18 @@ pub(crate) fn build_stage(
         .join("src")
         .join("main")
         .join("jniLibs");
+    // Only this build's ABIs reach the bundle: the directory is emptied first, never through a
+    // link a container wrote below the project (M8 D3, D11).
+    let empty_jni_libs = || -> Result<()> {
+        let relative = jni_libs.strip_prefix(project).map_err(|_| {
+            Error::new(
+                Stage::Build,
+                format!("{} is not in {}", jni_libs.display(), project.display()),
+            )
+            .with_fix("report this")
+        })?;
+        remove_tree_below(project, relative)
+    };
     let cargo = match (&buildable.cargo, ndk) {
         (Some(app), Some(ndk)) => Some((
             ndk_step(
@@ -816,8 +828,7 @@ pub(crate) fn build_stage(
             }
             Builder::Host { sdk, jdk } => {
                 if let Some((step, ndk)) = &cargo {
-                    // Only this build's ABIs reach the bundle.
-                    fs::remove_tree(&jni_libs)?;
+                    empty_jni_libs()?;
                     let command = host_command(
                         project,
                         &step.tool,
@@ -911,8 +922,7 @@ pub(crate) fn build_stage(
                     run_in_container(&docker.docker, &tauri, &step, StageName::Build)?;
                 } else {
                     if let Some(app) = &buildable.cargo {
-                        // Only this build's ABIs reach the bundle (M8 D11).
-                        fs::remove_tree(&jni_libs)?;
+                        empty_jni_libs()?;
                         let into = format!(
                             "{}/app/src/main/jniLibs",
                             in_container(&root, &layout.gradle_dir)?

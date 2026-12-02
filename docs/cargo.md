@@ -144,7 +144,11 @@ overlay or `--app`.
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 24 -o <shell>/app/src/main/jniLibs build --release --locked --manifest-path Cargo.toml -p hello-cargo
 ```
 
-with `ANDROID_NDK_HOME` set, and then the shell's wrapper with droidless's init script. The result
+with `ANDROID_NDK_HOME` set, and then the shell's wrapper with droidless's init script. A directory
+on the way to `jniLibs` that is a symlink (a container can write below the project) is never
+followed: the build stops with `[build] <dir> is a symlink, which droidless does not follow to
+remove … — remove .droidless/build in the project, then run droidless run --from prepare` (exit
+12). The result
 is the same as any other build (see [`build`](build.md#the-result)). `build` before a finished
 `prepare` is `[build] droidless prepare has not finished for this cargo project — run droidless run
 --from prepare`. The shell's manifest holds the `cargo.minSdk` that `prepare` read, and the

@@ -10,7 +10,11 @@ const ROLE: &str = "roles/iam.workloadIdentityUser";
 /// The condition droidless gives the provider for `acme/app`, whose ID is 123456.
 const PINNED: &str =
     "assertion.repository == \"acme/app\" && assertion.repository_id == \"123456\"";
-const DELETE_FIX: &str = "delete the provider github in the Cloud console, then run this again";
+/// The fix of a provider that trusts `acme/app` with another condition: set droidless's.
+const UPDATE_FIX: &str = "run gcloud iam workload-identity-pools providers update-oidc github \
+     --workload-identity-pool=droidless --location=global --project=my-proj-1 \
+     --attribute-condition='assertion.repository == \"acme/app\" && assertion.repository_id == \"123456\"', \
+     then run this again";
 
 fn github() -> Wanted {
     Wanted::Github {
@@ -355,7 +359,7 @@ fn check_provider_is_drift_when_the_condition_names_the_repository_only() {
         error.cause(),
         "the provider github trusts acme/app by name only"
     );
-    assert_eq!(error.fix(), Some(DELETE_FIX));
+    assert_eq!(error.fix(), Some(UPDATE_FIX));
 }
 
 #[test]
@@ -370,7 +374,77 @@ fn check_provider_is_drift_naming_the_id_when_it_pins_another() {
         error.cause(),
         "the provider github trusts acme/app with repository ID 999, not 123456"
     );
-    assert_eq!(error.fix(), Some(DELETE_FIX));
+    assert_eq!(error.fix(), Some(UPDATE_FIX));
+}
+
+#[test]
+fn check_provider_is_drift_with_the_update_fix_when_it_names_the_repository_in_another_form() {
+    // Arrange / Act
+    let error = provider_error("assertion.repository == \"acme/app\" && assertion.ref == \"main\"");
+    // Assert
+    assert_eq!(error.exit_code(), 20);
+    assert_eq!(
+        error.cause(),
+        "the provider github trusts acme/app with another condition"
+    );
+    assert_eq!(error.fix(), Some(UPDATE_FIX));
+}
+
+#[test]
+fn check_provider_is_drift_with_the_update_fix_when_the_id_clause_is_not_a_number() {
+    // Arrange / Act
+    let error = provider_error(
+        "assertion.repository == \"acme/app\" && assertion.repository_id == \"12\" || true == \"x\"",
+    );
+    // Assert
+    assert_eq!(
+        error.cause(),
+        "the provider github trusts acme/app with another condition"
+    );
+    assert_eq!(error.fix(), Some(UPDATE_FIX));
+}
+
+#[test]
+fn check_provider_says_to_undelete_it_when_the_provider_is_deleted() {
+    // Arrange
+    let mut deleted = provider(PINNED);
+    deleted["state"] = "DELETED".into();
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport.then_json(200, serde_json::json!({}));
+    rig.transport.then_json(200, deleted);
+    // Act
+    let error = rig.cloud.plan(&bootstrap(github())).unwrap_err();
+    // Assert
+    assert_eq!(error.cause(), "the provider github is deleted");
+    assert_eq!(
+        error.fix(),
+        Some(
+            "run gcloud iam workload-identity-pools providers undelete github \
+             --workload-identity-pool=droidless --location=global --project=my-proj-1, then run \
+             this again"
+        )
+    );
+}
+
+#[test]
+fn check_pool_says_to_undelete_it_when_the_pool_is_deleted() {
+    // Arrange
+    let rig = rig();
+    project_reads(&rig);
+    rig.transport
+        .then_json(200, serde_json::json!({"state": "DELETED"}));
+    // Act
+    let error = rig.cloud.plan(&bootstrap(github())).unwrap_err();
+    // Assert
+    assert_eq!(error.cause(), "the identity pool droidless is deleted");
+    assert_eq!(
+        error.fix(),
+        Some(
+            "run gcloud iam workload-identity-pools undelete droidless --location=global \
+             --project=my-proj-1, then run this again"
+        )
+    );
 }
 
 #[test]

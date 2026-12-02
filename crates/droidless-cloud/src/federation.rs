@@ -142,7 +142,7 @@ impl Cloud {
             None
         };
         if let Some(response) = &pool {
-            check_pool(response)?;
+            check_pool(response, project)?;
         }
         let pool_there = pool.is_some();
         let mut steps = vec![step(
@@ -158,7 +158,7 @@ impl Cloud {
             None
         };
         if let Some(response) = &found {
-            check_serves(response, repository, id)?;
+            check_serves(response, project, repository, id)?;
         }
         steps.push(step(
             if found.is_some() { NONE } else { CREATE },
@@ -326,10 +326,15 @@ impl Cloud {
 
 const DRIFT_FIX: &str = "remove it in the Cloud console, or use that repository";
 
-fn gone(thing: &str, answer: &serde_json::Value) -> Result<()> {
+/// Refuses a pool or a provider that is deleted, with `undelete` (the `gcloud` command that brings
+/// it back: Google keeps it 30 days and its name cannot be used again meanwhile), or disabled.
+fn gone(thing: &str, undelete: &str, answer: &serde_json::Value) -> Result<()> {
     let state = answer.get("state").and_then(serde_json::Value::as_str);
     if state.is_some_and(|state| state != "ACTIVE") {
-        return Err(account_error(format!("the {thing} is deleted"), DRIFT_FIX));
+        return Err(account_error(
+            format!("the {thing} is deleted"),
+            &format!("run {undelete}, then run this again"),
+        ));
     }
     if answer.get("disabled").and_then(serde_json::Value::as_bool) == Some(true) {
         return Err(account_error(format!("the {thing} is disabled"), DRIFT_FIX));
@@ -338,21 +343,43 @@ fn gone(thing: &str, answer: &serde_json::Value) -> Result<()> {
 }
 
 /// Refuses a pool that is deleted or disabled.
-fn check_pool(response: &Response) -> Result<()> {
-    gone(&format!("identity pool {POOL}"), &response.json()?)
+fn check_pool(response: &Response, project: &str) -> Result<()> {
+    gone(
+        &format!("identity pool {POOL}"),
+        &format!(
+            "gcloud iam workload-identity-pools undelete {POOL} --location=global \
+             --project={project}"
+        ),
+        &response.json()?,
+    )
 }
 
-/// The fix of a provider that serves this repository with another condition: droidless changes
-/// no provider it finds, so the person removes it and droidless makes it again.
-const DELETE_FIX: &str = "delete the provider github in the Cloud console, then run this again";
+/// The fix of a provider that serves this repository with another condition: droidless changes no
+/// provider it finds, so the person sets the condition droidless would set. Deleting the provider
+/// would not do: Google keeps a deleted provider 30 days, and its name cannot be used meanwhile.
+fn update_fix(project: &str, repository: &str, id: u64) -> String {
+    format!(
+        "run gcloud iam workload-identity-pools providers update-oidc {PROVIDER} \
+         --workload-identity-pool={POOL} --location=global --project={project} \
+         --attribute-condition='{}', then run this again",
+        condition(repository, id)
+    )
+}
 
 /// Trusts an existing provider only when it is the one droidless would make: active, GitHub's
 /// issuer, the two claims mapped, and the condition naming this repository and its ID. Anything
 /// else is for a person to change.
-fn check_serves(response: &Response, repository: &str, id: u64) -> Result<()> {
+fn check_serves(response: &Response, project: &str, repository: &str, id: u64) -> Result<()> {
     let answer = response.json()?;
     let thing = format!("provider {PROVIDER}");
-    gone(&thing, &answer)?;
+    gone(
+        &thing,
+        &format!(
+            "gcloud iam workload-identity-pools providers undelete {PROVIDER} \
+             --workload-identity-pool={POOL} --location=global --project={project}"
+        ),
+        &answer,
+    )?;
     let issuer = answer
         .pointer("/oidc/issuerUri")
         .and_then(serde_json::Value::as_str);
@@ -385,20 +412,22 @@ fn check_serves(response: &Response, repository: &str, id: u64) -> Result<()> {
             DRIFT_FIX,
         ));
     }
+    let update = update_fix(project, repository, id);
     if found == name_only(repository) {
         return Err(account_error(
             format!("the {thing} trusts {repository} by name only"),
-            DELETE_FIX,
+            &update,
         ));
     }
     let pinned = found
         .strip_prefix(name_only(repository).as_str())
         .and_then(|rest| rest.strip_prefix(ID_CLAUSE))
-        .and_then(|rest| rest.strip_suffix('"'));
+        .and_then(|rest| rest.strip_suffix('"'))
+        .filter(|other_id| !other_id.is_empty() && other_id.chars().all(|c| c.is_ascii_digit()));
     if let Some(other_id) = pinned {
         return Err(account_error(
             format!("the {thing} trusts {repository} with repository ID {other_id}, not {id}"),
-            DELETE_FIX,
+            &update,
         ));
     }
     // The text between the first pair of quotes: the repository whatever follows it.
@@ -406,6 +435,12 @@ fn check_serves(response: &Response, repository: &str, id: u64) -> Result<()> {
         .split_once('"')
         .and_then(|(_, rest)| rest.split_once('"'))
         .map_or(found, |(other, _)| other);
+    if other == repository {
+        return Err(account_error(
+            format!("the {thing} trusts {repository} with another condition"),
+            &update,
+        ));
+    }
     Err(account_error(
         format!("the {thing} already serves {other}"),
         DRIFT_FIX,

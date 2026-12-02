@@ -18,7 +18,9 @@ pub use hosts::{API_HOSTS, DOWNLOAD_HOST, GITHUB_SUFFIX, Hosts, IMAGE_SUFFIX, ap
 pub use message::{Body, Method, Request, Response, Url};
 pub use paging::{Paging, pages, pages_by};
 pub use retry::Retrying;
-pub use trace::{TraceSink, Traced, is_secret_field, redact_json, shown_path, shown_url};
+pub use trace::{
+    TraceSink, Traced, is_secret_field, redact_json, redact_where, shown_path, shown_url,
+};
 pub use transport::{Failure, Transport};
 pub use upload::{CHUNK, Media, Protocol, SIMPLE_LIMIT, upload};
 pub use ureq_transport::UreqTransport;

@@ -493,6 +493,20 @@ pub fn parse_yaml<T: serde::de::DeserializeOwned>(text: &str, shown: &str, fix: 
     })
 }
 
+/// Reads YAML `text` into a JSON value as YAML 1.2 core: only `true` and `false` (any case of
+/// the first letter or all upper case) are booleans, so an untyped `NO`, `yes` or `on` stays text.
+/// A refusal is a config error that starts with `shown`.
+pub fn parse_yaml_value(text: &str, shown: &str) -> Result<serde_json::Value> {
+    let mut options = serde_saphyr::Options::default();
+    options.strict_booleans = true;
+    serde_saphyr::from_str_with_options(text, options).map_err(|e| {
+        let message = e.without_snippet().to_string();
+        let first = message.lines().next().unwrap_or_default();
+        let first = without_quoted_value(first.strip_prefix("error: ").unwrap_or(first));
+        refused(shown, &first, "fix the YAML syntax")
+    })
+}
+
 /// `message` without the value serde quotes after `invalid value:` or `invalid type:`: a `"…"` or
 /// `` `…` `` span, and the space before it, are dropped. Any other message is returned as it is.
 fn without_quoted_value(message: &str) -> String {

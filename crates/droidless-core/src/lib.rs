@@ -16,7 +16,7 @@ mod text;
 mod time;
 mod versions;
 
-pub use config::{Backend, StoreConfig, UnlockConfig, UserConfig, parse_yaml};
+pub use config::{Backend, StoreConfig, UnlockConfig, UserConfig, parse_yaml, parse_yaml_value};
 pub use dirs::Dirs;
 pub use env::Env;
 pub use error::{Error, Result, Stage, quoted};

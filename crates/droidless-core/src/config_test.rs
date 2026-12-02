@@ -456,3 +456,26 @@ fn set_sdk_path_writes_a_windows_style_path_escaped_when_it_is_absolute() {
         "sdk:\n  path: \"C:\\\\Android\\\\Sdk\"\n"
     );
 }
+
+#[test]
+fn parse_yaml_value_keeps_no_as_text_when_the_value_is_untyped() {
+    // Arrange
+    let text = "region: NO\nanswer: yes\nswitch: on\nflag: true\n";
+    // Act
+    let value = parse_yaml_value(text, "/c/f.yml").unwrap();
+    // Assert
+    assert_eq!(value["region"], serde_json::json!("NO"));
+    assert_eq!(value["answer"], serde_json::json!("yes"));
+    assert_eq!(value["switch"], serde_json::json!("on"));
+    assert_eq!(value["flag"], serde_json::json!(true));
+}
+
+#[test]
+fn parse_yaml_value_names_the_file_when_the_yaml_is_broken() {
+    // Arrange
+    let text = "a: [1, 2\n";
+    // Act
+    let error = parse_yaml_value(text, "/c/f.yml").unwrap_err();
+    // Assert
+    assert!(error.to_string().starts_with("[config] /c/f.yml: "));
+}

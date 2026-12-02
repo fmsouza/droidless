@@ -10,6 +10,7 @@ mod edit;
 #[allow(rustdoc::broken_intra_doc_links)]
 pub mod generated;
 mod image;
+mod money;
 mod reporting;
 pub mod shape;
 pub mod wire;
@@ -20,6 +21,7 @@ pub use edit::{
 };
 pub use generated::types;
 pub use image::{MAX_IMAGE, image_address};
+pub use money::{ShapeProblem, from_wire, money_text, parse_money, redacted, to_wire};
 pub use reporting::ReportingApp;
 pub use shape::{unknown_fields, unknown_reporting_fields};
 

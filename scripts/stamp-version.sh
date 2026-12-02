@@ -34,25 +34,47 @@ current="$(awk '
 [ -n "$current" ] || die "Cargo.toml has no version in [workspace.package]"
 [ "$current" = 0.0.0 ] || die "Cargo.toml is at $current, not 0.0.0 $dash stamp a clean checkout"
 
+python="$(command -v python3 || command -v python)" || die "needs python3"
+lock="$root/Cargo.lock"
+
+# Any failure from here on puts Cargo.toml and Cargo.lock back as they were, byte for byte, so the
+# checkout stays clean for another try. They are rewritten in place, so each keeps its mode.
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+cp "$manifest" "$tmp/Cargo.toml.before"
+had_lock=0
+if [ -f "$lock" ]; then
+  cp "$lock" "$tmp/Cargo.lock.before"
+  had_lock=1
+fi
+finished=0
+restore() {
+  if [ "$finished" = 0 ]; then
+    cat "$tmp/Cargo.toml.before" > "$manifest"
+    if [ "$had_lock" = 1 ]; then cat "$tmp/Cargo.lock.before" > "$lock"; else rm -f "$lock"; fi
+  fi
+  rm -rf "$tmp"
+}
+trap restore EXIT
+trap 'exit 1' HUP INT TERM
+
+# The version line may end in a comment, which is kept.
 awk -v v="$v" '
   /^\[/ { section = $0 }
-  section == "[workspace.package]" && /^version[ \t]*=[ \t]*"0\.0\.0"[ \t]*$/ {
-    print "version = \"" v "\""; next
+  section == "[workspace.package]" && /^version[ \t]*=[ \t]*"0\.0\.0"[ \t]*(#.*)?$/ {
+    sub(/"0\.0\.0"/, "\"" v "\""); stamped = 1
   }
   section == "[workspace.dependencies]" {
     sub(/version = "0\.0\.0", path = "crates\//, "version = \"" v "\", path = \"crates/")
   }
-  { print }' "$manifest" > "$tmp/Cargo.toml"
-# Rewritten in place, so the file keeps its mode.
+  { print }
+  END { exit !stamped }' "$manifest" > "$tmp/Cargo.toml" \
+  || die "cannot rewrite the version line of [workspace.package]: it must read version = \"0.0.0\""
 cat "$tmp/Cargo.toml" > "$manifest"
 
 (cd "$root" && cargo update --workspace --offline --quiet) \
   || die "cargo update failed; the registry must be fetched first (cargo fetch --locked)"
 
 # Every workspace member is at the version: one that does not inherit it would ship as 0.0.0.
-python="$(command -v python3 || command -v python)" || die "needs python3"
 meta="$(cd "$root" && cargo metadata --no-deps --offline --format-version 1)" || die "cargo metadata failed"
 odd="$("$python" -I -c '
 import json, sys
@@ -63,4 +85,5 @@ packages = [p for p in m["packages"] if p["id"] in ids]
 print(", ".join(p["name"] + " " + p["version"] for p in packages if p["version"] != v) if packages else "no member")
 ' "$v" <<< "$meta")" || die "cannot read cargo metadata"
 [ -z "$odd" ] || die "not at $v after stamping: $odd"
+finished=1
 echo "stamped $v"

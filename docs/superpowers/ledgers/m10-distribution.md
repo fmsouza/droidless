@@ -35,3 +35,11 @@ Task 2: complete (commits c9d3618..732acf0, review clean)
 Task 3: implementer dispatched (sonnet), BASE 732acf0.
 CI on 5eda509: all green including scripts (ubuntu, macos) except real-jdk (macos-15), where setup-java timed out on Adoptium's API; re-run.
 Task 3: implementer DONE_WITH_CONCERNS (commit 59b3080; 17 shell tests). The GNU tar branch first runs in CI. Reviewer dispatched (sonnet).
+Task 3: review ❌ spec, needs fixes (C0 I1 M7; I1: a stray non-archive file in dist/ is not refused, Review Focus 3). Fix round 1/5 dispatched.
+Task 3: fix round 1/5 (commit 2594872). Re-review: clean. New Minor parked for the final review: release-assets.sh admits a symlink or directory named SHA256SUMS, install.sh or install.ps1 (cp writes through the link).
+Task 3: complete (commits 59b3080..2594872, review clean)
+Task 4: implementer dispatched (opus), BASE 2594872.
+Task 4: implementer DONE_WITH_CONCERNS (commit 5b180f1; 24/24 under dash, macOS sh and bash 3.2).
+Ruling: install.sh as root on macOS is refused only for the default prefix ($HOME/.local); sudo with an explicit --prefix (e.g. /usr/local) is allowed — D9 is silent and that is the usual use of sudo — cost: none.
+Task 4: reviewer dispatched (opus); asked to check wget's --secure-protocol=TLSv1_2 (floor or pin).
+CI on 65b41de: scripts (ubuntu-24.04) failed shellcheck 0.9.0's SC2015 on four 'A && B || C' lines that 0.11.0 accepts; rewritten as ifs by the controller.

@@ -356,8 +356,6 @@ fn was_refused_as_wrong(error: &Error) -> bool {
     error.stage() == Stage::Account && error.status() == Some(400)
 }
 
-/// The error of a data safety form that failed after the commit, worded by its cause; it says
-/// so when the catalog's steps, due after the form, were not sent (pre-flight 21).
 /// `error` with [`CATALOG_NOT_SENT`] added to its cause; its stage, fix and status are kept.
 fn catalog_not_sent(error: Error) -> Error {
     let mut told = Error::new(
@@ -373,6 +371,8 @@ fn catalog_not_sent(error: Error) -> Error {
     }
 }
 
+/// The error of a data safety form that failed after the commit, worded by its cause; it says
+/// so when the catalog's steps, due after the form, were not sent (pre-flight 21).
 fn form_failed_after_commit(error: &Error, catalog_due: bool) -> Error {
     let fix = if error.stage() == Stage::Config || was_refused_as_wrong(error) {
         "fix play/data-safety.csv, then run droidless store data-safety push"

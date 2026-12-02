@@ -98,8 +98,8 @@ fn refuse_catalog_problems(
 }
 
 /// `droidless provision plan`: prints what the project lacks area by area. It changes nothing,
-/// takes no sign-in and exits 0 whatever it found, but a catalog file with an error: a missing
-/// credential or an app that does not open is a blocker in the plan, not a failure.
+/// takes no sign-in and exits 0 whatever it found in the account. A missing credential or an app
+/// that does not open is a blocker in the plan, not a failure; a catalog file with an error stops it.
 ///
 /// # Errors
 ///

@@ -102,6 +102,7 @@ on the base image, on demand and on your machine, as the base is:
   crates.io that drives the pack's NDK and holds none of it), and CI's `image` job, which builds the
   base and the three kits and runs `scripts/check-image-sdk-free.sh` on each.
 - **The sign container never uses a kit.** It always runs the base image.
+- **A `docker-container` buildx builder cannot build a kit.** If your default `docker buildx` builder uses the `docker-container` driver, it cannot see images in Docker's own image store, so a kit's `FROM droidless:…` looks for the base on Docker Hub and fails. Run `docker buildx use default` before `droidless setup --docker`.
 - **`image:` replaces the kit** as it replaces the base: a project that names its own image for a
   React Native build must put Node.js in it, and one for Rust must put Rust and `cargo-ndk` in it.
   droidless checks nothing in it.

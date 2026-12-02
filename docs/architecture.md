@@ -38,8 +38,8 @@ droidless-cli → droidless-play → droidless-http → droidless-core
 
 `droidless-play` also uses `droidless-google-auth` for its credential. `droidless-play-gen` is
 not on any line: it depends on `droidless-core` and `droidless-http` only, and nothing depends on
-it. It writes the files under `crates/droidless-play/src/generated/`
-([how](generated-api.md)); `droidless-play` never sees it.
+it. It writes the files under `crates/droidless-play/src/generated/`, the Reporting API's under
+`generated/reporting/` ([how](generated-api.md)); `droidless-play` never sees it.
 
 The listing as files adds this one ([the listing](listing.md)):
 
@@ -100,9 +100,9 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-sys` | yes | The only crate with `unsafe`: non-dumpable process, no core dumps, the process at the other end of a socket, children in their own session, the time the machine has been awake, the screen lock, the Windows Credential Manager and named pipes |
 | `droidless-http` | yes | `Transport` trait, the `ureq` transport (never follows a redirect on its own), the allowed hosts, tracing with redaction, retry, paging, Google's error bodies, multipart and resumable upload; planned: rate limit |
 | `droidless-google-auth` | yes | Service-account JWT to access token, workload identity federation, Application Default Credentials |
-| `droidless-play` | yes | Play Developer API: generated types and calls, the [edit lifecycle](edits.md), the Reporting API's `apps.search`; planned: report buckets |
-| `droidless-play-gen` | yes | A developer tool, never in the shipped binary (`publish = false`): turns the pinned androidpublisher discovery document into `droidless-play`'s generated code. Besides `droidless-cli` it alone opens the standard streams and reads its arguments; lanekeep's carve-outs name its `main.rs` only |
-| `droidless-cloud` | yes | Resource Manager, Service Usage, IAM: the bootstrap's plan and apply, and the Play invitation step |
+| `droidless-play` | yes | Play Developer API and Play Developer Reporting API: generated types and calls, the [edit lifecycle](edits.md), prices as text, and the Cloud Storage reads of the [report bucket](reports.md) (`bucket.rs`) |
+| `droidless-play-gen` | yes | A developer tool, never in the shipped binary (`publish = false`): turns the two pinned discovery documents, androidpublisher and playdeveloperreporting, into `droidless-play`'s generated code ([how](generated-api.md)). Besides `droidless-cli` it alone opens the standard streams and reads its arguments; lanekeep's carve-outs name its `main.rs` only |
+| `droidless-cloud` | yes | Resource Manager, Service Usage, IAM, Pub/Sub: the bootstrap's plan and apply, the Play invitation step, and the topic of [`notifications setup`](notifications.md) (`pubsub.rs`) |
 | `droidless-browser` | not yet | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
 | `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |
 | `droidless-secrets` | yes | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |

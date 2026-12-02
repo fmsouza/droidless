@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::app::APP_FILE;
+use crate::catalog::{PRODUCTS_DIR, SUBSCRIPTIONS_DIR};
 use crate::image::{ImageFormat, ImageKind};
 use crate::lock::{DATA_SAFETY_LOCK, MEDIA_LOCK};
 use crate::parts::Part;
@@ -28,6 +29,11 @@ pub(crate) enum Slot<'a> {
     UnknownType(&'a str),
     /// A file under `listings/<locale>/` that is none of the above.
     Unread(&'a str),
+    /// A `.yml` file directly in `products/` or `subscriptions/`, with its stem.
+    Catalog(Part, &'a str),
+    /// A YAML file in one of them that droidless does not read: `.yaml`, or `.yml` in another
+    /// case (`.YML`), which would otherwise vanish from the catalog unseen.
+    CatalogYaml(Part),
     /// What droidless keeps as it is.
     Kept,
 }
@@ -43,6 +49,13 @@ fn single_kind(name: &str) -> Option<ImageKind> {
                 .into_iter()
                 .find(|kind| kind.single_stem() == Some(stem))
         })?
+}
+
+/// Whether `name` ends in `.yml` or `.yaml`, in any case.
+fn is_yaml_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.eq_ignore_ascii_case("yml") || extension.eq_ignore_ascii_case("yaml")
+    })
 }
 
 fn text_field(name: &str) -> Option<TextField> {
@@ -66,6 +79,20 @@ pub(crate) fn classify<'a>(components: &[&'a str]) -> Slot<'a> {
         [name] if *name == MEDIA_LOCK => Slot::MediaLock,
         [name] if *name == DATA_SAFETY => Slot::DataSafetyCsv,
         [name] if *name == DATA_SAFETY_LOCK => Slot::DataSafetyLock,
+        [dir @ (PRODUCTS_DIR | SUBSCRIPTIONS_DIR), file] => {
+            let part = if *dir == PRODUCTS_DIR {
+                Part::Products
+            } else {
+                Part::Subscriptions
+            };
+            if let Some(stem) = file.strip_suffix(".yml") {
+                Slot::Catalog(part, stem)
+            } else if is_yaml_name(file) {
+                Slot::CatalogYaml(part)
+            } else {
+                Slot::Kept
+            }
+        }
         ["release-notes", file] => file
             .strip_suffix(".txt")
             .map_or(Slot::Kept, Slot::ReleaseNotes),
@@ -101,6 +128,7 @@ pub fn owner(relative: &Path) -> Option<Part> {
         Slot::App => Some(Part::Details),
         Slot::MediaLock | Slot::Single(..) | Slot::Screenshot(..) => Some(Part::Media),
         Slot::Text(..) => Some(Part::Text),
+        Slot::Catalog(part, _) => Some(part),
         _ => None,
     }
 }

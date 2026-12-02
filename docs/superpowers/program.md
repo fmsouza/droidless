@@ -64,8 +64,9 @@ GitHub's Windows runner after that.
 | M4, listing as files | `m4/listing` | [plan](plans/2026-12-01-m4-listing.md) | [ledger](ledgers/m4-listing.md) | merged into `main` ([#5](https://github.com/fmsouza/droidless/pull/5)); its acceptance run waits on the owner |
 | M5, release | `m5/release` | [plan](plans/2026-12-01-m5-release.md) | [ledger](ledgers/m5-release.md) | merged into `main` ([#6](https://github.com/fmsouza/droidless/pull/6)); its acceptance run waits on the owner |
 | M7, build and sign | `m7/build-sign` | [M7a](plans/2026-12-01-m7a-build-sign.md), [M7b](plans/2026-12-01-m7b-docker.md) | [M7a](ledgers/m7a-build-sign.md), [M7b](ledgers/m7b-docker.md) | merged into `main` ([#7](https://github.com/fmsouza/droidless/pull/7)): M7a (build and sign; the user docs are [setup](../setup.md), [build](../build.md) and [signing](../signing.md)) and M7b (Docker; [docker](../docker.md), [systems](../systems.md)); the acceptance runs wait on the owner |
-| M8, other project types | `m8/project-types` | [plan](plans/2026-12-02-m8-project-types.md) | [ledger](ledgers/m8-project-types.md) | in progress: plan amended by the [pre-flight](ledgers/m8-project-types-preflight.md); Tasks 0–11 done (the user docs are [overlays](../overlays.md), [react-native](../react-native.md), [tauri](../tauri.md) and [cargo](../cargo.md), with [build](../build.md#the-project-types) and [docker](../docker.md#the-kits)); the whole-branch review, the pull request and the [acceptance run](../acceptance-m8.md) remain |
-| M9, M10 | not yet | not yet written | | each gets a plan first |
+| M8, other project types | `m8/project-types` | [plan](plans/2026-12-02-m8-project-types.md) | [ledger](ledgers/m8-project-types.md) | merged into `main` ([#8](https://github.com/fmsouza/droidless/pull/8)): overlays, React Native/Expo, Tauri, the Cargo shell, kit images, every type in Docker (the user docs are [overlays](../overlays.md), [react-native](../react-native.md), [tauri](../tauri.md) and [cargo](../cargo.md)); the [acceptance run](../acceptance-m8.md) waits on the owner |
+| M9, monetization and operations | `m9/monetization` | [plan](plans/2026-12-02-m9-monetization.md) | [ledger](ledgers/m9-monetization.md) | in progress: Tasks 0–13 (the user docs are [monetization](../monetization.md), [orders](../orders.md), [vitals](../vitals.md), [reports](../reports.md), [recovery](../recovery.md) and [notifications](../notifications.md)); the [acceptance run](../acceptance-m9.md) waits on the owner |
+| M10 | not yet | not yet written | | gets a plan first |
 | M6 | not yet | | | only on the M0 spike's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
@@ -301,6 +302,55 @@ Collected here and sent as one message at the very end:
   - Not checked: native Linux builds (CI's gated job, if enabled), Windows (never builds), bun,
     GameActivity and `libc++_shared`, Tauri with `cargo tauri` in Docker (refused), monorepo
     workspaces' nested `node_modules` in Docker in place, Podman.
+- The milestone 9 acceptance run (M9 plan, Task 13), recorded by the owner in
+  [`docs/acceptance-m9.md`](../acceptance-m9.md) (the scope line, a `# | Criterion | Result` table, the
+  steps, what was not checked), in its own pull request. The commands are in
+  [monetization](../monetization.md), [orders](../orders.md), [vitals](../vitals.md),
+  [reports](../reports.md), [recovery](../recovery.md) and [notifications](../notifications.md). On the
+  test app only, every write first with `--dry-run`:
+  - H1. CI green on the four runners; `just gen-api-check` green with both documents; `api-drift.yml`
+    run once by hand: no issue for either document; `live-check` ok with `catalog` and `vitals` (D26).
+  - H2. `pricing convert 4.99 USD`: record the regions version Google answers (D4).
+  - H3. A subscription from files (`play/subscriptions/droidless_test.yml`: one auto-renewing monthly
+    base plan priced in the US, one free-trial offer); `store push --only subscriptions --dry-run`,
+    then `store push`; `subscriptions show droidless_test`. Record whether one
+    `patch?allowMissing=true` created it with its base plan (D7), and whether a second base plan added
+    later through `patch` with `updateMask=basePlans` is accepted.
+  - H4. `store pull --only subscriptions`, then `git diff play/` is empty and `store push` sends
+    nothing (D6).
+  - H5. `state: INACTIVE` on the base plan; push asks (D8); yes; `subscriptions show` reads
+    `INACTIVE`. Then `--prune` of the offer: record Google's answer to deleting an offer that was
+    active.
+  - H6. Only if the test app's bundle holds the billing permission: a one-time product from a file,
+    pull, push sends nothing; whether a product made earlier through `inappproducts` appears in
+    `products list` (D1).
+  - H7. `vitals freshness crash`, `vitals query crash`, `vitals anomalies`, `errors issues`: the
+    answers and any 403 (D9).
+  - H8. `reports list --bucket <the owner's bucket>`, then `reports download` of one file: the names
+    seen against D12's folders, and the file's encoding.
+  - H9. `orders show` of a licence tester's order ID, if there is one; `voided list`.
+  - H10. `recovery list`, `recovery create --dry-run`; a real create and `cancel` only with the owner's
+    yes; the statuses seen.
+  - H11. `device-tiers list`, `device-tiers create --dry-run`; a real create only with the owner's yes
+    (it can never be deleted, D18).
+  - H12. `notifications setup --cloud-project <p> --dry-run`, then for real with the owner's yes; the
+    owner does the Console step and Send Test Message; whether 409 or 200 came back for an existing
+    topic, and whether the grant was needed.
+  - H13. `promo-codes`, `integrity show`, `inbox list` exit 24 with their checklists; a failing
+    `run --project <dir> --app <pkg> --to check` prints a hint with both (the M8 fix).
+  - H14. `orders show` with 1000 order IDs is one `batchGet` URL of about 34 KB: whether Google
+    accepts it.
+  - Not checked: purchases and refunds without a real order; `purchases defer` and `revoke` (no live
+    subscription); `recovery deploy` (it reaches users); Windows against the real account (M10).
+- The milestone 9 questions for the owner:
+  - Play Billing and a payments profile on the developer account, which H3 and H6 need; and whether
+    the test app's bundle holds the billing permission (H6).
+  - The report bucket's ID (Play Console › Download reports), and whether the service account has
+    "View app information" and "View financial data" set to Global (H7, H8).
+  - The Google Cloud project and topic name for real-time developer notifications (H12).
+  - Whether `recovery create` and `device-tiers create` may run for real on the test app (H10, H11):
+    a device tier config can never be deleted.
+  - The regions version `pricing convert` answers (H2), to write into the catalog files.
 - The milestone 7b question (M7b pre-flight 18): whether droidless should mount a container-only
   `local.properties` over the project's, naming `/opt/android-sdk`, instead of refusing a Docker build
   whose `local.properties` names an SDK. The spec (lines 605–607) says droidless writes no

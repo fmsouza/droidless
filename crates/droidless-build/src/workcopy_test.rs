@@ -256,6 +256,37 @@ fn sync_is_exit_19_when_the_work_copy_came_from_another_source() {
 }
 
 #[test]
+fn sync_refuses_when_the_work_copy_is_inside_the_source() {
+    // Arrange
+    let scratch = Scratch::new();
+    let source = scratch.source("app", &[("a.txt", b"a")]);
+    let work = source.join(".cache").join("work").join("shop");
+    let runner = git(&["a.txt"]);
+    let variable = if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "XDG_CACHE_HOME"
+    };
+    // Act
+    let error = sync(&runner, &source, &work, false).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] the work copy {} is inside the overlay's source {} — point droidless's \
+             cache ({variable}) at a directory outside {}",
+            work.display(),
+            std::fs::canonicalize(&source).unwrap().display(),
+            std::fs::canonicalize(&source).unwrap().display()
+        )
+    );
+    assert!(runner.ran().is_empty());
+    assert!(!work.exists());
+    assert!(!source.join(".cache").exists());
+}
+
+#[test]
 fn sync_is_exit_19_when_the_source_is_not_in_a_git_checkout() {
     // Arrange
     let scratch = Scratch::new();
@@ -486,10 +517,40 @@ fn remove_tree_below_is_exit_12_and_removes_nothing_when_a_part_above_is_a_link(
         error.to_string(),
         format!(
             "[build] {} is a symlink, which droidless does not follow to remove \
-             shell/app/src/main/jniLibs — remove .droidless/build in the project, then run \
-             droidless run --from prepare",
+             shell/app/src/main/jniLibs — replace the symlink {} with a directory, or remove \
+             .droidless/build, then run droidless run --from prepare",
+            root.path().join("shell/app/src").display(),
             root.path().join("shell/app/src").display()
         )
+    );
+    assert!(outside.join("keep.so").exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn remove_tree_below_refuses_when_a_folder_above_the_project_is_a_symlink() {
+    // Arrange: the checkout's `apps` links to a directory elsewhere that holds the project.
+    let root = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let relative = Path::new("apps/game/.droidless/build/prepare/shell/app/src/main/jniLibs");
+    let outside = elsewhere
+        .path()
+        .join(relative.strip_prefix("apps").unwrap());
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.so"), b"elf").unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), root.path().join("apps")).unwrap();
+
+    // Act
+    let error = remove_tree_below(root.path(), relative).unwrap_err();
+
+    // Assert
+    assert_eq!(error.exit_code(), 12);
+    assert!(
+        error.cause().starts_with(&format!(
+            "{} is a symlink",
+            root.path().join("apps").display()
+        )),
+        "{error}"
     );
     assert!(outside.join("keep.so").exists());
 }

@@ -7,20 +7,18 @@ use std::sync::Arc;
 
 use droidless_core::{Error, Random, Result, Sleeper, Stage, fs, quoted};
 use droidless_google_auth::ApiClient;
-use droidless_http::{
-    CHUNK, Media, Paging, Protocol, Request, api_error, pages_by, shown_path, upload,
-};
+use droidless_http::{CHUNK, Media, Protocol, Request, api_error, pages_by, shown_path, upload};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-use crate::call::{Call, Download, SCOPE};
+use crate::call::{Call, Download};
 
 /// The most pages a list follows before it gives up.
 pub const PAGE_LIMIT: usize = 1000;
 /// The longest part of a refused content type that the refusal quotes.
 const MAX_CONTENT_TYPE: usize = 100;
 
-/// Sends calls with the account's token and the scope of the Play Developer API.
+/// Sends calls with the account's token, minted for the scope of each call's API.
 #[derive(Debug)]
 pub struct Play {
     pub(crate) client: ApiClient,
@@ -41,7 +39,7 @@ impl Play {
     /// Fails in the `account` stage when Google answers other than 2xx (`api_error`), or with a
     /// body that does not fit `R`; an empty body reads as `{}`.
     pub fn call<R: DeserializeOwned>(&self, call: Call<R>) -> Result<R> {
-        let (named, body) = self.send(call.request, &[SCOPE])?;
+        let (named, body) = self.send(call.request, &[call.api.scope()])?;
         decode(&named, &body)
     }
 
@@ -51,7 +49,7 @@ impl Play {
     ///
     /// As [`call`](Self::call), with any JSON accepted.
     pub fn call_value<R>(&self, call: Call<R>) -> Result<serde_json::Value> {
-        let (named, body) = self.send(call.request, &[SCOPE])?;
+        let (named, body) = self.send(call.request, &[call.api.scope()])?;
         decode(&named, &body)
     }
 
@@ -63,18 +61,7 @@ impl Play {
     /// does for any page, and after `limit` pages or a token that comes back twice.
     pub fn all<R: DeserializeOwned>(&self, call: Call<R>, limit: usize) -> Result<Vec<R>> {
         let named = named(&call.request);
-        let Some(paging) = call.paging else {
-            return Err(Error::new(
-                Stage::Run,
-                format!(
-                    "{} {} is not a paged list",
-                    named.method.as_str(),
-                    shown_path(named.url.path())
-                ),
-            )
-            .with_fix("report this as a bug"));
-        };
-        self.pages(&call.request, limit, paging, &[SCOPE])?
+        self.pages(&call, limit)?
             .into_iter()
             .map(|page| decode_value(&named, page))
             .collect()
@@ -119,7 +106,8 @@ impl Play {
             .with_fix(format!("send it as {}", spec.accept.join(" or "))));
         }
         let mut opened = fs::open(file)?;
-        let mut send = |request: Request| self.client.send(request, &[SCOPE]);
+        let scope = call.api.scope();
+        let mut send = |request: Request| self.client.send(request, &[scope]);
         let response = upload(
             &mut send,
             &call.request,
@@ -143,6 +131,7 @@ impl Play {
     /// way `out` is left as it was and no temporary stays.
     pub fn download(&self, call: Call<Download>, out: &Path, random: &dyn Random) -> Result<u64> {
         let named = named(&call.request);
+        let scope = call.api.scope();
         let mut request = Some(call.request);
         let mut written = 0;
         fs::write_new_with(out, random, &mut |sink| {
@@ -151,7 +140,7 @@ impl Play {
                     .with_fix("report this as a bug"));
             };
             let mut counting = Counting { sink, count: 0 };
-            let response = self.client.stream(request, &[SCOPE], &mut counting)?;
+            let response = self.client.stream(request, &[scope], &mut counting)?;
             if !response.ok() {
                 return Err(api_error(&named, &response));
             }
@@ -178,16 +167,23 @@ impl Play {
         Ok((named, response.body))
     }
 
-    /// Every page of `first`, in order, with a token for `scopes`.
-    pub(crate) fn pages(
-        &self,
-        first: &Request,
-        limit: usize,
-        paging: Paging,
-        scopes: &[&str],
-    ) -> Result<Vec<serde_json::Value>> {
-        let mut send = |request: &Request| self.client.send(request.clone(), scopes);
-        pages_by(&mut send, first, limit, paging)
+    /// Every page of the paged `call`, in order, as JSON, with a token for its API's scope.
+    pub(crate) fn pages<R>(&self, call: &Call<R>, limit: usize) -> Result<Vec<serde_json::Value>> {
+        let Some(paging) = call.paging else {
+            let named = named(&call.request);
+            return Err(Error::new(
+                Stage::Run,
+                format!(
+                    "{} {} is not a paged list",
+                    named.method.as_str(),
+                    shown_path(named.url.path())
+                ),
+            )
+            .with_fix("report this as a bug"));
+        };
+        let scopes = [call.api.scope()];
+        let mut send = |request: &Request| self.client.send(request.clone(), &scopes);
+        pages_by(&mut send, &call.request, limit, paging)
     }
 }
 

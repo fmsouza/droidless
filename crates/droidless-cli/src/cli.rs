@@ -54,6 +54,40 @@ pub(crate) enum Commands {
     Builds(BuildsArgs),
     /// The reviews of an app, and your replies to them
     Reviews(ReviewsArgs),
+    /// The one-time products of an app, read and changed on Play
+    Products(ProductsArgs),
+    /// The subscriptions of an app and their base plans, read and changed on Play
+    Subscriptions(SubscriptionsArgs),
+    /// The offers of a subscription's base plans, read and changed on Play
+    Offers(OffersArgs),
+    /// What Google can work out about prices
+    Pricing(PricingArgs),
+    /// The orders of an app, read and refunded
+    Orders(OrdersArgs),
+    /// A buyer's purchase, by the token piped in on standard input
+    Purchases(PurchasesArgs),
+    /// The purchases Google voided in the last 30 days
+    Voided(VoidedArgs),
+    /// The app recovery actions of an app: draft, deploy and cancel
+    Recovery(RecoveryArgs),
+    /// The device tier configs of an app, which can never be deleted
+    #[command(name = "device-tiers")]
+    DeviceTiers(DeviceTiersArgs),
+    /// Real-time developer notifications: the Pub/Sub topic Play publishes to
+    Notifications(NotificationsArgs),
+    /// Promo codes, which only Play Console makes
+    #[command(name = "promo-codes")]
+    PromoCodes,
+    /// Play Integrity, which only Play Console shows and links
+    Integrity(IntegrityArgs),
+    /// The Play Console inbox, which only Play Console shows
+    Inbox(InboxArgs),
+    /// Android vitals: crash, ANR and other quality metrics, read from Google
+    Vitals(VitalsArgs),
+    /// The error issues and reports Google groups for an app
+    Errors(ErrorsArgs),
+    /// Play's monthly reports, read from the developer account's Cloud Storage bucket
+    Reports(ReportsArgs),
     /// Get the project ready for a build
     Prepare(PrepareArgs),
     /// Build the unsigned bundle with Gradle, with the version code droidless chooses
@@ -160,8 +194,10 @@ pub(crate) struct DataSafetyPullArgs {
 /// The parts of the listing a store command works on.
 #[derive(Debug, clap::Args)]
 pub(crate) struct PartsArg {
-    /// Only these parts: text, media, details, data-safety, settings, availability, pricing,
-    /// declarations, custom-listings
+    /// Only these parts: text, media, details, data-safety, products, subscriptions, settings,
+    /// availability, pricing, declarations, custom-listings
+    ///
+    /// Without --only, products and subscriptions are read only when play/ holds their directory.
     #[arg(long, value_name = "PART", value_delimiter = ',')]
     pub(crate) only: Vec<String>,
 }
@@ -940,6 +976,687 @@ impl CommitArgs {
             },
         }
     }
+}
+
+/// `droidless products …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ProductsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ProductsCommand {
+    /// The one-time products of the app and the state of their purchase options
+    List,
+    /// One one-time product as Google sends it
+    Show(ProductId),
+    /// Make a purchase option available to buyers
+    Activate(ProductOptionChange),
+    /// Make a purchase option unavailable to new buyers
+    Deactivate(ProductOptionChange),
+    /// Delete a one-time product
+    Delete(ProductDelete),
+}
+
+/// A one-time product, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductId {
+    /// The product ID, as `droidless products list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+}
+
+/// `droidless products activate` and `deactivate`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductOptionChange {
+    #[command(flatten)]
+    pub(crate) product: ProductId,
+    /// The purchase option to change
+    #[arg(long, value_name = "PURCHASE_OPTION_ID")]
+    pub(crate) option: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless products delete`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ProductDelete {
+    #[command(flatten)]
+    pub(crate) product: ProductId,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless subscriptions …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct SubscriptionsArgs {
+    #[command(subcommand)]
+    pub(crate) command: SubscriptionsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum SubscriptionsCommand {
+    /// The subscriptions of the app and the state of their base plans
+    List,
+    /// One subscription as Google sends it
+    Show(SubscriptionId),
+    /// Make a base plan available to new subscribers
+    Activate(BasePlanChange),
+    /// Make a base plan unavailable to new subscribers
+    Deactivate(BasePlanChange),
+    /// Delete a subscription that never had a base plan published
+    Delete(SubscriptionDelete),
+}
+
+/// A subscription, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SubscriptionId {
+    /// The subscription ID, as `droidless subscriptions list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+}
+
+/// `droidless subscriptions activate` and `deactivate`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct BasePlanChange {
+    #[command(flatten)]
+    pub(crate) subscription: SubscriptionId,
+    /// The base plan to change
+    #[arg(long, value_name = "BASE_PLAN_ID")]
+    pub(crate) base_plan: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless subscriptions delete`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct SubscriptionDelete {
+    #[command(flatten)]
+    pub(crate) subscription: SubscriptionId,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless offers …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct OffersArgs {
+    #[command(subcommand)]
+    pub(crate) command: OffersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum OffersCommand {
+    /// The offers of a subscription, of one base plan or of all of them
+    List(OffersList),
+    /// One offer as Google sends it
+    Show(OfferTarget),
+    /// Make an offer available to new subscribers
+    Activate(OfferChange),
+    /// Make an offer unavailable to new subscribers
+    Deactivate(OfferChange),
+    /// Delete an offer that was never published
+    Delete(OfferChange),
+}
+
+/// `droidless offers list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OffersList {
+    /// The subscription whose offers to list
+    #[arg(long, value_name = "ID")]
+    pub(crate) subscription: String,
+    /// The base plan whose offers to list; every base plan by default
+    #[arg(long, value_name = "BASE_PLAN_ID", default_value = "-")]
+    pub(crate) base_plan: String,
+}
+
+/// An offer, by its ID and the base plan and subscription it belongs to.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OfferTarget {
+    /// The offer ID, as `droidless offers list` prints it
+    #[arg(value_name = "OFFER_ID")]
+    pub(crate) offer: String,
+    /// The subscription the offer belongs to
+    #[arg(long, value_name = "ID")]
+    pub(crate) subscription: String,
+    /// The base plan the offer belongs to
+    #[arg(long, value_name = "BASE_PLAN_ID")]
+    pub(crate) base_plan: String,
+}
+
+/// `droidless offers activate`, `deactivate` and `delete`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OfferChange {
+    #[command(flatten)]
+    pub(crate) target: OfferTarget,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless pricing …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct PricingArgs {
+    #[command(subcommand)]
+    pub(crate) command: PricingCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PricingCommand {
+    /// What a price is in every region Play sells in, by today's exchange rates and taxes
+    Convert(PricingConvert),
+}
+
+/// `droidless pricing convert`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PricingConvert {
+    /// The price to convert, such as 4.99, before tax
+    #[arg(value_name = "AMOUNT", allow_hyphen_values = true)]
+    pub(crate) amount: String,
+    /// The price's currency, such as USD
+    #[arg(value_name = "CURRENCY")]
+    pub(crate) currency: String,
+    /// The product tax category code, when the product is not in the default category
+    #[arg(long, value_name = "CODE")]
+    pub(crate) tax_category: Option<String>,
+}
+
+/// `droidless orders …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct OrdersArgs {
+    #[command(subcommand)]
+    pub(crate) command: OrdersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum OrdersCommand {
+    /// Orders as Google sends them, with their purchase tokens hidden
+    Show(OrderIds),
+    /// Refund an order, and with --revoke end what the buyer got
+    Refund(OrderRefund),
+}
+
+/// `droidless orders show`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OrderIds {
+    /// The order IDs: one, or up to 1000
+    #[arg(value_name = "ORDER_ID", required = true)]
+    pub(crate) ids: Vec<String>,
+}
+
+/// `droidless orders refund`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct OrderRefund {
+    /// The order ID
+    #[arg(value_name = "ORDER_ID")]
+    pub(crate) id: String,
+    /// End the buyer's access to what the order bought, at once
+    #[arg(long)]
+    pub(crate) revoke: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases …`: the purchase token is read from standard input, never an argument.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchasesArgs {
+    #[command(subcommand)]
+    pub(crate) command: PurchasesCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PurchasesCommand {
+    /// A purchase as Google sends it
+    Show(PurchasesShowArgs),
+    /// Acknowledge a purchase, which Google refunds after three days when it is not
+    Acknowledge(PurchasesAcknowledgeArgs),
+    /// Consume a one-time product purchase, so the buyer can buy it again
+    Consume(PurchaseConsume),
+    /// Revoke a subscription purchase and refund it
+    Revoke(PurchaseRevoke),
+    /// Push a subscription's next renewal back
+    Defer(PurchaseDefer),
+}
+
+/// `droidless purchases show …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchasesShowArgs {
+    #[command(subcommand)]
+    pub(crate) kind: PurchaseKind,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PurchaseKind {
+    /// A one-time product purchase
+    Product,
+    /// A subscription purchase
+    Subscription,
+}
+
+/// `droidless purchases acknowledge …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchasesAcknowledgeArgs {
+    #[command(subcommand)]
+    pub(crate) kind: AcknowledgeKind,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum AcknowledgeKind {
+    /// A one-time product purchase
+    Product(AcknowledgeProduct),
+    /// A subscription purchase
+    Subscription(AcknowledgeSubscription),
+}
+
+/// `droidless purchases acknowledge product`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AcknowledgeProduct {
+    /// The product that was bought
+    #[arg(long, value_name = "PRODUCT_ID")]
+    pub(crate) product: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases acknowledge subscription`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AcknowledgeSubscription {
+    /// The subscription that was bought
+    #[arg(long, value_name = "SUBSCRIPTION_ID")]
+    pub(crate) subscription: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases consume`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchaseConsume {
+    /// The product that was bought
+    #[arg(long, value_name = "PRODUCT_ID")]
+    pub(crate) product: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases revoke`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchaseRevoke {
+    /// How much to refund: the unused part of the period, or all of it
+    #[arg(long, value_name = "KIND", value_parser = ["prorated", "full"])]
+    pub(crate) refund: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless purchases defer`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct PurchaseDefer {
+    /// How long to push the renewal back, as P30D, P2W, P1M or P1Y
+    #[arg(long, value_name = "DURATION")]
+    pub(crate) by: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless voided …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct VoidedArgs {
+    #[command(subcommand)]
+    pub(crate) command: VoidedCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum VoidedCommand {
+    /// The purchases Google voided: refunded, charged back or cancelled
+    List(VoidedList),
+}
+
+/// `droidless voided list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct VoidedList {
+    /// Only those voided on or after this day, at most 30 days back
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) since: Option<String>,
+    /// List subscription purchases too
+    #[arg(long)]
+    pub(crate) subscriptions: bool,
+    /// Include quantity-based partial refunds
+    #[arg(long)]
+    pub(crate) partial: bool,
+}
+
+/// `droidless recovery …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct RecoveryArgs {
+    #[command(subcommand)]
+    pub(crate) command: RecoveryCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum RecoveryCommand {
+    /// The recovery actions that target a version code
+    List(RecoveryList),
+    /// Draft a remote in-app update for the versions, regions and Android versions given
+    Create(RecoveryCreate),
+    /// Start a drafted recovery action for the users it targets
+    Deploy(RecoveryChange),
+    /// Cancel a recovery action
+    Cancel(RecoveryChange),
+}
+
+/// `droidless recovery list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RecoveryList {
+    /// The version code whose recovery actions to list
+    #[arg(long, value_name = "N")]
+    pub(crate) version_code: String,
+}
+
+/// `droidless recovery create`: exactly one of `--versions` and `--range`.
+#[derive(Debug, clap::Args)]
+#[command(group(
+    clap::ArgGroup::new("versions_targeted")
+        .required(true)
+        .multiple(false)
+        .args(["versions", "range"])
+))]
+pub(crate) struct RecoveryCreate {
+    /// The version codes to recover, separated by commas
+    #[arg(long, value_name = "CODE,…", value_delimiter = ',')]
+    pub(crate) versions: Vec<String>,
+    /// The version codes to recover, as `<start>-<end>`
+    #[arg(long, value_name = "START-END")]
+    pub(crate) range: Option<String>,
+    /// Only the users of these regions, as two-letter codes
+    #[arg(long, value_name = "CC,…", value_delimiter = ',')]
+    pub(crate) regions: Vec<String>,
+    /// Only the devices running these Android API levels
+    #[arg(long, value_name = "N,…", value_delimiter = ',')]
+    pub(crate) sdks: Vec<String>,
+    /// Target every user of the versions
+    #[arg(long)]
+    pub(crate) all_users: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless recovery deploy` and `cancel`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RecoveryChange {
+    /// The recovery action ID, as `droidless recovery list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless device-tiers …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeviceTiersArgs {
+    #[command(subcommand)]
+    pub(crate) command: DeviceTiersCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum DeviceTiersCommand {
+    /// The device tier configs of the app, newest first
+    List,
+    /// One device tier config as Google sends it
+    Show(DeviceTierId),
+    /// Create a device tier config from a file; it can never be changed or deleted
+    Create(DeviceTierCreate),
+}
+
+/// A device tier config, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeviceTierId {
+    /// The device tier config ID, as `droidless device-tiers list` prints it
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+}
+
+/// `droidless device-tiers create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct DeviceTierCreate {
+    /// The config, as JSON (`.json`) or YAML
+    #[arg(long, value_name = "PATH")]
+    pub(crate) file: PathBuf,
+    /// Accept device IDs that Play's device catalog does not know
+    #[arg(long)]
+    pub(crate) allow_unknown_devices: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless notifications …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct NotificationsArgs {
+    #[command(subcommand)]
+    pub(crate) command: NotificationsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum NotificationsCommand {
+    /// Create the Pub/Sub topic Play publishes to and let Play publish there
+    Setup(NotificationsSetup),
+}
+
+/// `droidless notifications setup`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct NotificationsSetup {
+    /// The Google Cloud project that holds the topic
+    #[arg(long, value_name = "ID")]
+    pub(crate) cloud_project: String,
+    /// The topic's name
+    #[arg(long, value_name = "NAME", default_value = "play-notifications")]
+    pub(crate) topic: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless integrity …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct IntegrityArgs {
+    #[command(subcommand)]
+    pub(crate) command: IntegrityCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum IntegrityCommand {
+    /// Where Play Console shows the Play Integrity settings
+    Show,
+    /// How to link a Google Cloud project to Play Integrity in Play Console
+    Link,
+}
+
+/// `droidless inbox …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct InboxArgs {
+    #[command(subcommand)]
+    pub(crate) command: InboxCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum InboxCommand {
+    /// Where Play Console lists its messages
+    List,
+    /// Where Play Console shows one message
+    Show(InboxMessage),
+}
+
+/// A message of the Console inbox, by its ID.
+#[derive(Debug, clap::Args)]
+pub(crate) struct InboxMessage {
+    /// The message's ID
+    #[arg(value_name = "ID")]
+    pub(crate) id: String,
+}
+
+/// The metric sets of Android vitals that `vitals` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum MetricSet {
+    /// Crash rate
+    Crash,
+    /// Application not responding (ANR) rate
+    Anr,
+    /// Excessive wakeups
+    ExcessiveWakeups,
+    /// Stuck background wakelocks
+    StuckWakelocks,
+    /// Slow cold, warm and hot starts
+    SlowStart,
+    /// Slow rendering
+    SlowRendering,
+    /// Low memory killer (LMK) rate
+    Lmk,
+    /// Error report counts
+    Errors,
+}
+
+/// `droidless vitals …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct VitalsArgs {
+    #[command(subcommand)]
+    pub(crate) command: VitalsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum VitalsCommand {
+    /// Read a metric set over a period, sliced by dimensions
+    Query(VitalsQuery),
+    /// How recent the data of a metric set is
+    Freshness(VitalsSet),
+    /// The anomalies Google found in the app's metrics
+    Anomalies,
+}
+
+/// `droidless vitals query`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct VitalsQuery {
+    /// The metric set to read
+    #[arg(value_enum, value_name = "SET")]
+    pub(crate) set: MetricSet,
+    /// The first day to read; by default 28 days before the end
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) from: Option<String>,
+    /// The day the period ends, not included; by default the end of Google's freshest data
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(crate) to: Option<String>,
+    /// One row per hour, in UTC, instead of one per day, in America/Los_Angeles
+    #[arg(long)]
+    pub(crate) hourly: bool,
+    /// A dimension to slice by, as Google names it such as versionCode or countryCode; repeat it
+    /// for several
+    #[arg(long = "by", value_name = "DIMENSION")]
+    pub(crate) by: Vec<String>,
+    /// A metric to read instead of the set's defaults; repeat it for several
+    #[arg(long = "metric", value_name = "NAME")]
+    pub(crate) metrics: Vec<String>,
+}
+
+/// A metric set, for `droidless vitals freshness`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct VitalsSet {
+    /// The metric set
+    #[arg(value_enum, value_name = "SET")]
+    pub(crate) set: MetricSet,
+}
+
+/// `droidless errors …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ErrorsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ErrorsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ErrorsCommand {
+    /// The groups of related error reports, with how many reports and users each has
+    Issues(ErrorsIssues),
+    /// The error reports themselves
+    Reports(ErrorsReports),
+}
+
+/// `droidless errors issues`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ErrorsIssues {
+    /// How many days back to read, 1 to 365
+    #[arg(long, value_name = "N")]
+    pub(crate) days: Option<u32>,
+}
+
+/// `droidless errors reports`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ErrorsReports {
+    /// Only the reports of this issue, by the ID `errors issues` prints
+    #[arg(long, value_name = "ID")]
+    pub(crate) issue: Option<String>,
+    /// How many days back to read, 1 to 365
+    #[arg(long, value_name = "N")]
+    pub(crate) days: Option<u32>,
+}
+
+/// `droidless reports …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReportsArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReportsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReportsCommand {
+    /// The reports in the bucket, with their size and when they were last written
+    List(ReportsList),
+    /// Download one report as Play wrote it: a UTF-16 CSV file or a ZIP archive
+    Download(ReportsDownload),
+}
+
+/// The folders of the report bucket, by what their reports hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum ReportKind {
+    /// Installs, per app
+    Installs,
+    /// Crashes and ANRs, per app
+    Crashes,
+    /// Ratings, per app
+    Ratings,
+    /// Store listing performance, per app
+    StorePerformance,
+    /// Reviews, per app
+    Reviews,
+    /// Subscriptions, per app
+    Subscriptions,
+    /// Sales, for the whole account
+    Sales,
+    /// Earnings, for the whole account
+    Earnings,
+    /// Invoices, for the whole account
+    Invoices,
+}
+
+/// `droidless reports list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReportsList {
+    /// Only the reports of this kind; with an app known, only that app's per-app reports
+    #[arg(long, value_enum, value_name = "KIND")]
+    pub(crate) kind: Option<ReportKind>,
+    /// The report bucket, pubsite_prod_… or its gs:// URI; by default reports.bucket of the config
+    #[arg(long, value_name = "ID")]
+    pub(crate) bucket: Option<String>,
+}
+
+/// `droidless reports download`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReportsDownload {
+    /// The report's name, as droidless reports list prints it
+    #[arg(value_name = "OBJECT")]
+    pub(crate) object: String,
+    /// The file to write, which must not exist; by default the name's last part, in the current
+    /// directory
+    #[arg(long, value_name = "PATH")]
+    pub(crate) out: Option<PathBuf>,
+    /// The report bucket, pubsite_prod_… or its gs:// URI; by default reports.bucket of the config
+    #[arg(long, value_name = "ID")]
+    pub(crate) bucket: Option<String>,
 }
 
 /// `--dry-run`, for a command that changes something.

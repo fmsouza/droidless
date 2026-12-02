@@ -202,7 +202,7 @@ with `[[bin]] name = "droidless"`. Dependencies point toward `droidless-core`.
 | `droidless-http` | `Transport` trait, the `ureq` transport (never follows a redirect on its own), tracing with redaction, retry and rate limit, paging, resumable and multipart upload |
 | `droidless-google-auth` | Service-account JWT to access token, workload identity federation, Application Default Credentials |
 | `droidless-play` | Play Developer API: generated types, the edit lifecycle, Reporting API, report buckets |
-| `droidless-cloud` | Resource Manager, Service Usage, IAM, Pub/Sub: only what bootstrap needs |
+| `droidless-cloud` | Resource Manager, Service Usage, IAM, Pub/Sub: what bootstrap and `notifications setup` need **(amended by M9.)** |
 | `droidless-browser` | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
 | `droidless-console` | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |
 | `droidless-secrets` | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |
@@ -469,7 +469,7 @@ without it. droidless never fills one in on its own.
 |---|---|---|
 | Service account (JSON key, or workload identity federation) | Everything with an official API | `service-account` entry; in CI an environment variable or federation, never a file in the repository |
 | Console web session | `[web]` commands | `google-session` entry, or the droidless browser profile (the spike decides) |
-| Google Cloud credentials of a person | `cloud bootstrap` only | Not kept. Read from Application Default Credentials or `DROIDLESS_GCLOUD_ACCESS_TOKEN`. |
+| Google Cloud credentials of a person | `cloud bootstrap`, and `notifications setup` **(amended by M9.)** | Not kept. Read from Application Default Credentials or `DROIDLESS_GCLOUD_ACCESS_TOKEN`. |
 
 **(builder's call)** droidless ships no OAuth client of its own for Google Cloud, because Google
 would have to verify one that asks for the cloud-platform scope. Without `gcloud`, `cloud

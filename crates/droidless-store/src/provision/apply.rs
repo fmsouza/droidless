@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use droidless_core::{Error, Random, Result, Stage};
-use droidless_manifest::{Parts, PlayDir, ProjectFile};
+use droidless_manifest::{Part, Parts, PlayDir, ProjectFile};
 use droidless_play::generated::edits::{testers, tracks};
 use droidless_play::types::{Testers, TrackConfig, TrackConfigFormFactor, TrackConfigType};
 use droidless_play::{Change, CommitOptions, Play};
@@ -69,10 +69,11 @@ impl Applied {
     }
 }
 
-/// Carries out the `listing`, `data-safety` and `testing` steps of `plan` that create, add or
-/// send, in the plan's order (the testing steps together, in one edit), and stops at the first
-/// failure. Every step reads Play again before it writes; nothing is deleted on Play. The steps
-/// that are manual, `[web]` or not reached are `left`.
+/// Carries out the `listing`, `data-safety`, `testing` and `products` steps of `plan` that
+/// create, add or send, in the plan's order (the testing steps together, in one edit; then the
+/// products steps together, with the push's catalog code, D22), and stops at the first failure.
+/// Every step reads Play again before it writes; nothing is deleted or deactivated on Play. The
+/// steps that are manual, `[web]` or not reached are `left`.
 #[must_use]
 pub fn apply(
     play: &Play,
@@ -93,7 +94,16 @@ pub fn apply(
     let mut done: Vec<usize> = Vec::new();
     let mut failed: Option<(usize, Error)> = None;
     let mut committed = false;
-    for &(at, step) in todo.iter().filter(|(_, step)| step.area != "testing") {
+    let together = |area: &str| -> Vec<(usize, &Step)> {
+        todo.iter()
+            .copied()
+            .filter(|(_, step)| step.area == area)
+            .collect()
+    };
+    for &(at, step) in todo
+        .iter()
+        .filter(|(_, step)| !matches!(step.area, "testing" | "products"))
+    {
         match one(play, package, local, step, options, random) {
             Ok(sent) => {
                 committed |= sent;
@@ -105,11 +115,7 @@ pub fn apply(
             }
         }
     }
-    let testing: Vec<(usize, &Step)> = todo
-        .iter()
-        .copied()
-        .filter(|(_, step)| step.area == "testing")
-        .collect();
+    let testing = together("testing");
     if failed.is_none() {
         match all_testing(play, package, &testing, options) {
             Ok(sent) => {
@@ -117,6 +123,15 @@ pub fn apply(
                 done.extend(testing.iter().map(|(at, _)| *at));
             }
             Err(error) => failed = Some(error),
+        }
+    }
+    let products = together("products");
+    if failed.is_none()
+        && let Some(&(first, _)) = products.first()
+    {
+        match catalog(play, package, local, options, random) {
+            Ok(()) => done.extend(products.iter().map(|(at, _)| *at)),
+            Err(error) => failed = Some((first, error)),
         }
     }
     let failed_at = failed.as_ref().map(|(at, _)| *at);
@@ -163,8 +178,7 @@ fn one(
     random: &dyn Random,
 ) -> Result<bool> {
     let Some(local) = local else {
-        return Err(Error::new(Stage::Config, "the project has no play/")
-            .with_fix("run droidless store pull to start play/"));
+        return Err(no_play_dir());
     };
     match step.area {
         "listing" => listing(play, package, local, options, random),
@@ -207,6 +221,56 @@ fn listing(
         );
     }
     Ok(pushed.committed)
+}
+
+/// Pushes the catalog parts `play/` holds a directory of, without pruning, as the products
+/// steps once more ask: a plan that now deactivates is refused before anything is sent, so
+/// D8's question stays `store push`'s (D22, pre-flight 5).
+fn catalog(
+    play: &Play,
+    package: &str,
+    local: Option<&PlayDir>,
+    options: &ApplyOptions,
+    random: &dyn Random,
+) -> Result<()> {
+    let Some(local) = local else {
+        return Err(no_play_dir());
+    };
+    let names: Vec<String> = [Part::Products, Part::Subscriptions]
+        .into_iter()
+        .filter(|part| Parts::all().reads(*part, local))
+        .map(|part| part.as_str().to_string())
+        .collect();
+    // No name would be every part.
+    if names.is_empty() {
+        return Ok(());
+    }
+    let push_options = PushOptions {
+        parts: Parts::only(&names)?,
+        prune: false,
+        dry_run: false,
+        commit: options.commit,
+        workers: options.workers,
+    };
+    let mut deactivations = 0;
+    let mut approve = |plan: &StorePlan| -> Result<bool> {
+        deactivations = plan.deactivations();
+        Ok(deactivations == 0)
+    };
+    push(play, package, local, &push_options, &mut approve, random)?;
+    if deactivations > 0 {
+        return Err(Error::new(
+            Stage::Listing,
+            format!("the products area now deactivates {deactivations} item(s)"),
+        )
+        .with_fix("run droidless store push --only products,subscriptions, which asks first"));
+    }
+    Ok(())
+}
+
+fn no_play_dir() -> Error {
+    Error::new(Stage::Config, "the project has no play/")
+        .with_fix("run droidless store pull to start play/")
 }
 
 /// What a testing step names: a track to create, or a group to add to a track.

@@ -16,7 +16,7 @@ const FIX: &str = "fix the file, or run droidless store validate to see every fi
 ///
 /// Fails in the `listing` stage naming the first file `validate` finds an error in.
 pub fn release_notes(local: &PlayDir) -> Result<Vec<LocalizedText>> {
-    let found = validate(local, None, &Parts::all());
+    let found = validate(local, None, &Parts::listing());
     let bad = found
         .iter()
         .find(|finding| finding.severity == Severity::Error && finding.path.starts_with(PREFIX));

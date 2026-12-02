@@ -1,24 +1,21 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use droidless_http::Response;
 use droidless_http::testing::ScriptedTransport;
 use droidless_manifest::{ImageKind, MediaLock, Parts, load};
-use droidless_play::Play;
 use droidless_play::types::{AppDetails, Image, Listing};
-use droidless_testkit::{SequenceRandom, png, sha256_hex};
+use droidless_testkit::{png, sha256_hex};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::fixture_test::{PACKAGE, play_over, script_remote, tree};
+use crate::fixture_test::{
+    PACKAGE, get, image_lists, options, parts, paths, play_over, pulled, put, scratch, script,
+    tree, yes,
+};
 
 const ADDRESS: &str = "https://lh3.googleusercontent.com/abc";
-
-fn parts(only: &[&str]) -> Parts {
-    let names: Vec<String> = only.iter().map(|name| (*name).to_string()).collect();
-    Parts::only(&names).unwrap()
-}
 
 fn image(sha256: Option<&str>, url: &str) -> Image {
     Image {
@@ -42,18 +39,12 @@ fn remote(title: &str, images: Vec<((String, ImageKind), Vec<Image>)>) -> Remote
         },
         listings: BTreeMap::from([("en-US".to_string(), listing)]),
         images: images.into_iter().collect(),
+        ..Remote::default()
     }
 }
 
 fn phone(images: Vec<Image>) -> ((String, ImageKind), Vec<Image>) {
     (("en-US".to_string(), ImageKind::PhoneScreenshots), images)
-}
-
-fn paths(plan: &PullPlan) -> Vec<(&str, Action)> {
-    plan.items
-        .iter()
-        .map(|item| (item.path.as_str(), item.action))
-        .collect()
 }
 
 #[test]
@@ -342,22 +333,6 @@ fn pull_plan_marks_a_group_update_when_every_image_was_skipped_and_none_was_loca
 
 const HOST_ADDRESS: &str = "https://play-lh.googleusercontent.com/abc";
 
-fn scratch() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("play");
-    (dir, root)
-}
-
-fn put(root: &Path, name: &str, bytes: &[u8]) {
-    let path = root.join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, bytes).unwrap();
-}
-
-fn get(root: &Path, name: &str) -> Vec<u8> {
-    std::fs::read(root.join(name)).unwrap()
-}
-
 fn beside(root: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(root.parent().unwrap())
         .unwrap()
@@ -367,62 +342,12 @@ fn beside(root: &Path) -> Vec<String> {
     names
 }
 
-/// The eight image lists of one locale; `phone` and `icon` hold the given images.
-fn image_lists(phone: &[Value], icon: &[Value]) -> Vec<Value> {
-    let mut lists = vec![json!({"images": phone})];
-    lists.extend((0..4).map(|_| json!({})));
-    lists.push(json!({"images": icon}));
-    lists.extend((0..2).map(|_| json!({})));
-    lists
-}
-
-fn script(transport: &ScriptedTransport, title: &str, images: &[Value]) {
-    script_remote(
-        transport,
-        json!({"defaultLanguage": "en-US"}),
-        json!({"listings": [{"language": "en-US", "title": title}]}),
-        images,
-    );
-}
-
 fn served(transport: &ScriptedTransport, status: u16, body: Vec<u8>) {
     transport.then(Response {
         status,
         headers: Vec::new(),
         body,
     });
-}
-
-fn options(only: &[&str], dry_run: bool) -> PullOptions {
-    PullOptions {
-        parts: if only.is_empty() {
-            Parts::all()
-        } else {
-            parts(only)
-        },
-        dry_run,
-        workers: 1,
-    }
-}
-
-fn pulled(
-    play: &Play,
-    root: &Path,
-    options: &PullOptions,
-    approve: &mut dyn FnMut(&[&PullItem]) -> Result<bool>,
-) -> Result<Pulled> {
-    pull(
-        play,
-        PACKAGE,
-        root,
-        options,
-        approve,
-        &SequenceRandom::new(),
-    )
-}
-
-fn yes(_lost: &[&PullItem]) -> Result<bool> {
-    Ok(true)
 }
 
 fn icon_on_play(bytes: &[u8], address: &str) -> Value {
@@ -457,7 +382,7 @@ fn pull_keeps_unknown_files_when_it_replaces_play() {
     // Arrange
     let (_dir, root) = scratch();
     put(&root, "README.md", b"read me");
-    put(&root, "products/a.yml", b"sku: a\n");
+    put(&root, "notes/a.yml", b"sku: a\n");
     put(&root, "data-safety.csv", b"\xef\xbb\xbfa,b\r\n");
     put(&root, "listings/en-US/notes.md", b"notes");
     put(&root, "listings/en-US/title.txt", b"Old\n");
@@ -469,7 +394,7 @@ fn pull_keeps_unknown_files_when_it_replaces_play() {
     // Assert
     assert!(result.changed);
     assert_eq!(get(&root, "README.md"), b"read me");
-    assert_eq!(get(&root, "products/a.yml"), b"sku: a\n");
+    assert_eq!(get(&root, "notes/a.yml"), b"sku: a\n");
     assert_eq!(get(&root, "data-safety.csv"), b"\xef\xbb\xbfa,b\r\n");
     assert_eq!(get(&root, "listings/en-US/notes.md"), b"notes");
     assert_eq!(get(&root, "listings/en-US/title.txt"), b"New\n");

@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::app::{APP_FILE, package_conflict};
+use crate::catalog::catalog_findings;
 use crate::csv::{CsvProblem, csv_rows};
 use crate::image::{ImageFile, ImageFormat, ImageKind};
 use crate::parts::{Part, Parts};
@@ -127,6 +128,16 @@ pub fn validate(dir: &PlayDir, project: Option<&ProjectFile>, parts: &Parts) -> 
                     format!("{name} is not an image type; use {IMAGE_TYPES}"),
                 );
             }
+            UnreadWhy::CatalogYaml(part) => {
+                // An error, not a warning: under --prune, the item it holds would be deleted.
+                if parts.reads(part, dir) {
+                    found.error(
+                        Some(part),
+                        &path,
+                        "is not read: droidless reads .yml files — rename it",
+                    );
+                }
+            }
         }
     }
     if let Some(file) = &dir.data_safety {
@@ -134,6 +145,18 @@ pub fn validate(dir: &PlayDir, project: Option<&ProjectFile>, parts: &Parts) -> 
             &file.bytes,
             &shown(&dir.root, &file.path),
         ));
+    }
+    for (part, files) in [
+        (Part::Products, &dir.products),
+        (Part::Subscriptions, &dir.subscriptions),
+    ] {
+        if parts.reads(part, dir) {
+            for file in files.values() {
+                found
+                    .0
+                    .extend(catalog_findings(part, file, &shown(&dir.root, &file.path)));
+            }
+        }
     }
     let mut findings = found.0;
     findings.retain(|finding| finding.part.is_none_or(|part| parts.has(part)));

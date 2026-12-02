@@ -17,6 +17,9 @@ pub struct UserConfig {
     pub sdk_path: Option<PathBuf>,
     /// `jdk.path`: the JDK to use; absolute.
     pub jdk_path: Option<PathBuf>,
+    /// `reports.bucket`: the Play Console's report bucket, as the user copied it; `reports`
+    /// checks it.
+    pub reports_bucket: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -105,6 +108,14 @@ struct RawConfig {
     sdk: RawTool,
     #[serde(default)]
     jdk: RawTool,
+    #[serde(default)]
+    reports: RawReports,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawReports {
+    bucket: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -228,6 +239,7 @@ impl UserConfig {
             },
             sdk_path,
             jdk_path,
+            reports_bucket: raw.reports.bucket,
         })
     }
 
@@ -488,14 +500,30 @@ pub fn parse_yaml<T: serde::de::DeserializeOwned>(text: &str, shown: &str, fix: 
     serde_saphyr::from_str(text).map_err(|e| {
         let message = e.without_snippet().to_string();
         let first = message.lines().next().unwrap_or_default();
-        let first = without_quoted_value(first.strip_prefix("error: ").unwrap_or(first));
+        let first = unquoted_reason(first.strip_prefix("error: ").unwrap_or(first));
         refused(shown, &first, fix)
     })
 }
 
-/// `message` without the value serde quotes after `invalid value:` or `invalid type:`: a `"…"` or
-/// `` `…` `` span, and the space before it, are dropped. Any other message is returned as it is.
-fn without_quoted_value(message: &str) -> String {
+/// Reads YAML `text` into a JSON value as YAML 1.2 core: only `true` and `false` (any case of
+/// the first letter or all upper case) are booleans, so an untyped `NO`, `yes` or `on` stays text.
+/// A refusal is a config error that starts with `shown`.
+pub fn parse_yaml_value(text: &str, shown: &str) -> Result<serde_json::Value> {
+    let mut options = serde_saphyr::Options::default();
+    options.strict_booleans = true;
+    serde_saphyr::from_str_with_options(text, options).map_err(|e| {
+        let message = e.without_snippet().to_string();
+        let first = message.lines().next().unwrap_or_default();
+        let first = unquoted_reason(first.strip_prefix("error: ").unwrap_or(first));
+        refused(shown, &first, "fix the YAML syntax")
+    })
+}
+
+/// `message`, a serde reason, without the value serde quotes after `invalid value:` or
+/// `invalid type:`: a `"…"` or `` `…` `` span, and the space before it, are dropped. Any other
+/// message is returned as it is.
+#[must_use]
+pub fn unquoted_reason(message: &str) -> String {
     for marker in ["invalid value:", "invalid type:"] {
         let Some(at) = message.find(marker) else {
             continue;

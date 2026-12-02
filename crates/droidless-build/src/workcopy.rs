@@ -88,6 +88,10 @@ pub fn sync(
     work: &Path,
     dry_run: bool,
 ) -> Result<Synced> {
+    let canonical_source = fs::canonicalize(source)?;
+    if resolved(work)?.starts_with(&canonical_source) {
+        return Err(inside_source(work, &canonical_source));
+    }
     let top = git(runner, source, &["rev-parse", "--show-toplevel"])?;
     if top.status != 0 {
         return Err(not_a_checkout(source));
@@ -97,7 +101,7 @@ pub fn sync(
         return Err(git_failed(source, &listed));
     }
     let (files, skipped) = tracked(&listed.stdout, source)?;
-    let canonical = fs::canonicalize(source)?.to_string_lossy().into_owned();
+    let canonical = canonical_source.to_string_lossy().into_owned();
     let own = work.join(OWN);
     // A link where droidless keeps its own files is never read; a sync removes it.
     let own_linked = fs::is_symlink(&own);
@@ -323,9 +327,11 @@ pub fn remove_tree_below(root: &Path, relative: &Path) -> Result<()> {
                 relative.display()
             ),
         )
-        .with_fix(
-            "remove .droidless/build in the project, then run droidless run --from prepare",
-        ));
+        .with_fix(format!(
+            "replace the symlink {} with a directory, or remove .droidless/build, then run \
+             droidless run --from prepare",
+            link.display()
+        )));
     }
     fs::remove_tree(&within(root, relative)).map(drop)
 }
@@ -447,6 +453,51 @@ fn record(own: &Path, files: &[Tracked]) -> Result<()> {
     fs::create_file(&partial, text.as_bytes())?;
     fs::remove(&synced)?;
     fs::rename(&partial, &synced)
+}
+
+/// `path` with its nearest existing ancestor canonicalised and the parts below it joined one at
+/// a time: where `path` would be, though nothing is there yet.
+fn resolved(path: &Path) -> Result<PathBuf> {
+    let mut below = Vec::new();
+    let mut ancestor = path;
+    while !fs::exists(ancestor) {
+        let (Some(parent), Some(name)) = (ancestor.parent(), ancestor.file_name()) else {
+            break;
+        };
+        below.push(name);
+        ancestor = parent;
+    }
+    // A dangling symlink does not exist, so it is joined by name, not followed: a work copy that
+    // is one into the source is not seen.
+    let mut resolved = if fs::exists(ancestor) {
+        fs::canonicalize(ancestor)?
+    } else {
+        ancestor.to_path_buf()
+    };
+    resolved.extend(below.into_iter().rev());
+    Ok(resolved)
+}
+
+/// The variable that moves droidless's cache on this OS (`droidless_core::Dirs`).
+const CACHE_VARIABLE: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "XDG_CACHE_HOME"
+};
+
+fn inside_source(work: &Path, source: &Path) -> Error {
+    Error::new(
+        Stage::Prepare,
+        format!(
+            "the work copy {} is inside the overlay's source {}",
+            work.display(),
+            source.display()
+        ),
+    )
+    .with_fix(format!(
+        "point droidless's cache ({CACHE_VARIABLE}) at a directory outside {}",
+        source.display()
+    ))
 }
 
 fn not_a_checkout(source: &Path) -> Error {

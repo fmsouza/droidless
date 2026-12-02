@@ -331,3 +331,68 @@ fn store_plan_json_has_kebab_parts_and_no_steps_when_serialised() {
     assert!(object.contains_key("notChecked"));
     assert!(!object.contains_key("steps"));
 }
+
+#[test]
+fn render_shows_a_price_change_when_a_regional_price_differs() {
+    // Arrange
+    let (_dir, local) = crate::fixture_test::catalog_tree(&[
+        ("data-safety.csv", "Question ID,Response\n"),
+        (
+            "subscriptions/pro.yml",
+            &crate::fixture_test::pro_file("ACTIVE", "5.99 USD"),
+        ),
+    ]);
+    let mut remote = crate::remote::Remote::default();
+    remote
+        .catalog
+        .subscriptions
+        .insert("pro".to_string(), crate::fixture_test::held_pro());
+    remote.catalog.offers.insert(
+        ("pro".to_string(), "monthly".to_string()),
+        vec![crate::fixture_test::held_offer("trial")],
+    );
+    let options = crate::build::PlanOptions {
+        parts: droidless_manifest::Parts::all(),
+        prune: false,
+    };
+    let plan = crate::build::plan(PACKAGE, &local, &remote, &options).unwrap();
+    // Act
+    let text = render(&plan, RenderOptions::default());
+    // Assert
+    let expected = [
+        "Changes to com.example.app:",
+        "+ data-safety data-safety.csv (compared with play/data-safety.lock; the API cannot read the form)",
+        "    sha256: (none) -> sha256 ",
+        "~ subscriptions subscriptions/pro",
+        "    basePlans[monthly].regionalConfigs[US].price: \"4.99 USD\" -> \"5.99 USD\"",
+    ];
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), expected.len(), "{text}");
+    for (line, wanted) in lines.iter().zip(expected) {
+        assert!(line.starts_with(wanted), "{text}");
+    }
+}
+
+#[test]
+fn render_shows_the_notes_when_the_plan_has_one() {
+    // Arrange
+    let mut plan = StorePlan::new(PACKAGE);
+    plan.changes.push(change(
+        Action::Update,
+        Part::Products,
+        "products/coins",
+        vec![field("listings[en-US].title", Some("Old"), Some("Coins"))],
+    ));
+    plan.notes.push("a note".to_string());
+    // Act
+    let text = render(&plan, RenderOptions::default());
+    // Assert
+    let expected = [
+        "Changes to com.example.app:",
+        "~ products products/coins",
+        "    listings[en-US].title: \"Old\" -> \"Coins\"",
+        "Note: a note",
+    ]
+    .join("\n");
+    assert_eq!(text, expected);
+}

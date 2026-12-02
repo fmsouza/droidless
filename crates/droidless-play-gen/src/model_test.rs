@@ -8,6 +8,7 @@ fn parsed(document: &serde_json::Value) -> Result<Document> {
 
 fn fixture() -> serde_json::Value {
     json!({
+        "name": "androidpublisher",
         "rootUrl": "https://androidpublisher.googleapis.com/",
         "schemas": {
             "Track": {
@@ -99,6 +100,7 @@ fn parse_reads_the_root_schemas_and_properties_when_given_a_document() {
     // Act
     let document = parsed(&document).unwrap();
     // Assert
+    assert_eq!(document.name, "androidpublisher");
     assert_eq!(
         document.root_url,
         "https://androidpublisher.googleapis.com/"

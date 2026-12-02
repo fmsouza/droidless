@@ -64,6 +64,16 @@ fn parse_reads_an_unquoted_developer_as_text_when_it_is_all_digits() {
 }
 
 #[test]
+fn config_reads_reports_bucket_when_set() {
+    // Arrange
+    let text = "reports:\n  bucket: pubsite_prod_rev_1\n";
+    // Act
+    let config = UserConfig::parse(text, "/c/config.yml").unwrap();
+    // Assert
+    assert_eq!(config.reports_bucket.as_deref(), Some("pubsite_prod_rev_1"));
+}
+
+#[test]
 fn parse_is_a_config_error_that_names_the_file_when_the_input_is_refused() {
     // Arrange
     let refused = [
@@ -75,6 +85,7 @@ fn parse_is_a_config_error_that_names_the_file_when_the_input_is_refused() {
         "unlock: { idle: soon }",
         "developer: abc",
         "secrets: { backend: helper, helper: ../x }",
+        "reports: { folder: x }",
     ];
     // Act
     let errors: Vec<_> = refused
@@ -455,4 +466,37 @@ fn set_sdk_path_writes_a_windows_style_path_escaped_when_it_is_absolute() {
         config_text(&dir),
         "sdk:\n  path: \"C:\\\\Android\\\\Sdk\"\n"
     );
+}
+
+#[test]
+fn parse_yaml_value_keeps_no_as_text_when_the_value_is_untyped() {
+    // Arrange
+    let text = "region: NO\nanswer: yes\nswitch: on\nflag: true\n";
+    // Act
+    let value = parse_yaml_value(text, "/c/f.yml").unwrap();
+    // Assert
+    assert_eq!(value["region"], serde_json::json!("NO"));
+    assert_eq!(value["answer"], serde_json::json!("yes"));
+    assert_eq!(value["switch"], serde_json::json!("on"));
+    assert_eq!(value["flag"], serde_json::json!(true));
+}
+
+#[test]
+fn parse_yaml_value_names_the_file_when_the_yaml_is_broken() {
+    // Arrange
+    let text = "a: [1, 2\n";
+    // Act
+    let error = parse_yaml_value(text, "/c/f.yml").unwrap_err();
+    // Assert
+    assert!(error.to_string().starts_with("[config] /c/f.yml: "));
+}
+
+#[test]
+fn unquoted_reason_drops_the_value_when_serde_quotes_it() {
+    // Arrange
+    let reason = "invalid type: string \"yes\", expected a boolean";
+    // Act
+    let unquoted = unquoted_reason(reason);
+    // Assert
+    assert_eq!(unquoted, "invalid type: string, expected a boolean");
 }

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use droidless_core::{OsRandom, Secret, fs};
 use droidless_google_auth::{ServiceAccountKey, ServiceAccountSource};
 use droidless_http::testing::ScriptedTransport;
@@ -513,4 +515,46 @@ fn verify_upload_is_an_account_error_when_the_sha256_differs() {
     assert!(same.is_ok(), "{same:?}");
     assert!(number.is_ok(), "{number:?}");
     assert!(absent.is_ok(), "{absent:?}");
+}
+
+/// The `scope` claim of a token request's assertion.
+fn token_scope(request: &Request) -> String {
+    let Body::SecretForm(fields) = &request.body else {
+        panic!("not a token request: {request:?}");
+    };
+    let (_, assertion) = fields.iter().find(|(name, _)| name == "assertion").unwrap();
+    let text = String::from_utf8(assertion.expose().to_vec()).unwrap();
+    let claims = text.split('.').nth(1).unwrap();
+    let claims = URL_SAFE_NO_PAD.decode(claims).unwrap();
+    let claims: serde_json::Value = serde_json::from_slice(&claims).unwrap();
+    claims["scope"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn call_sends_with_the_storage_scope_when_the_call_is_for_storage() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play(&transport);
+    transport.then_json(200, json!({"items": []}));
+    let call: Call<serde_json::Value> = Call::at(
+        crate::call::Api::Storage,
+        Method::Get,
+        "storage/v1/b/pubsite_prod_1/o",
+        None,
+    )
+    .unwrap();
+    // Act
+    let answer = play.call_value(call).unwrap();
+    // Assert
+    assert_eq!(answer, json!({"items": []}));
+    let sent = transport.sent();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        token_scope(&sent[0]),
+        "https://www.googleapis.com/auth/devstorage.read_only"
+    );
+    assert_eq!(
+        sent[1].url.as_str(),
+        "https://storage.googleapis.com/storage/v1/b/pubsite_prod_1/o"
+    );
 }

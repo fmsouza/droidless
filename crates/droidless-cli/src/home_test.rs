@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -50,6 +50,12 @@ pub(crate) struct Home {
     pub(crate) sleeper: Arc<RecordingSleeper>,
     /// The runner every child process goes to; [`Home::with_runner`] scripts it.
     pub(crate) runner: Arc<ScriptedProcessRunner>,
+}
+
+/// `path` as a resume hint prints it: one POSIX shell word, quoted when it holds a backslash or a
+/// space, as a Windows path does.
+pub(crate) fn hint(path: &Path) -> String {
+    crate::commands::shell_word(&path.display().to_string()).into_owned()
 }
 
 /// What a run wrote.
@@ -119,6 +125,19 @@ impl Home {
             .collect();
         pairs.push((name.to_owned(), value.to_owned()));
         self.env = Env::from_pairs(pairs);
+        self
+    }
+
+    /// The same home, whose cache directory is `XDG_CACHE_HOME`, `cache`.
+    /// On Windows the cache is `<LOCALAPPDATA>\droidless\cache`, so the cache lands below `cache`.
+    pub(crate) fn with_cache_home(mut self, cache: &Path) -> Self {
+        let name = if self.env.os() == Os::Windows {
+            "LOCALAPPDATA"
+        } else {
+            "XDG_CACHE_HOME"
+        };
+        self = self.with_env(name, &cache.display().to_string());
+        self.dirs = Dirs::from_env(&self.env).unwrap();
         self
     }
 

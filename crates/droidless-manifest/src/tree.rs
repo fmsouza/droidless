@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use droidless_core::{Error, Result, Stage, fs};
 
 use crate::app::{AppFile, load_app};
+use crate::catalog::CatalogFile;
 use crate::image::{ImageFile, ImageKind, image_info, sha256_hex};
 use crate::layout::{Slot, classify, is_locale_file};
 use crate::lock::{DATA_SAFETY_LOCK, MEDIA_LOCK, MediaLock, parse_data_safety_lock};
+use crate::parts::{Part, Parts};
 use crate::project::not_utf8;
 use crate::text::{TextField, TextFile, normalise};
 
@@ -27,6 +29,8 @@ pub enum UnreadWhy {
     File,
     /// A directory under `screenshots/` that is no image type.
     ImageType,
+    /// A `.yaml` file, or a `.yml` in another case, in a catalog directory.
+    CatalogYaml(Part),
 }
 
 /// Something in a locale directory that droidless does not read.
@@ -54,6 +58,14 @@ pub struct PlayDir {
     pub media_lock: MediaLock,
     pub data_safety_lock: Option<String>,
     pub unread: Vec<Unread>,
+    /// `products/<id>.yml`, by ID.
+    pub products: BTreeMap<String, CatalogFile>,
+    /// `subscriptions/<id>.yml`, by ID.
+    pub subscriptions: BTreeMap<String, CatalogFile>,
+    /// The catalog parts whose files were read, or whose directory does not exist, so that
+    /// `products` and `subscriptions` hold all there is. [`load`] reads none, and a part it
+    /// did not read is never planned as an empty catalog (see [`Parts::reads`]).
+    pub catalog_read: BTreeSet<Part>,
 }
 
 fn shown(name: &str) -> String {
@@ -107,8 +119,18 @@ fn locale_of<'a>(listings: &'a mut BTreeMap<String, LocaleDir>, locale: &str) ->
 }
 
 /// Reads `root` (the `play/` directory), or `None` when it is absent. A symlink anywhere in it
-/// is a config error.
+/// is a config error. The catalog files are not read: see [`load_for`].
 pub fn load(root: &Path) -> Result<Option<PlayDir>> {
+    load_with(root, |_| false)
+}
+
+/// As [`load`], and reads the files of each catalog part `parts` reads (see [`Parts::reads`]):
+/// named, or its directory exists. A catalog file of another part is neither read nor refused.
+pub fn load_for(root: &Path, parts: &Parts) -> Result<Option<PlayDir>> {
+    load_with(root, |part| parts.reads_at(part, root))
+}
+
+fn load_with(root: &Path, catalog: impl Fn(Part) -> bool) -> Result<Option<PlayDir>> {
     if !fs::exists(root) {
         return Ok(None);
     }
@@ -121,6 +143,12 @@ pub fn load(root: &Path) -> Result<Option<PlayDir>> {
         media_lock: MediaLock::default(),
         data_safety_lock: None,
         unread: Vec::new(),
+        products: BTreeMap::new(),
+        subscriptions: BTreeMap::new(),
+        catalog_read: [Part::Products, Part::Subscriptions]
+            .into_iter()
+            .filter(|part| catalog(*part) || !fs::is_dir(&root.join(part.as_str())))
+            .collect(),
     };
     let mut unknown_types = BTreeSet::new();
     for relative in fs::walk(root)? {
@@ -152,6 +180,20 @@ pub fn load(root: &Path) -> Result<Option<PlayDir>> {
                     path,
                 });
             }
+            Slot::Catalog(part, _) | Slot::CatalogYaml(part) if !catalog(part) => {}
+            Slot::Catalog(part, stem) => {
+                let file = CatalogFile::read(path, stem, &shown(&names.join("/")))?;
+                let files = if part == Part::Products {
+                    &mut play.products
+                } else {
+                    &mut play.subscriptions
+                };
+                files.insert(stem.to_string(), file);
+            }
+            Slot::CatalogYaml(part) => play.unread.push(Unread {
+                path,
+                why: UnreadWhy::CatalogYaml(part),
+            }),
             Slot::ReleaseNotes(locale) => {
                 play.release_notes
                     .insert(locale.to_string(), read_text(path)?);

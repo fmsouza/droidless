@@ -1,5 +1,6 @@
-//! Whether Google's live androidpublisher document differs from the pinned copy, and a Markdown
-//! summary of how. The `revision` and `etag` change on every publication, so they are ignored.
+//! Whether Google's live discovery document differs from the pinned copy, and a Markdown summary
+//! of how, naming the document. The `revision` and `etag` change on every publication, so they
+//! are ignored.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -53,7 +54,9 @@ fn drift(pinned: &Value, live: &Value) -> Option<String> {
     let (old_methods, new_methods) = (method_ids(pinned), method_ids(live));
     let (old_schemas, new_schemas) = (schemas(pinned), schemas(live));
     let mut text = format!(
-        "The Play API discovery document changed.\n\n- Pinned revision: `{}`\n- Live revision: `{}`\n",
+        "The Play API discovery document changed.\n\n- Document: `{}` `{}`\n- Pinned revision: `{}`\n- Live revision: `{}`\n",
+        field(pinned, "name"),
+        field(pinned, "version"),
         revision(pinned),
         revision(live)
     );
@@ -105,8 +108,13 @@ fn strip(document: &Value) -> Value {
 }
 
 fn revision(document: &Value) -> &str {
+    field(document, "revision")
+}
+
+/// The top-level text `key` of `document`, or `unknown`.
+fn field<'a>(document: &'a Value, key: &str) -> &'a str {
     document
-        .get("revision")
+        .get(key)
         .and_then(Value::as_str)
         .unwrap_or("unknown")
 }

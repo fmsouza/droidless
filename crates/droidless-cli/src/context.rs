@@ -5,7 +5,7 @@
 mod api;
 
 use std::cell::OnceCell;
-use std::io::BufRead;
+use std::io::{BufRead, Read};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -238,6 +238,24 @@ impl<'a> Context<'a> {
             Error::new(Stage::Input, format!("cannot read the input: {source}"))
                 .with_fix("check what is piped into droidless")
         })?;
+        Ok(bytes)
+    }
+
+    /// At most `limit` bytes of the command's own input: what a token on standard input needs,
+    /// since [`Context::read_input`] reads to the end first.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `input` stage when it cannot be read.
+    pub(crate) fn read_input_up_to(&mut self, limit: u64) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        (&mut *self.input)
+            .take(limit)
+            .read_to_end(&mut bytes)
+            .map_err(|source| {
+                Error::new(Stage::Input, format!("cannot read the input: {source}"))
+                    .with_fix("check what is piped into droidless")
+            })?;
         Ok(bytes)
     }
 

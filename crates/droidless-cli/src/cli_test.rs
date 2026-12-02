@@ -150,3 +150,41 @@ fn prepare_refuses_jdk_when_it_is_given() {
     let error = parsed.unwrap_err();
     assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
 }
+
+#[test]
+fn only_help_names_every_part_when_a_store_command_is_read() {
+    // Arrange
+    let store = <Cli as clap::CommandFactory>::command()
+        .find_subcommand("store")
+        .cloned()
+        .unwrap_or_default();
+    let names: Vec<&str> = droidless_manifest::Part::ALL
+        .iter()
+        .map(|part| part.as_str())
+        .chain(
+            droidless_manifest::WebPart::ALL
+                .iter()
+                .map(|part| part.as_str()),
+        )
+        .collect();
+    let mut missing = Vec::new();
+    // Act
+    for command in ["validate", "push", "pull"] {
+        let help = store
+            .find_subcommand(command)
+            .and_then(|sub| {
+                sub.get_arguments()
+                    .find(|arg| arg.get_long() == Some("only"))
+            })
+            .and_then(clap::Arg::get_help)
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        for name in &names {
+            if !help.contains(name) {
+                missing.push(format!("store {command}: {name}"));
+            }
+        }
+    }
+    // Assert
+    assert!(missing.is_empty(), "{missing:?}");
+}

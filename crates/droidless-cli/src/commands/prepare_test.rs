@@ -7,7 +7,7 @@ use droidless_core::{Command, Output, child_env, fs};
 use droidless_sys::cleanup::is_registered;
 use droidless_testkit::ScriptedProcessRunner;
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, Ran, hint};
 
 fn prepare(home: &Home, project: &Path, extra: &[&str]) -> Ran {
     let path = project.display().to_string();
@@ -256,10 +256,11 @@ fn prepare_is_exit_19_naming_the_command_when_prepare_run_fails() {
     // Assert
     assert_eq!(ran.code, 19, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[prepare] prepare.run: exit 3 failed with exit 3 — read its output above, fix it, \
-             then run droidless run --from prepare"
-        ),
+             then run droidless run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -267,6 +268,38 @@ fn prepare_is_exit_19_naming_the_command_when_prepare_run_fails() {
     let build = project.join(".droidless").join("build");
     assert!(!build.join("prepare").exists());
     assert!(!build.join("prepare.partial").exists());
+}
+
+#[test]
+fn prepare_is_exit_19_when_the_cache_is_inside_the_overlay_source() {
+    // Arrange
+    let runner = git(ScriptedProcessRunner::new(), &["mobile/droidless.yml"]);
+    let home = Home::new(&[]).with_runner(runner);
+    let source = home.project(SOURCE_FILES);
+    let home = home.with_cache_home(&source.join(".cache"));
+    let before = tree(&source);
+    let overlay = home.overlay("shop", OVERLAY, &[]);
+    // Act
+    let ran = prepare_overlay(&home, &overlay, &[]);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("is inside the overlay's source"),
+        "{}",
+        ran.messages
+    );
+    let variable = if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "XDG_CACHE_HOME"
+    };
+    assert!(
+        ran.messages
+            .contains(&format!("point droidless's cache ({variable})")),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(tree(&source), before);
 }
 
 #[test]
@@ -358,7 +391,7 @@ fn prepare_names_config_in_the_fix_when_an_overlay_step_fails() {
         ran.messages.contains(&format!(
             "[prepare] prepare.run: ./gen.sh failed with exit 3 — read its output above, fix \
              it, then run droidless run --config {} --from prepare",
-            overlay.display()
+            hint(&overlay)
         )),
         "{}",
         ran.messages
@@ -1176,10 +1209,11 @@ fn prepare_is_exit_19_naming_rustup_toolchain_install_when_cargo_metadata_fails(
     // Assert
     assert_eq!(ran.code, 19, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[prepare] cargo metadata failed with exit 101 — install the project's toolchain \
-             with rustup toolchain install, then run droidless run --from prepare"
-        ),
+             with rustup toolchain install, then run droidless run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -1708,10 +1742,11 @@ fn prepare_docker_names_the_step_when_its_command_is_not_found() {
     // Assert
     assert_eq!(ran.code, 19, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[prepare] prepare.run: ./gen.sh failed with exit 127 — read its output above, fix \
-             it, then run droidless run --docker --from prepare"
-        ),
+             it, then run droidless run --project {} --docker --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );

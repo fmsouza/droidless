@@ -249,6 +249,54 @@ fn cargo_app_takes_a_plain_unc_manifest_when_the_project_is_verbatim() {
     assert_eq!(app.manifest_path, PathBuf::from("Cargo.toml"));
 }
 
+#[cfg(windows)]
+#[test]
+fn cargo_app_is_exit_19_when_the_manifest_is_on_another_drive() {
+    // Arrange
+    let metadata = game_at(r"D:\w\Cargo.toml");
+    let project = PathBuf::from(r"C:\w");
+    // Act
+    let error = cargo_app(&metadata, None, &project).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert!(
+        error
+            .cause()
+            .starts_with("the package game is outside the project"),
+        "{error}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn cargo_app_is_exit_19_when_the_manifest_is_on_a_share() {
+    // Arrange
+    let metadata = game_at(r"\\server\share\w\Cargo.toml");
+    let project = PathBuf::from(r"C:\w");
+    // Act
+    let error = cargo_app(&metadata, None, &project).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert!(
+        error
+            .cause()
+            .starts_with("the package game is outside the project"),
+        "{error}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn cargo_app_accepts_a_verbatim_drive_when_its_letter_case_differs() {
+    // Arrange
+    let metadata = game_at(r"C:\w\app\Cargo.toml");
+    let project = PathBuf::from(r"\\?\c:\w");
+    // Act
+    let app = cargo_app(&metadata, None, &project).unwrap();
+    // Assert
+    assert_eq!(app.manifest_path, Path::new("app").join("Cargo.toml"));
+}
+
 #[test]
 fn plain_prefix_drops_verbatim_and_uppercases_the_drive_when_the_prefix_is_a_disk_or_unc() {
     // Arrange

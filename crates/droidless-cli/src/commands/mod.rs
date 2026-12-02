@@ -1,5 +1,6 @@
 //! The command handlers.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use droidless_build::{FileRecord, Partial, StageName, StageRecord, WorkCopyLock, lock_work_copy};
@@ -8,10 +9,14 @@ use droidless_store::Rollout;
 use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
-    AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand, Commands,
-    DataSafetyCommand, DeveloperCommand, GrantsCommand, ListingCommand, ProvisionCommand,
-    ReleaseCommand, ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand,
-    SigningCommand, TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand,
+    AcknowledgeKind, AppsCommand, AuthCommand, BuildsCommand, BuildsSymbolsCommand, CloudCommand,
+    Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
+    GrantsCommand, InboxCommand, IntegrityCommand, ListingCommand, NotificationsCommand,
+    OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
+    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
+    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
+    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand,
+    VoidedCommand,
 };
 use crate::context::Context;
 
@@ -21,16 +26,30 @@ mod apps;
 mod auth;
 mod build;
 mod builds;
+mod catalog;
 mod check;
 mod clean;
 mod cloud;
 mod developer;
+mod device_tiers;
+mod errors;
+mod inbox;
 mod inspect;
+mod integrity;
 mod live_check;
 mod next_build;
+mod notifications;
+mod offers;
+mod orders;
 mod prepare;
+mod pricing;
+mod products;
+mod promo_codes;
 mod provision;
+mod purchases;
+mod recovery;
 mod release;
+mod reports;
 mod reviews;
 mod run;
 mod secrets;
@@ -39,12 +58,15 @@ mod setup;
 mod sign;
 mod signing;
 mod store;
+mod subscriptions;
 mod testers;
 mod testing;
 mod tracks;
 mod unlock;
 mod upload;
 mod users;
+mod vitals;
+mod voided;
 
 pub(crate) use agent::agent;
 pub(crate) use sign::jdk_major;
@@ -157,12 +179,22 @@ pub(super) fn address(text: &str, refusal: impl FnOnce() -> Error) -> Result<&st
 ///
 /// # Errors
 ///
-/// Fails as the command does, its resume hints naming the command's own `--config` and
-/// `--docker` (see [`resumed_alike`]).
+/// Fails as the command does, its resume hints naming the command's own `--project`, `--app`,
+/// `--config` and `--docker` (see [`resumed_alike`]).
 pub(crate) fn run(command: &Commands, context: &mut Context<'_>) -> Result<()> {
+    let project = context.global.project.clone();
+    let app = context.global.app.clone();
     let config = context.global.config.clone();
-    dispatch(command, context)
-        .map_err(|error| resumed_alike(error, config.as_deref(), docker_of(command)))
+    let docker = docker_of(command);
+    dispatch(command, context).map_err(|error| {
+        let resume = Resume {
+            project: project.as_deref(),
+            app: app.as_deref(),
+            config: config.as_deref(),
+            docker,
+        };
+        resumed_alike(error, &resume)
+    })
 }
 
 /// Whether `command` runs its tools in Docker.
@@ -176,18 +208,61 @@ fn docker_of(command: &Commands) -> bool {
     }
 }
 
-/// `error` with each resume hint of its fix, `droidless run --from <stage>`, naming the run's
-/// overlay (`--config <file>`) and, when it ran in Docker, `--docker`, so the hint followed as it
-/// is printed resumes the same project in the same mode. The one place a hint gets them: every
-/// hint is written as `droidless run --from <stage>`, or `droidless run --docker --from <stage>`
-/// where a Docker run must be prepared again in Docker (M8 D13). Its stage and status are kept.
-fn resumed_alike(error: Error, config: Option<&Path>, docker: bool) -> Error {
-    let mut options = String::new();
-    if let Some(file) = config {
-        options.push_str(" --config ");
-        options.push_str(&file.display().to_string());
+/// `error` with `permission`, the Play Console permission a call needs, added to its fix when
+/// Google answered 403; any other error as it is. Its stage, cause and status are kept.
+pub(super) fn with_403_fix(error: Error, permission: &str) -> Error {
+    if error.status() != Some(403) {
+        return error;
     }
-    if docker {
+    let fix = match error.fix() {
+        Some(fix) => format!("{fix}; {permission}"),
+        None => permission.to_owned(),
+    };
+    Error::new(error.stage(), error.cause())
+        .with_fix(fix)
+        .with_status(403)
+}
+
+/// The options of a run that its resume hints repeat (M9 D28).
+struct Resume<'a> {
+    project: Option<&'a Path>,
+    app: Option<&'a str>,
+    config: Option<&'a Path>,
+    docker: bool,
+}
+
+/// `text` as one POSIX shell word: unchanged when every character is in `A-Za-z0-9_@%+=:,./-`,
+/// else in single quotes with each `'` written `'\''`.
+pub(crate) fn shell_word(text: &str) -> Cow<'_, str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(format!("'{}'", text.replace('\'', "'\\''")))
+    }
+}
+
+/// `error` with each resume hint of its fix, `droidless run --from <stage>`, naming the run's
+/// `--project`, `--app`, `--config` and, when it ran in Docker, `--docker` (in that order, each
+/// value a shell word), so the hint followed as it is printed resumes the same project in the
+/// same mode. The one place a hint gets them: every hint is written as
+/// `droidless run --from <stage>`, or `droidless run --docker --from <stage>` where a Docker run
+/// must be prepared again in Docker (M8 D13). Its stage and status are kept.
+fn resumed_alike(error: Error, resume: &Resume<'_>) -> Error {
+    let mut options = String::new();
+    if let Some(dir) = resume.project {
+        options.push_str(" --project ");
+        options.push_str(&shell_word(&dir.display().to_string()));
+    }
+    if let Some(package) = resume.app {
+        options.push_str(" --app ");
+        options.push_str(&shell_word(package));
+    }
+    if let Some(file) = resume.config {
+        options.push_str(" --config ");
+        options.push_str(&shell_word(&file.display().to_string()));
+    }
+    if resume.docker {
         options.push_str(" --docker");
     }
     let Some(fix) = error.fix().filter(|_| !options.is_empty()) else {
@@ -195,7 +270,7 @@ fn resumed_alike(error: Error, config: Option<&Path>, docker: bool) -> Error {
     };
     let resumed = format!("{RESUME}{options} --from ");
     let mut fix = fix.replace(&format!("{RESUME} --from "), &resumed);
-    if docker {
+    if resume.docker {
         fix = fix.replace(&format!("{RESUME} --docker --from "), &resumed);
     }
     error.with_fix(fix)
@@ -276,6 +351,88 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReviewsCommand::Show(args) => reviews::show(context, args),
             ReviewsCommand::Reply(args) => reviews::reply(context, args),
         },
+        Commands::Products(products) => match &products.command {
+            ProductsCommand::List => products::list(context),
+            ProductsCommand::Show(args) => products::show(context, args),
+            ProductsCommand::Activate(args) => products::activate(context, args),
+            ProductsCommand::Deactivate(args) => products::deactivate(context, args),
+            ProductsCommand::Delete(args) => products::delete(context, args),
+        },
+        Commands::Subscriptions(subscriptions) => match &subscriptions.command {
+            SubscriptionsCommand::List => subscriptions::list(context),
+            SubscriptionsCommand::Show(args) => subscriptions::show(context, args),
+            SubscriptionsCommand::Activate(args) => subscriptions::activate(context, args),
+            SubscriptionsCommand::Deactivate(args) => subscriptions::deactivate(context, args),
+            SubscriptionsCommand::Delete(args) => subscriptions::delete(context, args),
+        },
+        Commands::Offers(offers) => match &offers.command {
+            OffersCommand::List(args) => offers::list(context, args),
+            OffersCommand::Show(args) => offers::show(context, args),
+            OffersCommand::Activate(args) => offers::activate(context, args),
+            OffersCommand::Deactivate(args) => offers::deactivate(context, args),
+            OffersCommand::Delete(args) => offers::delete(context, args),
+        },
+        Commands::Orders(orders) => match &orders.command {
+            OrdersCommand::Show(args) => orders::show(context, args),
+            OrdersCommand::Refund(args) => orders::refund(context, args),
+        },
+        Commands::Purchases(purchases) => match &purchases.command {
+            PurchasesCommand::Show(show) => match show.kind {
+                PurchaseKind::Product => purchases::show_product(context),
+                PurchaseKind::Subscription => purchases::show_subscription(context),
+            },
+            PurchasesCommand::Acknowledge(acknowledge) => match &acknowledge.kind {
+                AcknowledgeKind::Product(args) => purchases::acknowledge_product(context, args),
+                AcknowledgeKind::Subscription(args) => {
+                    purchases::acknowledge_subscription(context, args)
+                }
+            },
+            PurchasesCommand::Consume(args) => purchases::consume(context, args),
+            PurchasesCommand::Revoke(args) => purchases::revoke(context, args),
+            PurchasesCommand::Defer(args) => purchases::defer(context, args),
+        },
+        Commands::Voided(voided) => match &voided.command {
+            VoidedCommand::List(args) => voided::list(context, args),
+        },
+        Commands::Recovery(recovery) => match &recovery.command {
+            RecoveryCommand::List(args) => recovery::list(context, args),
+            RecoveryCommand::Create(args) => recovery::create(context, args),
+            RecoveryCommand::Deploy(args) => recovery::deploy(context, args),
+            RecoveryCommand::Cancel(args) => recovery::cancel(context, args),
+        },
+        Commands::DeviceTiers(tiers) => match &tiers.command {
+            DeviceTiersCommand::List => device_tiers::list(context),
+            DeviceTiersCommand::Show(args) => device_tiers::show(context, args),
+            DeviceTiersCommand::Create(args) => device_tiers::create(context, args),
+        },
+        Commands::Notifications(notifications) => match &notifications.command {
+            NotificationsCommand::Setup(args) => notifications::setup(context, args),
+        },
+        Commands::PromoCodes => promo_codes::checklist(context),
+        Commands::Integrity(integrity) => match &integrity.command {
+            IntegrityCommand::Show => integrity::show(context),
+            IntegrityCommand::Link => integrity::link(context),
+        },
+        Commands::Inbox(inbox) => match &inbox.command {
+            InboxCommand::List => inbox::list(context),
+            InboxCommand::Show(args) => inbox::show(context, args),
+        },
+        Commands::Vitals(vitals) => match &vitals.command {
+            VitalsCommand::Query(args) => vitals::query(context, args),
+            VitalsCommand::Freshness(args) => vitals::freshness(context, args),
+            VitalsCommand::Anomalies => vitals::anomalies(context),
+        },
+        Commands::Errors(errors) => match &errors.command {
+            ErrorsCommand::Issues(args) => errors::issues(context, args),
+            ErrorsCommand::Reports(args) => errors::reports(context, args),
+        },
+        Commands::Reports(reports) => match &reports.command {
+            ReportsCommand::List(args) => reports::list(context, args),
+            ReportsCommand::Download(args) => reports::download(context, args),
+        },
+        Commands::Pricing(pricing) => match &pricing.command {
+            PricingCommand::Convert(args) => pricing::convert(context, args),
+        },
         Commands::Provision(provision) => match &provision.command {
             ProvisionCommand::Plan => provision::plan(context),
             ProvisionCommand::Apply(args) => provision::apply(context, args),
@@ -333,3 +490,7 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         Commands::Agent(args) => agent(args),
     }
 }
+
+#[cfg(test)]
+#[path = "mod_test.rs"]
+mod tests;

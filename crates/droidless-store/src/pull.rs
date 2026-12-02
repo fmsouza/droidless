@@ -8,13 +8,14 @@ use droidless_core::{Random, Result, fs};
 use droidless_http::Url;
 use droidless_manifest::{
     APP_FILE, AppFile, Contact, ImageFile, ImageFormat, ImageKind, LocaleDir, PLAY_DIR, Part,
-    Parts, PlayDir, TextField, load, normalise, text_file_bytes,
+    Parts, PlayDir, TextField, load_for, normalise, text_file_bytes,
 };
 use droidless_play::types::{Image, Listing};
 use droidless_play::{Play, image_address};
 use serde::Serialize;
 
 use crate::build::{LISTING_CONSOLE, WEB_REASON, media_subject};
+use crate::catalog::{current_regions_version, empty_play_dir, plan_catalog_pull, read_catalog};
 use crate::plan::{Action, NotChecked};
 use crate::remote::{Remote, read_remote};
 use crate::swap::{leftovers, partial_path, stopped_half_way, swap_in, write_partial};
@@ -95,9 +96,13 @@ pub(crate) struct Target {
     pub app: Option<Content>,
     /// The old lock's entries for the files carried over; a download adds its own at write time.
     pub media_lock: droidless_manifest::MediaLock,
+    /// The catalog parts the pull wrote in full: their `texts` are the files `play/` gets, and no
+    /// old file of the part is carried over beside them. A part left out keeps its files as they
+    /// were.
+    pub catalog_parts: BTreeSet<Part>,
 }
 
-fn project_path(relative: &str) -> String {
+pub(crate) fn project_path(relative: &str) -> String {
     format!("{PLAY_DIR}/{relative}")
 }
 
@@ -484,7 +489,8 @@ fn clear_leftovers(root: &std::path::Path, dry_run: bool) -> Result<Vec<String>>
     Ok(removed)
 }
 
-/// Reads Play in a read edit, plans, asks `approve` with the lost items (only when there are any,
+/// Reads Play in a read edit (when text, media or details is asked) and the catalog parts it
+/// reads outside it, plans, asks `approve` with the lost items (only when there are any,
 /// never under dry run), writes the new tree beside `root` and swaps it in.
 ///
 /// # Errors
@@ -501,11 +507,27 @@ pub fn pull(
     random: &dyn Random,
 ) -> Result<Pulled> {
     let removed = clear_leftovers(root, options.dry_run)?;
-    let old = load(root)?;
-    let remote = play.read(package, |edit| {
-        read_remote(edit, &options.parts, None, options.workers)
-    })?;
+    let old = load_for(root, &options.parts)?;
+    let remote = if options.parts.edit() {
+        play.read(package, |edit| {
+            read_remote(edit, &options.parts, None, options.workers)
+        })?
+    } else {
+        Remote::default()
+    };
+    let empty;
+    let local = match &old {
+        Some(dir) => dir,
+        None => {
+            empty = empty_play_dir(root);
+            &empty
+        }
+    };
+    let catalog = read_catalog(play, package, &options.parts, local)?;
     let mut plan = pull_plan(package, old.as_ref(), &remote, &options.parts)?;
+    plan_catalog_pull(&mut plan, local, &catalog, &options.parts, &mut || {
+        current_regions_version(play, package)
+    })?;
     let unchanged = |plan, declined| Pulled {
         plan,
         changed: false,

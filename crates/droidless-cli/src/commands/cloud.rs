@@ -16,7 +16,7 @@ use crate::context::Context;
 pub(super) const NO_LOGIN: &str = "no Google Cloud login was found";
 
 /// How to give droidless a Cloud login.
-const LOGIN_HELP: &str = "droidless found no Google Cloud login to make these changes with. Log \
+pub(super) const LOGIN_HELP: &str = "droidless found no Google Cloud login to make these changes with. Log \
                           in with gcloud auth application-default login, or give an access \
                           token in DROIDLESS_GCLOUD_ACCESS_TOKEN, and run it again.";
 

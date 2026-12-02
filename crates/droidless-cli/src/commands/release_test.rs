@@ -2190,3 +2190,40 @@ fn release_commands_are_exit_23_and_send_nothing_when_the_vault_is_locked_under_
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }
+
+#[test]
+fn release_create_ignores_a_broken_catalog_file_when_it_runs() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[
+        ("play/release-notes/en-US.txt", b"Fixes\n"),
+        ("play/subscriptions/pro.yml", b"basePlans: [unclosed\n"),
+    ]);
+    home.edit("e1");
+    script_codes(&home, &[41]);
+    home.answer(200, json!({"track": "alpha"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "release",
+            "create",
+            "--version-code",
+            "41",
+            "--track",
+            "alpha",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        put(&home)["releases"][0]["releaseNotes"][0]["text"],
+        "Fixes"
+    );
+}

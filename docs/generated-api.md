@@ -1,38 +1,57 @@
-# The generated Play API (for maintainers)
+# The generated Play APIs (for maintainers)
 
-droidless does not write the Play Developer API calls by hand. A generator reads Google's
-description of the API and writes them. This page is for people who work on droidless.
+droidless does not write the Google Play API calls by hand. A generator reads Google's description
+of each API and writes them. This page is for people who work on droidless.
 
-## The pin
+## The pins
 
-`api/androidpublisher-v3.json` is Google's discovery document for the Android Publisher API, v3,
-in a fixed form: keys sorted, two spaces of indent, a newline at the end. It is the one source
-of the generated code. Its `revision` field says which version of Google's document it is.
+Two of Google's discovery documents are pinned in `api/`, each in a fixed form: keys sorted, two
+spaces of indent, a newline at the end. They are the one source of the generated code. Each one's
+`revision` field says which version of Google's document it is.
+
+| Pin | The API | Generated into |
+|---|---|---|
+| `api/androidpublisher-v3.json` | The Play Developer API (Android Publisher), v3 | `crates/droidless-play/src/generated/` |
+| `api/playdeveloperreporting-v1beta1.json` | The Play Developer Reporting API, v1beta1: vitals, anomalies and errors | `crates/droidless-play/src/generated/reporting/` |
+
+The generator picks a **profile** by the document's `name`. A profile says where the document is
+pinned, the host its calls go to (which must equal the document's `rootUrl`), the module it is
+written into, and the prefixes its schema names lose. The publisher profile strips nothing; the
+reporting one strips `GooglePlayDeveloperReportingV1beta1` and `GoogleType`, so
+`GooglePlayDeveloperReportingV1beta1ErrorIssue` is `ErrorIssue`. A document with another name is
+refused.
 
 | Command | What it does |
 |---|---|
-| `just pin-api` | Fetches Google's current document (public, no credential), writes it to `api/` in that form, then runs `just gen-api`. |
-| `just gen-api` | Writes the generated code, `crates/droidless-play/src/generated/`, from the pin, and formats it with `rustfmt`. |
-| `just gen-api-check` | Generates into a temporary directory and compares it with what is committed. It fails when they differ. |
+| `just pin-api` | Fetches Google's current documents, both of them (public, no credential), writes them to `api/` in that form, then runs `just gen-api`. |
+| `just gen-api` | Writes the generated code from both pins, the reporting code into `generated/reporting/`, and formats it with `rustfmt`. |
+| `just gen-api-check` | Generates both into a temporary directory and compares them with what is committed. It fails when they differ. |
 
 `just gen-api-check` is part of `just check`, and runs in CI's `hygiene` job.
 
 ## What is generated and what is written by hand
 
-Generated, in `crates/droidless-play/src/generated/`:
+Generated, in `crates/droidless-play/src/generated/` and, for the Reporting API,
+`generated/reporting/`:
 
 - a Rust type for each schema (`types.rs`), and for each resource a module with one function per
-  method (`generated::edits::tracks::create`);
+  method (`generated::edits::tracks::create`, `generated::reporting::vitals::crashrate::get`);
 - the shape of each answer, which `live-check` compares with what Google sends (`shapes.rs`).
+
+Every generated file's header names the pin it came from.
 
 By hand, in `crates/droidless-play/src/`:
 
-- `call.rs`: what a call is, and how path segments are encoded;
+- `call.rs`: what a call is, the API hosts it goes to, and how path segments are encoded;
 - `client.rs`: `Play`, which sends a call, follows pages, uploads and downloads;
 - `edit.rs`: the [edit lifecycle](edits.md);
 - `wire.rs`: the enum macro and the secret printing helpers;
 - `shape.rs`: finds the fields Google sent that the pin lacks;
-- `reporting.rs`: the Reporting API's `apps.search`, the one call of a second API.
+- `money.rs`: prices as text (`4.99 USD`), and a catalog file's values checked against the pinned
+  schemas;
+- `reporting.rs`: the Reporting API's `apps.search` through its generated call, every page;
+- `bucket.rs`: the two Cloud Storage reads of the [report bucket](reports.md). Google publishes no
+  Play document for them, so they are written by hand.
 
 **Generated code is never edited by hand.** A change goes to the generator
 (`crates/droidless-play-gen/src/`) or to the pin. Every generated file starts with a header that
@@ -60,17 +79,25 @@ downloads media is sent as a download.
 - A field named like a secret (a token, a key) is a `Secret`. See
   [Security](security.md#network).
 
-## The drift issue
+## The drift issues
 
-Every night `.github/workflows/api-drift.yml` fetches Google's live document and compares it with
-the pin. It needs no credential. A difference is not a failure: it opens one issue labelled
-`api-drift`, or adds a comment to the one that is open. The issue lists the methods and schemas
-that were added and removed, and the two revisions. You can run it yourself from the Actions tab
-(`workflow_dispatch`); when nothing changed it opens no issue.
+Every night `.github/workflows/api-drift.yml` fetches Google's live documents and compares each
+with its pin. It needs no credential. A difference is not a failure: it opens one issue for that
+document, or adds a comment to the one that is open. Each document has its own label, so the two
+never share an issue:
+
+| Pin | Label | Title of a new issue |
+|---|---|---|
+| `api/androidpublisher-v3.json` | `api-drift` | `The Play API changed (revision <live revision>)` |
+| `api/playdeveloperreporting-v1beta1.json` | `api-drift-reporting` | `Reporting API drift (revision <live revision>)` |
+
+The issue lists the methods and schemas that were added and removed, and the two revisions. A
+comment is added only when the summary changed since the last one. You can run the workflow
+yourself from the Actions tab (`workflow_dispatch`); when nothing changed it opens no issue.
 
 To answer an issue:
 
-1. Run `just pin-api`. It fetches the new document and regenerates.
+1. Run `just pin-api`. It fetches both documents and regenerates.
 2. Read the diff of `api/` and of the generated code. A removed method or a changed field is
    something a command may use: `just check` says so when it stops compiling.
 3. Open a pull request. Close the issue with it.
@@ -85,11 +112,17 @@ know. It never changes anything.
 droidless live-check --app com.example.app --developer 5166846112789481355
 ```
 
-It runs these checks, each one `ok` or `FAIL` with a message: `apps.search`; in one edit that
-it then deletes, `edits.details.get`, `edits.tracks.list`, `edits.testers.get`
-(the `internal` track), `edits.bundles.list` and `edits.apks.list`; then, after the edit is
-deleted, `generatedapks.list` for the highest bundle (skipped when the app has no bundle),
-`users.list` and `reviews.list`.
+It runs these checks, each one `ok` or `FAIL` with a message, in this order:
+
+1. `apps.search`, of the Reporting API: the account sees the app;
+2. in one edit that it then deletes: `edits.details.get`, `edits.listings.list`,
+   `edits.images.list` (the icon of the default language; skipped without one),
+   `edits.tracks.list`, `edits.testers.get` (the `internal` track), `edits.bundles.list` and
+   `edits.apks.list`;
+3. after the edit is deleted: `generatedapks.list` for the highest bundle (skipped when the app has
+   no bundle), `users.list`, `reviews.list`, and `releases.list` of the `internal` track;
+4. `catalog`: `monetization.subscriptions.list` and `monetization.onetimeproducts.list`, one check;
+5. `vitals`: the Reporting API's crash rate metric set (`vitals.crashrate.get`).
 
 ```json
 {

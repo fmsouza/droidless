@@ -1,13 +1,14 @@
 //! `droidless provision …`: what the account lacks for a project.
 
 use droidless_core::{Error, Result, Stage};
-use droidless_manifest::{PlayDir, ProjectFile, load};
+use droidless_manifest::{Finding, Parts, PlayDir, ProjectFile, errors, load_for};
 use droidless_play::Play;
 use droidless_store::provision::{
     Applied, ApplyOptions, CredentialSeen, Observed, ProvisionPlan, apply as apply_steps,
     observe_play, plan as plan_provision,
 };
 
+use super::store::{findings_of, line};
 use crate::cli::ProvisionApplyArgs;
 use crate::context::Context;
 
@@ -31,7 +32,12 @@ fn read(context: &mut Context<'_>) -> Result<Read> {
     let app = context.require_app()?.to_owned();
     let developer = context.developer()?.map(str::to_owned);
     let project = context.project_file()?.cloned();
-    let local = load(&context.play_dir()?)?;
+    // The catalog files are read for each part whose directory `play/` holds (D22).
+    let play_dir = context.play_dir()?;
+    let local = load_for(&play_dir, &Parts::all())?;
+    if let Some(dir) = &local {
+        refuse_catalog_problems(context, dir, project.as_ref())?;
+    }
     let workers = context.seams.media_workers;
     let (client, api_access, app_opens, play) = match context.play() {
         // A locked vault that may not be asked for its passphrase holds a credential: no blocker.
@@ -66,24 +72,51 @@ fn read(context: &mut Context<'_>) -> Result<Read> {
     })
 }
 
+/// The catalog files' findings, as `store validate` and `store push` find them (D24,
+/// pre-flight 30), printed; with an error among them, the read ends in the `listing` stage before
+/// Google is asked, so apply never sends a file push would refuse.
+fn refuse_catalog_problems(
+    context: &mut Context<'_>,
+    dir: &PlayDir,
+    project: Option<&ProjectFile>,
+) -> Result<()> {
+    let findings: Vec<Finding> = findings_of(dir, project, &Parts::all())
+        .into_iter()
+        .filter(|finding| finding.part.is_some_and(|part| part.is_catalog()))
+        .collect();
+    for finding in &findings {
+        context.ui.message(&line(finding));
+    }
+    let problems = errors(&findings);
+    if problems > 0 {
+        return Err(
+            Error::new(Stage::Listing, format!("play/ has {problems} problem(s)"))
+                .with_fix("fix them, then run droidless store validate"),
+        );
+    }
+    Ok(())
+}
+
 /// `droidless provision plan`: prints what the project lacks area by area. It changes nothing,
-/// takes no sign-in and exits 0 whatever it found: a missing credential or an app that does not
-/// open is a blocker in the plan, not a failure.
+/// takes no sign-in and exits 0 whatever it found in the account. A missing credential or an app
+/// that does not open is a blocker in the plan, not a failure; a catalog file with an error stops it.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid `--app`, in the `config` stage
-/// when `droidless.yml` or `play/` cannot be read, in the `account` stage when Google refuses
-/// a read for a reason other than the credential, or the app not opening, and in the `input`
-/// stage when the credential is in a locked vault whose passphrase may not be asked.
+/// when `droidless.yml` or `play/` cannot be read, in the `listing` stage when a catalog file has
+/// an error finding (as `store validate`), in the `account` stage when Google refuses a read for a
+/// reason other than the credential, or the app not opening, and in the `input` stage when the
+/// credential is in a locked vault whose passphrase may not be asked.
 pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
     let found = read(context)?;
     context.ui.result(&human(&found.plan), &found.plan)
 }
 
 /// `droidless provision apply`: makes the plan the way `provision plan` does, then, after one
-/// question, does the `listing`, `data-safety` and `testing` steps droidless can do itself and
-/// stops at the first failure. Manual and `[web]` steps stay listed; nothing is deleted on Play.
+/// question, does the `listing`, `data-safety`, `testing` and `products` steps droidless can do
+/// itself and stops at the first failure. Manual and `[web]` steps stay listed; nothing is
+/// deleted or deactivated on Play.
 /// `--dry-run` asks nothing and sends nothing.
 ///
 /// # Errors

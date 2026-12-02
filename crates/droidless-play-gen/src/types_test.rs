@@ -3,9 +3,11 @@ use serde_json::json;
 
 use super::*;
 use crate::model::parse;
+use crate::profile::{PUBLISHER, REPORTING};
 
 fn document(schemas: &serde_json::Value) -> Document {
     let document = json!({
+        "name": "androidpublisher",
         "rootUrl": "https://androidpublisher.googleapis.com/",
         "schemas": schemas,
         "resources": {}
@@ -58,7 +60,7 @@ fn types_maps_every_json_type_to_its_rust_type_when_given_a_fixture_schema() {
     // Arrange
     let document = fixture();
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     for line in [
         "pub track: Option<String>,",
@@ -85,7 +87,7 @@ fn types_writes_the_fields_in_sorted_order_then_unknown_fields_when_generated() 
     // Arrange
     let document = fixture();
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     let at = |field: &str| text.find(field).unwrap();
     assert!(at("pub count:") < at("pub fraction:"));
@@ -100,7 +102,7 @@ fn types_writes_the_first_paragraph_of_a_description_on_one_line_when_generated(
     // Arrange
     let document = fixture();
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(text.contains("/// A track and its releases.\n"), "{text}");
     assert!(text.contains("/// The name of the track.\n"), "{text}");
@@ -112,7 +114,7 @@ fn types_uses_a_raw_identifier_when_a_property_is_a_keyword() {
     // Arrange
     let document = fixture();
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(
         text.contains(
@@ -130,7 +132,7 @@ fn types_makes_a_secret_of_a_field_named_like_one_when_generated() {
         "nextPageToken": { "type": "string" }
     }));
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(
         text.contains(
@@ -151,7 +153,7 @@ fn types_makes_a_secret_list_of_a_field_named_like_one_when_it_is_an_array_of_st
         "purchaseTokens": { "type": "array", "items": { "type": "string" } }
     }));
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(
         text.contains(
@@ -166,7 +168,7 @@ fn types_keeps_the_plain_type_when_a_secret_named_field_is_not_a_string() {
     // Arrange
     let document = one(&json!({ "purchaseToken": { "type": "boolean" } }));
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(text.contains("pub purchase_token: Option<bool>,"), "{text}");
     assert!(!text.contains("Secret"), "{text}");
@@ -185,7 +187,7 @@ fn types_is_an_error_naming_the_property_when_a_secret_named_field_is_an_object(
         "Token": { "id": "Token", "type": "object", "properties": {} }
     }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Run);
     let text = error.to_string();
@@ -209,7 +211,7 @@ fn types_boxes_the_reference_that_closes_a_cycle_when_schemas_refer_to_each_othe
         }
     }));
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(text.contains("pub beta: Option<Beta>,"), "{text}");
     assert!(text.contains("pub alpha: Option<Box<Alpha>>,"), "{text}");
@@ -229,7 +231,7 @@ fn types_boxes_a_reference_to_its_own_schema_when_one_refers_to_itself() {
         }
     }));
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(text.contains("pub next: Option<Box<Node>>,"), "{text}");
     assert!(text.contains("pub children: Option<Vec<Node>>,"), "{text}");
@@ -240,7 +242,7 @@ fn types_names_an_inline_enum_after_its_schema_and_property_when_generated() {
     // Arrange
     let document = fixture();
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(
         text.contains(
@@ -267,7 +269,7 @@ fn types_is_an_error_naming_the_property_when_a_format_is_unknown() {
     // Arrange
     let document = one(&json!({ "units": { "type": "integer", "format": "int128" } }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     let text = error.to_string();
     assert_eq!(error.stage(), Stage::Run);
@@ -280,7 +282,7 @@ fn types_is_an_error_naming_the_property_when_it_is_an_object_without_a_schema()
     // Arrange
     let document = one(&json!({ "inline": { "type": "object" } }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Run);
     assert!(error.to_string().contains("Purchase.inline"), "{error}");
@@ -291,7 +293,7 @@ fn types_is_an_error_naming_the_property_when_a_reference_names_no_schema() {
     // Arrange
     let document = one(&json!({ "missing": { "$ref": "Nowhere" } }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     let text = error.to_string();
     assert!(text.contains("Purchase.missing"), "{text}");
@@ -305,7 +307,7 @@ fn types_is_an_error_when_two_values_give_one_variant() {
         "state": { "type": "string", "enum": ["FOO_BAR", "fooBar"] }
     }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     let text = error.to_string();
     assert_eq!(error.stage(), Stage::Run);
@@ -320,7 +322,7 @@ fn types_is_an_error_when_a_value_gives_the_variant_unlisted() {
         "state": { "type": "string", "enum": ["listed", "UNLISTED"] }
     }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     let text = error.to_string();
     assert!(text.contains("Purchase.state"), "{text}");
@@ -343,7 +345,7 @@ fn types_is_an_error_when_two_enums_get_one_name() {
         }
     }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     let text = error.to_string();
     assert_eq!(error.stage(), Stage::Run);
@@ -355,7 +357,7 @@ fn types_is_an_error_when_a_property_would_be_named_unknown_fields() {
     // Arrange
     let document = one(&json!({ "unknownFields": { "type": "string" } }));
     // Act
-    let error = types_rs(&document).unwrap_err();
+    let error = types_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     let text = error.to_string();
     assert!(text.starts_with("[run] "), "{text}");
@@ -367,7 +369,7 @@ fn types_writes_a_doc_line_and_no_deprecated_attribute_when_a_field_is_deprecate
     // Arrange
     let document = fixture();
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(
         text.contains(
@@ -386,7 +388,7 @@ fn types_writes_no_empty_doc_line_when_a_description_is_empty() {
         "spaces": { "type": "string", "description": " \n\n more" }
     }));
     // Act
-    let text = types_rs(&document).unwrap();
+    let text = types_rs(&document, &PUBLISHER).unwrap();
     // Assert
     for line in text.lines() {
         let trimmed = line.trim();
@@ -403,8 +405,8 @@ fn types_gives_the_same_bytes_when_generated_twice() {
     let first = fixture();
     let second = fixture();
     // Act
-    let one = types_rs(&first).unwrap();
-    let two = types_rs(&second).unwrap();
+    let one = types_rs(&first, &PUBLISHER).unwrap();
+    let two = types_rs(&second, &PUBLISHER).unwrap();
     // Assert
     assert_eq!(one, two);
 }
@@ -427,7 +429,7 @@ fn shapes_lists_each_property_kind_when_generated() {
         "TrackRelease": { "id": "TrackRelease", "type": "object", "properties": {} }
     }));
     // Act
-    let text = shapes_rs(&document).unwrap();
+    let text = shapes_rs(&document, &PUBLISHER).unwrap();
     // Assert
     assert!(
         text.contains("use crate::call::FieldShape::{self, Array, Map, Object, Value};"),
@@ -452,8 +454,99 @@ fn shapes_is_an_error_naming_the_property_when_it_is_an_object_without_a_schema(
     // Arrange
     let document = one(&json!({ "inline": { "type": "object" } }));
     // Act
-    let error = shapes_rs(&document).unwrap_err();
+    let error = shapes_rs(&document, &PUBLISHER).unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Run);
     assert!(error.to_string().contains("Purchase.inline"), "{error}");
+}
+
+fn reporting(schemas: &serde_json::Value) -> Document {
+    let document = json!({
+        "name": "playdeveloperreporting",
+        "rootUrl": "https://playdeveloperreporting.googleapis.com/",
+        "schemas": schemas,
+        "resources": {}
+    });
+    parse(document.to_string().as_bytes()).unwrap()
+}
+
+#[test]
+fn types_strips_the_reporting_prefix_when_the_profile_says_so() {
+    // Arrange
+    let document = reporting(&json!({
+        "GooglePlayDeveloperReportingV1beta1ErrorIssue": {
+            "id": "GooglePlayDeveloperReportingV1beta1ErrorIssue",
+            "type": "object",
+            "properties": {
+                "lastErrorReportTime": { "$ref": "GoogleTypeDateTime" },
+                "type": { "type": "string", "enum": ["CRASH", "ANR"] }
+            }
+        },
+        "GoogleTypeDateTime": {
+            "id": "GoogleTypeDateTime",
+            "type": "object",
+            "properties": { "year": { "type": "integer", "format": "int32" } }
+        }
+    }));
+    // Act
+    let types = types_rs(&document, &REPORTING).unwrap();
+    let shapes = shapes_rs(&document, &REPORTING).unwrap();
+    // Assert
+    for wanted in [
+        "pub struct ErrorIssue {",
+        "pub struct DateTime {",
+        "pub last_error_report_time: Option<DateTime>,",
+        "crate::wire_enum!(ErrorIssueType { Crash = \"CRASH\", Anr = \"ANR\" });",
+    ] {
+        assert!(types.contains(wanted), "no `{wanted}` in:\n{types}");
+    }
+    assert!(
+        shapes.contains("(\"ErrorIssue\", &[(\"lastErrorReportTime\", Object(\"DateTime\")), (\"type\", Value)]),"),
+        "{shapes}"
+    );
+    assert!(
+        shapes.contains("(\"DateTime\", &[(\"year\", Value)]),"),
+        "{shapes}"
+    );
+    for text in [&types, &shapes] {
+        assert!(!text.contains("GooglePlayDeveloperReporting"), "{text}");
+        assert!(!text.contains("GoogleType"), "{text}");
+    }
+}
+
+#[test]
+fn types_is_exit_2_naming_both_when_two_schemas_strip_to_one_name() {
+    // Arrange
+    let document = reporting(&json!({
+        "GooglePlayDeveloperReportingV1beta1DateTime": {
+            "id": "GooglePlayDeveloperReportingV1beta1DateTime",
+            "type": "object",
+            "properties": {}
+        },
+        "GoogleTypeDateTime": { "id": "GoogleTypeDateTime", "type": "object", "properties": {} }
+    }));
+    // Act
+    let error = types_rs(&document, &REPORTING).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(
+        error.to_string(),
+        "[run] the schemas GooglePlayDeveloperReportingV1beta1DateTime and GoogleTypeDateTime both become DateTime — report this"
+    );
+}
+
+#[test]
+fn shapes_imports_only_the_shapes_it_uses_when_no_property_is_a_map() {
+    // Arrange
+    let document = one(&json!({
+        "orderId": { "type": "string" },
+        "items": { "type": "array", "items": { "type": "string" } }
+    }));
+    // Act
+    let text = shapes_rs(&document, &PUBLISHER).unwrap();
+    // Assert
+    assert!(
+        text.starts_with("use crate::call::FieldShape::{self, Array, Value};\n"),
+        "{text}"
+    );
 }

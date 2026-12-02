@@ -160,7 +160,8 @@ fn not_read(dir: &str, kind: ImageKind, position: usize) -> String {
     )
 }
 
-/// Writes the new tree into `partial`: the files of `old` that no part owns, then `target`'s.
+/// Writes the new tree into `partial`: the files of `old` that no part the pull wrote owns, then
+/// `target`'s.
 /// Returns the warnings of the images it did not write.
 pub(crate) fn write_partial(
     play: &Play,
@@ -171,7 +172,11 @@ pub(crate) fn write_partial(
     fs::create_dirs(partial)?;
     if let Some(old) = old {
         for relative in fs::walk(old)? {
-            if owner(&relative).is_none() {
+            // The listing's parts are written from `target`; so are the catalog parts the pull
+            // read. A catalog part it did not read keeps its files as they were.
+            let carried = owner(&relative)
+                .is_none_or(|part| part.is_catalog() && !target.catalog_parts.contains(&part));
+            if carried {
                 create(&partial.join(&relative), &fs::read(&old.join(&relative))?)?;
             }
         }

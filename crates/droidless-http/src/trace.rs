@@ -311,18 +311,23 @@ fn hides_parameter(raw_name: &str) -> bool {
         || is_secret_name(&decoded)
 }
 
-fn redact(value: &mut serde_json::Value) {
+/// Replaces what sits under every key `secret` names, at any depth, with `<redacted>`.
+pub fn redact_where(value: &mut serde_json::Value, secret: fn(&str) -> bool) {
     match value {
         serde_json::Value::Object(map) => {
             for (key, child) in map.iter_mut() {
-                if is_secret_name(key) {
+                if secret(key) {
                     *child = serde_json::Value::String(REDACTED.to_string());
                 } else {
-                    redact(child);
+                    redact_where(child, secret);
                 }
             }
         }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(redact),
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_where(item, secret);
+            }
+        }
         _ => {}
     }
 }
@@ -340,7 +345,7 @@ pub fn redact_json(body: &[u8]) -> String {
     let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(body) else {
         return format!("<{} bytes, not JSON>", body.len());
     };
-    redact(&mut value);
+    redact_where(&mut value, is_secret_name);
     render_json(&value)
         .map(|text| text.trim_end().to_string())
         .unwrap_or_else(|_| format!("<{} bytes, not shown>", body.len()))

@@ -2,6 +2,7 @@
 //! works on.
 
 mod app;
+mod catalog;
 mod csv;
 mod image;
 mod layout;
@@ -17,6 +18,9 @@ mod validate;
 const FIX: &str = "fix the YAML and use only the documented keys";
 
 pub use app::{APP_FILE, AppFile, Availability, Contact, load_app, package_conflict};
+pub use catalog::{
+    CatalogFile, MAX_CATALOG_BYTES, PRODUCTS_DIR, SUBSCRIPTIONS_DIR, is_catalog_id, is_item_id,
+};
 pub use csv::{CsvProblem, csv_rows};
 pub use image::{ImageFile, ImageFormat, ImageInfo, ImageKind, image_info, sha256_hex};
 pub use layout::{DATA_SAFETY, PLAY_DIR, image_name, owner};
@@ -31,5 +35,5 @@ pub use project::{
     TesterSet, TestingSection, load_project, relative_dir,
 };
 pub use text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count, normalise, text_file_bytes};
-pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load};
+pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load, load_for};
 pub use validate::{Finding, Severity, data_safety_findings, errors, is_locale_code, validate};

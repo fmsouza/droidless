@@ -62,6 +62,32 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "auth service-account create" | "cloud bootstrap" => vec!["--project-id", "p"],
                 "tracks show" => vec!["internal"],
                 "tracks create" => vec!["beta"],
+                "products show"
+                | "products delete"
+                | "subscriptions show"
+                | "subscriptions delete" => vec!["p"],
+                "products activate" | "products deactivate" => vec!["p", "--option", "o"],
+                "subscriptions activate" | "subscriptions deactivate" => {
+                    vec!["s", "--base-plan", "b"]
+                }
+                "offers list" => vec!["--subscription", "s"],
+                "offers show" | "offers activate" | "offers deactivate" | "offers delete" => {
+                    vec!["o", "--subscription", "s", "--base-plan", "b"]
+                }
+                "pricing convert" => vec!["1", "USD"],
+                "orders show" | "orders refund" => vec!["GPA.1"],
+                "purchases acknowledge product" | "purchases consume" => vec!["--product", "p"],
+                "purchases acknowledge subscription" => vec!["--subscription", "s"],
+                "purchases revoke" => vec!["--refund", "full"],
+                "purchases defer" => vec!["--by", "P1D"],
+                "recovery list" => vec!["--version-code", "1"],
+                "recovery create" => vec!["--versions", "1"],
+                "recovery deploy" | "recovery cancel" | "device-tiers show" => vec!["1"],
+                "device-tiers create" => vec!["--file", "f"],
+                "notifications setup" => vec!["--cloud-project", "p"],
+                "inbox show" => vec!["m1"],
+                "vitals query" | "vitals freshness" => vec!["crash"],
+                "reports download" => vec!["sales/salesreport_202611.zip"],
                 "builds show" | "builds wait" => vec!["1"],
                 "builds download" => vec!["1", "--out", "f"],
                 "builds symbols upload" => vec!["1", "--file", "f"],
@@ -178,6 +204,8 @@ const READS_THE_STORE: &[&str] = &[
     "reviews list",
     "reviews show",
     "reviews reply",
+    "reports list",
+    "reports download",
     "builds list",
     "builds show",
     "builds wait",

@@ -8,6 +8,7 @@ use droidless_http::is_secret_field;
 
 use crate::model::{Document, Kind, Property, Schema};
 use crate::names::{ident, pascal, snake};
+use crate::profile::Profile;
 
 /// The formats of a `string` that stay a `String`: Google sends each of them as JSON text.
 const STRING_FORMATS: &[&str] = &[
@@ -22,18 +23,26 @@ const STRING_FORMATS: &[&str] = &[
 const SECRET: &str = "droidless_core::Secret";
 
 /// The struct of every schema and the enum of every enumerated property, sorted by name.
-pub(crate) fn types_rs(doc: &Document) -> Result<String> {
+pub(crate) fn types_rs(doc: &Document, profile: &Profile) -> Result<String> {
+    distinct_names(doc, profile)?;
     let boxed = closing_references(doc);
     let mut items = Items::default();
     for (name, schema) in &doc.schemas {
-        let text = structure(doc, name, schema, &boxed, &mut items)?;
-        items.add(pascal(name), format!("the schema {name}"), text)?;
+        let text = structure(doc, profile, name, schema, &boxed, &mut items)?;
+        items.add(
+            pascal(profile.schema_name(name)),
+            format!("the schema {name}"),
+            text,
+        )?;
     }
     Ok(items.text())
 }
 
-/// `SHAPES`: each schema's properties by wire name and the shape of each, sorted by name.
-pub(crate) fn shapes_rs(doc: &Document) -> Result<String> {
+/// `SHAPES`: each schema's properties by wire name and the shape of each, sorted by name; a
+/// schema is named as the profile names it.
+pub(crate) fn shapes_rs(doc: &Document, profile: &Profile) -> Result<String> {
+    distinct_names(doc, profile)?;
+    let mut used = BTreeSet::new();
     let mut rows = String::new();
     for (name, schema) in &doc.schemas {
         let mut fields = Vec::new();
@@ -42,26 +51,69 @@ pub(crate) fn shapes_rs(doc: &Document) -> Result<String> {
                 owner: name,
                 property: wire,
             };
-            fields.push(format!("({wire:?}, {})", shape(&place, property)?));
+            let shape = shape(profile, &place, property, &mut used)?;
+            fields.push(format!("({wire:?}, {shape})"));
         }
+        let name = profile.schema_name(name);
         rows.push_str(&format!("    ({name:?}, &[{}]),\n", fields.join(", ")));
     }
+    let import = if used.is_empty() {
+        "use crate::call::FieldShape;".to_string()
+    } else {
+        let used: Vec<&str> = used.into_iter().collect();
+        format!(
+            "use crate::call::FieldShape::{{self, {}}};",
+            used.join(", ")
+        )
+    };
     Ok(format!(
-        "use crate::call::FieldShape::{{self, Array, Map, Object, Value}};\n\n\
+        "{import}\n\n\
          /// Each schema's properties by wire name, and the shape of each, for `live-check`.\n\
          pub static SHAPES: &[(&str, &[(&str, FieldShape)])] = &[\n{rows}];\n"
     ))
 }
 
-fn shape(place: &Place<'_>, property: &Property) -> Result<String> {
+/// Refuses two schemas that the profile gives one name.
+fn distinct_names(doc: &Document, profile: &Profile) -> Result<()> {
+    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    for wire in doc.schemas.keys() {
+        let name = profile.schema_name(wire);
+        if let Some(other) = seen.insert(name, wire) {
+            return Err(Error::new(
+                Stage::Run,
+                format!("the schemas {other} and {wire} both become {name}"),
+            )
+            .with_fix("report this"));
+        }
+    }
+    Ok(())
+}
+
+/// The `FieldShape` of `property`, with each variant it names added to `used`.
+fn shape(
+    profile: &Profile,
+    place: &Place<'_>,
+    property: &Property,
+    used: &mut BTreeSet<&'static str>,
+) -> Result<String> {
     match &property.kind {
-        Kind::Reference(target) => Ok(format!("Object({target:?})")),
-        Kind::Array(items) => Ok(format!("Array(&{})", shape(place, items)?)),
-        Kind::Map(values) => Ok(format!("Map(&{})", shape(place, values)?)),
+        Kind::Reference(target) => {
+            used.insert("Object");
+            Ok(format!("Object({:?})", profile.schema_name(target)))
+        }
+        Kind::Array(items) => {
+            used.insert("Array");
+            Ok(format!("Array(&{})", shape(profile, place, items, used)?))
+        }
+        Kind::Map(values) => {
+            used.insert("Map");
+            Ok(format!("Map(&{})", shape(profile, place, values, used)?))
+        }
         Kind::Plain {
             json_type, format, ..
         } => {
             scalar(place, json_type, format.as_deref())?;
+            used.insert("Value");
             Ok("Value".to_string())
         }
     }
@@ -79,8 +131,13 @@ impl Place<'_> {
         format!("{}.{}", self.owner, self.property)
     }
 
-    fn enum_name(&self) -> String {
-        format!("{}{}", pascal(self.owner), pascal(self.property))
+    /// The enum of the property of a schema, named after the schema as `profile` names it.
+    fn enum_name(&self, profile: &Profile) -> String {
+        format!(
+            "{}{}",
+            pascal(profile.schema_name(self.owner)),
+            pascal(self.property)
+        )
     }
 }
 
@@ -113,6 +170,7 @@ impl Items {
 
 fn structure(
     doc: &Document,
+    profile: &Profile,
     name: &str,
     schema: &Schema,
     boxed: &BTreeSet<(String, String)>,
@@ -121,7 +179,10 @@ fn structure(
     let mut out = String::new();
     doc_lines(&mut out, "", &schema.description, schema.deprecated, false);
     out.push_str("#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]\n");
-    out.push_str(&format!("pub struct {} {{\n", pascal(name)));
+    out.push_str(&format!(
+        "pub struct {} {{\n",
+        pascal(profile.schema_name(name))
+    ));
     for (wire, property) in &schema.properties {
         let place = Place {
             owner: name,
@@ -135,7 +196,8 @@ fn structure(
             )));
         }
         let closes_cycle = boxed.contains(&(name.to_string(), wire.clone()));
-        let (rust_type, serialize_with) = field_type(doc, &place, property, closes_cycle, items)?;
+        let (rust_type, serialize_with) =
+            field_type(doc, profile, &place, property, closes_cycle, items)?;
         doc_lines(
             &mut out,
             "    ",
@@ -192,6 +254,7 @@ pub(crate) fn doc_lines(
 /// The type inside the field's `Option`, and the function that serializes it when it is a secret.
 fn field_type(
     doc: &Document,
+    profile: &Profile,
     place: &Place<'_>,
     property: &Property,
     closes_cycle: bool,
@@ -200,7 +263,10 @@ fn field_type(
     if is_secret_field(place.property) {
         return secret_type(place, property);
     }
-    Ok((value_type(doc, place, property, closes_cycle, items)?, None))
+    Ok((
+        value_type(doc, profile, place, property, closes_cycle, items)?,
+        None,
+    ))
 }
 
 /// A secret-named property: a string is a `Secret`, a list of strings a list of them, a boolean
@@ -242,6 +308,7 @@ fn secret_type(place: &Place<'_>, property: &Property) -> Result<(String, Option
 
 fn value_type(
     doc: &Document,
+    profile: &Profile,
     place: &Place<'_>,
     property: &Property,
     closes_cycle: bool,
@@ -255,7 +322,7 @@ fn value_type(
                     place.label()
                 )));
             }
-            let name = pascal(target);
+            let name = pascal(profile.schema_name(target));
             Ok(if closes_cycle {
                 format!("Box<{name}>")
             } else {
@@ -264,11 +331,11 @@ fn value_type(
         }
         Kind::Array(inner) => Ok(format!(
             "Vec<{}>",
-            value_type(doc, place, inner, false, items)?
+            value_type(doc, profile, place, inner, false, items)?
         )),
         Kind::Map(inner) => Ok(format!(
             "std::collections::BTreeMap<String, {}>",
-            value_type(doc, place, inner, false, items)?
+            value_type(doc, profile, place, inner, false, items)?
         )),
         Kind::Plain {
             json_type,
@@ -285,7 +352,7 @@ fn value_type(
                     place.label()
                 )));
             }
-            let name = place.enum_name();
+            let name = place.enum_name(profile);
             let text = wire_enum(place, &name, values)?;
             items.add(
                 name.clone(),

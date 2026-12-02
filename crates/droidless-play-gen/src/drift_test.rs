@@ -201,3 +201,25 @@ fn drift_puts_the_revisions_in_backticks_when_the_documents_differ() {
         "{summary}"
     );
 }
+
+#[test]
+fn drift_names_the_document_when_the_live_document_changed() {
+    // Arrange
+    let mut pinned = document(
+        "20261130",
+        &["playdeveloperreporting.apps.search"],
+        json!({}),
+    );
+    pinned["name"] = json!("playdeveloperreporting");
+    pinned["version"] = json!("v1beta1");
+    let mut live = document("20261201", &[], json!({}));
+    live["name"] = json!("playdeveloperreporting");
+    live["version"] = json!("v1beta1");
+    // Act
+    let summary = drift(&pinned, &live).unwrap();
+    // Assert
+    assert!(
+        summary.contains("\n- Document: `playdeveloperreporting` `v1beta1`\n"),
+        "{summary}"
+    );
+}

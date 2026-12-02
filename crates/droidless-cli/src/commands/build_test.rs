@@ -10,7 +10,7 @@ use droidless_testkit::{BundleFixture, ManifestFixture, ScriptedProcessRunner};
 use serde_json::Value;
 use serde_json::json;
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, Ran, hint};
 
 // The tests that run Gradle, and what only they use, are `#[cfg(unix)]`: droidless builds on
 // Linux and macOS only (D11), and on Windows the wrapper would be `gradlew.bat`.
@@ -243,10 +243,11 @@ fn build_is_exit_12_when_gradle_fails() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] gradle failed with exit 1 — read its output above, fix the build, then run \
-             droidless run --from build"
-        ),
+             droidless run --project {} --from build",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -503,10 +504,11 @@ fn build_is_exit_12_naming_prepare_when_a_react_native_project_was_not_prepared(
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this react-native project — run \
-             droidless run --from prepare"
-        ),
+             droidless run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -524,10 +526,11 @@ fn build_is_exit_12_when_the_prepare_record_is_of_another_type() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this tauri project — run droidless \
-             run --from prepare"
-        ),
+             run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -655,7 +658,8 @@ fn build_names_config_in_the_fix_when_an_overlay_has_not_been_prepared() {
     assert!(
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this react-native project — run \
-             droidless run --config {path} --from prepare"
+             droidless run --config {} --from prepare",
+            hint(Path::new(&path))
         )),
         "{}",
         ran.messages
@@ -1656,10 +1660,11 @@ fn build_is_exit_12_naming_the_step_when_tauri_fails() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] tauri android build failed with exit 1 — read its output above, fix it, \
-             then run droidless run --from build"
-        ),
+             then run droidless run --project {} --from build",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -1780,10 +1785,10 @@ fn jni_libs(project: &Path) -> PathBuf {
 
 /// A home with an SDK holding the pinned NDK, a JDK and an upload key in the environment, whose
 /// runner runs cargo ndk (`seen` told whether an old library was still there), then Gradle
-/// writing code `code`.
+/// writing code `code`. The build first asks git for the checkout root, which is not one here.
 #[cfg(unix)]
 fn home_building_cargo(code: u32, seen: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Home {
-    let ndk_run = ScriptedProcessRunner::new().then_doing(
+    let ndk_run = ScriptedProcessRunner::new().then(status(128)).then_doing(
         status(0),
         Box::new(move |command| {
             // A command without `-o` (Gradle run first) writes nothing.
@@ -1801,12 +1806,24 @@ fn home_building_cargo(code: u32, seen: std::sync::Arc<std::sync::atomic::Atomic
             std::fs::write(lib.join("libnative.so"), b"elf")
         }),
     );
-    let home = Home::new(&[])
+    cargo_home(gradle_writing(ndk_run, code))
+}
+
+/// A home with an SDK holding the pinned NDK, a JDK and an upload key in the environment, whose
+/// runner is `runner`.
+#[cfg(unix)]
+fn cargo_home(runner: ScriptedProcessRunner) -> Home {
+    cargo_ready(Home::new(&[]).with_runner(runner))
+}
+
+/// `home` with an SDK holding the pinned NDK, a JDK and an upload key in the environment.
+#[cfg(unix)]
+fn cargo_ready(home: Home) -> Home {
+    let home = home
         .with_tools()
         .with_env("MY_KEY", "a2V5c3RvcmU=")
         .with_env("MY_KEY_PASSWORD", "hunter2")
-        .with_env("DROIDLESS_SERVICE_ACCOUNT", "{}")
-        .with_runner(gradle_writing(ndk_run, code));
+        .with_env("DROIDLESS_SERVICE_ACCOUNT", "{}");
     let ndk = home
         .sdk_dir()
         .join("ndk")
@@ -1840,7 +1857,7 @@ fn build_takes_the_cargo_package_from_the_prepare_record_when_the_type_is_cargo(
     let ran = build(&home, &project, &[]);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    let ndk = &home.runner.ran()[0];
+    let ndk = &home.runner.ran()[1];
     let jni = shown(&jni_libs(&fs::canonicalize(&project).unwrap()));
     assert_eq!(
         ndk.args,
@@ -1894,7 +1911,7 @@ fn build_is_exit_12_and_removes_nothing_elsewhere_when_the_shell_src_is_a_link()
         ran.messages
     );
     assert!(outside.join("keep.so").exists());
-    assert!(home.runner.ran().is_empty());
+    assert_eq!(home.runner.ran().len(), 1, "only git ran, no cargo ndk");
 }
 
 #[test]
@@ -1912,10 +1929,11 @@ fn build_is_exit_12_when_cargo_min_sdk_changed_since_the_prepare() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] cargo.minSdk is 28, and droidless prepare wrote the shell for 24 — run \
-             droidless run --from prepare"
-        ),
+             droidless run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -1936,14 +1954,55 @@ fn build_is_exit_12_when_the_cargo_prepare_record_names_no_package() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this cargo project — run droidless \
-             run --from prepare"
-        ),
+             run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
     assert!(home.runner.ran().is_empty());
+}
+
+#[test]
+#[cfg(unix)]
+fn build_refuses_jni_libs_when_a_checkout_folder_above_the_cargo_project_is_a_link() {
+    // Arrange: a container replaces the checkout's `apps` with a link while the build starts.
+    let home = Home::new(&[]);
+    let root = home.project(&[
+        ("Cargo.toml", b"[workspace]\nmembers = [\"apps/game\"]\n"),
+        ("Cargo.lock", b"version = 4\n"),
+        ("apps/game/Cargo.toml", CARGO[0].1),
+        ("apps/game/droidless.yml", CARGO_YML.as_bytes()),
+    ]);
+    let project = root.join("apps").join("game");
+    cargo_prepared(&project, Some(cargo_record()));
+    let canonical = fs::canonicalize(&root).unwrap();
+    let elsewhere = home.dir.path().join("elsewhere");
+    let linked = canonical.join("apps");
+    let swap = (linked.clone(), elsewhere.clone());
+    let runner = ScriptedProcessRunner::new().then_doing(
+        answered(0, &format!("{}\n", canonical.display())),
+        Box::new(move |_| {
+            std::fs::rename(&swap.0, &swap.1)?;
+            std::os::unix::fs::symlink(&swap.1, &swap.0)
+        }),
+    );
+    let home = cargo_ready(home.with_runner(runner));
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "{} is a symlink, which droidless does not follow",
+            linked.display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(home.runner.ran().len(), 1, "only git ran, no cargo ndk");
 }
 
 #[test]
@@ -1983,8 +2042,8 @@ fn build_runs_cargo_ndk_then_the_shells_gradle_when_the_type_is_cargo() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     let commands = home.runner.ran();
-    assert_eq!(commands.len(), 2);
-    let (ndk, gradle) = (&commands[0], &commands[1]);
+    assert_eq!(commands.len(), 3);
+    let (ndk, gradle) = (&commands[1], &commands[2]);
     assert_eq!(Path::new(&ndk.program).file_stem().unwrap(), "cargo");
     assert_eq!(ndk.cwd.as_deref(), Some(canonical.as_path()));
     let env = env_of(&home, ndk);
@@ -2050,10 +2109,11 @@ fn build_leaves_the_source_unchanged_when_a_cargo_overlay_is_built() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     let commands = home.runner.ran();
-    assert_eq!(commands.len(), 2);
+    assert_eq!(commands.len(), 3);
     let canonical_work = fs::canonicalize(&work).unwrap();
-    assert_eq!(commands[0].cwd.as_deref(), Some(canonical_work.as_path()));
-    assert!(Path::new(&commands[1].program).starts_with(&canonical_work));
+    assert_eq!(commands[0].program, "git");
+    assert_eq!(commands[1].cwd.as_deref(), Some(canonical_work.as_path()));
+    assert!(Path::new(&commands[2].program).starts_with(&canonical_work));
     assert!(jni_libs(&work).join("arm64-v8a").exists());
     assert_eq!(
         std::fs::read(stage_dir(&work, "build").join("app.aab")).unwrap(),
@@ -2163,10 +2223,11 @@ fn build_is_exit_12_when_prepare_ran_in_docker_and_the_build_does_not() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare ran in Docker for this project, and this build does not — \
-             run droidless run --from prepare"
-        ),
+             run droidless run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -2186,10 +2247,11 @@ fn build_docker_is_exit_12_when_prepare_ran_natively_for_the_project() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare ran natively for this project, and this build runs in \
-             Docker — run droidless run --docker --from prepare"
-        ),
+             Docker — run droidless run --project {} --docker --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -2312,6 +2374,7 @@ fn build_docker_mounts_the_checkout_when_the_cargo_project_is_a_workspace_member
     let runner = kit_ready(&[Kit::Base, Kit::Rust], &needed_with_native(false))
         .then(answered(0, ROOTFUL))
         .then(answered(0, &format!("{}\n", canonical.display())))
+        .then(status(128))
         .then(status(0))
         .then_doing(
             status(0),

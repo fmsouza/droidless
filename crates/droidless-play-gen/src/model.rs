@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 /// The parts of a discovery document the generator uses.
 #[derive(Debug)]
 pub(crate) struct Document {
+    /// The document's `name`, which picks its profile.
+    pub(crate) name: String,
     pub(crate) root_url: String,
     pub(crate) schemas: BTreeMap<String, Schema>,
     pub(crate) resources: BTreeMap<String, Resource>,
@@ -102,6 +104,7 @@ pub(crate) fn parse(json: &[u8]) -> Result<Document> {
     })?;
     let root = Node::root(&root)?;
     Ok(Document {
+        name: root.string("name")?,
         root_url: root.string("rootUrl")?,
         schemas: root.entries("schemas", schema)?,
         resources: root.entries("resources", resource)?,

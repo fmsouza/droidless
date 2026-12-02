@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::model::parse;
+use crate::profile::{PUBLISHER, REPORTING};
 
 fn path(name: &str) -> Value {
     json!({ "type": "string", "location": "path", "required": true, "description": format!("The {name}.") })
@@ -281,6 +282,7 @@ fn resources() -> Value {
 
 fn document_with(resources: &Value) -> Document {
     let document = json!({
+        "name": "androidpublisher",
         "rootUrl": "https://androidpublisher.googleapis.com/",
         "schemas": schemas(),
         "resources": resources
@@ -334,7 +336,7 @@ fn methods_builds_the_path_from_its_parameters_in_order_when_generated() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     assert!(
         text.contains("pub fn get(package_name: &str, edit_id: &str) -> Result<Call<AppEdit>> {"),
@@ -355,7 +357,7 @@ fn methods_sends_the_body_as_json_when_the_method_takes_one() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     assert!(
         text.contains(
@@ -371,7 +373,7 @@ fn methods_uses_reserved_expansion_when_the_path_has_a_plus_parameter() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "users").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "users").unwrap();
     // Assert
     assert!(
         text.contains("&format!(\"androidpublisher/v3/{}\", reserved(\"name\", name)?)"),
@@ -385,7 +387,7 @@ fn methods_puts_optional_query_parameters_in_a_params_struct_when_the_method_has
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     for line in [
         "#[derive(Debug, Clone, Default)]\npub struct CommitParams {",
@@ -409,7 +411,7 @@ fn methods_appends_optional_query_parameters_in_sorted_order_when_given_them() {
         "alpha": { "type": "string", "location": "query" }
     }));
     // Act
-    let text = resource_rs(&document, "things").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "things").unwrap();
     // Assert
     let at = |needle: &str| text.find(needle).unwrap();
     assert!(
@@ -427,7 +429,7 @@ fn methods_dedupes_a_parameter_enum_when_two_methods_share_its_values() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     let images = module(&text, "pub mod images {");
     assert_eq!(images.matches("crate::wire_enum!(").count(), 1, "{images}");
@@ -469,7 +471,7 @@ fn methods_names_a_parameter_enum_after_its_method_when_two_methods_give_it_othe
         }
     }));
     // Act
-    let text = resource_rs(&document, "things").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "things").unwrap();
     // Assert
     assert!(
         text.contains("crate::wire_enum!(FirstKind { A = \"a\", B = \"b\" });"),
@@ -487,7 +489,7 @@ fn methods_marks_a_media_upload_with_its_path_limit_and_types_when_generated() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     let bundles = module(&text, "pub mod bundles {");
     assert!(
@@ -508,7 +510,7 @@ fn methods_marks_paging_when_the_method_takes_a_page_token() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "users").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "users").unwrap();
     // Assert
     assert!(text.contains(".paged(Paging::PageToken)"), "{text}");
     assert!(text.contains("pub page_token: Option<String>,"), "{text}");
@@ -523,7 +525,7 @@ fn methods_marks_token_pagination_when_the_answer_nests_it() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "reviews").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "reviews").unwrap();
     // Assert
     assert!(text.contains(".paged(Paging::TokenPagination)"), "{text}");
     assert!(!text.contains("Paging::PageToken"), "{text}");
@@ -564,7 +566,7 @@ fn methods_does_not_mark_paging_when_the_token_is_a_path_parameter() {
         "ReviewsListResponse",
     );
     // Act
-    let text = resource_rs(&document, "things").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "things").unwrap();
     // Assert
     assert!(!text.contains(".paged("), "{text}");
 }
@@ -578,7 +580,7 @@ fn methods_does_not_mark_paging_when_the_answer_has_no_next_page_token() {
         "AppEdit",
     );
     // Act
-    let text = resource_rs(&document, "things").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "things").unwrap();
     // Assert
     assert!(!text.contains(".paged("), "{text}");
 }
@@ -588,8 +590,8 @@ fn methods_takes_a_secret_when_a_parameter_is_named_like_one() {
     // Arrange
     let document = fixture();
     // Act
-    let products = resource_rs(&document, "purchases").unwrap();
-    let reviews = resource_rs(&document, "reviews").unwrap();
+    let products = resource_rs(&document, &PUBLISHER, "purchases").unwrap();
+    let reviews = resource_rs(&document, &PUBLISHER, "reviews").unwrap();
     // Assert
     assert!(
         products.contains("pub fn get(package_name: &str, product_id: &str, token: &Secret)"),
@@ -615,7 +617,7 @@ fn methods_appends_each_value_when_a_query_parameter_is_repeated() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "orders").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "orders").unwrap();
     // Assert
     assert!(
         text.contains("pub order_ids: Option<Vec<String>>,"),
@@ -632,7 +634,7 @@ fn methods_returns_a_download_call_when_the_method_supports_media_download() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "generatedapks").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "generatedapks").unwrap();
     // Assert
     assert!(
         text.contains("pub fn download(package_name: &str, version_code: i32, download_id: &str) -> Result<Call<Download>> {"),
@@ -656,7 +658,7 @@ fn methods_answers_empty_when_the_method_has_no_response() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     assert!(
         text.contains("pub fn delete(package_name: &str, edit_id: &str) -> Result<Call<Empty>> {"),
@@ -675,7 +677,7 @@ fn methods_nests_sub_resources_as_modules_when_generated() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     assert!(text.contains("pub mod tracks {"), "{text}");
     assert!(!text.contains("pub mod edits {"), "{text}");
@@ -695,7 +697,7 @@ fn methods_imports_only_what_a_module_uses_in_sorted_order_when_generated() {
     // Arrange
     let document = fixture();
     // Act
-    let text = resource_rs(&document, "edits").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     let top = &text[..text.find("pub mod ").unwrap()];
     assert!(top.contains("use droidless_core::Result;\n"), "{top}");
@@ -733,7 +735,7 @@ fn methods_allows_many_arguments_when_a_function_takes_more_than_seven() {
         }
     }));
     // Act
-    let text = resource_rs(&document, "things").unwrap();
+    let text = resource_rs(&document, &PUBLISHER, "things").unwrap();
     // Assert
     assert!(
         text.contains("#[allow(clippy::too_many_arguments)]\npub fn m("),
@@ -748,7 +750,7 @@ fn methods_is_an_error_naming_the_parameter_when_its_format_is_unknown() {
         "size": { "type": "integer", "format": "int128", "location": "query" }
     }));
     // Act
-    let error = resource_rs(&document, "things").unwrap_err();
+    let error = resource_rs(&document, &PUBLISHER, "things").unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Run);
     let text = error.to_string();
@@ -762,7 +764,7 @@ fn methods_is_an_error_when_the_download_service_is_used_with_a_method_other_tha
     resources["generatedapks"]["methods"]["download"]["httpMethod"] = json!("POST");
     let document = document_with(&resources);
     // Act
-    let error = resource_rs(&document, "generatedapks").unwrap_err();
+    let error = resource_rs(&document, &PUBLISHER, "generatedapks").unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Run);
     let text = error.to_string();
@@ -778,7 +780,7 @@ fn methods_is_an_error_when_the_resource_does_not_exist() {
     // Arrange
     let document = fixture();
     // Act
-    let error = resource_rs(&document, "nothing").unwrap_err();
+    let error = resource_rs(&document, &PUBLISHER, "nothing").unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Run);
     assert!(error.to_string().contains("nothing"), "{error}");
@@ -789,8 +791,134 @@ fn methods_gives_the_same_bytes_when_generated_twice() {
     // Arrange
     let document = fixture();
     // Act
-    let first = resource_rs(&document, "edits").unwrap();
-    let second = resource_rs(&document, "edits").unwrap();
+    let first = resource_rs(&document, &PUBLISHER, "edits").unwrap();
+    let second = resource_rs(&document, &PUBLISHER, "edits").unwrap();
     // Assert
     assert_eq!(first, second);
+}
+
+fn reporting() -> Document {
+    let document = json!({
+        "name": "playdeveloperreporting",
+        "rootUrl": "https://playdeveloperreporting.googleapis.com/",
+        "schemas": {
+            "GooglePlayDeveloperReportingV1beta1QueryCrashRateMetricSetRequest": {
+                "id": "GooglePlayDeveloperReportingV1beta1QueryCrashRateMetricSetRequest",
+                "type": "object",
+                "properties": { "pageToken": { "type": "string" } }
+            },
+            "GooglePlayDeveloperReportingV1beta1QueryCrashRateMetricSetResponse": {
+                "id": "GooglePlayDeveloperReportingV1beta1QueryCrashRateMetricSetResponse",
+                "type": "object",
+                "properties": { "nextPageToken": { "type": "string" } }
+            }
+        },
+        "resources": {
+            "vitals": {
+                "resources": {
+                    "crashrate": {
+                        "methods": {
+                            "query": {
+                                "id": "playdeveloperreporting.vitals.crashrate.query",
+                                "httpMethod": "POST",
+                                "path": "v1beta1/{+name}:query",
+                                "parameterOrder": ["name"],
+                                "parameters": {
+                                    "name": {
+                                        "type": "string",
+                                        "location": "path",
+                                        "required": true,
+                                        "pattern": "^apps/[^/]+/crashRateMetricSet$"
+                                    }
+                                },
+                                "request": { "$ref": "GooglePlayDeveloperReportingV1beta1QueryCrashRateMetricSetRequest" },
+                                "response": { "$ref": "GooglePlayDeveloperReportingV1beta1QueryCrashRateMetricSetResponse" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    parse(document.to_string().as_bytes()).unwrap()
+}
+
+#[test]
+fn methods_builds_call_at_reporting_when_the_profile_is_reporting() {
+    // Arrange
+    let document = reporting();
+    // Act
+    let text = resource_rs(&document, &REPORTING, "vitals").unwrap();
+    // Assert
+    for wanted in [
+        "use crate::call::{Api, Call, reserved};",
+        "use crate::generated::reporting::types::{QueryCrashRateMetricSetRequest, QueryCrashRateMetricSetResponse};",
+        "pub fn query(name: &str, body: &QueryCrashRateMetricSetRequest) -> Result<Call<QueryCrashRateMetricSetResponse>> {",
+        "Call::at(Api::Reporting, Method::Post, ",
+        "reserved(\"name\", name)?",
+        "Some(\"QueryCrashRateMetricSetResponse\")",
+    ] {
+        assert!(text.contains(wanted), "no `{wanted}` in:\n{text}");
+    }
+    assert!(!text.contains("Call::new("), "{text}");
+}
+
+#[test]
+fn methods_keeps_call_new_when_the_profile_is_publisher() {
+    // Arrange
+    let document = document_with(&json!({
+        "things": {
+            "methods": {
+                "get": {
+                    "id": "androidpublisher.things.get",
+                    "httpMethod": "GET",
+                    "path": "androidpublisher/v3/things/{packageName}",
+                    "parameterOrder": ["packageName"],
+                    "parameters": { "packageName": path("package") },
+                    "response": { "$ref": "AppEdit" }
+                }
+            }
+        }
+    }));
+    // Act
+    let text = resource_rs(&document, &PUBLISHER, "things").unwrap();
+    // Assert
+    assert_eq!(
+        text,
+        "//! The calls of the `things` resource.\n\n\
+         use droidless_core::Result;\n\
+         use droidless_http::Method;\n\n\
+         use crate::call::{Call, segment};\n\
+         use crate::generated::types::AppEdit;\n\n\
+         pub fn get(package_name: &str) -> Result<Call<AppEdit>> {\n\
+         Call::new(Method::Get, &format!(\"androidpublisher/v3/things/{}\", segment(\"packageName\", package_name)?), Some(\"AppEdit\"))\n\
+         }\n"
+    );
+}
+
+#[test]
+fn methods_is_an_error_when_a_reporting_method_takes_an_upload() {
+    // Arrange
+    let mut document = reporting();
+    let method = document
+        .resources
+        .get_mut("vitals")
+        .and_then(|vitals| vitals.resources.get_mut("crashrate"))
+        .and_then(|crashrate| crashrate.methods.get_mut("query"))
+        .unwrap();
+    method.media_upload = Some(crate::model::MediaUpload {
+        max_size: 10,
+        accept: vec!["*/*".to_string()],
+        path: "/upload/v1beta1/{+name}:query".to_string(),
+    });
+    // Act
+    let error = resource_rs(&document, &REPORTING, "vitals").unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 2);
+    assert!(
+        error
+            .to_string()
+            .contains("playdeveloperreporting.vitals.crashrate.query"),
+        "{error}"
+    );
 }

@@ -1,11 +1,12 @@
 //! The Google Cloud bootstrap: what is missing in a project, creating it, and the Play invitation
-//! that only a person can send.
+//! that only a person can send; and the Pub/Sub topic of real-time developer notifications.
 
 mod apply;
 mod checklist;
 mod federation;
 mod operation;
 mod plan;
+mod pubsub;
 
 #[cfg(test)]
 mod fixture;
@@ -18,6 +19,7 @@ use droidless_google_auth::ApiClient;
 use droidless_http::{Body, Method, Request, Response, Url, api_error};
 
 pub use checklist::{by_hand, invitation};
+pub use pubsub::{Notifications, PLAY_NOTIFIER, PUBLISHER_ROLE, notifications_by_hand};
 
 /// The scope every call of the bootstrap is made with.
 pub const CLOUD_SCOPE: &str = "https://www.googleapis.com/auth/cloud-platform";
@@ -59,7 +61,7 @@ pub struct Bootstrap {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
-    /// `cloud`.
+    /// `cloud`, or `notifications` for the Pub/Sub topic of `notifications setup`.
     pub area: &'static str,
     /// `none`, `create`, `enable`, `grant` or `manual`.
     pub action: &'static str,

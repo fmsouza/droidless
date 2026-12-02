@@ -7,6 +7,7 @@ use droidless_manifest::{
 };
 use droidless_play::types::{AppDetails, Image, Listing};
 
+use crate::catalog::plan_catalog;
 use crate::plan::{Action, FieldChange, NotChecked, RemoteOnly, Step, StoreChange, StorePlan};
 use crate::remote::Remote;
 
@@ -278,7 +279,8 @@ fn default_language_error(locale: &str) -> Error {
 /// # Errors
 ///
 /// Fails in the `listing` stage when `--prune` would delete the listing of the language the app
-/// will have as its default (D22).
+/// will have as its default (D22), and when a catalog file has no `regionsVersion` as text, an
+/// offer without `offerId`, or a state only Google sets that Play does not hold (D6).
 pub fn plan(
     package: &str,
     local: &PlayDir,
@@ -410,6 +412,8 @@ pub fn plan(
     plan.steps.extend(deletes);
     plan.steps.extend(image_deletes);
     plan.steps.extend(data_safety);
+    // The catalog goes outside the edit, after the data safety form (D7).
+    plan_catalog(local, &remote.catalog, options, &mut plan)?;
     Ok(plan)
 }
 

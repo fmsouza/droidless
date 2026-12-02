@@ -770,16 +770,23 @@ pub(crate) fn build_stage(
         .join("main")
         .join("jniLibs");
     // Only this build's ABIs reach the bundle: the directory is emptied first, never through a
-    // link a container wrote below the project (M8 D3, D11).
+    // link a container wrote below the checkout's root, where Docker's in-place mount starts
+    // (M8 D3, D11; M9 task 0.2). Outside a checkout the project is the root.
+    let git = keyless_runner(context);
     let empty_jni_libs = || -> Result<()> {
-        let relative = jni_libs.strip_prefix(project).map_err(|_| {
+        // `checkout_root` canonicalises git's answer, as the Docker mount does, so it compares
+        // with the canonical `jni_libs` on every system.
+        let root = checkout_root(&git, project)?
+            .filter(|top| jni_libs.starts_with(top))
+            .unwrap_or_else(|| project.to_path_buf());
+        let relative = jni_libs.strip_prefix(&root).map_err(|_| {
             Error::new(
                 Stage::Build,
-                format!("{} is not in {}", jni_libs.display(), project.display()),
+                format!("{} is not in {}", jni_libs.display(), root.display()),
             )
             .with_fix("report this")
         })?;
-        remove_tree_below(project, relative)
+        remove_tree_below(&root, relative)
     };
     let cargo = match (&buildable.cargo, ndk) {
         (Some(app), Some(ndk)) => Some((

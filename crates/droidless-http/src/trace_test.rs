@@ -423,3 +423,16 @@ fn hide_path_secrets_hides_only_whole_occurrences_when_the_token_is_short() {
     );
     assert_eq!(ended, "token <redacted>.");
 }
+
+#[test]
+fn redact_where_keeps_a_value_key_when_only_secret_fields_are_named() {
+    // Arrange
+    let mut value = serde_json::json!({"value": "5", "purchaseToken": "T"});
+    // Act
+    redact_where(&mut value, is_secret_field);
+    // Assert
+    assert_eq!(
+        value,
+        serde_json::json!({"value": "5", "purchaseToken": "<redacted>"})
+    );
+}

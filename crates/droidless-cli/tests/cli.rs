@@ -255,10 +255,76 @@ mod api {
         assert!(stderr.contains("> PUT "), "{stderr}");
         assert!(!stderr.contains("U1"), "{stderr}");
     }
+
+    #[test]
+    fn reports_download_writes_the_last_segment_in_the_working_directory_when_out_is_absent() {
+        // Arrange
+        let home = tempfile::tempdir().unwrap();
+        let work = home.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let server = LoopbackServer::start().unwrap();
+        server.then(
+            200,
+            &[("content-type", "application/json")],
+            br#"{"access_token":"t0k","expires_in":3600}"#,
+        );
+        server.then(200, &[("content-type", "application/zip")], b"PK report");
+        let key = home.path().join("key.json");
+        std::fs::write(
+            &key,
+            droidless_testkit::service_account_json("sa@p1.iam.gserviceaccount.com"),
+        )
+        .unwrap();
+        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        droidless
+            .env_clear()
+            .env("HOME", home.path())
+            .env("APPDATA", home.path())
+            .env("LOCALAPPDATA", home.path())
+            .env("DROIDLESS_SERVICE_ACCOUNT_FILE", &key)
+            .env("DROIDLESS_NO_SECRET_STORE", "1")
+            .env("DROIDLESS_TEST_ENDPOINT", server.endpoint())
+            .current_dir(&work)
+            .args([
+                "reports",
+                "download",
+                "sales/salesreport_202611.zip",
+                "--bucket",
+                "gs://pubsite_prod_rev_1",
+                "--json",
+            ]);
+        if let Some(root) = droidless_core::Env::from_process().get("SystemRoot") {
+            droidless.env("SystemRoot", root);
+        }
+        // Act
+        let output = droidless.output().unwrap();
+        // Assert
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        assert_eq!(
+            std::fs::read(work.join("salesreport_202611.zip")).unwrap(),
+            b"PK report"
+        );
+        let entries: Vec<_> = std::fs::read_dir(&work)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        let received = server.received();
+        assert_eq!(
+            received[1].target,
+            "/storage.googleapis.com/storage/v1/b/pubsite_prod_rev_1/o/sales%2Fsalesreport_202611.zip?alt=media"
+        );
+        let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(document["path"], "salesreport_202611.zip");
+        assert_eq!(document["bytes"], 9);
+    }
 }
 
 #[cfg(unix)]
 mod session {
+    use std::path::Path;
+    use std::process::Output;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -267,6 +333,89 @@ mod session {
     use droidless_testkit::ScriptedPassphrase;
     use droidless_vault::{KdfParams, VaultDeps, VaultLocation, VaultStore};
     use tempfile::TempDir;
+
+    /// Whether a run was a stall before the binary ran (M8 ledger L21: an exec stall before dyld,
+    /// in the OS): killed by a signal (the 60 s bound's), with nothing on either stream, and
+    /// without the marker the script writes. A binary that started prints something, or exits.
+    fn stalled(signal: Option<i32>, stdout: &[u8], stderr: &[u8], marker_exists: bool) -> bool {
+        signal.is_some() && stdout.is_empty() && stderr.is_empty() && !marker_exists
+    }
+
+    /// The output of the command `build` makes, run up to `attempts` times, each bounded at
+    /// 60 s. An attempt that [`stalled`] is retried; any other is returned at once, so a real
+    /// hang or crash that printed anything shows as itself.
+    ///
+    /// # Panics
+    ///
+    /// When every attempt stalled.
+    #[allow(
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "test support: a plain failure, as an assert is"
+    )]
+    fn output_retrying_stalls(build: impl Fn() -> Command, marker: &Path, attempts: u32) -> Output {
+        for _ in 0..attempts {
+            let output = build().timeout(Duration::from_secs(60)).output().unwrap();
+            let signal = std::os::unix::process::ExitStatusExt::signal(&output.status);
+            if !stalled(signal, &output.stdout, &output.stderr, marker.exists()) {
+                return output;
+            }
+        }
+        panic!(
+            "the binary stalled before running {attempts} times: killed by the bound with empty \
+             output (M8 ledger L21: an exec stall before dyld)"
+        );
+    }
+
+    #[test]
+    fn stalled_is_true_when_killed_with_empty_output_and_no_marker() {
+        // Arrange
+        let signal = Some(9);
+        // Act
+        let stalled = stalled(signal, b"", b"", false);
+        // Assert
+        assert!(stalled);
+    }
+
+    #[test]
+    fn stalled_is_false_when_killed_after_printing_to_stderr() {
+        // Arrange
+        let signal = Some(9);
+        // Act
+        let stalled = stalled(signal, b"", b"[input] asked for a passphrase", false);
+        // Assert
+        assert!(!stalled);
+    }
+
+    #[test]
+    fn stalled_is_false_when_killed_after_printing_to_stdout() {
+        // Arrange
+        let signal = Some(6);
+        // Act
+        let stalled = stalled(signal, b"output", b"", false);
+        // Assert
+        assert!(!stalled);
+    }
+
+    #[test]
+    fn stalled_is_false_when_killed_after_the_script_ran() {
+        // Arrange
+        let signal = Some(9);
+        // Act
+        let stalled = stalled(signal, b"", b"", true);
+        // Assert
+        assert!(!stalled);
+    }
+
+    #[test]
+    fn stalled_is_false_when_the_binary_exited() {
+        // Arrange
+        let signal = None;
+        // Act
+        let stalled = stalled(signal, b"", b"", false);
+        // Assert
+        assert!(!stalled);
+    }
 
     #[test]
     fn session_refuses_before_the_script_runs_when_there_is_no_terminal() {
@@ -308,17 +457,18 @@ mod session {
         );
         vault.init().unwrap();
         let marker = home.path().join("ran");
-        let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+        let droidless = || {
+            let mut droidless = Command::new(assert_cmd::cargo::cargo_bin!("droidless"));
+            droidless
+                .env_clear()
+                .envs(env.pairs())
+                .env("PATH", "/usr/bin:/bin")
+                .args(["session", "--", "sh", "-c", "touch ran"])
+                .current_dir(home.path());
+            droidless
+        };
         // Act
-        let output = droidless
-            .env_clear()
-            .envs(env.pairs())
-            .env("PATH", "/usr/bin:/bin")
-            .timeout(Duration::from_secs(60))
-            .args(["session", "--", "sh", "-c", "touch ran"])
-            .current_dir(home.path())
-            .output()
-            .unwrap();
+        let output = output_retrying_stalls(droidless, &marker, 3);
         // Assert
         assert_eq!(output.status.code(), Some(23));
         assert!(!marker.exists());

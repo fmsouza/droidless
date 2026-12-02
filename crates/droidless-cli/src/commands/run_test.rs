@@ -11,7 +11,7 @@ use droidless_testkit::{
 };
 use serde_json::{Value, json};
 
-use crate::home::{Home, Ran};
+use crate::home::{Home, Ran, hint};
 
 // The tests that run Gradle, and what only they use, are `#[cfg(unix)]`: droidless builds on
 // Linux and macOS only (D11), and on Windows the wrapper would be `gradlew.bat`.
@@ -530,10 +530,11 @@ fn run_dry_run_is_exit_12_naming_prepare_when_the_type_is_tauri() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this tauri project — run droidless \
-             run --from prepare"
-        ),
+             run --project {} --from prepare",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
@@ -645,7 +646,8 @@ fn run_names_config_in_the_fix_when_an_overlay_has_not_been_prepared() {
     assert!(
         ran.messages.contains(&format!(
             "[build] droidless prepare has not finished for this react-native project — run \
-             droidless run --config {path} --from prepare"
+             droidless run --config {} --from prepare",
+            hint(Path::new(&path))
         )),
         "{}",
         ran.messages
@@ -675,7 +677,10 @@ fn run_stops_with_the_stages_exit_and_names_from_when_sign_fails() {
         .find(|line| line.starts_with("[sign]"))
         .unwrap();
     assert!(
-        line.ends_with("; then run droidless run --from sign"),
+        line.ends_with(&format!(
+            "; then run droidless run --project {} --from sign",
+            hint(&project)
+        )),
         "{line}"
     );
     assert_eq!(line.matches(" — ").count(), 1, "{line}");
@@ -695,14 +700,36 @@ fn run_keeps_the_stages_fix_when_it_names_run_already() {
     // Assert
     assert_eq!(ran.code, 12, "{}", ran.messages);
     assert!(
-        ran.messages.contains(
+        ran.messages.contains(&format!(
             "[build] gradle failed with exit 1 — read its output above, fix the build, then run \
-             droidless run --from build\n"
-        ),
+             droidless run --project {} --from build\n",
+            hint(&project)
+        )),
         "{}",
         ran.messages
     );
-    assert_eq!(ran.messages.matches("droidless run --from").count(), 1);
+    assert_eq!(ran.messages.matches("--from build").count(), 1);
+}
+
+#[test]
+#[cfg(unix)]
+fn run_hint_names_project_and_app_when_a_stage_fails_after_both_were_given() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then(exit(1, b""));
+    let home = home().with_runner(runner);
+    let project = project(&home, "package: com.example.app\nbuild: 42\n");
+    // Act
+    let ran = run(&home, &project, &["--app", "com.example.app"]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "droidless run --project {} --app com.example.app --from build",
+            hint(&project)
+        )),
+        "{}",
+        ran.messages
+    );
 }
 
 #[test]

@@ -13,6 +13,7 @@ use droidless_sdk::{CARGO_VOLUME, Docker, NPM_VOLUME, PACK_VOLUME};
 use droidless_sign::{keystore_dir, sweep_stale};
 use serde_json::json;
 
+use super::HeldLock;
 use crate::cli::CleanArgs;
 use crate::context::Context;
 
@@ -91,7 +92,8 @@ fn is_droidless_volume(name: &str) -> bool {
 /// `config` stage when `.droidless` or `.droidless/build` is a symlink, before anything is removed,
 /// or when something cannot be removed; in the `sign` stage when the keystore
 /// directory is not private; in the `run` stage when Docker answers but cannot list or remove
-/// droidless's images or volumes.
+/// droidless's images or volumes; in the `prepare` stage while another droidless holds an
+/// overlay's work copy.
 pub(crate) fn clean(context: &mut Context<'_>, args: &CleanArgs) -> Result<()> {
     let build = BuildDir::new(&context.project_dir()?).root()?.to_path_buf();
     let cache = context.dirs.cache.clone();
@@ -136,6 +138,12 @@ pub(crate) fn clean(context: &mut Context<'_>, args: &CleanArgs) -> Result<()> {
         );
     }
 
+    // An overlay's work copy is one run's at a time (D3): another droidless may be building in it.
+    // Held until the command ends; one never made is not made now.
+    let _lock = match context.work_copy()? {
+        Some(work) if fs::is_dir(&work) => Some(HeldLock::take(&work)?),
+        _ => None,
+    };
     // The questions come before anything is removed: a refusal or a no leaves everything.
     let first = first_question(&targets, &cache, &found);
     let nothing = |context: &mut Context<'_>| {

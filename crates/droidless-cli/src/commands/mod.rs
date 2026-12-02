@@ -99,9 +99,10 @@ fn in_stage<T>(partial: &Partial, work: impl FnOnce() -> Result<T>) -> Result<T>
     done
 }
 
-/// The work copy's lock, which a prepare and a build of an overlay hold while they run (D3); also
-/// removed if droidless is killed by a signal it can handle, so an interrupted run does not refuse
-/// the next one. Only a kill that cannot be handled leaves it (D3's fix says to remove it).
+/// The work copy's lock, which a prepare, a build and a clean of an overlay hold while they run
+/// (D3); also removed if droidless is killed by a signal it can handle, so an interrupted run does
+/// not refuse the next one. Only a kill that cannot be handled leaves it (D3's fix says to remove
+/// it).
 #[derive(Debug)]
 struct HeldLock {
     /// Dropped first: it removes the file.

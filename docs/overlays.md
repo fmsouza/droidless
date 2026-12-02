@@ -177,7 +177,7 @@ nothing.
 
 ### One run at a time
 
-`prepare` and `build` of an overlay hold `<work>/.droidless/lock` while they run. Two runs of one
+`prepare`, `build` and `clean` of an overlay hold `<work>/.droidless/lock` while they run. Two runs of one
 overlay at once would share the work copy, so the second is:
 
 ```text

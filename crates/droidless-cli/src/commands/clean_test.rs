@@ -582,3 +582,74 @@ fn clean_all_dry_run_names_the_kit_volumes_after_the_gradle_volume_when_they_exi
         ran.out
     );
 }
+
+/// The overlay `shop` of `<home>/project`, its work copy holding a build directory.
+fn overlay_built(home: &Home) -> (PathBuf, PathBuf) {
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
+    let work = home.work_copy("shop");
+    let kept = build_dir(&work).join("build");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("app.aab"), b"bundle").unwrap();
+    (overlay, work)
+}
+
+#[test]
+fn clean_is_exit_19_and_removes_nothing_when_another_droidless_holds_the_work_copy_lock() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (overlay, work) = overlay_built(&home);
+    let lock = work.join(".droidless").join("lock");
+    std::fs::write(&lock, b"").unwrap();
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["clean", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 19, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[prepare] another droidless is using {}",
+            work.display()
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(build_dir(&work).join("build").join("app.aab").exists());
+    assert!(lock.exists());
+}
+
+#[test]
+fn clean_removes_the_work_copy_build_and_leaves_no_lock_when_config_names_an_overlay() {
+    // Arrange
+    let home = Home::new(&[]);
+    let (overlay, work) = overlay_built(&home);
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["clean", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!build_dir(&work).exists());
+    assert!(!work.join(".droidless").join("lock").exists());
+}
+
+#[test]
+fn clean_makes_no_work_copy_when_config_names_an_overlay_never_prepared() {
+    // Arrange
+    let home = Home::new(&[]);
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
+    let path = overlay.display().to_string();
+    // Act
+    let ran = home.run(&["clean", "--config", &path], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(!home.work_copy("shop").exists());
+}

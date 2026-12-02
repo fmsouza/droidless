@@ -536,7 +536,9 @@ by name, never opened. Without a `droidless.yml` it is `[usage] no droidless.yml
 
 `clean` removes the project's `.droidless/build/` (an overlay's, in its work copy) and sweeps the keystore files that a killed droidless left
 (see [the sweep](signing.md#when-droidless-is-killed)). It does not ask: `build` makes again
-everything it removes. It never removes an SDK, a JDK or a secret.
+everything it removes. It never removes an SDK, a JDK or a secret. Of an overlay, it holds the work
+copy's [lock](overlays.md#one-run-at-a-time) while it runs, so it never removes what another
+droidless is building: `[prepare] another droidless is using <work> — …` (exit 19).
 
 ```bash
 droidless clean

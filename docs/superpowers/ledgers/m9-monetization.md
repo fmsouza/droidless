@@ -40,3 +40,4 @@ Task 4: fix round 1/5 (I1, M1, M4, M5 addressed; commits 5a5602e, 55e495a). Ruli
 Task 4: fix round 2/5 (absent offers: and basePlans: keys keep Play's; commit 955e0a9). Re-review of rounds 1–2: clean. Note for Task 6: pull chooses between writing no offers key and offers: [] — it writes the list Play has, so that a pulled file manages it.
 Task 4: complete (commits 2171972..955e0a9, review clean)
 Task 5: implementer dispatched (opus), BASE HEAD.
+Task 5: review ✅ spec, needs fixes: 0 Critical, 2 Important (I1: a lock-write failure after a send stops the push before the catalog without saying so; I2: provision apply sends unvalidated catalog files), 6 Minor. Fix round 1/5 dispatched (resume implementer).

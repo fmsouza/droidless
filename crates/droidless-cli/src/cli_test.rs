@@ -76,8 +76,7 @@ fn session_command_is_everything_after_the_separator_when_it_has_options_of_its_
 #[test]
 fn docker_conflicts_with_jdk_when_both_are_given() {
     // Arrange
-    let lines: [&[&str]; 9] = [
-        &["droidless", "prepare", "--docker", "--jdk", "/jdk"],
+    let lines: [&[&str]; 8] = [
         &["droidless", "prepare", "--docker", "--sdk", "/sdk"],
         &["droidless", "build", "--docker", "--jdk", "/jdk"],
         &["droidless", "sign", "--docker", "--jdk", "/jdk"],
@@ -96,7 +95,7 @@ fn docker_conflicts_with_jdk_when_both_are_given() {
         })
         .collect();
     // Assert
-    assert_eq!(refused, [true; 9]);
+    assert_eq!(refused, [true; 8]);
     for line in [
         &["droidless", "prepare", "--docker"][..],
         &["droidless", "sign", "--docker"],
@@ -129,15 +128,25 @@ fn config_conflicts_with_project_when_both_are_given() {
 }
 
 #[test]
-fn prepare_takes_sdk_and_jdk_when_both_are_given() {
+fn prepare_takes_sdk_when_it_is_given() {
     // Arrange
-    let line = ["droidless", "prepare", "--sdk", "/sdk", "--jdk", "/jdk"];
+    let line = ["droidless", "prepare", "--sdk", "/sdk"];
     // Act
     let cli = <Cli as clap::Parser>::try_parse_from(line).unwrap();
     // Assert
     let Commands::Prepare(args) = cli.command else {
         panic!("not the prepare command");
     };
-    assert_eq!(args.tools.sdk, Some(PathBuf::from("/sdk")));
-    assert_eq!(args.tools.jdk, Some(PathBuf::from("/jdk")));
+    assert_eq!(args.sdk, Some(PathBuf::from("/sdk")));
+}
+
+#[test]
+fn prepare_refuses_jdk_when_it_is_given() {
+    // Arrange
+    let line = ["droidless", "prepare", "--jdk", "/jdk"];
+    // Act
+    let parsed = <Cli as clap::Parser>::try_parse_from(line);
+    // Assert
+    let error = parsed.unwrap_err();
+    assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
 }

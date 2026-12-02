@@ -121,7 +121,7 @@ pub(super) fn build_tools(
 ) -> Result<(Sdk, Jdk)> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = jdk_minimum(context, &pins)?;
-    let sdk = host_sdk(context, gradle_dir, tools)?;
+    let sdk = host_sdk(context, gradle_dir, tools.sdk.as_deref())?;
     let scrub = key_variables(context, None);
     let places = places(context, gradle_dir, &scrub);
     let jdk = require_jdk(
@@ -134,15 +134,20 @@ pub(super) fn build_tools(
 }
 
 /// The SDK the tools of the Gradle project at `gradle_dir` run with on this system, found as
-/// `setup` finds it; it must be the one its `local.properties` names, when it names one.
+/// `setup` finds it, or `named` (`--sdk`); it must be the one its `local.properties` names, when
+/// it names one.
 ///
 /// # Errors
 ///
 /// Fails in the `sdk` stage without an SDK, or when `local.properties` names another SDK.
-pub(super) fn host_sdk(context: &Context<'_>, gradle_dir: &Path, tools: &ToolFlags) -> Result<Sdk> {
+pub(super) fn host_sdk(
+    context: &Context<'_>,
+    gradle_dir: &Path,
+    named: Option<&Path>,
+) -> Result<Sdk> {
     let scrub = key_variables(context, None);
     let places = places(context, gradle_dir, &scrub);
-    let sdk = require_sdk(&places, tools.sdk.as_deref())?;
+    let sdk = require_sdk(&places, named)?;
     check_local_properties(gradle_dir, &sdk)?;
     Ok(sdk)
 }

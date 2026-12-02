@@ -116,7 +116,7 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
     match stage {
         StageName::Prepare => {
             let prepare = PrepareArgs {
-                tools: args.tools.clone(),
+                sdk: args.tools.sdk.clone(),
                 docker: args.docker,
                 dry,
             };
@@ -189,7 +189,7 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         }
         StageName::Prepare => {
             let dry = PrepareArgs {
-                tools: args.tools.clone(),
+                sdk: args.tools.sdk.clone(),
                 docker: args.docker,
                 dry: DryRun { dry_run: true },
             };

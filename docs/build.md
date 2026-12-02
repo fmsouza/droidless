@@ -103,8 +103,7 @@ droidless prepare --dry-run
 |---|---|
 | `--config <overlay>` | Prepare the overlay's app, in its work copy. A global option, in place of `--project`. |
 | `--sdk <path>` | The SDK a Tauri project's `tauri android init` gets, with its NDK. No other type reads it. |
-| `--jdk <path>` | Accepted, so `run` can pass its options on; `prepare` runs no JDK tool. |
-| `--docker` | Run each step in a container of the type's [kit](docker.md#the-kits), not with this system's tools. Conflicts with `--sdk` and `--jdk`. |
+| `--docker` | Run each step in a container of the type's [kit](docker.md#the-kits), not with this system's tools. Conflicts with `--sdk`. |
 | `--dry-run` | List the sync and the steps. Nothing runs and nothing is written; no work copy lock is taken. |
 
 The steps of each type, in order:

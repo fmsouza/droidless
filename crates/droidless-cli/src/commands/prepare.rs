@@ -498,7 +498,7 @@ fn prepared(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcom
     }
     // `tauri android init` needs the SDK and its NDK (D10), found on this system.
     let sdk = if kind == ProjectType::Tauri && !args.docker {
-        let sdk = host_sdk(context, &layout.gradle_dir, &args.tools)?;
+        let sdk = host_sdk(context, &layout.gradle_dir, args.sdk.as_deref())?;
         let ndk = host_ndk(context, &sdk, &layout)?;
         Some((sdk, ndk))
     } else {

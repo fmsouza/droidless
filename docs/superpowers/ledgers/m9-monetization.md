@@ -15,3 +15,7 @@ Erratum to the ruling above on hand-written calls: the report bucket's Cloud Sto
 Pre-flight amendments: dispatched (sonnet).
 Pre-flight amendments applied: 29 of 30 findings, as 90 edits marked "(pre-flight N)". Finding 10 needed no change to the plan. The amender added the extra tests its rulings implied. The controller renamed two test names that lacked `_when_` (device_tiers_create…, orders_refund…).
 Task 0: implementer dispatched (sonnet).
+Task 0: review spec ❌, needs fixes: 0 Critical, 2 Important (I1: hint tests expect unquoted Windows paths; I2: the stall retry is really 'killed by a signal' and can hide a crash), 6 Minor. Fix round 1/5 dispatched (resume implementer): I1, I2, M1–M3.
+Task 0: fix round 1/5 (2 Important and Minors 1–3 addressed, 0 open; commit d8ad8be). Re-review: clean.
+Task 0: complete (commits 7cbd6c0..d8ad8be, review clean)
+Draft PR #9 opened (CI runs on pull requests only).

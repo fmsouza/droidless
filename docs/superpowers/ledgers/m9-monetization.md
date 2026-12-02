@@ -49,3 +49,5 @@ Task 6: review ✅ spec, needs fixes: 0 Critical, 1 Important (I1: pull copies f
 Task 6: fix round 1/5 (I1, M1, M2, M4 and the a.yaml test addressed; commits 1898936, b9e1e7c, 61102ad). Re-review found 3 Minors, all deferred: the warning names kind and ID, not the file; no test that a content change still writes despite the order-insensitive compare; no CLI test for the printed delete line.
 Task 6: complete (commits 767b882..61102ad, review clean)
 Task 7: implementer dispatched (sonnet), BASE HEAD.
+Task 7: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred). Ruling: zero tax prints `0 USD`, per D5's rule; D23's example `(tax 0.00 USD)` is corrected in Task 13's docs. Why: D5 gives two decimals only when there is a fraction. Cost if wrong: one display line.
+Task 7: complete (commits 8abce46..5f88f3a, review clean)

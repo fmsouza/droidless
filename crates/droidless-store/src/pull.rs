@@ -8,7 +8,7 @@ use droidless_core::{Random, Result, fs};
 use droidless_http::Url;
 use droidless_manifest::{
     APP_FILE, AppFile, Contact, ImageFile, ImageFormat, ImageKind, LocaleDir, PLAY_DIR, Part,
-    Parts, PlayDir, TextField, load, normalise, text_file_bytes,
+    Parts, PlayDir, TextField, load_for, normalise, text_file_bytes,
 };
 use droidless_play::types::{Image, Listing};
 use droidless_play::{Play, image_address};
@@ -501,7 +501,7 @@ pub fn pull(
     random: &dyn Random,
 ) -> Result<Pulled> {
     let removed = clear_leftovers(root, options.dry_run)?;
-    let old = load(root)?;
+    let old = load_for(root, &options.parts)?;
     let remote = play.read(package, |edit| {
         read_remote(edit, &options.parts, None, options.workers)
     })?;

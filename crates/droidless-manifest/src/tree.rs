@@ -10,7 +10,7 @@ use crate::catalog::CatalogFile;
 use crate::image::{ImageFile, ImageKind, image_info, sha256_hex};
 use crate::layout::{Slot, classify, is_locale_file};
 use crate::lock::{DATA_SAFETY_LOCK, MEDIA_LOCK, MediaLock, parse_data_safety_lock};
-use crate::parts::Part;
+use crate::parts::{Part, Parts};
 use crate::project::not_utf8;
 use crate::text::{TextField, TextFile, normalise};
 
@@ -115,8 +115,18 @@ fn locale_of<'a>(listings: &'a mut BTreeMap<String, LocaleDir>, locale: &str) ->
 }
 
 /// Reads `root` (the `play/` directory), or `None` when it is absent. A symlink anywhere in it
-/// is a config error.
+/// is a config error. The catalog files are not read: see [`load_for`].
 pub fn load(root: &Path) -> Result<Option<PlayDir>> {
+    load_with(root, |_| false)
+}
+
+/// As [`load`], and reads the files of each catalog part `parts` reads (see [`Parts::reads`]):
+/// named, or its directory exists. A catalog file of another part is neither read nor refused.
+pub fn load_for(root: &Path, parts: &Parts) -> Result<Option<PlayDir>> {
+    load_with(root, |part| parts.reads_at(part, root))
+}
+
+fn load_with(root: &Path, catalog: impl Fn(Part) -> bool) -> Result<Option<PlayDir>> {
     if !fs::exists(root) {
         return Ok(None);
     }
@@ -162,6 +172,7 @@ pub fn load(root: &Path) -> Result<Option<PlayDir>> {
                     path,
                 });
             }
+            Slot::Catalog(part, _) | Slot::CatalogYaml(part) if !catalog(part) => {}
             Slot::Catalog(part, stem) => {
                 let file = CatalogFile::read(path, stem, &shown(&names.join("/")))?;
                 let files = if part == Part::Products {

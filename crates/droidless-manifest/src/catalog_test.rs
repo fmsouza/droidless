@@ -3,7 +3,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::*;
-use crate::{Finding, Parts, Severity, load, validate};
+use crate::{Finding, Parts, PlayDir, Severity, load_for, validate};
 
 const SUBSCRIPTION: &str = r#"regionsVersion: "2022/02"
 listings:
@@ -36,7 +36,12 @@ fn put(root: &Path, relative: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn load_dir(root: &Path) -> crate::PlayDir {
+/// `play/` read as `store validate` reads it: every part asked.
+fn load(root: &Path) -> droidless_core::Result<Option<PlayDir>> {
+    load_for(root, &Parts::all())
+}
+
+fn load_dir(root: &Path) -> PlayDir {
     load(root).unwrap().unwrap()
 }
 
@@ -438,5 +443,133 @@ fn to_yaml_then_load_gives_the_same_file_when_round_tripped() {
     assert_eq!(
         back.products["coins"].regions_version.as_deref(),
         Some("1.10")
+    );
+}
+
+fn broken_dir(root: &Path) {
+    put(root, "listings/en-US/title.txt", "T\n");
+    put(root, "products/coins.yml", "listings: [unclosed\n");
+    put(root, "subscriptions/pro.yaml", "x\n");
+}
+
+#[test]
+fn load_ignores_a_broken_catalog_file_when_it_is_not_told_to_read_the_catalog() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    broken_dir(dir.path());
+    // Act
+    let play = crate::load(dir.path()).unwrap().unwrap();
+    // Assert
+    assert!(play.products.is_empty());
+    assert!(play.unread.is_empty());
+    assert!(play.listings.contains_key("en-US"));
+}
+
+#[test]
+fn load_for_ignores_a_broken_catalog_file_when_only_text_is_asked() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    broken_dir(dir.path());
+    let parts = Parts::only(&["text".to_string()]).unwrap();
+    // Act
+    let play = crate::load_for(dir.path(), &parts).unwrap().unwrap();
+    // Assert
+    assert!(play.products.is_empty() && play.unread.is_empty());
+}
+
+#[test]
+fn load_for_is_exit_10_when_the_part_is_named_and_its_file_is_broken() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    broken_dir(dir.path());
+    let parts = Parts::only(&["products".to_string()]).unwrap();
+    // Act
+    let error = crate::load_for(dir.path(), &parts).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+}
+
+#[test]
+fn load_for_reads_only_the_directories_that_exist_when_every_part_is_asked() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "products/coins.yml", "regionsVersion: \"1\"\n");
+    put(dir.path(), "subscriptions/pro.yaml", "x\n");
+    put(dir.path(), "listings/en-US/title.txt", "T\n");
+    // Act
+    let play = crate::load_for(dir.path(), &Parts::all()).unwrap().unwrap();
+    // Assert
+    assert_eq!(play.products.len(), 1);
+    assert_eq!(play.unread.len(), 1);
+}
+
+#[test]
+fn validate_finds_nothing_in_the_catalog_when_it_was_not_read_for_the_parts() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "products/Bad.yml", "listings: []\n");
+    let play = crate::load(dir.path()).unwrap().unwrap();
+    // Act
+    let found = validate(&play, None, &Parts::all());
+    // Assert
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn parts_listing_holds_every_part_but_the_catalog_ones_when_asked() {
+    // Arrange / Act
+    let parts = Parts::listing();
+    // Assert
+    assert!(parts.has(Part::Text) && parts.has(Part::DataSafety));
+    assert!(!parts.has(Part::Products) && !parts.has(Part::Subscriptions));
+}
+
+#[cfg(unix)]
+#[test]
+fn load_for_is_exit_10_when_a_catalog_file_is_a_symlink() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "elsewhere.yml", "regionsVersion: \"1\"\n");
+    std::fs::create_dir_all(dir.path().join("products")).unwrap();
+    std::os::unix::fs::symlink(
+        dir.path().join("elsewhere.yml"),
+        dir.path().join("products").join("coins.yml"),
+    )
+    .unwrap();
+    // Act
+    let error = crate::load_for(dir.path(), &Parts::all()).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 10);
+}
+
+#[test]
+fn validate_finds_a_missing_regions_version_when_it_is_empty_or_null() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "products/a.yml", "regionsVersion: \"\"\n");
+    put(dir.path(), "products/b.yml", "regionsVersion:\n");
+    // Act
+    let found = messages(&findings(dir.path()));
+    // Assert
+    assert_eq!(found.len(), 2);
+    assert!(
+        found.iter().all(|m| m.contains("has no regionsVersion")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn validate_finds_a_regions_version_that_is_not_text_when_it_is_a_list() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "products/a.yml", "regionsVersion: [a]\n");
+    // Act
+    let found = messages(&findings(dir.path()));
+    // Assert
+    assert_eq!(
+        found,
+        [
+            "play/products/a.yml: regionsVersion is not text — write it as regionsVersion: \"<version>\""
+        ]
     );
 }

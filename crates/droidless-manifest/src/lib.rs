@@ -33,5 +33,5 @@ pub use project::{
     TesterSet, TestingSection, load_project, relative_dir,
 };
 pub use text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count, normalise, text_file_bytes};
-pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load};
+pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load, load_for};
 pub use validate::{Finding, Severity, data_safety_findings, errors, is_locale_code, validate};

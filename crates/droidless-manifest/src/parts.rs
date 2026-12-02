@@ -1,6 +1,7 @@
 //! The parts of an app's listing a store command works on.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use droidless_core::{Error, Result, Stage, fs};
 use serde::Serialize;
@@ -120,6 +121,14 @@ impl Parts {
         }
     }
 
+    /// The parts of the listing: every part but the catalog ones.
+    #[must_use]
+    pub fn listing() -> Self {
+        let mut parts = Self::all();
+        parts.api.retain(|part| !part.is_catalog());
+        parts
+    }
+
     /// The parts `names` give; no name is every part.
     pub fn only(names: &[String]) -> Result<Self> {
         if names.is_empty() {
@@ -153,18 +162,19 @@ impl Parts {
     /// named, or `play/` already holds its directory: `play/products/` or `play/subscriptions/`.
     #[must_use]
     pub fn reads(&self, part: Part, local: &PlayDir) -> bool {
-        if !self.has(part) {
-            return false;
-        }
-        if !part.is_catalog() {
-            return true;
-        }
-        self.asked
-            || fs::is_dir(&local.root.join(part.as_str()))
-            || match part {
-                Part::Products => !local.products.is_empty(),
-                _ => !local.subscriptions.is_empty(),
-            }
+        self.reads_at(part, &local.root)
+            || (self.has(part)
+                && match part {
+                    Part::Products => !local.products.is_empty(),
+                    Part::Subscriptions => !local.subscriptions.is_empty(),
+                    _ => false,
+                })
+    }
+
+    /// As [`Parts::reads`], before `root` (the `play/` directory) is read.
+    pub(crate) fn reads_at(&self, part: Part, root: &Path) -> bool {
+        self.has(part)
+            && (!part.is_catalog() || self.asked || fs::is_dir(&root.join(part.as_str())))
     }
 
     /// Whether text, media or details is among them: the parts that go in one edit.

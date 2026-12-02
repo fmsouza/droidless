@@ -67,7 +67,12 @@ impl CatalogFile {
                     .with_fix("write the file as a mapping of Google's fields"),
             );
         };
-        if map.get(REGIONS_VERSION).is_some_and(Value::is_null) {
+        let empty = |value: &Value| match value {
+            Value::Null => true,
+            Value::String(text) => text.trim().is_empty(),
+            _ => false,
+        };
+        if map.get(REGIONS_VERSION).is_some_and(empty) {
             map.remove(REGIONS_VERSION);
         }
         let regions_version = match map.get(REGIONS_VERSION) {

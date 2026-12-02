@@ -164,7 +164,7 @@ fn in_edit(
     let package = edit.package();
     let code = options.version_code;
     // The checks' own findings are `store validate`'s, not Google's `edits.validate` (N12).
-    let findings = local.map(|dir| validate(dir, project, &Parts::all()));
+    let findings = local.map(|dir| validate(dir, project, &Parts::listing()));
     let parts = Parts::only(&["text", "media", "details"].map(String::from))?;
     let languages: BTreeSet<String> = local
         .map(|dir| dir.listings.keys().cloned().collect())

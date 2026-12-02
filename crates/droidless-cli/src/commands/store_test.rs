@@ -849,3 +849,65 @@ fn store_data_safety_push_is_exit_23_when_the_vault_is_locked_under_no_input() {
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }
+
+const BROKEN: (&str, &[u8]) = ("play/products/coins.yml", b"listings: [unclosed\n");
+
+#[test]
+fn store_validate_ignores_a_broken_catalog_file_when_only_text_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[TITLE, BROKEN]);
+    // Act
+    let ran = validate(&home, &project, &["--only", "text"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, "play/ is valid.\n");
+}
+
+#[test]
+fn store_validate_is_exit_10_naming_the_file_when_the_catalog_folder_holds_a_broken_one() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[TITLE, BROKEN]);
+    // Act
+    let ran = validate(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 10);
+    assert!(
+        ran.messages.contains("play/products/coins.yml"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn store_push_only_text_ignores_a_broken_catalog_file_when_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(&home, old_listing());
+    home.empty(204);
+    let project = home.project(&[APP_YML, DESCRIPTION, BROKEN]);
+    // Act
+    let ran = push(&home, &project, &["--only", "text", "--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["changes"].as_array().map(Vec::len), Some(1));
+}
+
+#[test]
+fn store_pull_only_text_ignores_a_broken_catalog_file_when_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_pull(&home, "Droidless", &[]);
+    let project = home.project(&[BROKEN]);
+    // Act
+    let ran = pull(&home, &project, &["--app", APP, "--only", "text"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let title = project.join("play/listings/en-US/title.txt");
+    assert_eq!(std::fs::read(title).unwrap(), b"Droidless\n");
+    assert_eq!(
+        std::fs::read(project.join("play/products/coins.yml")).unwrap(),
+        BROKEN.1
+    );
+}

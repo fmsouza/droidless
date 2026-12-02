@@ -3,7 +3,7 @@
 use droidless_core::{Error, Result, Stage, fs};
 use droidless_manifest::{
     DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, Severity, data_safety_findings, errors,
-    load, load_app, render_data_safety_lock, sha256_hex, validate as check,
+    load, load_app, load_for, render_data_safety_lock, sha256_hex, validate as check,
 };
 use droidless_store::{
     Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, render,
@@ -23,9 +23,9 @@ use crate::context::Context;
 /// when `play/` does not exist or a file of it cannot be read, and in the `listing` stage when
 /// the findings include an error.
 pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> Result<()> {
-    let dir = load_play(context)?;
-    let project = context.project_file()?.cloned();
     let parts = Parts::only(&args.parts.only)?;
+    let dir = load_play(context, &parts)?;
+    let project = context.project_file()?.cloned();
     let findings = check(&dir, project.as_ref(), &parts);
     let problems = errors(&findings);
     let mut human: Vec<String> = findings.iter().map(line).collect();
@@ -45,10 +45,10 @@ pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> R
     Ok(())
 }
 
-/// `play/`, read; a project without one is a config error.
-fn load_play(context: &Context<'_>) -> Result<PlayDir> {
+/// `play/`, read with the catalog files `parts` asks for; a project without one is a config error.
+fn load_play(context: &Context<'_>, parts: &Parts) -> Result<PlayDir> {
     let play_dir = context.play_dir()?;
-    load(&play_dir)?.ok_or_else(|| {
+    load_for(&play_dir, parts)?.ok_or_else(|| {
         Error::new(
             Stage::Config,
             format!("{} does not exist", play_dir.display()),
@@ -69,10 +69,10 @@ fn load_play(context: &Context<'_>) -> Result<PlayDir> {
 /// the `input` stage when a deletion needs an answer that cannot be asked; and in the `account`
 /// stage when Google refuses a request.
 pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()> {
-    let dir = load_play(context)?;
+    let parts = Parts::only(&args.parts.only)?;
+    let dir = load_play(context, &parts)?;
     let app = context.listing_app(dir.app.as_ref())?;
     let project = context.project_file()?.cloned();
-    let parts = Parts::only(&args.parts.only)?;
     let findings = check(&dir, project.as_ref(), &parts);
     for finding in &findings {
         context.ui.message(&line(finding));

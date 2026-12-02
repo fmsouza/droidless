@@ -334,7 +334,7 @@ fn validate_finds_nothing_when_a_catalog_file_is_well_formed() {
 }
 
 #[test]
-fn validate_warns_when_a_catalog_file_ends_in_yaml() {
+fn validate_refuses_when_a_catalog_file_ends_in_yaml() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();
     put(dir.path(), "products/coins.yaml", "regionsVersion: \"1\"\n");
@@ -346,8 +346,27 @@ fn validate_warns_when_a_catalog_file_ends_in_yaml() {
         messages(&found),
         ["play/products/coins.yaml: is not read: droidless reads .yml files — rename it"]
     );
-    assert_eq!(found[0].severity, Severity::Warning);
+    assert_eq!(found[0].severity, Severity::Error);
     assert!(load_dir(dir.path()).products.is_empty());
+}
+
+#[test]
+fn validate_refuses_when_a_catalog_file_ends_in_a_capital_yml() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "products/coins.YML", "regionsVersion: \"1\"\n");
+    put(dir.path(), "subscriptions/pro.Yml", SUBSCRIPTION);
+    // Act
+    let found = findings(dir.path());
+    // Assert
+    assert_eq!(
+        messages(&found),
+        [
+            "play/products/coins.YML: is not read: droidless reads .yml files — rename it",
+            "play/subscriptions/pro.Yml: is not read: droidless reads .yml files — rename it",
+        ]
+    );
+    assert!(found.iter().all(|found| found.severity == Severity::Error));
 }
 
 #[test]

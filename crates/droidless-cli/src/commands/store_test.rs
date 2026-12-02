@@ -1607,6 +1607,35 @@ fn push_deletes_plays_offer_under_prune_when_a_base_plan_has_empty_offers() {
 }
 
 #[test]
+fn push_under_prune_deletes_nothing_and_is_exit_20_when_a_file_ends_in_capital_yml() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_held_pro(&home, "Pro");
+    let pro = pro_yml("ACTIVE", "Pro");
+    let project = home.project(&[APP_YML, ("play/subscriptions/pro.YML", pro.as_bytes())]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "subscriptions", "--prune", "--yes", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "play/subscriptions/pro.YML  is not read: droidless reads .yml files — rename it"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !home.calls().iter().any(|call| call.starts_with("DELETE")),
+        "{:?}",
+        home.calls()
+    );
+}
+
+#[test]
 fn push_asks_nothing_when_a_draft_base_plan_is_inactive_in_the_file() {
     // Arrange
     let home = Home::new(&[]).with_play();

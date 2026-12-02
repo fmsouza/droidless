@@ -20,6 +20,7 @@ fn owner_names_the_part_when_given_each_kind_of_path() {
         ("subscriptions/x.yml", Some(Part::Subscriptions)),
         ("products/notes.txt", None),
         ("products/x.yaml", None),
+        ("products/x.YML", None),
         ("products/nested/x.yml", None),
         ("products/.x.yml", None),
         ("data-safety.csv", None),

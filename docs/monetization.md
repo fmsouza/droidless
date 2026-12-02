@@ -36,8 +36,9 @@ play/
   one subscription, with its base plans and their offers. The file name is the ID: a product ID is
   lower-case letters, digits, dots and underscores, starting with a letter or a digit; a
   subscription ID is the same, at most 40 characters. Any other name is a validate error.
-- Only `.yml` files are read. A `.yaml` file there is a validate warning (`is not read: droidless
-  reads .yml files — rename it`). Other files are kept as they are.
+- Only `.yml` files, in lower case, are read. A `.yaml` file there, or one ending in `.YML` or
+  another case, is a validate error (`is not read: droidless reads .yml files — rename it`), so a
+  push stops before `--prune` could delete the item it holds. Other files are kept as they are.
 - Each file is Google's own resource, written as YAML, with Google's own field names: the
   [`Subscription`](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.subscriptions)
   and [`OneTimeProduct`](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts)

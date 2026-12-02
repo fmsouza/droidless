@@ -129,8 +129,9 @@ pub fn validate(dir: &PlayDir, project: Option<&ProjectFile>, parts: &Parts) -> 
                 );
             }
             UnreadWhy::CatalogYaml(part) => {
+                // An error, not a warning: under --prune, the item it holds would be deleted.
                 if parts.reads(part, dir) {
-                    found.warn(
+                    found.error(
                         Some(part),
                         &path,
                         "is not read: droidless reads .yml files — rename it",

@@ -31,7 +31,8 @@ pub(crate) enum Slot<'a> {
     Unread(&'a str),
     /// A `.yml` file directly in `products/` or `subscriptions/`, with its stem.
     Catalog(Part, &'a str),
-    /// A `.yaml` file in one of them, which droidless does not read.
+    /// A YAML file in one of them that droidless does not read: `.yaml`, or `.yml` in another
+    /// case (`.YML`), which would otherwise vanish from the catalog unseen.
     CatalogYaml(Part),
     /// What droidless keeps as it is.
     Kept,
@@ -48,6 +49,13 @@ fn single_kind(name: &str) -> Option<ImageKind> {
                 .into_iter()
                 .find(|kind| kind.single_stem() == Some(stem))
         })?
+}
+
+/// Whether `name` ends in `.yml` or `.yaml`, in any case.
+fn is_yaml_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.eq_ignore_ascii_case("yml") || extension.eq_ignore_ascii_case("yaml")
+    })
 }
 
 fn text_field(name: &str) -> Option<TextField> {
@@ -79,7 +87,7 @@ pub(crate) fn classify<'a>(components: &[&'a str]) -> Slot<'a> {
             };
             if let Some(stem) = file.strip_suffix(".yml") {
                 Slot::Catalog(part, stem)
-            } else if file.ends_with(".yaml") {
+            } else if is_yaml_name(file) {
                 Slot::CatalogYaml(part)
             } else {
                 Slot::Kept

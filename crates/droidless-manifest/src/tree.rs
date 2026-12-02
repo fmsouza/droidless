@@ -29,7 +29,7 @@ pub enum UnreadWhy {
     File,
     /// A directory under `screenshots/` that is no image type.
     ImageType,
-    /// A `.yaml` file in a catalog directory.
+    /// A `.yaml` file, or a `.yml` in another case, in a catalog directory.
     CatalogYaml(Part),
 }
 

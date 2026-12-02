@@ -22,13 +22,12 @@ const KEPT: &str = ".droidless/build/check/app.aab";
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with `--config`, without a valid app, or for a bundle of another
+/// Fails in the `usage` stage without a valid app, or for a bundle of another
 /// app; in the `check` stage when the build stage did not finish or its bundle changed since, for
 /// a bundle that cannot be read, is debuggable, has a version code Play does not take, or is
 /// signed already.
 pub(crate) fn check_stage(context: &mut Context<'_>, args: &CheckArgs) -> Result<StageOutcome> {
-    context.require_no_overlay()?;
-    let dir = BuildDir::new(&context.project_dir());
+    let dir = BuildDir::new(&context.project_dir()?);
     let input = match &args.bundle {
         Some(file) => file.clone(),
         None => dir.input(StageName::Check)?,

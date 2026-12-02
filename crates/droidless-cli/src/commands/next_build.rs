@@ -17,7 +17,6 @@ use crate::context::Context;
 /// refuses the edit or a read, and in the `check` stage when `build` gives no code above Play's
 /// highest.
 pub(crate) fn next_build(context: &mut Context<'_>) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let build = context
         .project_file()?

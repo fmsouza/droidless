@@ -249,6 +249,27 @@ impl Home {
         root
     }
 
+    /// The overlay `<home>/overlays/<name>.yml` holding `yaml`, with each of `files` written
+    /// beside it (so `play/...` is the overlay directory's listing). A `source: ../project` in
+    /// `yaml` names the project [`Home::project`] makes.
+    pub(crate) fn overlay(&self, name: &str, yaml: &str, files: &[(&str, &[u8])]) -> PathBuf {
+        let root = self.dir.path().join("overlays");
+        std::fs::create_dir_all(&root).unwrap();
+        for (file, bytes) in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let path = root.join(format!("{name}.yml"));
+        std::fs::write(&path, yaml).unwrap();
+        path
+    }
+
+    /// The work copy of the overlay named `name`: `<cache>/work/<name>`.
+    pub(crate) fn work_copy(&self, name: &str) -> PathBuf {
+        self.dirs.cache.join("work").join(name)
+    }
+
     /// The system store holding `s3cret` under each of `names`.
     pub(crate) fn system_with(&self, names: &[&str]) {
         for name in names {

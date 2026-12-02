@@ -1073,7 +1073,12 @@ pub(crate) struct GlobalArgs {
     #[arg(long, global = true, value_name = "DIR")]
     pub(crate) project: Option<PathBuf>,
     /// Configuration overlay file
-    #[arg(long, global = true, value_name = "OVERLAY")]
+    #[arg(
+        long,
+        global = true,
+        value_name = "OVERLAY",
+        conflicts_with = "project"
+    )]
     pub(crate) config: Option<PathBuf>,
 }
 
@@ -1370,6 +1375,13 @@ impl Cli {
             return Err(Error::new(
                 Stage::Usage,
                 "run's <dir> and --project both name the project",
+            )
+            .with_fix("pass only one of them"));
+        }
+        if self.global.config.is_some() {
+            return Err(Error::new(
+                Stage::Usage,
+                "run's <dir> and --config both name the project",
             )
             .with_fix("pass only one of them"));
         }

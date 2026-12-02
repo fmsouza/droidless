@@ -51,7 +51,7 @@ impl InDocker {
 /// directory is not private; in the `run` stage when Docker answers but cannot list or remove
 /// droidless's images or volumes.
 pub(crate) fn clean(context: &mut Context<'_>, args: &CleanArgs) -> Result<()> {
-    let build = BuildDir::new(&context.project_dir()).root()?.to_path_buf();
+    let build = BuildDir::new(&context.project_dir()?).root()?.to_path_buf();
     let cache = context.dirs.cache.clone();
     let mut targets = vec![build];
     if args.all {

@@ -105,3 +105,22 @@ fn docker_conflicts_with_jdk_when_both_are_given() {
         );
     }
 }
+
+#[test]
+fn config_conflicts_with_project_when_both_are_given() {
+    // Arrange
+    let line = [
+        "droidless",
+        "store",
+        "validate",
+        "--config",
+        "a.yml",
+        "--project",
+        "p",
+    ];
+    // Act
+    let parsed = <Cli as clap::Parser>::try_parse_from(line);
+    // Assert
+    let error = parsed.unwrap_err();
+    assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+}

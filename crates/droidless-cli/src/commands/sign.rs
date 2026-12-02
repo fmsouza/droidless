@@ -55,10 +55,9 @@ pub(crate) fn sign_stage(context: &mut Context<'_>, args: &SignArgs) -> Result<S
     } else {
         None
     };
-    context.require_no_overlay()?;
     let keys = keystore_dir(&context.dirs)?;
     sweep_stale(&keys)?;
-    let dir = BuildDir::new(&context.project_dir());
+    let dir = BuildDir::new(&context.project_dir()?);
     if !dir.complete()?.contains(&StageName::Check) {
         return Err(
             Error::new(Stage::Sign, "no checked bundle in .droidless/build/check")
@@ -191,7 +190,7 @@ fn sign_in_docker(
     } else {
         None
     };
-    let project = fs::canonicalize(&context.project_dir())?;
+    let project = fs::canonicalize(&context.project_dir()?)?;
     let docker_json = json!({"image": image});
     let started = rfc3339(context.seams.clock.now());
     let partial = dir.begin(StageName::Sign)?;

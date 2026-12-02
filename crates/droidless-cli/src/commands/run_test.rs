@@ -484,23 +484,61 @@ fn run_is_exit_64_when_dir_and_project_are_both_given() {
 }
 
 #[test]
-fn run_is_exit_64_before_any_stage_when_config_is_given() {
+fn run_plans_the_stages_without_running_a_tool_when_config_is_given() {
+    // Arrange
+    let home = home();
+    home.project(&[]);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
+    let file = shown(&overlay);
+    // Act
+    let ran = home.run(
+        &[
+            "run",
+            "--config",
+            &file,
+            "--from",
+            "check",
+            "--to",
+            "check",
+            "--dry-run",
+            "--json",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(stages(&ran.json()), ["check"]);
+    assert!(home.runner.ran().is_empty());
+    assert!(!home.work_copy("shop").exists());
+}
+
+#[test]
+fn run_is_exit_64_before_any_stage_when_dir_and_config_both_name_the_project() {
     // Arrange
     let home = home();
     let project = project(&home, "package: com.example.app\n");
-    let overlay = home.file("overlay.yml", "package: com.example.app\n");
-    let file = shown(&overlay);
+    let overlay = home.overlay(
+        "shop",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
+    let (dir, file) = (shown(&project), shown(&overlay));
     // Act
-    let ran = run(&home, &project, &["--config", &file]);
+    let ran = home.run(&["run", &dir, "--config", &file], false);
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(
-        ran.messages.contains("[usage] overlays are not read yet"),
+        ran.messages.contains(
+            "[usage] run's <dir> and --config both name the project — pass only one of them"
+        ),
         "{}",
         ran.messages
     );
     assert!(home.runner.ran().is_empty());
-    assert!(!project.join(".droidless").exists());
 }
 
 #[test]

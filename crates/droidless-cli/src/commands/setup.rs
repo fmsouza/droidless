@@ -57,7 +57,7 @@ pub(crate) fn setup(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
 /// it reports.
 fn report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     let pins = (context.seams.sdk_pins)()?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
     let (minimum, mut project_problem) = match jdk_minimum(context, &pins) {
         Ok(minimum) => (minimum, None),
         Err(error) => (pins.jdk_min, Some(error)),
@@ -204,7 +204,7 @@ fn download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
     // D11: before anything is read.
     require_native_build_host(platform)?;
     let pins = (context.seams.sdk_pins)()?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
     // The spec's "droidless's own directory when none is given": never an SDK found elsewhere.
     let chosen = match &args.tools.sdk {
         Some(path) => Sdk {

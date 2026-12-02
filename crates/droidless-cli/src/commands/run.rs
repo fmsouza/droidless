@@ -39,8 +39,8 @@ const BUILT: &str = ".droidless/build/build/app.aab";
 ///
 /// Fails in the `sdk` stage, before reading anything, on Windows, and on Linux arm64 when the
 /// range holds `prepare` or `build` without `--docker` (D11); in the `run` stage, before reading
-/// anything, with `--docker` on Windows (M7b D12); in the `usage` stage with `--config`; in the
-/// `run` stage when `--from` comes after `--to`, or `--bundle` is given without `--from check`;
+/// anything, with `--docker` on Windows (M7b D12); in the `run`
+/// stage when `--from` comes after `--to`, or `--bundle` is given without `--from check`;
 /// and as the first stage that fails, with its own exit code and a fix that names
 /// `droidless run --from <stage>`.
 pub(crate) fn pipeline(context: &mut Context<'_>, args: &RunArgs) -> Result<()> {
@@ -55,7 +55,6 @@ pub(crate) fn pipeline(context: &mut Context<'_>, args: &RunArgs) -> Result<()> 
         }
         require_native_build_host(context.seams.platform)?;
     }
-    context.require_no_overlay()?;
     let stages = chosen(args)?;
     if !args.docker
         && stages
@@ -197,7 +196,7 @@ fn planned(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Resul
         StageName::Build => {
             require_native_build_host(context.seams.platform)?;
             require_gradle(context)?;
-            let project = fs::canonicalize(&context.project_dir())?;
+            let project = fs::canonicalize(&context.project_dir()?)?;
             let (sdk, jdk) = build_tools(context, &project, &args.tools)?;
             let human = format!(
                 "Would build with the SDK {} and the JDK {}.",

@@ -53,7 +53,7 @@ pub(super) fn release_track(project: Option<&ProjectFile>, flag: Option<&str>) -
 /// Fails in the `listing` stage when the directory cannot be read or `store validate` refuses
 /// a notes file.
 pub(super) fn local_notes(context: &Context<'_>) -> Result<Vec<LocalizedText>> {
-    match load(&context.play_dir())? {
+    match load(&context.play_dir()?)? {
         Some(local) => release_notes(&local),
         None => Ok(Vec::new()),
     }
@@ -73,8 +73,7 @@ pub(super) fn local_notes(context: &Context<'_>) -> Result<Vec<LocalizedText>> {
 /// contents; in the `listing` stage for release notes `store validate` refuses; and in the
 /// `upload` stage when Google refuses a request.
 pub(crate) fn upload_stage(context: &mut Context<'_>, args: &UploadArgs) -> Result<StageOutcome> {
-    context.require_no_overlay()?;
-    let dir = BuildDir::new(&context.project_dir());
+    let dir = BuildDir::new(&context.project_dir()?);
     let (file, piped) = match &args.file {
         Some(file) => (file.clone(), false),
         None => (signed_bundle(&dir)?, true),

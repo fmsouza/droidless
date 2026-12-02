@@ -11,13 +11,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use droidless_agent::{AgentSettings, CacheDeps, Places};
 use droidless_core::{
-    Backend, Clock, Dirs, Env, Error, Interaction, Messages, OsRandom, OutputMode,
+    Backend, Clock, Dirs, Env, Error, Interaction, Messages, Os, OsRandom, OutputMode,
     PassphraseSource, Platform, ProcessRunner, Random, Result, SdkPins, Secret, Sleeper, Stage,
     SystemClock, SystemProcessRunner, ThreadSleeper, TtyPassphrase, Ui, UserConfig,
     licence_declined, licence_needed,
 };
 use droidless_http::Transport;
-use droidless_manifest::{ProjectFile, load_project};
+use droidless_manifest::{Overlay, ProjectFile, load_overlay, load_project};
 use droidless_sdk::{Docker, Pull};
 use droidless_secrets::{
     Adapter, Choice, Entry, EntryName, HelperStore, Probe, Resolver, SecretStore, StoreStatus,
@@ -127,6 +127,8 @@ pub(crate) struct Context<'a> {
     app: OnceCell<String>,
     /// `droidless.yml` of the project, read on the first call of `project_file`.
     project: OnceCell<Option<ProjectFile>>,
+    /// The overlay `--config` names, read on the first call of `overlay`.
+    overlay: OnceCell<Option<Overlay>>,
     /// Set once Docker was seen to run `linux/amd64` programs (M7b D12): `run --docker` checks
     /// once for its two containers.
     amd64: OnceCell<()>,
@@ -168,6 +170,7 @@ impl<'a> Context<'a> {
             transport: OnceCell::new(),
             app: OnceCell::new(),
             project: OnceCell::new(),
+            overlay: OnceCell::new(),
             amd64: OnceCell::new(),
             exit: 0,
         })
@@ -255,16 +258,63 @@ impl<'a> Context<'a> {
         Ok(from_file.or(self.config.developer.as_deref()))
     }
 
-    /// The project's `droidless.yml`, read once; `None` when the project has none.
+    /// The overlay `--config` names, read once with the user's home for a leading `~/`; `None`
+    /// without `--config`.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `config` stage when the home is unknown or the overlay cannot be read or is
+    /// not valid.
+    pub(crate) fn overlay(&self) -> Result<Option<&Overlay>> {
+        if let Some(overlay) = self.overlay.get() {
+            return Ok(overlay.as_ref());
+        }
+        let loaded = match &self.global.config {
+            Some(file) => Some(load_overlay(file, &self.home()?)?),
+            None => None,
+        };
+        Ok(self.overlay.get_or_init(|| loaded).as_ref())
+    }
+
+    /// The overlay's work copy, `<cache>/work/<name>`, where its project is built and which
+    /// `prepare` syncs the source to; `None` without `--config`.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Context::overlay`] does.
+    pub(crate) fn work_copy(&self) -> Result<Option<PathBuf>> {
+        Ok(self
+            .overlay()?
+            .map(|overlay| self.dirs.cache.join("work").join(&overlay.name)))
+    }
+
+    /// The user's home, which a leading `~/` in an overlay's `source` names: `HOME`, and
+    /// `USERPROFILE` on Windows.
+    fn home(&self) -> Result<PathBuf> {
+        let name = if self.env.os() == Os::Windows {
+            "USERPROFILE"
+        } else {
+            "HOME"
+        };
+        self.env.get(name).map(PathBuf::from).ok_or_else(|| {
+            Error::new(Stage::Config, format!("{name} is not set")).with_fix(format!("set {name}"))
+        })
+    }
+
+    /// The project's `droidless.yml`, read once; with `--config`, the overlay's keys instead,
+    /// and a `droidless.yml` in the source is not read. `None` when the project has none.
     ///
     /// # Errors
     ///
     /// Fails in the `config` stage when the file cannot be read or is not valid.
     pub(crate) fn project_file(&self) -> Result<Option<&ProjectFile>> {
+        if let Some(overlay) = self.overlay()? {
+            return Ok(Some(&overlay.project));
+        }
         if let Some(file) = self.project.get() {
             return Ok(file.as_ref());
         }
-        let loaded = load_project(&self.project_dir())?;
+        let loaded = load_project(&self.project_dir()?)?;
         Ok(self.project.get_or_init(|| loaded).as_ref())
     }
 

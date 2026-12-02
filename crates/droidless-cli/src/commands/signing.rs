@@ -275,7 +275,6 @@ const MAX_SHOWN: usize = 80;
 /// version, in the `config` stage when a file cannot be read or is over 1 MiB, in the `input`
 /// stage when the question cannot be asked, and in the `account` stage when Google refuses.
 pub(crate) fn enroll(context: &mut Context<'_>, args: &SigningEnrollArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let key = kms_key(&args.kms_key)?;
     let upload = match &args.upload_certificate {
@@ -334,7 +333,6 @@ pub(crate) fn enroll(context: &mut Context<'_>, args: &SigningEnrollArgs) -> Res
 ///
 /// Fails as `enroll` does.
 pub(crate) fn rotate(context: &mut Context<'_>, args: &SigningRotateArgs) -> Result<()> {
-    context.require_no_overlay()?;
     let app = context.require_app()?.to_owned();
     let key = kms_key(&args.kms_key)?;
     let request = RotateAppSigningKeyRequest {
@@ -597,7 +595,7 @@ pub(super) fn resolver<'c>(context: &'c Context<'_>) -> Resolver<'c> {
 pub(super) fn jdk(context: &Context<'_>, tools: &ToolFlags, scrub: &[String]) -> Result<Jdk> {
     let pins = (context.seams.sdk_pins)()?;
     let minimum = super::setup::jdk_minimum(context, &pins)?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
     let runner = Arc::clone(&context.seams.runner);
     let places = super::setup::places(context, &project, scrub);
     require_jdk(&places, tools.jdk.as_deref(), minimum, &*runner)

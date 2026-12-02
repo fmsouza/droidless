@@ -125,7 +125,7 @@ fn docker_report(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         Some(PackState::Absent)
     };
     let pins = (context.seams.sdk_pins)()?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
     let (needs, project_problem) = match needs_of(context, &project, &pins) {
         Ok(needs) => (needs, None),
         Err(error) => (None, Some(error)),
@@ -243,7 +243,7 @@ fn docker_download(context: &mut Context<'_>, args: &SetupArgs) -> Result<()> {
         refuse_unanswerable_licences(context, args.accept_licenses)?;
     }
     let pins = (context.seams.sdk_pins)()?;
-    let project = context.project_dir();
+    let project = context.project_dir()?;
     let needs = needs_of(context, &project, &pins)?;
     let runner = Arc::clone(&context.seams.runner);
     let docker = Docker::require(&*runner, context.seams.platform)?;

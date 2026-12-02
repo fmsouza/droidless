@@ -554,10 +554,22 @@ fn release_promote_is_exit_64_before_any_token_when_from_and_to_are_the_same_tra
 }
 
 #[test]
-fn release_notes_is_exit_64_when_a_config_overlay_is_given() {
+fn release_notes_reads_the_notes_beside_the_overlay_when_config_is_given() {
     // Arrange
     let home = Home::new(&[]).with_play();
-    let project = home.project(&[("play/release-notes/en-US.txt", b"Fixes\n")]);
+    home.project(&[]);
+    let overlay = home.overlay(
+        "app",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[("play/release-notes/en-US.txt", b"New notes\n")],
+    );
+    home.edit("e1");
+    home.answer(
+        200,
+        json!({"track": "alpha", "releases": [release("draft", &["42"], "Older")]}),
+    );
+    home.answer(200, json!({"track": "alpha"}));
+    home.answer(200, json!({"id": "e1"}));
     // Act
     let ran = run(
         &home,
@@ -566,22 +578,18 @@ fn release_notes_is_exit_64_when_a_config_overlay_is_given() {
             "notes",
             "--track",
             "alpha",
-            "--app",
-            APP,
-            "--project",
-            &path(&project),
             "--config",
-            "x.yml",
+            &path(&overlay),
+            "--json",
         ],
     );
     // Assert
-    assert_eq!(ran.code, 64, "{}", ran.messages);
-    assert!(
-        ran.messages.contains("[usage] overlays are not read yet"),
-        "{}",
-        ran.messages
-    );
-    assert!(home.transport.sent().is_empty());
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let sent = json!({
+        "name": "Spring", "status": "draft", "versionCodes": ["42"],
+        "releaseNotes": [{"language": "en-US", "text": "New notes"}],
+    });
+    assert_eq!(put(&home), json!({"track": "alpha", "releases": [sent]}));
 }
 
 const TRACKS: &str = "/androidpublisher/v3/applications/com.example.app/tracks";
@@ -1053,22 +1061,33 @@ fn rollout_halt_sends_nothing_when_dry_run() {
 }
 
 #[test]
-fn release_status_is_exit_64_when_a_config_overlay_is_given() {
+fn release_status_takes_the_app_from_the_overlay_when_config_is_given() {
     // Arrange
-    let home = Home::new(&[]).with_play();
+    let home = rollout_home("beta", &[staged("inProgress", &["42"], Some(0.1))]);
+    home.empty(200);
+    home.answer(200, json!({"releases": [summary(&[42], "IN_REVIEW")]}));
+    home.project(&[]);
+    let overlay = home.overlay(
+        "app",
+        "type: gradle\npackage: com.example.app\nsource: ../project\n",
+        &[],
+    );
     // Act
     let ran = home.run(
-        &["--config", "x.yml", "--app", APP, "release", "status"],
+        &[
+            "--config",
+            &path(&overlay),
+            "release",
+            "status",
+            "--track",
+            "beta",
+        ],
         false,
     );
     // Assert
-    assert_eq!(ran.code, 64, "{}", ran.messages);
-    assert!(
-        ran.messages.contains("[usage] overlays are not read yet"),
-        "{}",
-        ran.messages
-    );
-    assert!(home.transport.sent().is_empty());
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, "beta\n  Spring  inProgress  42  0.1  in review\n");
+    assert_eq!(home.calls()[1], format!("GET {EDITS}/e1/tracks/beta"));
 }
 
 /// A halt or complete the user answers "n" to; the edit is deleted after the read-back.

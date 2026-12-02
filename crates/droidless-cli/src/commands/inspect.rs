@@ -11,7 +11,6 @@ use droidless_sdk::{require_jdk, require_sdk};
 use serde_json::{Value, json};
 
 use super::build::{DEFAULT_MODULE, DEFAULT_VARIANT};
-use super::prepare::type_name;
 use super::setup::{jdk_json, jdk_minimum, places, sdk_json};
 use super::sign::origin;
 use super::signing::{key_variables, names, resolver};
@@ -140,7 +139,7 @@ fn signer_line(signer: Option<&droidless_artifact::Signer>, schemes: &[u8]) -> S
 /// The project: the SDK and JDK a build would use, how it would build, whether the upload key
 /// is there, and which stages are complete.
 fn project(context: &mut Context<'_>, args: &InspectArgs) -> Result<()> {
-    let dir = context.project_dir();
+    let dir = context.project_dir()?;
     let Some(file) = context.project_file()? else {
         return Err(
             Error::new(Stage::Usage, format!("no droidless.yml in {}", dir.display())).with_fix(
@@ -148,7 +147,12 @@ fn project(context: &mut Context<'_>, args: &InspectArgs) -> Result<()> {
             ),
         );
     };
-    let kind = type_name(file.kind.unwrap_or(ProjectType::Gradle));
+    let kind = file.kind.unwrap_or(ProjectType::Gradle).name();
+    let env: Vec<String> = file
+        .env
+        .as_ref()
+        .map(|env| env.keys().cloned().collect())
+        .unwrap_or_default();
     let gradle = file.gradle.as_ref();
     let module = gradle
         .and_then(|gradle| gradle.module.clone())
@@ -162,6 +166,14 @@ fn project(context: &mut Context<'_>, args: &InspectArgs) -> Result<()> {
         BuildNumber::Code(code) => (json!(code), format!("version code {code}")),
     };
     let task = bundle_task(&module, &variant);
+    let overlay = match (context.overlay()?, context.work_copy()?) {
+        (Some(overlay), Some(work)) => json!({
+            "file": overlay.file.display().to_string(),
+            "source": overlay.source.display().to_string(),
+            "workCopy": work.display().to_string(),
+        }),
+        _ => Value::Null,
+    };
 
     let pins = (context.seams.sdk_pins)()?;
     let minimum = jdk_minimum(context, &pins)?;
@@ -255,6 +267,8 @@ fn project(context: &mut Context<'_>, args: &InspectArgs) -> Result<()> {
         "jdk": jdk.as_ref().ok().map(jdk_json),
         "jdkProblem": jdk.as_ref().err().map(ToString::to_string),
         "type": kind,
+        "overlay": overlay,
+        "env": env,
         "module": module,
         "variant": variant,
         "task": task.as_ref().ok(),

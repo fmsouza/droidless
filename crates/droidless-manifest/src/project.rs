@@ -46,6 +46,19 @@ pub enum ProjectType {
     Cargo,
 }
 
+impl ProjectType {
+    /// The type as `droidless.yml` writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Gradle => "gradle",
+            Self::ReactNative => "react-native",
+            Self::Tauri => "tauri",
+            Self::Cargo => "cargo",
+        }
+    }
+}
+
 /// The `versionCode` a build gets: `next`, `dated` or an integer from 1 to `MAX_VERSION_CODE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildNumber {

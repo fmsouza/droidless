@@ -323,7 +323,7 @@ pub(super) fn planned_in_docker(context: &mut Context<'_>) -> Result<(String, Va
         .and_then(|file| file.gradle.as_ref())
         .and_then(|gradle| gradle.module.clone())
         .unwrap_or_else(|| DEFAULT_MODULE.to_owned());
-    let project = fs::canonicalize(&context.project_dir())?;
+    let project = fs::canonicalize(&context.project_dir()?)?;
     let builder = Builder::Docker(in_docker(context, docker, &project, &module, true)?);
     let fields: serde_json::Map<String, Value> = builder
         .fields()
@@ -348,8 +348,8 @@ pub(super) fn pull_unless(dry_run: bool) -> Pull {
 /// Fails in the `sdk` stage on a system droidless does not build on (D11), without an SDK or a
 /// JDK, or when `local.properties` names another SDK (D8), or with `--docker` when it names one;
 /// in the `run` stage with `--docker` on Windows, without Docker, without an SDK pack holding what
-/// the module needs, or when the container cannot run; in the `usage` stage with `--config`; in
-/// the `config` stage for a type other than `gradle` or a module or variant Gradle cannot take; as
+/// the module needs, or when the container cannot run; in the
+/// `config` stage for a type other than `gradle` or a module or variant Gradle cannot take; as
 /// Play's read does for `next` and `dated`; and in the `build` stage when the project has no
 /// wrapper, Gradle fails, or the bundle it wrote is not the one droidless asked for (D13).
 pub(crate) fn build_stage(
@@ -367,7 +367,6 @@ pub(crate) fn build_stage(
         require_native_build_host(context.seams.platform)?;
         None
     };
-    context.require_no_overlay()?;
     require_gradle(context)?;
     let file = context.project_file()?;
     let gradle = file.and_then(|file| file.gradle.as_ref());
@@ -384,7 +383,7 @@ pub(crate) fn build_stage(
         .unwrap_or_else(|| DEFAULT_ENTRY.to_owned());
     let task = bundle_task(&module, &variant)?;
     // Absolute, so the wrapper and the init script are found whatever the current directory.
-    let project = fs::canonicalize(&context.project_dir())?;
+    let project = fs::canonicalize(&context.project_dir()?)?;
     let builder = match docker {
         Some(docker) => Builder::Docker(in_docker(
             context,

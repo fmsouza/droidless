@@ -11,16 +11,6 @@ use super::{StageOutcome, stage_record};
 use crate::cli::PrepareArgs;
 use crate::context::Context;
 
-/// `droidless.yml`'s `type` as it is written there.
-pub(super) fn type_name(kind: ProjectType) -> &'static str {
-    match kind {
-        ProjectType::Gradle => "gradle",
-        ProjectType::ReactNative => "react-native",
-        ProjectType::Tauri => "tauri",
-        ProjectType::Cargo => "cargo",
-    }
-}
-
 /// Refuses a project whose `type` M7 cannot build: only `gradle`, the default, is built (D27).
 ///
 /// # Errors
@@ -36,10 +26,7 @@ pub(super) fn require_gradle(context: &Context<'_>) -> Result<()> {
     }
     Err(Error::new(
         Stage::Config,
-        format!(
-            "droidless.yml's type {} is not supported yet",
-            type_name(kind)
-        ),
+        format!("droidless.yml's type {} is not supported yet", kind.name()),
     )
     .with_fix("use type: gradle and point gradle.module at the Android project"))
 }
@@ -48,8 +35,8 @@ pub(super) fn require_gradle(context: &Context<'_>) -> Result<()> {
 ///
 /// # Errors
 ///
-/// Fails in the `sdk` stage on a system droidless does not build on (D11), in the `usage` stage
-/// with `--config`, and in the `config` stage for a type other than `gradle`.
+/// Fails in the `sdk` stage on a system droidless does not build on (D11), and in the `config`
+/// stage for a type other than `gradle`.
 pub(crate) fn prepare_stage(context: &mut Context<'_>, args: &PrepareArgs) -> Result<StageOutcome> {
     require_native_build_host(context.seams.platform)?;
     prepare_for_docker(context, args)
@@ -66,12 +53,11 @@ pub(crate) fn prepare_for_docker(
     context: &mut Context<'_>,
     args: &PrepareArgs,
 ) -> Result<StageOutcome> {
-    context.require_no_overlay()?;
     require_gradle(context)?;
     let dry_run = args.dry.dry_run;
     if !dry_run {
         let started = rfc3339(context.seams.clock.now());
-        let partial = BuildDir::new(&context.project_dir()).begin(StageName::Prepare)?;
+        let partial = BuildDir::new(&context.project_dir()?).begin(StageName::Prepare)?;
         partial.finish(&stage_record(
             context,
             StageName::Prepare,

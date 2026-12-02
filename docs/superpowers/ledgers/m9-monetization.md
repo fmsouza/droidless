@@ -51,3 +51,4 @@ Task 6: complete (commits 767b882..61102ad, review clean)
 Task 7: implementer dispatched (sonnet), BASE HEAD.
 Task 7: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred). Ruling: zero tax prints `0 USD`, per D5's rule; D23's example `(tax 0.00 USD)` is corrected in Task 13's docs. Why: D5 gives two decimals only when there is a fraction. Cost if wrong: one display line.
 Task 7: complete (commits 8abce46..5f88f3a, review clean)
+Task 8: implementer dispatched (sonnet), BASE dae5758.

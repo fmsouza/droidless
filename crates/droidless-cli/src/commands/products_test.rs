@@ -179,7 +179,7 @@ fn products_deactivate_asks_then_posts_when_answered_yes() {
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(
         ran.messages
-            .contains("Deactivate purchase option buy of premium?"),
+            .contains("Deactivate purchase option buy of premium? New buyers then cannot buy it."),
         "{}",
         ran.messages
     );
@@ -361,5 +361,28 @@ fn products_commands_are_exit_64_when_an_id_is_not_one() {
             .iter()
             .all(|r| r.method != Method::Post)
     );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn products_deactivate_is_exit_23_and_mints_no_token_when_no_input_and_no_credential() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let ran = home.run(
+        &[
+            "--app",
+            APP,
+            "--no-input",
+            "products",
+            "deactivate",
+            "premium",
+            "--option",
+            "buy",
+        ],
+        true,
+    );
+    // Assert
+    assert!(ran.refused_to_ask(), "{} {}", ran.code, ran.messages);
     assert!(home.transport.sent().is_empty());
 }

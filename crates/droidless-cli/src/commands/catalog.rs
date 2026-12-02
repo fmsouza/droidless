@@ -224,13 +224,13 @@ pub(super) fn apply<R>(context: &mut Context<'_>, app: &str, change: Change<R>) 
     } = change;
     let mut done = false;
     if !dry_run {
-        let play = context.play()?;
+        // The question comes first, so a refusal to ask or a "no" needs no credential.
         let asked = match &question {
             Some(question) => context.confirm(question)?,
             None => true,
         };
         if asked {
-            play.call_value(call)?;
+            context.play()?.call_value(call)?;
             done = true;
         }
     }

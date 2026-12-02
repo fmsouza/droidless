@@ -119,8 +119,9 @@ fn set_state(context: &mut Context<'_>, args: &ProductOptionChange, action: Acti
         requests: Some(vec![request]),
         ..BatchUpdatePurchaseOptionStatesRequest::default()
     };
-    let question = (action == Action::Deactivate)
-        .then(|| format!("Deactivate purchase option {option} of {id}?"));
+    let question = (action == Action::Deactivate).then(|| {
+        format!("Deactivate purchase option {option} of {id}? New buyers then cannot buy it.")
+    });
     let call = purchase_options::batch_update_states(&app, id, &body)?;
     let change = Change {
         action,

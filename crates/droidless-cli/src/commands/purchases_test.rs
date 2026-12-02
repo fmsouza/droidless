@@ -426,3 +426,48 @@ fn purchase_options_are_not_named_like_a_token_when_the_tree_is_walked() {
         "{named:?}"
     );
 }
+
+#[test]
+fn purchases_dry_runs_need_no_credential_when_they_send_nothing() {
+    // Arrange
+    let home = Home::new(&[]);
+    let attempts: [&[&str]; 4] = [
+        &[
+            "purchases",
+            "acknowledge",
+            "product",
+            "--product",
+            "coins",
+            "--dry-run",
+        ],
+        &[
+            "purchases",
+            "acknowledge",
+            "subscription",
+            "--subscription",
+            "pro",
+            "--dry-run",
+        ],
+        &["purchases", "consume", "--product", "coins", "--dry-run"],
+        &["purchases", "revoke", "--refund", "full", "--dry-run"],
+    ];
+    // Act
+    let codes: Vec<u8> = attempts
+        .iter()
+        .map(|args| piped(&home, args).code)
+        .collect();
+    // Assert
+    assert_eq!(codes, [0, 0, 0, 0]);
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn purchases_consume_is_exit_23_and_mints_no_token_when_there_is_no_credential() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let ran = piped(&home, &["purchases", "consume", "--product", "coins"]);
+    // Assert
+    assert!(ran.refused_to_ask(), "{} {}", ran.code, ran.messages);
+    assert!(home.transport.sent().is_empty());
+}

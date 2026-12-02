@@ -97,14 +97,18 @@ pub(crate) fn show(context: &mut Context<'_>, args: &OrderIds) -> Result<()> {
 pub(crate) fn refund(context: &mut Context<'_>, args: &OrderRefund) -> Result<()> {
     let id = check(&args.id)?;
     let app = context.require_app()?.to_owned();
-    let play = context.play()?;
     let revoked = if args.revoke {
         " and revoke the purchased item"
     } else {
         ""
     };
     if args.dry.dry_run {
-        let order = redacted(play.call_value(orders::get(&app, id)?).map_err(financial)?);
+        let order = redacted(
+            context
+                .play()?
+                .call_value(orders::get(&app, id)?)
+                .map_err(financial)?,
+        );
         let text = |key: &str| order.get(key).and_then(Value::as_str).map(str::to_owned);
         let total = order
             .get("total")
@@ -132,7 +136,9 @@ pub(crate) fn refund(context: &mut Context<'_>, args: &OrderRefund) -> Result<()
         let params = RefundParams {
             revoke: args.revoke.then_some(true),
         };
-        play.call_value(orders::refund(&app, id, &params)?)
+        context
+            .play()?
+            .call_value(orders::refund(&app, id, &params)?)
             .map_err(financial)?;
     }
     let human = if done {

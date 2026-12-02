@@ -338,7 +338,7 @@ droidless offers delete trial --subscription pro --base-plan monthly
 - `show` prints the same line; `--json` holds Google's whole resource.
 - `activate` asks nothing. `deactivate` and `delete` ask first:
   `Deactivate base plan monthly of pro? New subscribers then cannot buy it.`,
-  `Deactivate purchase option buy of premium?`,
+  `Deactivate purchase option buy of premium? New buyers then cannot buy it.`,
   `Deactivate offer trial of base plan monthly of pro? New subscribers then cannot get it.`,
   `Delete one-time product premium? It cannot be undone.`,
   `Delete subscription pro? Google allows it only if no base plan was ever published, and it cannot be undone.`,

@@ -172,11 +172,10 @@ pub(crate) fn acknowledge_product(
         &token,
         &ProductPurchasesAcknowledgeRequest::default(),
     )?;
-    let play = context.play()?;
     if act.dry_run {
         return finish(context, &app, &act, false, None);
     }
-    play.call_value(call).map_err(financial)?;
+    context.play()?.call_value(call).map_err(financial)?;
     finish(context, &app, &act, true, None)
 }
 
@@ -204,11 +203,10 @@ pub(crate) fn acknowledge_subscription(
         &token,
         &SubscriptionPurchasesAcknowledgeRequest::default(),
     )?;
-    let play = context.play()?;
     if act.dry_run {
         return finish(context, &app, &act, false, None);
     }
-    play.call_value(call).map_err(financial)?;
+    context.play()?.call_value(call).map_err(financial)?;
     finish(context, &app, &act, true, None)
 }
 
@@ -230,7 +228,6 @@ pub(crate) fn consume(context: &mut Context<'_>, args: &PurchaseConsume) -> Resu
         dry_run: args.dry.dry_run,
     };
     let call = products::consume(&app, id, &token)?;
-    let play = context.play()?;
     if act.dry_run {
         return finish(context, &app, &act, false, None);
     }
@@ -238,7 +235,7 @@ pub(crate) fn consume(context: &mut Context<'_>, args: &PurchaseConsume) -> Resu
     if !context.confirm(&question)? {
         return finish(context, &app, &act, false, None);
     }
-    play.call_value(call).map_err(financial)?;
+    context.play()?.call_value(call).map_err(financial)?;
     finish(context, &app, &act, true, None)
 }
 
@@ -274,7 +271,6 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &PurchaseRevoke) -> Result
         ..RevokeSubscriptionPurchaseRequest::default()
     };
     let call = subscriptionsv2::revoke(&app, &token, &body)?;
-    let play = context.play()?;
     if act.dry_run {
         return finish(context, &app, &act, false, None);
     }
@@ -285,7 +281,7 @@ pub(crate) fn revoke(context: &mut Context<'_>, args: &PurchaseRevoke) -> Result
     if !context.confirm(&question)? {
         return finish(context, &app, &act, false, None);
     }
-    let response = play.call_value(call).map_err(financial)?;
+    let response = context.play()?.call_value(call).map_err(financial)?;
     finish(context, &app, &act, true, Some(response))
 }
 

@@ -132,9 +132,9 @@ Since standard input holds the token, droidless cannot ask anything there:
 - **Defer** pushes the next renewal back by `P<n>D`, `P<n>W`, `P<n>M` or `P<n>Y`. Anything else is
   `[usage] P1X is not a duration droidless sends — write it as P30D, P2W, P1M or P1Y` (exit 64).
 
-`--dry-run`: `acknowledge`, `consume` and `revoke` send nothing and say `Would consume the purchase
-of product coins.` `defer --dry-run` asks Google to check the deferral without applying it
-(`validateOnly`), so Google's own answer is the dry run. A product or subscription ID is checked
+`--dry-run`: `acknowledge`, `consume` and `revoke` send nothing, need no credential, and say
+`Would consume the purchase of product coins.` `defer --dry-run` asks Google to check the deferral
+without applying it (`validateOnly`), so Google's own answer is the dry run. A product or subscription ID is checked
 before any request, as [the catalog commands](monetization.md#one-item-at-a-time) check it.
 
 `show` prints the purchase as Google sends it, with its tokens hidden; `--json` is

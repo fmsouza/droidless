@@ -214,3 +214,17 @@ fn orders_refund_holds_the_total_in_json_when_dry_run() {
     assert_eq!(json["state"], "PROCESSED");
     assert!(!ran.out.contains("T0K-SECRET"), "{}", ran.out);
 }
+
+#[test]
+fn orders_refund_is_exit_23_and_mints_no_token_when_no_input_and_no_credential() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let ran = home.run(
+        &["--app", APP, "--no-input", "orders", "refund", "GPA.1"],
+        true,
+    );
+    // Assert
+    assert!(ran.refused_to_ask(), "{} {}", ran.code, ran.messages);
+    assert!(home.transport.sent().is_empty());
+}

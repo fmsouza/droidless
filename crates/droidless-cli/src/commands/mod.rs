@@ -302,7 +302,9 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
                 ServiceAccountCommand::Create(args) => auth::create(context, args),
                 ServiceAccountCommand::Revoke(args) => auth::revoke(context, args),
             },
-            AuthCommand::Status => auth::status(context),
+            AuthCommand::Login => auth::login(context),
+            AuthCommand::Logout => auth::logout(context),
+            AuthCommand::Status(args) => auth::status(context, args),
         },
         Commands::Developer(developer) => match &developer.command {
             DeveloperCommand::Use(args) => developer::use_developer(context, args),

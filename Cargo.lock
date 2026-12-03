@@ -474,8 +474,10 @@ dependencies = [
  "clap",
  "droidless-agent",
  "droidless-artifact",
+ "droidless-browser",
  "droidless-build",
  "droidless-cloud",
+ "droidless-console",
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",
@@ -514,6 +516,7 @@ dependencies = [
  "droidless-core",
  "droidless-sys",
  "droidless-testkit",
+ "serde",
  "serde_json",
  "tempfile",
 ]

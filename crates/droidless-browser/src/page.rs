@@ -52,6 +52,46 @@ pub trait Page {
     fn close(self: Box<Self>) -> Result<()>;
 }
 
+/// A boxed page is a page, so a holder generic over its page can hold any page: the session holds
+/// a `Box<dyn Page>`.
+impl<P: Page + ?Sized> Page for Box<P> {
+    fn navigate(&mut self, url: &str) -> Result<()> {
+        (**self).navigate(url)
+    }
+
+    fn url(&mut self) -> Result<String> {
+        (**self).url()
+    }
+
+    fn evaluate(&mut self, script: &str) -> Result<Value> {
+        (**self).evaluate(script)
+    }
+
+    fn click_at(&mut self, x: f64, y: f64) -> Result<()> {
+        (**self).click_at(x, y)
+    }
+
+    fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
+        (**self).wait_until(what, script, timeout)
+    }
+
+    fn allow_downloads(&mut self, dir: &Path) -> Result<()> {
+        (**self).allow_downloads(dir)
+    }
+
+    fn wait_download(&mut self, timeout: Duration) -> Result<PathBuf> {
+        (**self).wait_download(timeout)
+    }
+
+    fn call_with_secret(&mut self, function: &str, secret: &Secret) -> Result<Value> {
+        (**self).call_with_secret(function, secret)
+    }
+
+    fn close(self: Box<Self>) -> Result<()> {
+        P::close(*self)
+    }
+}
+
 /// The browser's page, attached by `Browser::into_page`. It owns the browser: `close` closes it,
 /// and dropping the page without `close` kills it, as dropping the `Browser` does.
 #[derive(Debug)]

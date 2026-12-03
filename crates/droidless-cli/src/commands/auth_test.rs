@@ -1,4 +1,5 @@
-use droidless_core::Os;
+use droidless_console::ScriptedConsole;
+use droidless_core::{Os, Stage, fs};
 use droidless_secrets::{EntryName, SecretStore, system_adapter};
 use droidless_testkit::service_account_json;
 
@@ -988,7 +989,7 @@ fn status_reports_the_stored_account_without_asking_when_the_vault_is_locked() {
     assert_eq!(json["credential"]["clientEmail"], "a@b");
     assert_eq!(json["developer"], "123");
     assert_eq!(json["held"], serde_json::json!([]));
-    assert_eq!(json["session"], serde_json::Value::Null);
+    assert_eq!(json["session"]["held"], false);
     assert_eq!(json["store"]["adapter"], "vault");
     assert_eq!(json["store"]["locked"], true);
     assert!(home.asker.asked().is_empty());
@@ -1138,4 +1139,170 @@ fn status_gives_an_empty_several_when_one_credential_is_found() {
     let json = ran.json();
     assert_eq!(json["credential"]["origin"], "store");
     assert_eq!(json["several"], serde_json::json!([]));
+}
+
+/// What `Home::with_console` writes as the session file's sign-in.
+const SIGNED_IN: &str = "2023-11-01T00:00:00Z";
+/// The developer of the console session in these tests.
+const DEV: &str = "5166846112789481355";
+
+#[test]
+fn logout_removes_profile_and_session_file_when_held() {
+    // Arrange
+    let home = Home::new(&[]).with_console(ScriptedConsole::new(DEV));
+    let profile = droidless_console::profile_dir(&home.dirs.data);
+    let file = droidless_console::session_file(&home.dirs.data);
+    std::fs::write(profile.join("Cookies"), b"x").unwrap();
+    // Act
+    let ran = home.run(&["--json", "auth", "logout"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json(), serde_json::json!({"removed": true}));
+    assert!(!fs::exists(&profile));
+    assert!(!fs::exists(&file));
+    let said = home.run(&["auth", "logout"], false);
+    assert_eq!(said.code, 0, "{}", said.messages);
+    assert_eq!(said.out, "No Play Console session is held.\n");
+}
+
+#[test]
+fn logout_says_how_to_sign_out_at_google_when_it_removed_a_session() {
+    // Arrange
+    let home = Home::new(&[]).with_console(ScriptedConsole::new(DEV));
+    // Act
+    let ran = home.run(&["auth", "logout"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        "Removed the Play Console session. Google still counts that sign-in until it ends: to end \
+         it now, sign the browser out at https://myaccount.google.com/device-activity\n"
+    );
+}
+
+#[test]
+fn status_reports_no_console_session_when_the_file_is_absent() {
+    // Arrange
+    let home = home();
+    // Act
+    let ran = home.run(&["--json", "auth", "status"], false);
+    let human = home.run(&["auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["session"],
+        serde_json::json!({
+            "held": false,
+            "developers": [],
+            "signedIn": null,
+            "lastWorked": null,
+        })
+    );
+    assert!(
+        human
+            .out
+            .contains("console: no Play Console session. Run droidless auth login.\n"),
+        "{}",
+        human.out
+    );
+}
+
+#[test]
+fn status_reports_the_console_session_without_a_browser_when_the_file_is_held() {
+    // Arrange
+    let home = home().with_console_opening(DEV, || {
+        panic!("auth status without --check opens no session")
+    });
+    // Act
+    let ran = home.run(&["--json", "auth", "status"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["session"],
+        serde_json::json!({
+            "held": true,
+            "developers": [{"id": DEV, "name": ""}],
+            "signedIn": SIGNED_IN,
+            "lastWorked": null,
+        })
+    );
+}
+
+#[test]
+fn status_check_reports_not_working_when_google_asks_to_sign_in() {
+    // Arrange
+    let home = home().with_console_opening(DEV, || {
+        Err(
+            droidless_core::Error::new(Stage::WebSession, "Google asked to sign in again")
+                .with_fix("run droidless auth login"),
+        )
+    });
+    // Act
+    let ran = home.run(&["--json", "auth", "status", "--check"], true);
+    let human = home.run(&["auth", "status", "--check"], true);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let session = &ran.json()["session"];
+    assert_eq!(session["held"], true);
+    assert_eq!(session["works"], false);
+    assert_eq!(session["lastWorked"], serde_json::Value::Null);
+    assert!(
+        human.out.contains(
+            "console: does not work: Google asked to sign in again — run droidless auth login again\n"
+        ),
+        "{}",
+        human.out
+    );
+    let file = droidless_console::SessionFile::read(&home.dirs.data)
+        .unwrap()
+        .unwrap();
+    assert_eq!(file.last_worked, None);
+}
+
+#[test]
+fn status_check_reports_working_and_records_it_when_the_session_opens() {
+    // Arrange
+    let home = home().with_console(ScriptedConsole::new(DEV));
+    // Act
+    let ran = home.run(&["--json", "auth", "status", "--check"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let session = &ran.json()["session"];
+    assert_eq!(session["works"], true);
+    assert_eq!(session["lastWorked"], "2023-11-14T22:13:20Z");
+    let file = droidless_console::SessionFile::read(&home.dirs.data)
+        .unwrap()
+        .unwrap();
+    assert_eq!(file.last_worked.as_deref(), Some("2023-11-14T22:13:20Z"));
+}
+
+#[test]
+fn status_check_reports_not_working_without_opening_when_no_session_is_held() {
+    // Arrange
+    let home = home().with_console_opening(DEV, || panic!("no session is held"));
+    droidless_console::remove_session(&home.dirs.data).unwrap();
+    // Act
+    let ran = home.run(&["--json", "auth", "status", "--check"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let session = &ran.json()["session"];
+    assert_eq!(session["held"], false);
+    assert_eq!(session["works"], false);
+}
+
+#[test]
+fn login_refuses_when_no_input_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let ran = home.run(&["--no-input", "auth", "login"], true);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[input] auth login opens a browser for you to sign in to Google"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.runner.ran().is_empty());
 }

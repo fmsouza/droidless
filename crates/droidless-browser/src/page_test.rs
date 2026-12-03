@@ -605,3 +605,27 @@ fn browser_page_can_be_held_by_a_session_when_it_moves_across_threads() {
     played.join().unwrap();
     assert!(moved.is_ok());
 }
+
+/// What a holder generic over its page does with it: `PageConsole<P: Page>` holds a `Box<dyn Page>`.
+fn drive_then_close<P: Page>(mut page: P) -> (String, Value) {
+    page.navigate("https://example.test/next").unwrap();
+    let url = page.url().unwrap();
+    let title = page.evaluate("document.title").unwrap();
+    Box::new(page).close().unwrap();
+    (url, title)
+}
+
+#[test]
+fn boxed_page_drives_and_closes_the_page_inside_when_given_a_box() {
+    // Arrange
+    let page = crate::ScriptedPage::new();
+    page.at("https://example.test/").on("title", json!("t"));
+    let boxed: Box<dyn Page> = Box::new(page.clone());
+    // Act
+    let (url, title) = drive_then_close(boxed);
+    // Assert
+    assert_eq!(url, "https://example.test/");
+    assert_eq!(title, json!("t"));
+    assert_eq!(page.navigations(), ["https://example.test/next"]);
+    assert!(page.closed());
+}

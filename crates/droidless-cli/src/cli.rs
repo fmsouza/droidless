@@ -279,8 +279,20 @@ pub(crate) enum AuthCommand {
     /// The service accounts kept for the developer accounts
     #[command(name = "service-account", subcommand)]
     ServiceAccount(ServiceAccountCommand),
-    /// Which credential the API calls would use
-    Status,
+    /// Sign in to Play Console in a browser droidless opens, for the steps only its pages offer
+    Login,
+    /// Remove the Play Console session droidless keeps
+    Logout,
+    /// Which credential the API calls would use, and the Play Console session
+    Status(StatusArgs),
+}
+
+/// `droidless auth status`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct StatusArgs {
+    /// Also start the browser, headless, to see whether the Play Console session still works
+    #[arg(long)]
+    pub(crate) check: bool,
 }
 
 #[derive(Debug, clap::Subcommand)]

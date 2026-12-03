@@ -5,7 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use droidless_browser::find_browser;
 use droidless_cloud::Cloud;
+use droidless_console::{Session, SessionFile, remove_session};
 use droidless_core::{Error, Result, Secret, Stage, fs, rfc3339};
 use droidless_google_auth::{
     ExternalAccount, ExternalAccountSource, SERVICE_ACCOUNT, ServiceAccountKey,
@@ -16,11 +18,17 @@ use droidless_vault::KeyCache;
 use serde_json::json;
 
 use super::{cloud, secrets};
-use crate::cli::{BootstrapArgs, SaImportArgs, SaRevokeArgs};
+use crate::cli::{BootstrapArgs, SaImportArgs, SaRevokeArgs, StatusArgs};
 use crate::context::Context;
 
 /// The Cloud console's page of a project's service accounts, where a key is deleted by hand.
 const KEYS_PAGE: &str = "https://console.cloud.google.com/iam-admin/serviceaccounts";
+
+/// Where a Google account lists its signed-in browsers, and signs one out.
+const DEVICE_ACTIVITY: &str = "https://myaccount.google.com/device-activity";
+
+/// What a Play Console session that does not work is fixed with.
+const LOGIN_AGAIN: &str = "run droidless auth login again";
 
 /// The scope the import asks one token for, to know that Google accepts the key.
 const ANDROID_PUBLISHER: &str = "https://www.googleapis.com/auth/androidpublisher";
@@ -615,14 +623,164 @@ fn from_store(
     }))
 }
 
-/// `droidless auth status`: which API credential and which unlock are in use. It asks nothing,
-/// opens no stored secret and sends no request.
+/// `droidless auth login`: starts the browser visibly on droidless's own profile for the user to
+/// sign in to Play Console, and keeps the developer account the sign-in reaches.
+///
+/// # Errors
+///
+/// Fails in the `input` stage under `--no-input` or without a terminal, and in the `web` stage
+/// when no browser is found or the user does not reach a developer page within 10 minutes.
+pub(crate) fn login(context: &mut Context<'_>) -> Result<()> {
+    let interaction = context.settings.interaction;
+    if interaction.no_input || !interaction.terminal {
+        return Err(Error::new(
+            Stage::Input,
+            "auth login opens a browser for you to sign in to Google, which --no-input or no \
+             terminal rules out",
+        )
+        .with_fix("run droidless auth login yourself, at a terminal"));
+    }
+    let browser = find_browser(context.env)?;
+    let file = Session::login(
+        &*context.seams.runner,
+        &browser,
+        &context.dirs.data,
+        &*context.seams.random,
+        &context.ui.messages(),
+        Arc::clone(&context.seams.clock),
+        Arc::clone(&context.seams.sleeper),
+    )?;
+    let reached = developers_line(&file);
+    context.ui.result(
+        &format!("Signed in to Play Console. The session reaches {reached}."),
+        &json!({ "developers": file.developers, "signedIn": file.signed_in }),
+    )
+}
+
+/// `droidless auth logout`: removes the browser profile and the session file. Signing out on
+/// Google's side is left to the user, and the message says where.
+///
+/// # Errors
+///
+/// Fails when either cannot be removed.
+pub(crate) fn logout(context: &mut Context<'_>) -> Result<()> {
+    let removed = remove_session(&context.dirs.data)?;
+    let text = if removed {
+        format!(
+            "Removed the Play Console session. Google still counts that sign-in until it ends: to \
+             end it now, sign the browser out at {DEVICE_ACTIVITY}"
+        )
+    } else {
+        String::from("No Play Console session is held.")
+    };
+    context.ui.result(&text, &json!({ "removed": removed }))
+}
+
+/// The developer accounts a session reaches, as a line names them:
+/// `developer 123 (Name), developer 456`.
+fn developers_line(file: &SessionFile) -> String {
+    let names: Vec<String> = file
+        .developers
+        .iter()
+        .map(|developer| {
+            if developer.name.is_empty() {
+                format!("developer {}", developer.id)
+            } else {
+                format!("developer {} ({})", developer.id, developer.name)
+            }
+        })
+        .collect();
+    if names.is_empty() {
+        String::from("no developer account")
+    } else {
+        names.join(", ")
+    }
+}
+
+/// The `session` object of `auth status` and its lines. With `check`, the session is opened
+/// headless for `developer`, else the first account it reaches: `works` says whether it opened,
+/// and when it did, the time it last worked is now. A session Google no longer accepts, or a
+/// browser that does not answer, is `works: false`, not an error.
+fn console_status(
+    context: &Context<'_>,
+    check: bool,
+    developer: Option<&str>,
+) -> Result<(serde_json::Value, Vec<String>)> {
+    let mut file = context.console_session()?;
+    let mut lines = Vec::new();
+    let mut works = None;
+    if check {
+        let target = developer.map(str::to_owned).or_else(|| {
+            file.as_ref()
+                .and_then(|file| file.developers.first())
+                .map(|first| first.id.clone())
+        });
+        works = Some(false);
+        if let (Some(_), Some(target)) = (&file, target) {
+            match context.open_console(&target) {
+                Ok(console) => {
+                    // Dropping the session closes its browser.
+                    drop(console);
+                    file = context.console_worked()?;
+                    works = Some(true);
+                }
+                Err(error) if matches!(error.stage(), Stage::WebSession | Stage::ConsoleShape) => {
+                    lines.push(format!(
+                        "console: does not work: {} — {LOGIN_AGAIN}",
+                        error.cause()
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    let mut session = match &file {
+        Some(file) => {
+            let mut line = format!(
+                "console: signed in {} for {}",
+                file.signed_in,
+                developers_line(file)
+            );
+            if let Some(worked) = &file.last_worked {
+                line.push_str(&format!("; last worked {worked}"));
+            }
+            lines.insert(0, line);
+            json!({
+                "held": true,
+                "developers": file.developers,
+                "signedIn": file.signed_in,
+                "lastWorked": file.last_worked,
+            })
+        }
+        None => {
+            lines.insert(
+                0,
+                String::from("console: no Play Console session. Run droidless auth login."),
+            );
+            json!({ "held": false, "developers": [], "signedIn": null, "lastWorked": null })
+        }
+    };
+    if let Some(works) = works {
+        if works {
+            lines.push(String::from("console: works"));
+        }
+        if let Some(object) = session.as_object_mut() {
+            object.insert("works".to_owned(), serde_json::Value::Bool(works));
+        }
+    }
+    Ok((session, lines))
+}
+
+/// `droidless auth status`: which API credential and which unlock are in use, and the Play
+/// Console session. It asks nothing, opens no stored secret and sends no request; with `--check`
+/// it also starts the browser, headless, on the session.
 ///
 /// # Errors
 ///
 /// Fails in the `config` stage when the credential the environment gives is not one droidless
-/// uses, and in the `account` stage when the store cannot be opened or listed.
-pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
+/// uses, in the `account` stage when the store cannot be opened or listed, and in the `web` stage
+/// when the session file cannot be read.
+pub(crate) fn status(context: &mut Context<'_>, args: &StatusArgs) -> Result<()> {
     let mut credential = from_environment(context)?;
     // A droidless.yml that cannot be read is shown, not fatal: status is how a person finds out.
     let developer = context
@@ -691,11 +849,20 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
     for unlock in &held {
         lines.push(format!("held: {}", secrets::held_line(unlock)));
     }
+    let (session, session_lines) = console_status(
+        context,
+        args.check,
+        developer
+            .as_ref()
+            .ok()
+            .and_then(|developer| developer.as_deref()),
+    )?;
+    lines.extend(session_lines);
     let document = json!({
         "credential": shown,
         "developer": developer.as_ref().ok().and_then(|developer| developer.as_deref()),
         "held": held,
-        "session": serde_json::Value::Null,
+        "session": session,
         "several": several,
         "store": store,
     });

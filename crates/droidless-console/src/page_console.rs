@@ -29,7 +29,7 @@ pub(crate) const MARK: &str = "droidless: mark";
 const TOUR_CLOSE: &[&str] = &[r#"[debug-id="tour-close-button"]"#];
 
 /// The host of Google's sign-in, where a session that is gone or challenged lands.
-const SIGN_IN_HOST: &str = "accounts.google.com";
+pub(crate) const SIGN_IN_HOST: &str = "accounts.google.com";
 
 /// How long a checkbox has to show its new state once clicked, and how often it is read.
 const CHECK_WAIT: Duration = Duration::from_secs(5);
@@ -434,14 +434,14 @@ fn selectors(selectors: &[&str]) -> Value {
 }
 
 /// The host of `url`, if it has one.
-fn host(url: &str) -> Option<&str> {
+pub(crate) fn host(url: &str) -> Option<&str> {
     let (_, rest) = url.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
     let host = authority.rsplit('@').next()?;
     host.split(':').next()
 }
 
-fn challenge() -> Error {
+pub(crate) fn challenge() -> Error {
     Error::new(Stage::WebSession, "Google asked to sign in again").with_fix(SIGN_IN_FIX)
 }
 

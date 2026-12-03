@@ -49,3 +49,6 @@ Task 5: minor (deferred): wait_until swallows every refusal, not only a destroye
 Task 5: minor (deferred): a refused Runtime.callFunctionOn quotes Chrome's message (names parameters, not values).
 Task 5: complete (commits 7ad8c1b..f407ecf, review clean)
 Task 6: implementer dispatched (sonnet), BASE 949ccd0.
+Task 6: DONE (dd7366b). Review dispatched (sonnet).
+Task 6: review ✅ spec, approved: 0 Critical, 0 Important, 3 Minor (deferred: concatenation/concat!/escape bypasses; no fixture for clients6 in web.rs or a same-named web.rs elsewhere; no leafblower case inside droidless-console).
+Task 6: complete (commits 949ccd0..dd7366b, review clean)

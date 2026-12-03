@@ -953,7 +953,8 @@ fn build_docker_keeps_gradles_bundle_when_an_earlier_bundle_was_left_in_outputs(
     let ran = build_in_docker(&home, &project, &[]);
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
-    let kept = std::fs::read(stage_dir(&project, "build").join("app.aab")).unwrap();
+    let done = project.join(".droidless").join("build").join("build");
+    let kept = std::fs::read(done.join("app.aab")).unwrap();
     assert_eq!(kept, unsigned(43));
 }
 

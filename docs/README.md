@@ -64,6 +64,8 @@
   [Milestone 8](acceptance-m8.md) (project types and overlays),
   [milestone 9](acceptance-m9.md) (monetization and operations) and
   [milestone 10](acceptance-m10.md) (distribution).
+- [The Console session research](research/console-session.md): what Google's terms say about the
+  web session, and what the Console's calls and forms look like.
 - [The program](superpowers/program.md): the goal, how the build runs milestone by milestone, where
   it stands, and how an agent resumes it.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:

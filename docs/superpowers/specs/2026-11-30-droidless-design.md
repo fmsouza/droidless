@@ -137,12 +137,7 @@ transport, paging, retries, uploads and the edit lifecycle are hand-written.
 
 ### Console session transport
 
-| Approach | Trade-off |
-|---|---|
-| **Direct calls** with the cookies captured after sign-in | No browser while working. Google may tie requests to signals only a browser has. |
-| **Calls issued inside the page** of a headless copy of the signed-in browser profile | Looks exactly like the Console itself. Needs the browser for every `[web]` command. |
-
-Both sit behind one trait, `ConsoleTransport`. The spike decides which is the default.
+Settled by the M6 design: `docs/superpowers/specs/2026-12-03-m6-console-automation-design.md`.
 
 ### I/O model **(builder's call)**
 
@@ -335,8 +330,9 @@ Shared options: `--developer <ID>`, `--app <package>`, `--json`, `--yes`, `--no-
 | 21 | `release submit`: pre-flight failed |
 | 22 | `release submit`: already in review |
 | 23 | input would be needed under `--no-input` |
-| 24 | a `[web]` step is needed and no session is held |
-| 25 | the Console answered in a shape droidless does not know |
+| 24 | a `[web]` step is needed and no session is held, or a challenge came up under `--no-input` (amended by M6) |
+| 25 | the Console answered, or showed a form, in a shape droidless does not know (amended by M6) |
+| 26 | a `[web]` write did not read back as sent (M6) |
 | 64 | usage |
 
 This table is the authority. Where a number also exists in xless, the meaning is the same or the
@@ -468,7 +464,7 @@ without it. droidless never fills one in on its own.
 | Credential | Used for | Kept as |
 |---|---|---|
 | Service account (JSON key, or workload identity federation) | Everything with an official API | `service-account` entry; in CI an environment variable or federation, never a file in the repository |
-| Console web session | `[web]` commands | `google-session` entry, or the droidless browser profile (the spike decides) |
+| Console web session | `[web]` commands | droidless's browser profile under the data directory (M6 D5) |
 | Google Cloud credentials of a person | `cloud bootstrap`, and `notifications setup` **(amended by M9.)** | Not kept. Read from Application Default Credentials or `DROIDLESS_GCLOUD_ACCESS_TOKEN`. |
 
 **(builder's call)** droidless ships no OAuth client of its own for Google Cloud, because Google

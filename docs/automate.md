@@ -93,8 +93,9 @@ The same number always means the same thing, in every command.
 | 21 | `release submit`: pre-flight failed |
 | 22 | `release submit`: already in review |
 | 23 | input would be needed under `--no-input` |
-| 24 | a `[web]` step is needed and no session is held |
-| 25 | the Console answered in a shape droidless does not know |
+| 24 | a `[web]` step is needed and no session is held, or a challenge came up under `--no-input` |
+| 25 | the Console answered, or showed a form, in a shape droidless does not know |
+| 26 | a `[web]` write did not read back as sent |
 | 64 | usage |
 
 A command that runs another program, such as `session`, ends with that program's code when

@@ -153,4 +153,17 @@ short by the fetch, and its quoted sentence comes from the part that was read.
 
 ## Owner's decision 1
 
-Pending: continue or stop.
+The owner continued, and on 2026-12-03 chose the Hybrid approach (D1 of the M6 design): reads are calls inside the page, writes fill the Console's own forms.
+
+## On the wire
+
+What the Console's calls look like: paths, request and response shapes, written with placeholders
+in place of any value from a real account.
+
+## Forms
+
+The Console's forms that droidless fills: the controls it finds, and how each save is confirmed.
+
+## Settled
+
+What the research and the live runs settled, and what stays open.

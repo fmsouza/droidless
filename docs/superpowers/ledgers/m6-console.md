@@ -99,3 +99,4 @@ Task 8 Step 6: 1 h reading (23:52, sign-in 22:51): works. 24 h (after 2026-12-04
 Task 8: owner's live re-run of auth login with fix round 2 (23:56): window without the pipe → quit (by the controller, on the owner's word) → headless landed on the picker → both developers read and written. Item 1 settled with droidless's own flow.
 Task 8 Step 7: item 7 not tried (no Windows machine); D9 holds.
 Task 8 Step 8: every capture deleted from the scratchpad (capture/, its runs and probes).
+Task 8 Step 8: also deleted the Portavia run's notes (console-captures.md), its network capture (exp/) and the data-safety export (ds/) from the scratchpad.

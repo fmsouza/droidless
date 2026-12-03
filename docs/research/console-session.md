@@ -289,6 +289,12 @@ own profile). The same profile, started without the pipe, signed in normally. So
 starts the browser without the pipe and waits for the user to quit it; droidless attaches with the
 pipe only after that.
 
+Confirmed with droidless itself (2026-12-03 23:56): `auth login` opened the window without the pipe,
+the browser was quit once the Console showed, and the headless start with the pipe landed on the
+developer picker (`/console/developers/`, no `/u/{n}/`, for an account that reaches two developers)
+and read both developers from its page data. With one developer the Console is expected to go
+straight to the developer's page; droidless takes that developer then (not seen live).
+
 ### Item 2: a headless start keeps the session
 
 - At once: yes. Brave, headless with the pipe on the same profile, reached the developer's app list
@@ -327,3 +333,8 @@ Works: with `?hl=en` the page's `lang` is `en` and its text is English; without 
 - The developer list is read from the picker page (see "On the wire"); there is no list call.
 - No developer-level email lists page was found (`user-lists` and `email-lists` lead home); the
   lists are read with `GET …/emaillists` and chosen on a track's testers tab.
+
+### Item 7: the DevTools pipe on Windows
+
+Not tried: no Windows machine was at hand. `[web]` on Windows stays refused (D9); the Windows build
+keeps the checklists.

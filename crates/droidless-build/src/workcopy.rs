@@ -68,6 +68,8 @@ pub fn skipped_line(path: &Path, source: &Path) -> String {
 struct Tracked {
     name: String,
     relative: PathBuf,
+    /// Where the bytes are read: the path in the source, or, for a symlink, its target.
+    from: PathBuf,
     mode: u32,
 }
 
@@ -100,7 +102,7 @@ pub fn sync(
     if listed.status != 0 {
         return Err(git_failed(source, &listed));
     }
-    let (files, skipped) = tracked(&listed.stdout, source)?;
+    let (files, skipped) = tracked(&listed.stdout, source, &canonical_source)?;
     let canonical = canonical_source.to_string_lossy().into_owned();
     let own = work.join(OWN);
     // A link where droidless keeps its own files is never read; a sync removes it.
@@ -144,14 +146,14 @@ pub fn sync(
         }
     }
     for file in &files {
-        let from = within(source, &file.relative);
-        if same_file(work, &file.relative, &from, file.mode)? {
+        let from = &file.from;
+        if same_file(work, &file.relative, from, file.mode)? {
             synced.unchanged += 1;
             continue;
         }
         if !dry_run {
             place(work, &file.relative)?;
-            fs::copy_with_mode(&from, &within(work, &file.relative), file.mode)?;
+            fs::copy_with_mode(from, &within(work, &file.relative), file.mode)?;
         }
         synced.copied += 1;
     }
@@ -178,7 +180,12 @@ fn git(runner: &dyn ProcessRunner, source: &Path, args: &[&str]) -> Result<Outpu
 }
 
 /// The files of git's NUL-separated list, and the tracked files deleted from the working tree.
-fn tracked(listed: &[u8], source: &Path) -> Result<(Vec<Tracked>, Vec<PathBuf>)> {
+/// A symlink to a file inside `canonical_source` is a file, read through its target.
+fn tracked(
+    listed: &[u8],
+    source: &Path,
+    canonical_source: &Path,
+) -> Result<(Vec<Tracked>, Vec<PathBuf>)> {
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let mut real_dirs = BTreeSet::new();
@@ -192,14 +199,15 @@ fn tracked(listed: &[u8], source: &Path) -> Result<(Vec<Tracked>, Vec<PathBuf>)>
         if is_own(&relative) {
             continue;
         }
-        match in_source(source, &relative, &mut real_dirs) {
-            InSource::File(mode) => files.push(Tracked {
+        match in_source(source, canonical_source, &relative, &mut real_dirs) {
+            InSource::File { from, mode } => files.push(Tracked {
                 name: name.to_owned(),
                 relative,
+                from,
                 mode,
             }),
             InSource::Missing => skipped.push(relative),
-            InSource::Linked(linked) => return Err(not_a_file(&linked, source)),
+            InSource::Linked(linked, why) => return Err(not_a_file(&linked, why, source)),
         }
     }
     Ok((files, skipped))
@@ -207,18 +215,45 @@ fn tracked(listed: &[u8], source: &Path) -> Result<(Vec<Tracked>, Vec<PathBuf>)>
 
 /// What a tracked path is in the working tree.
 enum InSource {
-    /// A file, whose copy gets this mode.
-    File(u32),
+    /// A file, or a link to one inside the source: read from `from`, and its copy gets `mode`.
+    File { from: PathBuf, mode: u32 },
     /// Deleted from the working tree.
     Missing,
     /// This path, the tracked one or a directory above it, is a symlink or a directory (a
     /// submodule).
-    Linked(PathBuf),
+    Linked(PathBuf, Why),
 }
 
-/// What `relative` is under `source`, never following a link; `real_dirs` remembers the
-/// directories already seen to be real.
-fn in_source(source: &Path, relative: &Path, real_dirs: &mut BTreeSet<PathBuf>) -> InSource {
+/// Why a link is not copied.
+#[derive(Clone, Copy)]
+enum Why {
+    /// A submodule, or a link on the way to the path.
+    Other,
+    Outside,
+    Dangling,
+    Directory,
+}
+
+impl Why {
+    fn says(self) -> &'static str {
+        match self {
+            Self::Other => "a symlink (or a submodule)",
+            Self::Outside => "a symlink to a file outside the source",
+            Self::Dangling => "a symlink whose target does not exist",
+            Self::Directory => "a symlink to a directory, not a file",
+        }
+    }
+}
+
+/// What `relative` is under `source`; a link on the way is never followed, and the path itself is
+/// followed only to a file inside `canonical_source`. `real_dirs` remembers the directories
+/// already seen to be real.
+fn in_source(
+    source: &Path,
+    canonical_source: &Path,
+    relative: &Path,
+    real_dirs: &mut BTreeSet<PathBuf>,
+) -> InSource {
     let mut prefix = PathBuf::new();
     let parts: Vec<Component<'_>> = relative.components().collect();
     let (_, parents) = parts.split_last().unwrap_or((&Component::CurDir, &[]));
@@ -229,7 +264,7 @@ fn in_source(source: &Path, relative: &Path, real_dirs: &mut BTreeSet<PathBuf>) 
         }
         let dir = within(source, &prefix);
         if fs::is_symlink(&dir) {
-            return InSource::Linked(prefix);
+            return InSource::Linked(prefix, Why::Other);
         }
         if !fs::is_dir(&dir) {
             return InSource::Missing;
@@ -237,13 +272,37 @@ fn in_source(source: &Path, relative: &Path, real_dirs: &mut BTreeSet<PathBuf>) 
         real_dirs.insert(prefix.clone());
     }
     let path = within(source, relative);
-    if fs::is_symlink(&path) || fs::is_dir(&path) {
-        InSource::Linked(relative.to_path_buf())
+    if fs::is_symlink(&path) {
+        link_target(&path, canonical_source).map_or_else(
+            |why| InSource::Linked(relative.to_path_buf(), why),
+            |from| {
+                let mode = mode_of(&from);
+                InSource::File { from, mode }
+            },
+        )
+    } else if fs::is_dir(&path) {
+        InSource::Linked(relative.to_path_buf(), Why::Other)
     } else if fs::exists(&path) {
-        InSource::File(mode_of(&path))
+        InSource::File {
+            from: path.clone(),
+            mode: mode_of(&path),
+        }
     } else {
         InSource::Missing
     }
+}
+
+/// Where the symlink `path` leads, every link followed, when that is a file inside
+/// `canonical_source`.
+fn link_target(path: &Path, canonical_source: &Path) -> std::result::Result<PathBuf, Why> {
+    let target = fs::canonicalize(path).map_err(|_| Why::Dangling)?;
+    if !target.starts_with(canonical_source) {
+        return Err(Why::Outside);
+    }
+    if fs::is_dir(&target) {
+        return Err(Why::Directory);
+    }
+    Ok(target)
 }
 
 /// The mode a copy of `path` gets: 0755 when it has an execute bit, else 0644. Always 0644 on
@@ -540,13 +599,14 @@ fn not_inside(name: &str, source: &Path) -> Error {
     .with_fix("rename it, or build in place")
 }
 
-fn not_a_file(relative: &Path, source: &Path) -> Error {
+fn not_a_file(relative: &Path, why: Why, source: &Path) -> Error {
     Error::new(
         Stage::Prepare,
         format!(
-            "{} in {} is a symlink (or a submodule); droidless copies files only",
+            "{} in {} is {}; droidless copies files only",
             relative.display(),
-            source.display()
+            source.display(),
+            why.says()
         ),
     )
     .with_fix("replace it with a file, or build in place")

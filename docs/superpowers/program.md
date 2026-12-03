@@ -390,19 +390,14 @@ Collected here and sent as one message at the very end:
   --github-repository-id … --dry-run` and, with the owner's yes, one workload identity run (M2's
   STS question). The commands are in [install](../install.md), [uninstall](../uninstall.md),
   [security](../security.md) and [maintainers](../maintainers.md).
-- The first release (M10 I5, D3): only the owner says yes to
-  `gh workflow run nightly.yml -f first_version=0.1.0 -f publish=true`. Until then the schedule
-  releases nothing.
+- Done 2026-12-02: the first release, [v0.1.0](https://github.com/fmsouza/droidless/releases/tag/v0.1.0)
+  (M10 I5), dispatched on the owner's yes; from now on the schedule releases whenever a version is due.
 - The samples' Dependabot alerts (M10 D16): the alerts on the npm packages of
   `samples/hello-expo`, `hello-react-native` and `hello-tauri` are samples, not shipped code
   (`SECURITY.md`). Dismiss them as such, or add a repository auto-triage rule on the samples'
   manifest paths; droidless changes no alert state.
-- After the first release, remove the sentence that the first release waits on the maintainer
-  (M10 D19) from every file that carries it, with the text around it that sends the reader to a
-  source build: `docs/install.md` (its bold paragraph and its "Build from source" section),
-  `docs/get-started.md` and `README.md` (the paragraph above the install commands, with its
-  "Once it is out:"), `docs/ci.md` and `AGENTS.md` (line 4).
-  [Maintainers](../maintainers.md#the-first-release) lists the same.
+- Done 2026-12-02: the sentence that the first release waits on the maintainer (M10 D19) is gone from
+  every page that carried it.
 - The real Keychain contract run; `xss-lock` on a Linux desktop; the Keychain re-asking after an
   upgrade.
 - Windows: installing an MSVC SDK locally would need Microsoft's licence, so Windows is checked by

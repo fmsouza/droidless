@@ -1,7 +1,7 @@
 # droidless — agent guide
 
 A Rust command-line tool for the whole life of an Android app on Google Play: setup, the listing
-as files, build and sign, testing tracks, release. The first release waits on the maintainer.
+as files, build and sign, testing tracks, release.
 Spec: `docs/superpowers/specs/2026-11-30-droidless-design.md`. Architecture: `docs/architecture.md`.
 
 **Starting or resuming work on the build itself?** Read `docs/superpowers/program.md` first: the

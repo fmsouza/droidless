@@ -53,18 +53,9 @@ When the run is green, publish:
 gh workflow run nightly.yml --ref main -f first_version=0.1.0 -f publish=true
 ```
 
-A dispatch only works from `main`; the `plan` job skips any other ref. After the first release:
-
-- the schedule releases whenever a version is due, with no input;
-- remove the sentence that the first release waits on the maintainer from every page that says
-  it, with the text around it that sends the reader to a source build:
-  - [install](install.md): the bold paragraph at the top and the whole "Build from source"
-    section;
-  - [get started](get-started.md): the paragraph above the install commands in step 1, whose
-    "Once it is out:" goes too;
-  - the [README](../README.md): the paragraph above the install commands, the same way;
-  - [CI](ci.md): the sentence that no version exists to pin yet;
-  - [`AGENTS.md`](../AGENTS.md): that sentence, in its first paragraph.
+A dispatch only works from `main`; the `plan` job skips any other ref. The first release,
+[v0.1.0](https://github.com/fmsouza/droidless/releases/tag/v0.1.0), went out on 2026-12-02. Since then
+the schedule releases whenever a version is due, with no input.
 
 A dispatch without `first_version` after the first release is a dry run of whatever is due: it
 publishes only with `publish: true`.

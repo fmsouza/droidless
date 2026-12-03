@@ -7,9 +7,6 @@ You need a Google Play developer account, and the rights to invite users to it.
 
 ## 1. Install droidless
 
-The first release waits on the maintainer, so the commands below find nothing yet. Until it is out,
-[build droidless from source](install.md#build-from-source). Once it is out:
-
 ```bash
 curl -fsSL https://github.com/fmsouza/droidless/releases/latest/download/install.sh | sh   # Linux, macOS
 irm https://github.com/fmsouza/droidless/releases/latest/download/install.ps1 | iex       # Windows

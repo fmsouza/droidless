@@ -293,7 +293,8 @@ pipe only after that.
 
 - At once: yes. Brave, headless with the pipe on the same profile, reached the developer's app list
   (`auth status --check` answered "works").
-- After 1 hour, 24 hours, 7 days: not yet tried.
+- After 1 hour: yes (23:52, Google sign-in at 22:51 the same day; `auth status --check` "works").
+- After 24 hours, 7 days: not yet read (counted from the 22:51 sign-in).
 
 ### Item 3: reads with no `leafblower` call
 

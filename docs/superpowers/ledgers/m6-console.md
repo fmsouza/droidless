@@ -91,3 +91,8 @@ Task 8: minor (deferred): browser_test.rs:333 SAPISIDHASH checked by shape only 
 Task 8: minor (deferred): session.rs:62 PICKER repeats the host literal instead of CONSOLE_HOST; session.rs:565 a nameless developer renders as "{id} ()"; rpc_test.rs:223 asserts app_ref's shape under another test's name.
 Task 8: fix round 1/5 (1 addressed, 0 open — one-developer picker fallback; commits 3bd7c9f..54d9caf). Re-review: clean.
 Task 8: Step 5b complete (commits 85b2c7c..54d9caf, review clean)
+Task 8: owner's live run of the new auth login (2026-12-03 23:40): the pipe-less window opened and was quit (the controller sent SIGTERM to the profile's Brave, the owner's Cmd-Q having reached another Brave); the headless start at the Console root then timed out ("did not open in 60 s"). Live check: with two developers the root redirects to the picker `/console/developers/` (no /u/{n}/), which `landed` did not know. Re-graded Important (login impossible for multi-developer accounts). Fix round 2/5 dispatched (resume implementer).
+Task 8: fix round 2/5 (1 addressed, 0 open — picker landing; commits 54d9caf..fde3319). Re-review: clean.
+Task 8: minor (deferred): `landed` returns on the first picker URL; a one-developer root that passes through the picker before redirecting would read an empty list (exit 25). Unproven; live-check on a one-developer account would show it.
+Task 8: minor (deferred): `open` goes on when the picker's list holds the requested developer (implementer's choice).
+Task 8 Step 6: 1 h reading (23:52, sign-in 22:51): works. 24 h (after 2026-12-04 22:51) and 7 d (after 2026-12-10 22:51) pending.

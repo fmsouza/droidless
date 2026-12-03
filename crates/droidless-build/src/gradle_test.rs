@@ -391,3 +391,55 @@ fn gradle_command_is_an_error_when_the_init_script_path_is_relative() {
     // Assert
     assert_eq!(error.stage(), Stage::Run);
 }
+
+#[test]
+fn clear_bundles_removes_the_aab_files_and_keeps_other_files_when_the_directory_holds_both() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path().join("app/build/outputs/bundle/release");
+    fs::create_dirs(&dir).unwrap();
+    std::fs::write(dir.join("other.aab"), b"x").unwrap();
+    std::fs::write(dir.join("app-release.aab"), b"x").unwrap();
+    std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+    // Act
+    clear_bundles(project.path(), "app", "release").unwrap();
+    // Assert
+    assert_eq!(fs::list(&dir).unwrap(), vec![dir.join("notes.txt")]);
+}
+
+#[test]
+fn clear_bundles_succeeds_when_there_is_no_output_directory() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    // Act
+    let result = clear_bundles(project.path(), "app", "release");
+    // Assert
+    assert!(result.is_ok());
+}
+
+#[test]
+fn clear_bundles_is_exit_10_when_the_module_climbs_out_of_the_project() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    // Act
+    let error = clear_bundles(project.path(), "..", "release").unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+}
+
+#[test]
+#[cfg(unix)]
+fn clear_bundles_is_exit_12_and_removes_nothing_when_the_directory_is_a_symlink() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::write(elsewhere.path().join("keep.aab"), b"x").unwrap();
+    let parent = project.path().join("app/build/outputs/bundle");
+    fs::create_dirs(&parent).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), parent.join("release")).unwrap();
+    // Act
+    let error = clear_bundles(project.path(), "app", "release").unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Build);
+    assert!(elsewhere.path().join("keep.aab").exists());
+}

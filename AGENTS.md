@@ -67,6 +67,10 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | The catalog plan: compare, push and pull of products and subscriptions | `crates/droidless-store/src/catalog/` |
 | The report bucket: its Cloud Storage reads | `crates/droidless-play/src/bucket.rs` |
 | A Reporting API call | A generated function under `crates/droidless-play/src/generated/reporting/` |
+| Finding a browser, launching it, the DevTools pipe, `Page` | `crates/droidless-browser/src/` |
+| The Console: its reads, its forms, the session; one module per operation | `crates/droidless-console/src/` |
+| A fake page (feature `testing`) | `ScriptedPage` in `crates/droidless-browser/src/fake.rs` |
+| A fake Console (feature `testing`) | `ScriptedConsole` in `crates/droidless-console/src/fake.rs` |
 | Anything under `generated/` | Never by hand: `just gen-api` writes it from `api/androidpublisher-v3.json` and `api/playdeveloperreporting-v1beta1.json` |
 
 Other crates are planned in `docs/architecture.md`; add one only when a plan says so.
@@ -108,6 +112,12 @@ Other crates are planned in `docs/architecture.md`; add one only when a plan say
     `crates/droidless-play/src/generated/` is written by `just gen-api` from `api/androidpublisher-v3.json`
     and `api/playdeveloperreporting-v1beta1.json`.
     (`just gen-api-check`, lanekeep `generated-header`.)
+15. **The Console stays in its two crates.** Console hosts (`clients6.google.com`, `play.google.com/console`)
+    and DevTools method names (`Runtime.evaluate`, `Input.dispatchMouseEvent`, `Target.attachToTarget`)
+    appear in strings only in `droidless-browser` and `droidless-console`; `play.google.com/console` alone
+    may stay in a checklist link (`store/src/web.rs`, `cloud/src/checklist.rs`, `*_test.rs`). No string
+    names `leafblower` or `botguard`, and `droidless-console` selects no element by its text
+    (`:contains(`, `innerText ==`). (lanekeep `console-confined`.)
 
 ## Commands
 

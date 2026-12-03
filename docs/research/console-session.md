@@ -160,9 +160,123 @@ The owner continued, and on 2026-12-03 chose the Hybrid approach (D1 of the M6 d
 What the Console's calls look like: paths, request and response shapes, written with placeholders
 in place of any value from a real account.
 
+### The page's headers (captured 2026-12-03)
+
+The Console sends its headers in a `$httpHeaders` query parameter (CRLF-joined `Name:value`
+lines), not as HTTP headers. A read built in the page from these sources alone answered 200, over
+both XHR and `fetch`, with credentials included:
+
+| Header | Source in the page |
+|---|---|
+| `Content-Type` | the constant `application/json+protobuf` |
+| `X-Goog-AuthUser` | the `/u/{n}/` segment of the page's path |
+| `Authorization` | `SAPISIDHASH {ts}_{sha1("{ts} {SAPISID} {origin}")}`: `ts` in Unix seconds, `SAPISID` the page's cookie, `origin` the page's origin (`https://play.google.com`) |
+| `X-Goog-Api-Key` | `JSON.parse(window.serializedInitialChunks.startupData)["1"]["8"]` |
+| `X-Play-Console-Session-Id` | `JSON.parse(window.serializedInitialChunks.startupData)["1"]["27"]` (8 hex digits) |
+
+Besides, a real `Accept-Language: en` header. The Console's own calls add the query parameters of
+each read (for example `pageSize=500`).
+
+### The developer's apps
+
+`GET https://playconsoleapps-pa.clients6.google.com/v1/developers/{dev}/appSummaries?pageSize=500`
+answers `{"1": [app…]}`; each app has `"1": {"1": {"1": "{dev}"}, "2": {"1": "{app}"}}` (the
+Console's app id), `"2"` the title, `"5"` the package name, `"16"` the default language.
+`GET …/appSummaries/{app}` answers one app in the same shape.
+
+### The developer list
+
+No call: the developer picker (`/console/u/{n}/developers/`) carries it in its own page data,
+`JSON.parse(window.serializedInitialChunks.startupData)["4"]`, one entry per developer account the
+signed-in user reaches: `"1": {"1": "{dev}"}`, `"3"` the account's name, `"5"` its currency,
+`"9"` its country. A developer page's `startupData["1"]["1"]` is `/console/u/{n}/developers/{dev}`.
+
+### Page data reads (`:startupData`)
+
+Each app page loads with a `POST` to `playconsoleapps-pa`, body
+`{"2": {"1": {"1": "{dev}"}, "2": {"1": "{app}"}}}`:
+
+| Page (`/console/u/{n}/developers/{dev}/app/{app}/…`) | Path (`/v1/developers/apps/…`) | Answer type |
+|---|---|---|
+| `app-content/privacy-policy` | `appContent/privacyPolicy:startupData` | `play.console.apps.api.appcontent.PrivacyPolicyPageStartupData` |
+| `app-content/ads-declaration` | `appContent/adsDeclaration:startupData` | `…appcontent.AdsDeclarationPageStartupData` |
+| `app-content/testing-credentials` | `appContent/testingCredentials:startupData` | `…appcontent.TestingCredentialsPageStartupData` |
+| `app-content/target-audience-content` | `appContent/targetAudienceContent:startupData` | `…appcontent.TargetAudienceContentPageStartupData` |
+| `app-content/content-rating-overview` | `appContent/contentRatingOverview:startupData` | `…appcontent.ContentRatingOverviewPageStartupData` |
+| `app-content/data-privacy-security` | `appContent/policyDeclarations:startupData`, body `{"13": {"1": {…ids…}, "2": 3}}` | `…appcontent.PolicyDeclarationPagesStartupData` |
+| `tracks/…`, `closed-testing` | `tracks:startupData` | `play.console.apps.api.releases.TrackPageStartupDataResponse` |
+| `publishing` | `publishing:startupData` | `play.console.apps.api.publishing.PublishingPageStartupDataResponse` |
+
+The answer is a `google.protobuf.Any`: `{"1": {"1": "type.googleapis.com/{type}", "2": "{base64}"}}`,
+and the base64 is **binary** protobuf, not protobuf-JSON. Without the schema a length-delimited
+field cannot be told apart: a string such as `All ages` also parses as a message. So a read names
+the type it expects at each field. Decoded this way:
+
+- `PrivacyPolicyPageStartupData`: `1.1` (string) the privacy-policy URL.
+- `AdsDeclarationPageStartupData`: `1` (varint) the answer, an enum; `1` when the page's second
+  radio is checked. Its meaning, and its value when unset, are pinned in Task 11.
+- `TargetAudienceContentPageStartupData`: `1.1` (bytes, packed varints) the age groups chosen;
+  `2` (string) the privacy-policy URL; further varints `10.1`, `11`, `14` not yet named.
+- `ContentRatingOverviewPageStartupData`: `2` (message) the submitted questionnaire's overview,
+  as in the JSON read below.
+- `PublishingPageStartupDataResponse`: `1.1`, `12.1` varints; `21` a timestamp; `18` an opaque
+  token string, which droidless neither reads nor logs.
+- `TestingCredentialsPageStartupData`: not decoded here; it holds the app-access instructions and
+  credentials, which no capture keeps.
+
+### JSON reads
+
+`GET` on `playconsoleapps-pa`, answered in protobuf-JSON:
+
+| Path (`/v1/developers/{dev}/…`) | Answer |
+|---|---|
+| `apps/{app}/storesettings` | `{"1": …, "2": …, "3": …, "4": …, "5": …}` (about 100 KB; category and tags to be pinned in Task 14) |
+| `apps/{app}/tracks` | `{"1": [track…]}`; a track: `"1": {"1": {dev}, "2": {app}, "3": {"1": "{track}"}}` (numeric track id), `"3"` its name (`production`, `beta`, `alpha`, …), `"4"` its kind, `"5"."3"."1"` its email lists (`[{"1": {dev}, "3": {"1": "{list}"}}]`), `"8"."1"."2"` its countries (`[{"1": "AE"}, {"1": "US", "3": ["PR", "GU"]}, …]`) |
+| `apps/{app}/tracks/{track}` | the track id must be numeric: a name answers 400 `Invalid value at 'track_reference.track_id.value' (TYPE_INT64)` |
+| `apps/{app}/tracks/{track}/releases:listSummaries?view=RELEASE_SUMMARY_VIEW_BASIC` | the track's releases |
+| `emaillists` | `{"1": [list…]}`; a list: `"1": {"1": {dev}, "3": {"1": "{list}"}}`, `"2"` its name, `"3"` how many addresses, `"4"` `[{"1": "{email}"}]`, `"5"` 1 when Google made it (licence testers) |
+| `apps/{app}/contentRating/filledQuestionnaireOverviews?filter=submitted` | `{"1": [{"1": {"1": "{id}"}, "2": "{email}", "6": {ts}, "7": {ts}, "10": [{"1": {authority}, "3": {rating id}, "4": "{rating}", "6": "{region}", "7": ["{descriptor}"]}]}], "3": 1}` |
+
+On `playconsoleplatform-pa`:
+
+| Path (`/v1/developers/{dev}/…`) | Answer |
+|---|---|
+| `users` | `{"1": [user…]}`; a user: `"1"` the address, `"3"` its state, `"5"` account permissions (enum numbers), `"6"` app permissions `[{"1": {"1": "{app}"}, "2": [enum…]}]`, `"10"` the name, `"11"` 1 for the owner |
+| `users/accessproposals`, `users/groups`, `emailonlycontacts` | `{}` when empty |
+
+A `GET` on a path the Console does not serve fails as a CORS error ("Failed to fetch"), not as a
+404 droidless can read.
+
 ## Forms
 
 The Console's forms that droidless fills: the controls it finds, and how each save is confirmed.
+
+Captured 2026-12-03 on `/console/u/{n}/developers/{dev}/…`, read only, in English (`?hl=en`) and
+again in the account's Portuguese. The `debug-id` attributes are the same in both languages; only a
+generated radio-group `name` differs, so droidless never selects by `name` or by text. The Console
+is AngularDart: its controls are `material-*` elements.
+
+| Page | Controls (`debug-id`) | Save |
+|---|---|---|
+| `app/{app}/app-content/privacy-policy` | `privacy-policy-url-input` (a `material-input`; its `input` inside) | `main-button`; `discard-button` |
+| `app/{app}/app-content/ads-declaration` | `contains-ads-radio-group` (`role=radiogroup`), two `material-radio` (no `debug-id`, so by position; which is Yes is not settled: on the app read, the second was checked while the read answered `1 = 1`) | `main-button` |
+| `app/{app}/app-content/testing-credentials` | sections `login-required-expandable-section` and `login-not-required-expandable-section` (radios inside, by position); `add-credential-button` opens an overlay with `name-input`, `username-input`, `password-input`, `additional-details-input`, `no-additional-details-required-checkbox`, `apply-button`; `android-testing-consent-switch` (`role=switch`, `aria-checked`) | `main-button` |
+| `app/{app}/app-content/target-audience-content` | a stepper (`stepper`, `target-age-step`): `age-band-checkboxes` (one `material-checkbox` per band, by position), `adults-only-checkbox` | `next-button`, `back-button`; the last step saves |
+| `app/{app}/store-settings` | `edit-app-category-section-button` opens `edit-app-category-overlay` with `type-dropdown`, `category-dropdown`; `manage-tags-button` opens the tags dialog; `edit-store-listing-section-button` opens `edit-store-listing-overlay` with `email-input`, `phone-input`, `website-input`; read-outs `category-value`, `associated-tags`, `email-value`, `phone-value`, `website-value` | `main-button` in `app-category-publishing-bottom-bar` / `store-listing-publishing-bottom-bar` |
+| `app/{app}/tracks/{track}?tab=testers` | `email-list-radio`, `closed-configuration-email-list-picker` with `email-list-table` (one `mat-checkbox` per list, `aria-checked`), `create-list-button`, `google-group-radio`, `feedback-mechanism-input` | `main-button` |
+| `app/{app}/tracks/{track}` | `countries-field` (read-out), `manage-release-button`, `stop-track-button`; the countries tab's address is not `?tab=countries` (left to Task 16) | — |
+| `app/{app}/publishing` | `managed-publishing-dropdown`, `latest-published-time`, `submission-activity-link` | — |
+| `users-and-permissions` | `users-button`, `groups-button`, `email-recipients-button`, `users-table`, `export-users-button`; the invite page itself not opened | — |
+| `create-new-app` | `app-name-input`, `app-package-name-input`, `check-package-name-availability-button`, `language-dropdown`, `app-type-radio` (`app-radio`, `game-radio`), `paid-type-radio` (`free-radio`, `paid-radio`), `guidelines-checkbox`, `export-laws-checkbox` | `create-app-button`; `cancel-button` |
+
+Every app page has `fallback-error-panel` (shown when a save fails) and `publishing-bottom-bar`.
+
+**The saved signal (inferred, not observed).** Each page hosts a `material-snackbar-host` with a
+`material-snackbar-panel`; a save shows its notice there. No save was made (the owner allowed no
+change), so droidless waits for a new panel to show after the press, and the read-back after the
+save decides whether the write took (exit 26 if not).
+
+**No tour** showed on any page in these runs; nothing to close was found.
 
 ## Settled
 
@@ -180,3 +294,35 @@ pipe only after that.
 - At once: yes. Brave, headless with the pipe on the same profile, reached the developer's app list
   (`auth status --check` answered "works").
 - After 1 hour, 24 hours, 7 days: not yet tried.
+
+### Item 3: reads with no `leafblower` call
+
+They work. With every `leafblower` URL blocked in the browser (`Network.setBlockedURLs`), the
+Console's own reads and a read droidless's recipe built all answered 200 with data. The page calls
+`leafblower` on load by itself; droidless neither calls it nor needs it for reads.
+
+### Item 4: the form selectors in a non-English Console
+
+Settled: the `debug-id`s in "Forms" are the same in Portuguese and in English.
+
+### Item 5: the create-app call
+
+Not captured: it needs an app created, and the owner allowed no change. The form's controls are
+in "Forms"; the call is recorded when `apps create` first runs with the owner's yes (Task 10 reads
+the result back from `appSummaries`).
+
+### Item 6: the filled content-rating questionnaire
+
+Only the ratings: `contentRating/filledQuestionnaireOverviews?filter=submitted` answers each
+authority's rating and descriptors, and no read of the filled answers was found
+(`contentRating/1/filledIarcQuestionnaire` and its variants answer nothing droidless can read).
+
+### `hl=en` (D7)
+
+Works: with `?hl=en` the page's `lang` is `en` and its text is English; without it, `pt-BR`.
+
+### Developer list and email lists pages
+
+- The developer list is read from the picker page (see "On the wire"); there is no list call.
+- No developer-level email lists page was found (`user-lists` and `email-lists` lead home); the
+  lists are read with `GET …/emaillists` and chosen on a track's testers tab.

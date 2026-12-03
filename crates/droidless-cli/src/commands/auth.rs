@@ -702,7 +702,8 @@ fn developers_line(file: &SessionFile) -> String {
 /// The `session` object of `auth status` and its lines. With `check`, the session is opened
 /// headless for `developer`, else the first account it reaches: `works` says whether it opened,
 /// and when it did, the time it last worked is now. A session Google no longer accepts, or a
-/// browser that does not answer, is `works: false`, not an error.
+/// browser that does not answer, is `works: false`, not an error; its line keeps the error's own
+/// fix, or says to log in again when it has none.
 fn console_status(
     context: &Context<'_>,
     check: bool,
@@ -728,8 +729,9 @@ fn console_status(
                 }
                 Err(error) if matches!(error.stage(), Stage::WebSession | Stage::ConsoleShape) => {
                     lines.push(format!(
-                        "console: does not work: {} — {LOGIN_AGAIN}",
-                        error.cause()
+                        "console: does not work: {} — {}",
+                        error.cause(),
+                        error.fix().unwrap_or(LOGIN_AGAIN)
                     ));
                 }
                 Err(error) => return Err(error),

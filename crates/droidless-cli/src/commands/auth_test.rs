@@ -1248,7 +1248,7 @@ fn status_check_reports_not_working_when_google_asks_to_sign_in() {
     assert_eq!(session["lastWorked"], serde_json::Value::Null);
     assert!(
         human.out.contains(
-            "console: does not work: Google asked to sign in again — run droidless auth login again\n"
+            "console: does not work: Google asked to sign in again — run droidless auth login\n"
         ),
         "{}",
         human.out
@@ -1257,6 +1257,53 @@ fn status_check_reports_not_working_when_google_asks_to_sign_in() {
         .unwrap()
         .unwrap();
     assert_eq!(file.last_worked, None);
+}
+
+#[test]
+fn status_check_keeps_the_errors_own_fix_when_the_session_does_not_open() {
+    // Arrange: the sign-in reaches other developers.
+    let home = home().with_console_opening(DEV, || {
+        Err(droidless_core::Error::new(
+            Stage::WebSession,
+            "the Google account signed in does not reach developer 1111111111111111111",
+        )
+        .with_fix("sign in with the Google account that has developer 1111111111111111111"))
+    });
+    // Act
+    let human = home.run(&["auth", "status", "--check"], true);
+    // Assert
+    assert_eq!(human.code, 0, "{}", human.messages);
+    assert!(
+        human.out.contains(
+            "console: does not work: the Google account signed in does not reach developer \
+             1111111111111111111 — sign in with the Google account that has developer \
+             1111111111111111111\n"
+        ),
+        "{}",
+        human.out
+    );
+}
+
+#[test]
+fn status_check_says_to_log_in_again_when_the_error_has_no_fix() {
+    // Arrange
+    let home = home().with_console_opening(DEV, || {
+        Err(droidless_core::Error::new(
+            Stage::ConsoleShape,
+            "the Console page has no developer list",
+        ))
+    });
+    // Act
+    let human = home.run(&["auth", "status", "--check"], true);
+    // Assert
+    assert!(
+        human.out.contains(
+            "console: does not work: the Console page has no developer list — run droidless \
+             auth login again\n"
+        ),
+        "{}",
+        human.out
+    );
 }
 
 #[test]

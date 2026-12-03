@@ -36,3 +36,15 @@ Task 4: minor (deferred): untested reader branches (split frame, several frames 
 Carried to Task 5: navigate drains stale Page.loadEventFired before Page.navigate; close needs a send-only Browser.close (or a short bound) so "5 s then kill" holds.
 Task 4: fix round 1/5 (I1, Minor 1, Minor 6 addressed, 0 open; commits 025bfc9..034816b). Re-review: clean.
 Task 4: complete (commits fd4fa48..034816b, review clean)
+Task 5: implementer dispatched (opus), BASE 7ad8c1b, with the carried items (drain stale load events; send-only Browser.close; kill Chrome's whole process group).
+Task 5: DONE_WITH_CONCERNS (2ff5c33): CdpPage borrows Browser, so Task 8's Session cannot own both (needs an owning page); a stale in-flight load event can still end navigate early (documented); group kill verified by a real test. Review dispatched (opus).
+Task 5: review ✅ spec, needs fixes: 0 Critical, 1 Important (plan-mandated: CdpPage<'_> borrows Browser; Task 8's Session needs an owning page), 7 Minor. Ruling: `Browser::into_page(self) -> BrowserPage` (owns the browser, 'static + Send, close/Drop as Browser) replaces `Browser::page` — the plan's borrowing signature cannot serve Task 8 — cost: none. Minor 1 (secret could reach an error via the exception description) raised to must-fix; Minors 2 (same-document navigate) and 3 (wait_until survives a destroyed context) fixed in the same round. Fix round 1/5 dispatched (resume implementer).
+Task 5: minor (deferred): lossy non-UTF-8 program/profile paths in launch.
+Task 5: minor (deferred): a network failure in navigate is exit 25 (ConsoleShape); no network stage exists.
+Task 5: minor (deferred): untested close path where try_wait errors.
+Task 5: minor (deferred): remote object not released after callFunctionOn.
+Task 5: ⚠️ whether Chrome's real helpers (Linux zygote, sandboxed renderers) stay in the leader's group — resolved by deferring to Task 7's opt-in real-browser test (it checks no Chrome process survives close) and Task 8's live run.
+Task 5: fix round 1/5 (4 addressed, 0 open; commits 2ff5c33..f407ecf). Re-review: clean. New interface for later tasks: `Browser::into_page(self) -> BrowserPage` ('static + Send); `Page::close(self: Box<Self>)`; `Cdp::call_or_refusal`.
+Task 5: minor (deferred): wait_until swallows every refusal, not only a destroyed context (bounded by the timeout).
+Task 5: minor (deferred): a refused Runtime.callFunctionOn quotes Chrome's message (names parameters, not values).
+Task 5: complete (commits 7ad8c1b..f407ecf, review clean)

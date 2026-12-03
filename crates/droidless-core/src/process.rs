@@ -194,7 +194,26 @@ pub trait Child: Send + std::fmt::Debug {
     fn id(&self) -> u32;
     /// Waits for the child to end; its status is -1 when it ended without an exit code.
     fn wait(&mut self) -> Result<i32>;
+    /// The child's status if it has ended, as `wait` gives it, without waiting; `None` while it
+    /// runs. A child that cannot tell always says it runs.
+    fn try_wait(&mut self) -> Result<Option<i32>> {
+        Ok(None)
+    }
     fn kill(&mut self) -> Result<()>;
+}
+
+/// This process's ends of a child's DevTools pipe: what is written to `to_child` the child reads
+/// on its fd 3, and what it writes on its fd 4 is read from `from_child` (Chrome's
+/// `--remote-debugging-pipe`).
+pub struct DevtoolsPipe {
+    pub to_child: Box<dyn Write + Send>,
+    pub from_child: Box<dyn Read + Send>,
+}
+
+impl fmt::Debug for DevtoolsPipe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DevtoolsPipe").finish_non_exhaustive()
+    }
 }
 
 pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
@@ -202,6 +221,18 @@ pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
     fn run(&self, command: &Command) -> Result<Output>;
     /// Starts the command and returns at once. Its streams are `Inherited` or `Null`.
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>>;
+    /// As `spawn`, with a [`DevtoolsPipe`] on the child's fds 3 and 4. A runner that cannot give
+    /// one refuses.
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        Err(Error::new(
+            Stage::Run,
+            format!("{} cannot be given a devtools pipe", command.program),
+        )
+        .with_fix("start it through a runner that gives one"))
+    }
 }
 
 /// A runner that keeps the variables `names` from every command it runs, as each command's own
@@ -232,6 +263,14 @@ impl ProcessRunner for Scrubbing {
 
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
         self.runner.spawn(&self.scrubbed(command))
+    }
+
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        self.runner
+            .spawn_with_devtools_pipe(&self.scrubbed(command))
     }
 }
 
@@ -452,6 +491,41 @@ impl SystemProcessRunner {
         }
         process
     }
+
+    /// Starts `process`, prepared from `command`, with its stdout and stderr by the command's
+    /// streams, and returns at once. `process` is dropped once the child is started.
+    fn start(
+        &self,
+        command: &Command,
+        mut process: std::process::Command,
+    ) -> Result<Box<dyn Child>> {
+        let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
+        let streams = || {
+            if command.streams == Streams::Null {
+                Stdio::null()
+            } else {
+                Stdio::inherit()
+            }
+        };
+        process.stdout(streams()).stderr(streams());
+        // On Windows a detached child still inherits every inheritable handle of this process
+        // (std passes `bInheritHandles = TRUE`). The core makes no Win32 call, so the caller of a
+        // `Null` spawn makes this process's standard handles not inheritable first: the agent's
+        // launch does, through `droidless_sys::windows::stop_inheriting_standard_handles`.
+        #[cfg(windows)]
+        if command.streams == Streams::Null {
+            use std::os::windows::process::CommandExt;
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            process.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        }
+        let mut child = process.spawn().map_err(fail)?;
+        feed_stdin(&mut child, command);
+        Ok(Box::new(SystemChild {
+            program: command.program.clone(),
+            child,
+        }))
+    }
 }
 
 /// Tells the `ended` hook that a child `run` started is done, on every way out of `run`.
@@ -601,33 +675,44 @@ impl ProcessRunner for SystemProcessRunner {
 
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
         check_spawn_streams(command)?;
+        self.start(command, self.prepare(command))
+    }
+
+    /// The child reads the first pipe on its fd 3 and writes the second on its fd 4; this process
+    /// keeps the other ends. The child's ends close here once it has started, so `from_child`
+    /// ends when the child does.
+    #[cfg(unix)]
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        check_spawn_streams(command)?;
         let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
+        let (child_reads, to_child) = std::io::pipe().map_err(fail)?;
+        let (from_child, child_writes) = std::io::pipe().map_err(fail)?;
         let mut process = self.prepare(command);
-        let streams = || {
-            if command.streams == Streams::Null {
-                Stdio::null()
-            } else {
-                Stdio::inherit()
-            }
-        };
-        process.stdout(streams()).stderr(streams());
-        // On Windows a detached child still inherits every inheritable handle of this process
-        // (std passes `bInheritHandles = TRUE`). The core makes no Win32 call, so the caller of a
-        // `Null` spawn makes this process's standard handles not inheritable first: the agent's
-        // launch does, through `droidless_sys::windows::stop_inheriting_standard_handles`.
-        #[cfg(windows)]
-        if command.streams == Streams::Null {
-            use std::os::windows::process::CommandExt;
-            const DETACHED_PROCESS: u32 = 0x0000_0008;
-            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-            process.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-        }
-        let mut child = process.spawn().map_err(fail)?;
-        feed_stdin(&mut child, command);
-        Ok(Box::new(SystemChild {
-            program: command.program.clone(),
+        droidless_sys::unix::devtools_fds(&mut process, child_reads.into(), child_writes.into());
+        let child = self.start(command, process)?;
+        Ok((
             child,
-        }))
+            DevtoolsPipe {
+                to_child: Box::new(to_child),
+                from_child: Box::new(from_child),
+            },
+        ))
+    }
+
+    #[cfg(windows)]
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        check_spawn_streams(command)?;
+        Err(Error::new(
+            Stage::WebSession,
+            "the Console session is not available on Windows yet",
+        )
+        .with_fix("run the Console steps on Linux or macOS"))
     }
 }
 
@@ -649,6 +734,14 @@ impl Child for SystemChild {
             .wait()
             .map_err(|e| start_error(&self.program, &e.to_string()))?;
         Ok(status.code().unwrap_or(-1))
+    }
+
+    fn try_wait(&mut self) -> Result<Option<i32>> {
+        let status = self
+            .child
+            .try_wait()
+            .map_err(|e| start_error(&self.program, &e.to_string()))?;
+        Ok(status.map(|status| status.code().unwrap_or(-1)))
     }
 
     fn kill(&mut self) -> Result<()> {

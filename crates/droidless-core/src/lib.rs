@@ -27,8 +27,8 @@ pub use os::{Arch, Os, Platform};
 pub use output::{Captured, Messages, OutputMode, Ui, render_json};
 pub use passphrase::{PassphraseSource, TtyPassphrase};
 pub use process::{
-    Child, Command, EnvPolicy, Output, ProcessHooks, ProcessRunner, Scrubbing, Streams,
-    SystemProcessRunner, check_run_streams, check_spawn_streams, child_env, start_error,
+    Child, Command, DevtoolsPipe, EnvPolicy, Output, ProcessHooks, ProcessRunner, Scrubbing,
+    Streams, SystemProcessRunner, check_run_streams, check_spawn_streams, child_env, start_error,
 };
 pub use random::{OsRandom, Random};
 pub use secret::{Secret, looks_secret_name};

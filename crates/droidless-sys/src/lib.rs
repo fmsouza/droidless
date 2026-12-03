@@ -1,8 +1,8 @@
 //! The operating-system calls droidless makes that need `unsafe`: hardening the process, pinning
 //! the process at the other end of a local socket, children in their own session, locked memory,
 //! the time the machine has been awake, whether the screen is locked, the Windows Credential
-//! Manager, Windows named pipes, removing secret files when droidless is killed, and a rename that
-//! replaces nothing.
+//! Manager, Windows named pipes, removing secret files when droidless is killed, a rename that
+//! replaces nothing, and a child's DevTools pipe on its fds 3 and 4.
 //!
 //! This is the only crate allowed `unsafe`; every block says why it is sound.
 

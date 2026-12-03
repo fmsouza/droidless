@@ -660,3 +660,145 @@ fn scrubbing_keeps_its_names_from_the_child_when_a_command_names_none() {
         assert_eq!(names, ["DROIDLESS_NO_SECRET_STORE", "PATH"]);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn child_echoes_through_fd_3_and_4_when_spawned_with_a_devtools_pipe() {
+    // Arrange
+    use std::io::{Read as _, Write as _};
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("head -c 5 <&3 >&4")
+        .streams(Streams::Null);
+    // Act
+    let (mut child, mut pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    pipe.to_child.write_all(b"hello").unwrap();
+    drop(pipe.to_child);
+    let mut echoed = Vec::new();
+    pipe.from_child.read_to_end(&mut echoed).unwrap();
+    // Assert
+    assert_eq!(echoed, b"hello");
+    assert_eq!(child.wait().unwrap(), 0);
+}
+
+#[test]
+fn spawn_with_devtools_pipe_refuses_captured_streams_when_asked_to_capture() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let spawned = runner.spawn(&long_command()).unwrap_err();
+    // Act
+    let error = runner
+        .spawn_with_devtools_pipe(&long_command())
+        .map(|_| ())
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), spawned.stage());
+    assert_eq!(error.to_string(), spawned.to_string());
+}
+
+#[test]
+fn spawn_with_devtools_pipe_refuses_when_the_runner_has_no_pipe_support() {
+    // Arrange
+    let runner = Recording::default();
+    let command = Command::new("chrome").streams(Streams::Null);
+    // Act
+    let error = runner
+        .spawn_with_devtools_pipe(&command)
+        .map(|_| ())
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+    assert!(
+        error
+            .to_string()
+            .contains("chrome cannot be given a devtools pipe"),
+        "{error}"
+    );
+    assert!(runner.ran.lock().unwrap().is_empty());
+}
+
+/// A runner that records the commands it is asked to give a devtools pipe, and starts none.
+#[derive(Debug, Default)]
+struct PipeRecording {
+    piped: std::sync::Mutex<Vec<Command>>,
+}
+
+impl ProcessRunner for PipeRecording {
+    fn run(&self, command: &Command) -> Result<Output> {
+        Err(start_error(&command.program, "not run"))
+    }
+
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        Err(start_error(&command.program, "not started"))
+    }
+
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        self.piped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(command.clone());
+        Err(start_error(&command.program, "not piped"))
+    }
+}
+
+#[test]
+fn scrubbing_forwards_the_devtools_pipe_when_it_wraps_a_runner() {
+    // Arrange
+    let recording = std::sync::Arc::new(PipeRecording::default());
+    let runner = Scrubbing::new(recording.clone(), vec!["MY_KEY".to_owned()]);
+    let command = Command::new("chrome")
+        .streams(Streams::Null)
+        .scrub(["OTHER"]);
+    // Act
+    let error = runner
+        .spawn_with_devtools_pipe(&command)
+        .map(|_| ())
+        .unwrap_err();
+    // Assert
+    assert!(error.to_string().contains("not piped"), "{error}");
+    let piped = recording.piped.lock().unwrap().clone();
+    assert_eq!(piped.len(), 1);
+    assert_eq!(piped[0].scrub, ["OTHER", "MY_KEY"]);
+}
+
+#[test]
+fn try_wait_returns_none_when_the_child_still_runs() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let mut child = runner
+        .spawn(&long_command().streams(Streams::Null))
+        .unwrap();
+    // Act
+    let status = child.try_wait();
+    // Assert
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(status.unwrap(), None);
+}
+
+#[test]
+fn try_wait_returns_the_code_when_the_child_has_exited() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = if cfg!(windows) {
+        Command::new("cmd").arg("/C").arg("exit 3")
+    } else {
+        Command::new("sh").arg("-c").arg("exit 3")
+    };
+    let mut child = runner.spawn(&command.streams(Streams::Null)).unwrap();
+    // Act
+    let mut status = None;
+    for _ in 0..5_000_000 {
+        status = child.try_wait().unwrap();
+        if status.is_some() {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    // Assert
+    assert_eq!(status, Some(3));
+}

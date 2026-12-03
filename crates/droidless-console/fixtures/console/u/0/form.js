@@ -21,15 +21,14 @@ consent.addEventListener("click", (event) => {
   pressed = { pointer: false, mouse: false };
 });
 
-// Save answers after a round trip, as the Console's does, then shows a snackbar of its own that
-// stays: an earlier save's notice is still on screen when a later save is pressed.
+// Save answers after a round trip, as the Console's does, then shows a snackbar panel of its own
+// that stays: an earlier save's notice is still on screen when a later save is pressed.
 let saves = 0;
 document.querySelector('[debug-id="save-button"]').addEventListener("click", () => {
   saves += 1;
   const save = saves;
   setTimeout(() => {
-    const notice = document.createElement("div");
-    notice.setAttribute("role", "status");
+    const notice = document.createElement("material-snackbar-panel");
     notice.dataset.save = String(save);
     notice.textContent = document.documentElement.lang.startsWith("pt") ? "Salvo" : "Saved";
     document.body.append(notice);

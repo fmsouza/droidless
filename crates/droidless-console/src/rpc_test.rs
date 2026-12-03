@@ -50,6 +50,8 @@ fn script_fetches_with_the_page_credentials_and_headers_when_the_call_has_a_body
     assert!(script.contains(READ));
     assert!(script.contains(CONSOLE_HEADERS_JS));
     assert!(script.contains(r#"credentials: "include""#));
+    assert!(script.contains(r#"headers: {"Accept-Language": "en"}"#));
+    assert!(script.contains(r#""$httpHeaders=" + encodeURIComponent(built.headers)"#));
     assert!(script.contains(
         r#""https://playconsoleapps-pa.clients6.google.com/v1/apps/2222222222222222222:list""#
     ));
@@ -128,5 +130,111 @@ fn answer_refuses_when_the_script_answers_without_a_status() {
     assert_eq!(
         refused.cause(),
         "the page answered the read of v1/apps in a shape droidless does not know"
+    );
+}
+
+#[test]
+fn headers_follow_the_consoles_recipe_when_the_page_builds_them() {
+    // Arrange
+    let recipe = CONSOLE_HEADERS_JS;
+    // Act
+    let names: Vec<&str> = [
+        "Content-Type:application/json+protobuf",
+        "X-Goog-AuthUser:",
+        "Authorization:SAPISIDHASH ",
+        "X-Goog-Api-Key:",
+        "X-Play-Console-Session-Id:",
+    ]
+    .into_iter()
+    .filter(|name| !recipe.contains(name))
+    .collect();
+    // Assert
+    assert!(names.is_empty(), "the recipe lacks {names:?}");
+    assert!(recipe.contains(r#"JSON.parse(window.serializedInitialChunks.startupData)["1"]"#));
+    assert!(recipe.contains(r#"page["8"]"#));
+    assert!(recipe.contains(r#"page["27"]"#));
+    assert!(recipe.contains(r#"crypto.subtle.digest("SHA-1""#));
+    assert!(recipe.contains(r#"ts + " " + cookie.slice(8) + " " + location.origin"#));
+    assert!(recipe.contains(r#".join("\r\n")"#));
+}
+
+#[test]
+fn answer_is_a_console_shape_error_when_the_page_has_no_startup_data() {
+    // Arrange
+    let rpc = apps("v1/apps", None);
+    // Act
+    let refused = rpc.answer(&json!({"missing": "startup data"})).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.exit_code(), 25);
+    assert_eq!(refused.cause(), "the Console page has no startup data");
+    assert_eq!(refused.fix(), Some(CONSOLE_FIX));
+}
+
+#[test]
+fn answer_is_a_console_shape_error_when_the_page_is_not_under_an_account() {
+    // Arrange
+    let rpc = apps("v1/apps", None);
+    // Act
+    let refused = rpc.answer(&json!({"missing": "account"})).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the page droidless reads from is not under a Console account (/u/N/)"
+    );
+}
+
+#[test]
+fn answer_reports_the_session_gone_when_the_page_holds_no_sign_in() {
+    // Arrange
+    let rpc = apps("v1/apps", None);
+    // Act
+    let refused = rpc.answer(&json!({"missing": "sign-in"})).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::WebSession);
+    assert_eq!(refused.exit_code(), 24);
+    assert_eq!(refused.cause(), "the Console page holds no Google sign-in");
+    assert_eq!(refused.fix(), Some("run droidless auth login"));
+}
+
+#[test]
+fn startup_data_posts_the_app_to_the_page_read_when_given_the_ids() {
+    // Arrange
+    let page = "appContent/privacyPolicy";
+    // Act
+    let rpc = Rpc::startup_data(page, "1111111111111111111", "2222222222222222222");
+    // Assert
+    assert_eq!(
+        rpc,
+        Rpc {
+            host: Host::Apps,
+            method: "POST",
+            path: "v1/developers/apps/appContent/privacyPolicy:startupData".to_owned(),
+            body: Some(json!({"2": {
+                "1": {"1": "1111111111111111111"},
+                "2": {"1": "2222222222222222222"},
+            }})),
+        }
+    );
+}
+
+#[test]
+fn startup_data_with_sends_the_given_body_when_the_page_takes_its_own() {
+    // Arrange
+    let body = json!({"13": {"1": app_ref("1111111111111111111", "2222222222222222222"), "2": 3}});
+    // Act
+    let rpc = Rpc::startup_data_with("appContent/policyDeclarations", body.clone());
+    // Assert
+    assert_eq!(
+        rpc.path,
+        "v1/developers/apps/appContent/policyDeclarations:startupData"
+    );
+    assert_eq!(rpc.method, "POST");
+    assert_eq!(rpc.host, Host::Apps);
+    assert_eq!(rpc.body, Some(body));
+    assert_eq!(
+        app_ref("1111111111111111111", "2222222222222222222"),
+        json!({"1": {"1": "1111111111111111111"}, "2": {"1": "2222222222222222222"}})
     );
 }

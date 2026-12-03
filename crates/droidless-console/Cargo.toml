@@ -26,6 +26,8 @@ droidless-browser.workspace = true
 serde.workspace = true
 # The Console's protobuf-JSON bodies, and the values passed into the page's scripts.
 serde_json.workspace = true
+# The binary payload of a `:startupData` answer's `Any` comes in base64.
+base64.workspace = true
 
 [dev-dependencies]
 # `ScriptedPage`, which the page console's tests drive.

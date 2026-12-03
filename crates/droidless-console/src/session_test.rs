@@ -7,7 +7,10 @@ use std::time::{Duration, SystemTime};
 use droidless_browser::{BrowserKind, BrowserPath, Page, ScriptedPage};
 use droidless_core::{Interaction, Messages, OsRandom, Output, Result, Stage};
 use droidless_testkit::{AdvancingSleeper, FakeClock, ScriptedProcessRunner};
+use serde_json::{Value, json};
 use tempfile::TempDir;
+
+use crate::page_console::{DIALOG, SAVED as SAVED_SCRIPT};
 
 use super::*;
 
@@ -16,6 +19,25 @@ const APP_LIST: &str =
     "https://play.google.com/console/u/0/developers/1111111111111111111/app-list?hl=en";
 const SIGN_IN: &str = "https://accounts.google.com/v3/signin/identifier?continue=x";
 const SIGN_IN_TEXT: &str = "Sign in to Google in the browser droidless opened, then quit the browser once the Play Console shows\n";
+const PICKER: &str = "https://play.google.com/console/u/0/developers/?hl=en";
+
+/// The picker page's developer list, `startupData["4"]`: each id with its name.
+fn developer_list(developers: &[(&str, &str)]) -> Value {
+    Value::Array(
+        developers
+            .iter()
+            .map(|(id, name)| json!({"1": {"1": id}, "3": name, "5": "USD", "9": "US"}))
+            .collect(),
+    )
+}
+
+/// A page on `url` whose picker lists `developers`.
+fn page_listing(url: &str, developers: &[(&str, &str)]) -> ScriptedPage {
+    let page = ScriptedPage::new();
+    page.at(url);
+    page.on(DEVELOPERS, developer_list(developers));
+    page
+}
 
 /// 1 700 000 000 s after the epoch: 2023-11-14T22:13:20Z.
 fn clock() -> Arc<FakeClock> {
@@ -68,8 +90,10 @@ fn at_terminal() -> Interaction {
 fn login_writes_the_developer_the_headless_start_lands_on_when_the_window_is_quit() {
     // Arrange
     let data = TempDir::new().unwrap();
-    let page = ScriptedPage::new();
-    page.at("https://play.google.com/console/u/0/developers/5166846112789481355/app-list");
+    let page = page_listing(
+        "https://play.google.com/console/u/0/developers/5166846112789481355/app-list",
+        &[("5166846112789481355", "")],
+    );
     let starts = Starts::of(&[&page]);
     let (messages, said) = Messages::capture();
     let clock = clock();
@@ -161,8 +185,7 @@ fn login_leaves_the_devtools_pipe_out_when_it_starts_the_window() {
         program: PathBuf::from("/opt/chrome/chrome"),
     };
     let profile = profile_dir(data.path());
-    let page = ScriptedPage::new();
-    page.at(APP_LIST);
+    let page = page_listing(APP_LIST, &[(DEV, "")]);
     let starts = Starts::of(&[&page]);
     let (messages, _said) = Messages::capture();
     let clock = clock();
@@ -244,8 +267,10 @@ fn open_signs_in_through_a_window_without_the_devtools_pipe_when_headless_lands_
     // Arrange
     let challenged = ScriptedPage::new();
     challenged.at(SIGN_IN);
-    let headless = ScriptedPage::new();
-    headless.at("https://play.google.com/console/u/0/developers/1111111111111111111/app-list");
+    let headless = page_listing(
+        "https://play.google.com/console/u/0/developers/1111111111111111111/app-list",
+        &[(DEV, "Example Developer")],
+    );
     let starts = Starts::of(&[&challenged, &headless]);
     let (messages, said) = Messages::capture();
     let clock = clock();
@@ -287,4 +312,290 @@ fn drop_closes_the_page_when_the_session_ends() {
     drop(session);
     // Assert
     assert!(page.closed());
+}
+
+#[test]
+fn login_lists_every_reached_developer_when_the_list_is_read() {
+    // Arrange: the Console lands on the second of the two developers the account reaches.
+    let data = TempDir::new().unwrap();
+    let page = page_listing(
+        "https://play.google.com/console/u/0/developers/3333333333333333333/app-list",
+        &[
+            (DEV, "Example Developer"),
+            ("3333333333333333333", "Other Developer"),
+        ],
+    );
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let file = Session::login_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        data.path(),
+        &OsRandom,
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap();
+    // Assert
+    assert_eq!(
+        file.developers,
+        [
+            DeveloperRef {
+                id: "3333333333333333333".to_owned(),
+                name: "Other Developer".to_owned(),
+            },
+            DeveloperRef {
+                id: DEV.to_owned(),
+                name: "Example Developer".to_owned(),
+            },
+        ]
+    );
+    assert_eq!(
+        SessionFile::read(data.path()).unwrap().unwrap().developers,
+        file.developers
+    );
+    assert_eq!(page.navigations(), [PICKER]);
+    assert!(page.closed());
+}
+
+#[test]
+fn login_refuses_and_closes_the_page_when_the_picker_has_no_developer_list() {
+    // Arrange
+    let data = TempDir::new().unwrap();
+    let page = ScriptedPage::new();
+    page.at(APP_LIST);
+    page.on(DEVELOPERS, Value::Null);
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::login_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        data.path(),
+        &OsRandom,
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::ConsoleShape);
+    assert_eq!(error.cause(), "the Console page has no developer list");
+    assert!(page.closed());
+    assert_eq!(SessionFile::read(data.path()).unwrap(), None);
+}
+
+#[test]
+fn open_names_the_reached_accounts_when_the_developer_is_another() {
+    // Arrange: the account reaches two developers, neither of them DEV.
+    let page = page_listing(
+        "https://play.google.com/console/u/0/developers/3333333333333333333/app-list",
+        &[
+            ("3333333333333333333", "Other Developer"),
+            ("4444444444444444444", "Third Developer"),
+        ],
+    );
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::WebSession);
+    assert_eq!(error.exit_code(), 24);
+    assert_eq!(
+        error.cause(),
+        "the Google account signed in does not reach developer 1111111111111111111; it reaches \
+         3333333333333333333 (Other Developer), 4444444444444444444 (Third Developer)"
+    );
+    assert_eq!(
+        error.fix(),
+        Some(
+            "sign in with the Google account that has developer 1111111111111111111 (droidless \
+             auth login), or set the right developer"
+        )
+    );
+    assert!(page.closed());
+}
+
+#[test]
+fn open_returns_to_the_app_list_when_the_developer_is_reached() {
+    // Arrange
+    let page = page_listing(APP_LIST, &[(DEV, "Example Developer")]);
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let session = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap();
+    // Assert
+    assert_eq!(session.developer(), DEV);
+    assert_eq!(page.navigations(), [PICKER, APP_LIST]);
+    assert!(!page.closed());
+}
+
+#[test]
+fn open_closes_the_page_when_the_console_does_not_open_in_60_s() {
+    // Arrange: the page stays on about:blank.
+    let page = ScriptedPage::new();
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.cause(), "the Play Console did not open in 60 s");
+    assert!(page.closed());
+}
+
+#[test]
+fn open_refuses_when_google_still_asks_to_sign_in_after_the_window() {
+    // Arrange
+    let challenged = ScriptedPage::new();
+    challenged.at(SIGN_IN);
+    let still = ScriptedPage::new();
+    still.at(SIGN_IN);
+    let starts = Starts::of(&[&challenged, &still]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::WebSession);
+    assert_eq!(error.exit_code(), 24);
+    assert_eq!(error.cause(), "Google asked to sign in again");
+    assert_eq!(starts.asked().len(), 3);
+    assert!(challenged.closed());
+    assert!(still.closed());
+}
+
+#[test]
+fn open_passes_the_window_error_through_when_the_window_fails() {
+    // Arrange
+    let challenged = ScriptedPage::new();
+    challenged.at(SIGN_IN);
+    let starts = Starts::of(&[&challenged]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |_| {
+            Err(
+                droidless_core::Error::new(Stage::WebSession, "the window failed")
+                    .with_fix("the window's fix"),
+            )
+        },
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.cause(), "the window failed");
+    assert_eq!(error.fix(), Some("the window's fix"));
+    assert_eq!(starts.asked(), [("headless", APP_LIST.to_owned())]);
+}
+
+#[test]
+fn launcher_starts_the_browser_headless_with_the_devtools_pipe_when_asked_for_a_page() {
+    // Arrange: no pipe is queued, so the start fails once the command is recorded.
+    let data = TempDir::new().unwrap();
+    let runner = ScriptedProcessRunner::new();
+    let browser = BrowserPath {
+        kind: BrowserKind::Chrome,
+        program: PathBuf::from("/opt/chrome/chrome"),
+    };
+    let profile = profile_dir(data.path());
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let mut launch = launcher(&runner, &browser, &profile, clock, sleeper);
+    // Act
+    let started = launch(APP_LIST);
+    // Assert
+    assert!(started.is_err());
+    let ran = runner.ran();
+    assert_eq!(ran.len(), 1);
+    assert!(ran[0].args.iter().any(|arg| arg == "--headless=new"));
+    assert!(
+        ran[0]
+            .args
+            .iter()
+            .any(|arg| arg == "--remote-debugging-pipe")
+    );
+    assert_eq!(ran[0].args.last().map(String::as_str), Some(APP_LIST));
+}
+
+#[test]
+fn wait_saved_waits_for_the_consoles_snackbar_when_the_session_saves() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.at(APP_LIST);
+    page.on(DIALOG, json!({"state": "none"}));
+    page.on(DIALOG, json!({"state": "none"}));
+    page.on(SAVED_SCRIPT, Value::Bool(true));
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let mut session = Session::with_page(Box::new(page.clone()), DEV, clock, sleeper);
+    // Act
+    let saved = session.wait_saved();
+    // Assert
+    assert!(saved.is_ok(), "{saved:?}");
+    let waited = page
+        .scripts()
+        .into_iter()
+        .find(|script| script.contains(SAVED_SCRIPT))
+        .unwrap();
+    assert!(
+        waited.contains(r#"["material-snackbar-panel"]"#),
+        "{waited}"
+    );
 }

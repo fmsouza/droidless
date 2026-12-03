@@ -10,11 +10,13 @@ mod fake;
 mod page_console;
 mod rpc;
 mod session;
+mod wire;
 
 pub use console::Console;
 pub use control::Control;
 #[cfg(any(test, feature = "testing"))]
 pub use fake::{ConsoleAction, ScriptedConsole};
 pub use page_console::PageConsole;
-pub use rpc::{Host, Rpc};
+pub use rpc::{Host, Rpc, app_ref};
 pub use session::{DeveloperRef, Session, SessionFile, profile_dir, remove_session, session_file};
+pub use wire::{Any, Message};

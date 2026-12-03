@@ -24,8 +24,9 @@ pub(crate) const SAVED: &str = "droidless: saved";
 pub(crate) const MARK: &str = "droidless: mark";
 
 /// The close control of a tour (a dialog that only introduces a page), which `press` and
-/// `wait_saved` close. A dialog without one stops the step. The research document's "Forms"
-/// records the Console's own.
+/// `wait_saved` close. A dialog without one stops the step. No tour showed in any live run (the
+/// research document's "Forms"), so this is a guess kept until one shows; a tour it does not
+/// close stops the step as any other dialog does.
 const TOUR_CLOSE: &[&str] = &[r#"[debug-id="tour-close-button"]"#];
 
 /// The host of Google's sign-in, where a session that is gone or challenged lands.

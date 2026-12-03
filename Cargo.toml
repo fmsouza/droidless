@@ -43,7 +43,8 @@ libc = "0.2"
 aes-gcm = "0.11"
 # Derives the file secret store's key from its passphrase.
 scrypt = { version = "0.12", default-features = false }
-# Encodes ciphertext and salts, and small values kept inline in the Credential Manager, as text.
+# Encodes ciphertext and salts, and small values kept inline in the Credential Manager, as text;
+# decodes the binary payload of the Play Console's page data.
 base64 = "0.23"
 # Hashes the Credential Manager's chunked values, so a value torn between two writes is never returned.
 sha2 = { version = "0.11", default-features = false }

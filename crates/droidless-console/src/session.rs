@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::page_console::{SIGN_IN_HOST, challenge, host};
+use crate::rpc::CONSOLE_FIX;
 use crate::{Console, Control, PageConsole, Rpc};
 
 /// The browser's profile directory, under the data directory.
@@ -43,15 +44,32 @@ const OPEN_WAIT: Duration = Duration::from_secs(60);
 /// How often the page's address is read during a wait.
 const POLL: Duration = Duration::from_millis(500);
 
+/// What marks the script that reads the developer list, for a test's `ScriptedPage`.
+pub(crate) const DEVELOPERS: &str = "droidless: developers";
+
 /// The fix for a session that does not reach the Console.
 const LOGIN_AGAIN: &str = "run droidless auth login again";
 
-/// The notice the Console shows once a save is done. A placeholder until the research
-/// document's "Forms" records the Console's own.
+/// The notice the Console shows once a save is done: a panel of the snackbar host every page
+/// has. Not yet seen after a save (the research document's "Forms"), so the read-back after a
+/// save is what decides whether it took.
 const SAVED: Control = Control {
     name: "saved notice",
-    selectors: &["[role=status]"],
+    selectors: &["material-snackbar-panel"],
 };
+
+/// The developer picker, whose page data lists every developer account the sign-in reaches.
+const PICKER: &str = "https://play.google.com/console/u/0/developers/?hl=en";
+
+/// The picker's developer list, `startupData["4"]`, or null when the page has none.
+const DEVELOPER_LIST_JS: &str = r#"(() => {
+  try {
+    const list = JSON.parse(window.serializedInitialChunks.startupData)["4"];
+    return Array.isArray(list) ? list : null;
+  } catch (e) {
+    return null;
+  }
+})()"#;
 
 /// The browser's profile directory under `data`.
 #[must_use]
@@ -169,12 +187,16 @@ impl Session {
     /// app list. When Google asks to sign in, it is refused under `--no-input` or without a
     /// terminal; otherwise the browser is started visibly, without the DevTools pipe, for the user
     /// to sign in, `messages` says so, and once the user quits it it is started headless again.
+    /// Then the developer picker's page data says which developer accounts the sign-in reaches,
+    /// and the page goes back to the app list. On any failure the browser is closed.
     ///
     /// # Errors
     ///
     /// Fails in the `web` stage when Google asks to sign in and no one can, when Google still asks
-    /// after the user quits the browser, when the user does not quit it within 10 minutes, or when
-    /// the Console does not open in 60 s; and as [`Browser::launch`] does.
+    /// after the user quits the browser, when the user does not quit it within 10 minutes, when
+    /// the Console does not open in 60 s, when the sign-in does not reach `developer` (the cause
+    /// names those it reaches), or when the picker has no developer list; and as
+    /// [`Browser::launch`] does.
     #[expect(
         clippy::too_many_arguments,
         reason = "the browser, the profile, the developer, who may be asked, and the time seams"
@@ -218,14 +240,15 @@ impl Session {
 
     /// Starts the browser at `path`, visibly and without the DevTools pipe, on the profile under
     /// `data` (made private first), at the Console; waits up to 10 minutes for the user to sign in
-    /// and quit it; then starts it headless at the Console and writes the session file with the
-    /// developer whose page it lands on.
+    /// and quit it; then starts it headless at the Console and writes the session file with every
+    /// developer account the developer picker's page data lists, the one it lands on first.
     ///
     /// # Errors
     ///
     /// Fails in the `web` stage when the user does not quit the browser within 10 minutes, when
     /// the headless browser lands on Google's sign-in or on neither page within 60 s, when the
-    /// profile or the file cannot be written, and as [`Browser::launch`] does.
+    /// picker has no developer list, when the profile or the file cannot be written, and as
+    /// [`Browser::launch`] does.
     pub fn login(
         runner: &dyn ProcessRunner,
         path: &BrowserPath,
@@ -306,8 +329,9 @@ impl Session {
     ) -> Result<Session> {
         let url =
             format!("https://{CONSOLE_HOST}/console/u/0/developers/{developer}/app-list?hl=en");
-        let mut page = launch(&url)?;
-        if let Landed::SignIn = landed(&mut *page, &*clock, &*sleeper)? {
+        let page = launch(&url)?;
+        let (mut page, first) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
+        if let Landed::SignIn = first {
             shut(page);
             if interaction.no_input || !interaction.terminal {
                 return Err(challenge());
@@ -315,11 +339,20 @@ impl Session {
             messages.line(SIGN_IN_LINE);
             window(&url)?;
             page = launch(&url)?;
-            if let Landed::SignIn = landed(&mut *page, &*clock, &*sleeper)? {
+            let (again, second) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
+            page = again;
+            if let Landed::SignIn = second {
                 shut(page);
                 return Err(challenge());
             }
         }
+        let (page, ()) = on_page(page, |page| {
+            let reached = developers(page)?;
+            if !reached.iter().any(|reached| reached.id == developer) {
+                return Err(not_reached(developer, &reached));
+            }
+            page.navigate(&url)
+        })?;
         Ok(Self::with_page(page, developer, clock, sleeper))
     }
 
@@ -337,8 +370,9 @@ impl Session {
         fs::create_private_dir(&profile_dir(data))?;
         messages.line(SIGN_IN_LINE);
         window(CONSOLE)?;
-        let mut page = launch(CONSOLE)?;
-        let id = match landed(&mut *page, &*clock, &*sleeper)? {
+        let page = launch(CONSOLE)?;
+        let (page, landing) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
+        let id = match landing {
             Landed::Developer(id) => id,
             Landed::SignIn => {
                 shut(page);
@@ -352,12 +386,18 @@ impl Session {
                 ));
             }
         };
+        let (page, mut reached) = on_page(page, developers)?;
         page.close()?;
-        let file = SessionFile {
-            developers: vec![DeveloperRef {
+        let landed_on = match reached.iter().position(|reached| reached.id == id) {
+            Some(at) => reached.remove(at),
+            None => DeveloperRef {
                 id,
                 name: String::new(),
-            }],
+            },
+        };
+        reached.insert(0, landed_on);
+        let file = SessionFile {
+            developers: reached,
             signed_in: rfc3339(clock.now()),
             last_worked: None,
         };
@@ -464,6 +504,82 @@ fn windower<'a>(
 /// Closes a page droidless is done with; one that does not close is killed by its drop.
 fn shut(page: Box<dyn Page>) {
     let _ = page.close();
+}
+
+/// Runs `step` on `page` and gives the page back with its result; on an error the page is
+/// closed, so its browser is asked to quit rather than killed.
+fn on_page<T>(
+    mut page: Box<dyn Page>,
+    step: impl FnOnce(&mut dyn Page) -> Result<T>,
+) -> Result<(Box<dyn Page>, T)> {
+    match step(&mut *page) {
+        Ok(value) => Ok((page, value)),
+        Err(error) => {
+            shut(page);
+            Err(error)
+        }
+    }
+}
+
+/// The developer accounts the sign-in reaches, from the picker page's data.
+fn developers(page: &mut dyn Page) -> Result<Vec<DeveloperRef>> {
+    page.navigate(PICKER)?;
+    if host(&page.url()?) == Some(SIGN_IN_HOST) {
+        return Err(challenge());
+    }
+    let list = page.evaluate(&format!("/* {DEVELOPERS} */ {DEVELOPER_LIST_JS}"))?;
+    let Value::Array(entries) = list else {
+        return Err(Error::new(
+            Stage::ConsoleShape,
+            "the Console page has no developer list",
+        )
+        .with_fix(CONSOLE_FIX));
+    };
+    entries
+        .iter()
+        .map(|entry| {
+            let id = entry
+                .get("1")
+                .and_then(|id| id.get("1"))
+                .and_then(Value::as_str);
+            let name = entry.get("3").map_or(Some(""), Value::as_str);
+            match (id, name) {
+                (Some(id), Some(name)) => Ok(DeveloperRef {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                }),
+                _ => Err(Error::new(
+                    Stage::ConsoleShape,
+                    "the Console's developer list is in a shape droidless does not know",
+                )
+                .with_fix(CONSOLE_FIX)),
+            }
+        })
+        .collect()
+}
+
+/// The refusal for a developer the sign-in does not reach, naming those it does.
+fn not_reached(developer: &str, reached: &[DeveloperRef]) -> Error {
+    let names: Vec<String> = reached
+        .iter()
+        .map(|reached| format!("{} ({})", reached.id, reached.name))
+        .collect();
+    let reaches = if names.is_empty() {
+        String::from("no developer account")
+    } else {
+        names.join(", ")
+    };
+    Error::new(
+        Stage::WebSession,
+        format!(
+            "the Google account signed in does not reach developer {developer}; it reaches \
+             {reaches}"
+        ),
+    )
+    .with_fix(format!(
+        "sign in with the Google account that has developer {developer} (droidless auth \
+         login), or set the right developer"
+    ))
 }
 
 /// Reads the page's address until it is a developer page or Google's sign-in, for up to 60 s.

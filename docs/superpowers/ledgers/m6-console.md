@@ -48,3 +48,4 @@ Task 5: fix round 1/5 (4 addressed, 0 open; commits 2ff5c33..f407ecf). Re-review
 Task 5: minor (deferred): wait_until swallows every refusal, not only a destroyed context (bounded by the timeout).
 Task 5: minor (deferred): a refused Runtime.callFunctionOn quotes Chrome's message (names parameters, not values).
 Task 5: complete (commits 7ad8c1b..f407ecf, review clean)
+Task 6: implementer dispatched (sonnet), BASE 949ccd0.

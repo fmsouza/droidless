@@ -869,3 +869,85 @@ fn piped_child_calls_ended_when_killed() {
     assert_eq!(KILLED_ENDED.load(Ordering::SeqCst), child.id());
     assert_eq!(child.try_wait().unwrap(), Some(-1));
 }
+
+#[cfg(unix)]
+static GROUP_KILLED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_kills_its_group_when_killed_while_it_runs() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |pid| GROUP_KILLED.store(pid, Ordering::SeqCst),
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let (mut child, _pipe) = runner
+        .spawn_with_devtools_pipe(&long_command().streams(Streams::Null))
+        .unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert_eq!(GROUP_KILLED.load(Ordering::SeqCst), child.id());
+}
+
+#[cfg(unix)]
+static REAPED_GROUP_KILLED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_leaves_the_group_alone_when_killed_after_it_was_reaped() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |pid| REAPED_GROUP_KILLED.store(pid, Ordering::SeqCst),
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    let (mut child, _pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    child.wait().unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert_eq!(REAPED_GROUP_KILLED.load(Ordering::SeqCst), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn piped_child_takes_what_it_started_when_killed_with_the_session_hooks() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: droidless_sys::unix::own_session,
+        kill_tree: droidless_sys::unix::kill_group,
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    // A browser and the helper it starts, which stays in its group; it says so once both run.
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("sleep 30 & echo started >&4; wait")
+        .streams(Streams::Null);
+    let (mut child, mut pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    let group = child.id();
+    let mut started = [0u8; 8];
+    std::io::Read::read_exact(&mut pipe.from_child, &mut started).unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    let gone = (0..500).any(|_| {
+        let left = droidless_sys::unix::group_has_a_process(group);
+        if left {
+            crate::Sleeper::sleep(&crate::ThreadSleeper, Duration::from_millis(10));
+        }
+        !left
+    });
+    assert!(gone, "the group {group} still has a process");
+}

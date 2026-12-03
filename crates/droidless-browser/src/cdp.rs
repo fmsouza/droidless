@@ -88,6 +88,15 @@ impl Cdp {
         self.answer(id, method)
     }
 
+    /// Sends `method` with `params` and does not wait for its answer, which is dropped if it
+    /// comes: for `Browser.close`, whose answer may never come.
+    pub fn send_only(&mut self, session: Option<&str>, method: &str, params: Value) -> Result<()> {
+        let id = self.next_id();
+        let mut frame = message(id, session, method, params)?;
+        frame.push(END);
+        self.send(&frame)
+    }
+
     /// As `call`, with `secret` as the string at the JSON pointer `at` in `params`. The secret is
     /// spliced into the frame's bytes, JSON-escaped, so it is never held in a `Value` or a
     /// `String`, and the frame is wiped once it is written.
@@ -129,6 +138,9 @@ impl Cdp {
     }
 
     /// The params of every kept event of `method`, oldest first; they are no longer kept.
+    ///
+    /// Events are kept by method only, whatever session sent them: this assumes one attached
+    /// (flattened) page session, plus the browser's own events, as `Browser` and `CdpPage` use it.
     pub fn events(&mut self, method: &str) -> Vec<Value> {
         self.drain(None);
         let (taken, kept) = std::mem::take(&mut self.kept)

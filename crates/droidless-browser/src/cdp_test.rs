@@ -361,3 +361,21 @@ fn call_secret_refuses_when_the_secret_is_not_text() {
         "the secret for Runtime.callFunctionOn is not UTF-8 text"
     );
 }
+
+#[test]
+fn send_only_writes_the_command_and_returns_when_no_answer_comes() {
+    // Arrange
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let (mut cdp, mut browser) = connect(clock.clone(), sleeper.clone());
+
+    // Act
+    cdp.send_only(None, "Browser.close", json!({})).unwrap();
+
+    // Assert
+    assert_eq!(
+        browser.read(),
+        json!({"id": 1, "method": "Browser.close", "params": {}})
+    );
+    assert!(sleeper.slept().is_empty());
+}

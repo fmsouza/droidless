@@ -278,8 +278,8 @@ impl ProcessRunner for Scrubbing {
 /// and `Only` children unless their streams are `Inherited`, so an interactive child stays in the
 /// terminal's foreground group, and for every child whose streams are `Null`, which is how a
 /// detached child is spawned), and `kill_tree` stops it and what it started when it overruns its
-/// timeout. `started` and `ended` are told the pid of every child `run` starts and when it is
-/// done, for the signal cleanup.
+/// timeout, or when a child spawned with a devtools pipe is killed. `started` and `ended` are told
+/// the pid of every child `run` starts and when it is done, for the signal cleanup.
 #[derive(Debug, Clone, Copy)]
 pub struct ProcessHooks {
     pub pre_spawn: fn(&mut std::process::Command),
@@ -521,6 +521,7 @@ impl SystemProcessRunner {
             program: command.program.clone(),
             child,
             ended: None,
+            kill_tree: None,
         })
     }
 }
@@ -678,7 +679,8 @@ impl ProcessRunner for SystemProcessRunner {
     /// The child reads the first pipe on its fd 3 and writes the second on its fd 4; this process
     /// keeps the other ends. The child's ends close here once it has started, so `from_child`
     /// ends when the child does. The `started` hook is told its pid at once, and the child tells
-    /// `ended` once it is reaped, so an interrupt stops it meanwhile.
+    /// `ended` once it is reaped, so an interrupt stops it meanwhile. Its `kill` goes through
+    /// `kill_tree` too, so the helpers a browser starts in its group go with it.
     #[cfg(unix)]
     fn spawn_with_devtools_pipe(
         &self,
@@ -693,6 +695,7 @@ impl ProcessRunner for SystemProcessRunner {
         let mut child = self.start(command, process)?;
         (self.hooks.started)(child.id());
         child.ended = Some(self.hooks.ended);
+        child.kill_tree = Some(self.hooks.kill_tree);
         Ok((
             Box::new(child),
             DevtoolsPipe {
@@ -717,17 +720,21 @@ impl ProcessRunner for SystemProcessRunner {
 }
 
 /// A real child that was spawned. `ended`, when set, is the hook told its pid once it is reaped:
-/// by `wait`, by a `try_wait` that sees its end, or by `kill`, which then reaps it.
+/// by `wait`, by a `try_wait` that sees its end, or by `kill`, which then reaps it. `kill_tree`,
+/// when set, is the hook `kill` gives its pid first, to stop what it started, until it is reaped:
+/// after that the pid may name another process's group.
 #[derive(Debug)]
 struct SystemChild {
     program: String,
     child: std::process::Child,
     ended: Option<fn(u32)>,
+    kill_tree: Option<fn(u32)>,
 }
 
 impl SystemChild {
-    /// Tells the `ended` hook, the first time only.
+    /// Tells the `ended` hook, the first time only, and forgets the child's group.
     fn reaped(&mut self) {
+        self.kill_tree = None;
         if let Some(ended) = self.ended.take() {
             ended(self.child.id());
         }
@@ -758,6 +765,10 @@ impl Child for SystemChild {
     }
 
     fn kill(&mut self) -> Result<()> {
+        // Not yet reaped, the child still holds its pid, so its group is still its own.
+        if let Some(kill_tree) = self.kill_tree {
+            kill_tree(self.child.id());
+        }
         self.child.kill().map_err(|e| {
             Error::new(Stage::Run, format!("could not stop {}: {e}", self.program))
                 .with_fix("stop it from the system's process list")

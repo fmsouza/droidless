@@ -1,8 +1,17 @@
 //! The browser the Play Console steps drive: finding the installed Chrome, Chromium, Edge or Brave,
-//! and speaking the DevTools protocol to it over a pipe.
+//! starting it on droidless's own profile, and speaking the DevTools protocol to one of its pages
+//! over a pipe.
 
 mod cdp;
+#[cfg(any(test, feature = "testing"))]
+mod fake;
 mod find;
+mod launch;
+mod page;
 
 pub use cdp::Cdp;
+#[cfg(any(test, feature = "testing"))]
+pub use fake::ScriptedPage;
 pub use find::{BrowserKind, BrowserPath, find_browser};
+pub use launch::{Browser, LaunchOptions};
+pub use page::{CdpPage, Page};

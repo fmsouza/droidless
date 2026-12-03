@@ -8,10 +8,14 @@ repository.workspace = true
 authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "Finds the installed Chrome, Chromium, Edge or Brave that the Play Console steps drive."
+description = "Finds the installed Chrome, Chromium, Edge or Brave, starts it on droidless's profile and drives its page."
 
 [lints]
 workspace = true
+
+[features]
+# `ScriptedPage`, for tests of the crates that drive a page.
+testing = []
 
 [dependencies]
 # `Env`, `Error`, `Result`, `Stage` and the executable check.

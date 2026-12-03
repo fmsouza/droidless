@@ -64,3 +64,4 @@ Task 7: fix round 1/5 (I1, Minor 1, Minor 3 addressed, 0 open; commits dacae1f..
 Task 7: minor (deferred): the stale-notice unit test checks script text; behaviour is covered only by the opt-in browser test.
 Task 7: complete (commits 0fbb4c1..9e1d73e, review clean)
 Ruling (Task 8, macOS Keychain): droidless never passes --use-mock-keychain outside tests. `auth login` is visible, so macOS asks once for "<browser> Safe Storage" and the user allows it; headless runs then reuse that grant. A headless read that stalls on the Keychain shows as a read timeout, and `auth status --check` says to run `auth login` again. Why: a mock keychain stores the session's cookies under a fixed key on disk. Cost if wrong: a user who denies the prompt gets timeouts until they run login and allow it.
+Task 8: Step 1 implementer dispatched (opus), BASE ed69856. Steps 2–8 run by the controller with the owner.

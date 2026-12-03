@@ -494,11 +494,7 @@ impl SystemProcessRunner {
 
     /// Starts `process`, prepared from `command`, with its stdout and stderr by the command's
     /// streams, and returns at once. `process` is dropped once the child is started.
-    fn start(
-        &self,
-        command: &Command,
-        mut process: std::process::Command,
-    ) -> Result<Box<dyn Child>> {
+    fn start(&self, command: &Command, mut process: std::process::Command) -> Result<SystemChild> {
         let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
         let streams = || {
             if command.streams == Streams::Null {
@@ -521,10 +517,11 @@ impl SystemProcessRunner {
         }
         let mut child = process.spawn().map_err(fail)?;
         feed_stdin(&mut child, command);
-        Ok(Box::new(SystemChild {
+        Ok(SystemChild {
             program: command.program.clone(),
             child,
-        }))
+            ended: None,
+        })
     }
 }
 
@@ -675,12 +672,13 @@ impl ProcessRunner for SystemProcessRunner {
 
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
         check_spawn_streams(command)?;
-        self.start(command, self.prepare(command))
+        Ok(Box::new(self.start(command, self.prepare(command))?))
     }
 
     /// The child reads the first pipe on its fd 3 and writes the second on its fd 4; this process
     /// keeps the other ends. The child's ends close here once it has started, so `from_child`
-    /// ends when the child does.
+    /// ends when the child does. The `started` hook is told its pid at once, and the child tells
+    /// `ended` once it is reaped, so an interrupt stops it meanwhile.
     #[cfg(unix)]
     fn spawn_with_devtools_pipe(
         &self,
@@ -692,9 +690,11 @@ impl ProcessRunner for SystemProcessRunner {
         let (from_child, child_writes) = std::io::pipe().map_err(fail)?;
         let mut process = self.prepare(command);
         droidless_sys::unix::devtools_fds(&mut process, child_reads.into(), child_writes.into());
-        let child = self.start(command, process)?;
+        let mut child = self.start(command, process)?;
+        (self.hooks.started)(child.id());
+        child.ended = Some(self.hooks.ended);
         Ok((
-            child,
+            Box::new(child),
             DevtoolsPipe {
                 to_child: Box::new(to_child),
                 from_child: Box::new(from_child),
@@ -716,11 +716,26 @@ impl ProcessRunner for SystemProcessRunner {
     }
 }
 
-/// A real child that was spawned.
+/// A real child that was spawned. `ended`, when set, is the hook told its pid once it is reaped:
+/// by `wait`, by a `try_wait` that sees its end, or by `kill`, which then reaps it.
 #[derive(Debug)]
 struct SystemChild {
     program: String,
     child: std::process::Child,
+    ended: Option<fn(u32)>,
+}
+
+impl SystemChild {
+    /// Tells the `ended` hook, the first time only.
+    fn reaped(&mut self) {
+        if let Some(ended) = self.ended.take() {
+            ended(self.child.id());
+        }
+    }
+
+    fn wait_error(&self, e: &std::io::Error) -> Error {
+        start_error(&self.program, &e.to_string())
+    }
 }
 
 impl Child for SystemChild {
@@ -729,18 +744,16 @@ impl Child for SystemChild {
     }
 
     fn wait(&mut self) -> Result<i32> {
-        let status = self
-            .child
-            .wait()
-            .map_err(|e| start_error(&self.program, &e.to_string()))?;
+        let status = self.child.wait().map_err(|e| self.wait_error(&e))?;
+        self.reaped();
         Ok(status.code().unwrap_or(-1))
     }
 
     fn try_wait(&mut self) -> Result<Option<i32>> {
-        let status = self
-            .child
-            .try_wait()
-            .map_err(|e| start_error(&self.program, &e.to_string()))?;
+        let status = self.child.try_wait().map_err(|e| self.wait_error(&e))?;
+        if status.is_some() {
+            self.reaped();
+        }
         Ok(status.map(|status| status.code().unwrap_or(-1)))
     }
 
@@ -748,7 +761,13 @@ impl Child for SystemChild {
         self.child.kill().map_err(|e| {
             Error::new(Stage::Run, format!("could not stop {}: {e}", self.program))
                 .with_fix("stop it from the system's process list")
-        })
+        })?;
+        // A child the hooks watch is reaped here, so `ended` is told it is gone.
+        if self.ended.is_some() {
+            self.child.wait().map_err(|e| self.wait_error(&e))?;
+            self.reaped();
+        }
+        Ok(())
     }
 }
 

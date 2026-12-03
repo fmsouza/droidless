@@ -802,3 +802,70 @@ fn try_wait_returns_the_code_when_the_child_has_exited() {
     // Assert
     assert_eq!(status, Some(3));
 }
+
+#[cfg(unix)]
+static PIPED_STARTED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static PIPED_ENDED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static PIPED_ENDS: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_calls_ended_once_when_reaped() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| PIPED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |pid| {
+            PIPED_ENDED.store(pid, Ordering::SeqCst);
+            PIPED_ENDS.fetch_add(1, Ordering::SeqCst);
+        },
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    // Act
+    let (mut child, _pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    let started = PIPED_STARTED.load(Ordering::SeqCst);
+    let ends_before_reaping = PIPED_ENDS.load(Ordering::SeqCst);
+    child.wait().unwrap();
+    child.try_wait().unwrap();
+    child.wait().unwrap();
+    child.kill().unwrap();
+    // Assert
+    assert_eq!(started, child.id());
+    assert_eq!(ends_before_reaping, 0);
+    assert_eq!(PIPED_ENDS.load(Ordering::SeqCst), 1);
+    assert_eq!(PIPED_ENDED.load(Ordering::SeqCst), child.id());
+}
+
+#[cfg(unix)]
+static KILLED_STARTED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static KILLED_ENDED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_calls_ended_when_killed() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| KILLED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |pid| KILLED_ENDED.store(pid, Ordering::SeqCst),
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let (mut child, _pipe) = runner
+        .spawn_with_devtools_pipe(&long_command().streams(Streams::Null))
+        .unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert_ne!(KILLED_STARTED.load(Ordering::SeqCst), 0);
+    assert_eq!(KILLED_ENDED.load(Ordering::SeqCst), child.id());
+    assert_eq!(child.try_wait().unwrap(), Some(-1));
+}

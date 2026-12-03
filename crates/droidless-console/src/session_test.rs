@@ -21,14 +21,14 @@ const SIGN_IN: &str = "https://accounts.google.com/v3/signin/identifier?continue
 const SIGN_IN_TEXT: &str = "Sign in to Google in the browser droidless opened, then quit the browser once the Play Console shows\n";
 const PICKER: &str = "https://play.google.com/console/u/0/developers/?hl=en";
 
-/// The picker page's developer list, `startupData["4"]`: each id with its name.
+/// What the picker page's script answers when its data lists `developers` (`startupData["4"]`,
+/// each id with its name).
 fn developer_list(developers: &[(&str, &str)]) -> Value {
-    Value::Array(
-        developers
-            .iter()
-            .map(|(id, name)| json!({"1": {"1": id}, "3": name, "5": "USD", "9": "US"}))
-            .collect(),
-    )
+    let list: Vec<Value> = developers
+        .iter()
+        .map(|(id, name)| json!({"1": {"1": id}, "3": name, "5": "USD", "9": "US"}))
+        .collect();
+    json!({"list": list, "page": null})
 }
 
 /// A page on `url` whose picker lists `developers`.
@@ -52,6 +52,55 @@ fn clock() -> Arc<FakeClock> {
 struct Starts {
     pages: RefCell<VecDeque<ScriptedPage>>,
     asked: RefCell<Vec<(&'static str, String)>>,
+    /// Whether each page's address follows its navigations.
+    moving: bool,
+}
+
+/// A scripted page whose address is the last one it navigated to.
+struct Moves(ScriptedPage);
+
+impl Page for Moves {
+    fn navigate(&mut self, url: &str) -> Result<()> {
+        self.0.navigate(url)?;
+        self.0.at(url);
+        Ok(())
+    }
+
+    fn url(&mut self) -> Result<String> {
+        self.0.url()
+    }
+
+    fn evaluate(&mut self, script: &str) -> Result<Value> {
+        self.0.evaluate(script)
+    }
+
+    fn click_at(&mut self, x: f64, y: f64) -> Result<()> {
+        self.0.click_at(x, y)
+    }
+
+    fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
+        self.0.wait_until(what, script, timeout)
+    }
+
+    fn allow_downloads(&mut self, dir: &std::path::Path) -> Result<()> {
+        self.0.allow_downloads(dir)
+    }
+
+    fn wait_download(&mut self, timeout: Duration) -> Result<PathBuf> {
+        self.0.wait_download(timeout)
+    }
+
+    fn call_with_secret(
+        &mut self,
+        function: &str,
+        secret: &droidless_core::Secret,
+    ) -> Result<Value> {
+        self.0.call_with_secret(function, secret)
+    }
+
+    fn close(self: Box<Self>) -> Result<()> {
+        Box::new(self.0).close()
+    }
 }
 
 impl Starts {
@@ -59,12 +108,24 @@ impl Starts {
         Self {
             pages: RefCell::new(pages.iter().map(|page| (*page).clone()).collect()),
             asked: RefCell::default(),
+            moving: false,
+        }
+    }
+
+    /// As `of`, with each page's address following its navigations.
+    fn moving(pages: &[&ScriptedPage]) -> Self {
+        Self {
+            moving: true,
+            ..Self::of(pages)
         }
     }
 
     fn headless(&self, url: &str) -> Result<Box<dyn Page>> {
         self.asked.borrow_mut().push(("headless", url.to_owned()));
         let page = self.pages.borrow_mut().pop_front().unwrap();
+        if self.moving {
+            return Ok(Box::new(Moves(page)));
+        }
         Ok(Box::new(page))
     }
 
@@ -363,13 +424,13 @@ fn login_lists_every_reached_developer_when_the_list_is_read() {
 }
 
 #[test]
-fn login_refuses_and_closes_the_page_when_the_picker_has_no_developer_list() {
-    // Arrange
+fn login_refuses_and_closes_the_page_when_the_picker_is_neither_a_list_nor_a_developer_page() {
+    // Arrange: the picker stays on its own address and carries no list and no developer.
     let data = TempDir::new().unwrap();
     let page = ScriptedPage::new();
     page.at(APP_LIST);
-    page.on(DEVELOPERS, Value::Null);
-    let starts = Starts::of(&[&page]);
+    page.on(DEVELOPERS, json!({"list": null, "page": null}));
+    let starts = Starts::moving(&[&page]);
     let (messages, _said) = Messages::capture();
     let clock = clock();
     let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
@@ -389,6 +450,127 @@ fn login_refuses_and_closes_the_page_when_the_picker_has_no_developer_list() {
     assert_eq!(error.cause(), "the Console page has no developer list");
     assert!(page.closed());
     assert_eq!(SessionFile::read(data.path()).unwrap(), None);
+}
+
+#[test]
+fn login_keeps_the_landed_developer_when_the_picker_has_no_list() {
+    // Arrange: the picker sends the one developer's page back, whose data has no list.
+    let data = TempDir::new().unwrap();
+    let page = ScriptedPage::new();
+    page.at("https://play.google.com/console/u/0/developers/3333333333333333333/app-list");
+    page.on(
+        DEVELOPERS,
+        json!({"list": null, "page": "/console/u/0/developers/3333333333333333333"}),
+    );
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let file = Session::login_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        data.path(),
+        &OsRandom,
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap();
+    // Assert
+    assert_eq!(
+        file.developers,
+        [DeveloperRef {
+            id: "3333333333333333333".to_owned(),
+            name: String::new(),
+        }]
+    );
+    assert!(page.closed());
+}
+
+#[test]
+fn open_proceeds_when_the_picker_redirects_to_the_one_developer() {
+    // Arrange: the picker's address becomes the developer's page, with no list in its data.
+    let page = ScriptedPage::new();
+    page.at(APP_LIST);
+    page.on(DEVELOPERS, json!({"list": null, "page": null}));
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let session = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap();
+    // Assert
+    assert_eq!(session.developer(), DEV);
+    assert!(!page.closed());
+}
+
+#[test]
+fn open_proceeds_when_the_page_data_names_the_developer_and_the_address_does_not() {
+    // Arrange: the picker keeps its address; its data is a developer page's.
+    let page = ScriptedPage::new();
+    page.at(APP_LIST);
+    page.on(
+        DEVELOPERS,
+        json!({"list": null, "page": "/console/u/0/developers/1111111111111111111"}),
+    );
+    let starts = Starts::moving(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let session = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    );
+    // Assert
+    assert!(session.is_ok(), "{session:?}");
+    assert_eq!(page.navigations(), [PICKER, APP_LIST]);
+}
+
+#[test]
+fn open_names_the_one_reached_developer_when_the_picker_redirects_to_another() {
+    // Arrange: the one developer the account reaches is not DEV.
+    let page = ScriptedPage::new();
+    page.at("https://play.google.com/console/u/0/developers/3333333333333333333/app-list");
+    page.on(DEVELOPERS, json!({"list": null, "page": null}));
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 24);
+    assert!(
+        error.cause().ends_with("it reaches 3333333333333333333 ()"),
+        "{}",
+        error.cause()
+    );
+    assert!(page.closed());
 }
 
 #[test]

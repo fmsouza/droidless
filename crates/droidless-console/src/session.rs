@@ -61,14 +61,16 @@ const SAVED: Control = Control {
 /// The developer picker, whose page data lists every developer account the sign-in reaches.
 const PICKER: &str = "https://play.google.com/console/u/0/developers/?hl=en";
 
-/// The picker's developer list, `startupData["4"]`, or null when the page has none.
+/// What the page the picker's address shows says about developers: `list`, the picker's
+/// developer list (`startupData["4"]`), and `page`, a developer page's own path
+/// (`startupData["1"]["1"]`, `/console/u/{n}/developers/{dev}`); each null when absent. An account
+/// that reaches one developer may be sent past the picker to that developer's page.
 const DEVELOPER_LIST_JS: &str = r#"(() => {
-  try {
-    const list = JSON.parse(window.serializedInitialChunks.startupData)["4"];
-    return Array.isArray(list) ? list : null;
-  } catch (e) {
-    return null;
-  }
+  let data = null;
+  try { data = JSON.parse(window.serializedInitialChunks.startupData); } catch (e) { data = null; }
+  const list = data && Array.isArray(data["4"]) ? data["4"] : null;
+  const page = data && data["1"] && typeof data["1"]["1"] === "string" ? data["1"]["1"] : null;
+  return {list, page};
 })()"#;
 
 /// The browser's profile directory under `data`.
@@ -521,19 +523,33 @@ fn on_page<T>(
     }
 }
 
-/// The developer accounts the sign-in reaches, from the picker page's data.
+/// The developer accounts the sign-in reaches, from the picker page's data. When the picker has
+/// no list, as when it sends an account that reaches one developer to that developer's page, it
+/// is that one developer, named by the page's address or its page data, without a name.
 fn developers(page: &mut dyn Page) -> Result<Vec<DeveloperRef>> {
     page.navigate(PICKER)?;
-    if host(&page.url()?) == Some(SIGN_IN_HOST) {
+    let url = page.url()?;
+    if host(&url) == Some(SIGN_IN_HOST) {
         return Err(challenge());
     }
-    let list = page.evaluate(&format!("/* {DEVELOPERS} */ {DEVELOPER_LIST_JS}"))?;
-    let Value::Array(entries) = list else {
-        return Err(Error::new(
-            Stage::ConsoleShape,
-            "the Console page has no developer list",
-        )
-        .with_fix(CONSOLE_FIX));
+    let answer = page.evaluate(&format!("/* {DEVELOPERS} */ {DEVELOPER_LIST_JS}"))?;
+    let Some(Value::Array(entries)) = answer.get("list") else {
+        let own = answer
+            .get("page")
+            .and_then(Value::as_str)
+            .map(|path| format!("https://{CONSOLE_HOST}{path}"));
+        let one = developer_of(&url).or_else(|| own.as_deref().and_then(developer_of));
+        return match one {
+            Some(id) => Ok(vec![DeveloperRef {
+                id: id.to_owned(),
+                name: String::new(),
+            }]),
+            None => Err(Error::new(
+                Stage::ConsoleShape,
+                "the Console page has no developer list",
+            )
+            .with_fix(CONSOLE_FIX)),
+        };
     };
     entries
         .iter()

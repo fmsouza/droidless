@@ -52,3 +52,5 @@ Task 6: implementer dispatched (sonnet), BASE 949ccd0.
 Task 6: DONE (dd7366b). Review dispatched (sonnet).
 Task 6: review ✅ spec, approved: 0 Critical, 0 Important, 3 Minor (deferred: concatenation/concat!/escape bypasses; no fixture for clients6 in web.rs or a same-named web.rs elsewhere; no leafblower case inside droidless-console).
 Task 6: complete (commits 949ccd0..dd7366b, review clean)
+Task 7: implementer dispatched (opus), BASE 0fbb4c1. Ruling: read's headers come from one JS constant that sets only the content type until Task 8 records the Console's header recipe — the recipe needs the owner signed in — cost: none, Task 8 fills it. Carried: the opt-in browser test checks no process of the browser's group survives close (Task 5 ⚠️).
+Task 7: DONE_WITH_CONCERNS (dacae1f): CI browser job not yet run; macOS Keychain stalls a credentialed fetch in a fresh profile (test uses --use-mock-keychain; Task 8 must handle it); tour close selector is a placeholder until Task 8; wait_saved may see an old saved notice; Task 8 needs impl Page for Box<P>. Chrome for Testing came from Playwright's existing cache, nothing downloaded. Review dispatched (opus).

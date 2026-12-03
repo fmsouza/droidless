@@ -1,0 +1,22 @@
+[package]
+name = "droidless-browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Finds the installed Chrome, Chromium, Edge or Brave that the Play Console steps drive."
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Env`, `Error`, `Result`, `Stage` and the executable check.
+droidless-core.workspace = true
+
+[dev-dependencies]
+# The scratch directory standing in for each install root.
+tempfile.workspace = true

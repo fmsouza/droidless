@@ -437,6 +437,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-browser"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "tempfile",
+]
+
+[[package]]
 name = "droidless-build"
 version = "0.0.0"
 dependencies = [

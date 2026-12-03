@@ -111,7 +111,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-play` | yes | Play Developer API and Play Developer Reporting API: generated types and calls, the [edit lifecycle](edits.md), prices as text, and the Cloud Storage reads of the [report bucket](reports.md) (`bucket.rs`) |
 | `droidless-play-gen` | yes | A developer tool, never in the shipped binary (`publish = false`): turns the two pinned discovery documents, androidpublisher and playdeveloperreporting, into `droidless-play`'s generated code ([how](generated-api.md)). Besides `droidless-cli` it alone opens the standard streams and reads its arguments; lanekeep's carve-outs name its `main.rs` only |
 | `droidless-cloud` | yes | Resource Manager, Service Usage, IAM, Pub/Sub: the bootstrap's plan and apply, the Play invitation step, and the topic of [`notifications setup`](notifications.md) (`pubsub.rs`) |
-| `droidless-browser` | not yet | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
+| `droidless-browser` | in M6 | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
 | `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |
 | `droidless-secrets` | yes | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |
 | `droidless-vault` | yes | The encrypted file store: the adapter used where the system has no store |

@@ -92,6 +92,8 @@ droidless-sdk = { version = "0.0.0", path = "crates/droidless-sdk" }
 droidless-sign = { version = "0.0.0", path = "crates/droidless-sign" }
 # The staged build directory, the Gradle init script and command, and the checks on the bundle Gradle wrote.
 droidless-build = { version = "0.0.0", path = "crates/droidless-build" }
+# Finds the installed Chrome, Chromium, Edge or Brave, and drives it for the Play Console steps.
+droidless-browser = { version = "0.0.0", path = "crates/droidless-browser" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

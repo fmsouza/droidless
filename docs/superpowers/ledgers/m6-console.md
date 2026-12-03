@@ -11,3 +11,12 @@ Ruling (pre-flight 24, amended): the fixture pages move to `crates/droidless-con
 Ruling (pre-flight 23): fakes stay in their crates behind a `testing` feature (cfg(any(test, feature = "testing"))), following droidless-http; the design said testkit. Why: the crates dev-depend on testkit. Cost if wrong: a reader looks in testkit first; AGENTS.md rows point at them.
 Task 1: implementer dispatched (sonnet), BASE 8949b9a.
 Task 1: DONE (c472962, 3596ab3); implementer also linked the research doc from docs/README.md (doc-link check). Review dispatched (sonnet).
+Task 1: review ✅ spec, approved: 0 Critical, 0 Important, 2 Minor (deferred; task-1-review in the workspace).
+Task 1: complete (commits 8949b9a..3596ab3, review clean)
+Task 2: implementer dispatched (opus), BASE 6759e29.
+Task 2: DONE_WITH_CONCERNS (9f4d64b). Ruling: the piped child carries the runner's hooks; `started` at spawn, `ended` once when reaped — Browser cannot reach the hooks (pre-flight 3) — cost: none. Sent back to the implementer before review.
+Ruling: Task 2's fd-collision test lives in droidless-sys's unix_test.rs, not process_test.rs — it needs unsafe (golden rule 4) — cost: none.
+Note: a local cargo registry copy of droidless-sys 0.0.0 went stale and broke package-check; cleared by moving ~/.cargo/registry/src/*/droidless-sys-0.0.0 aside and `cargo clean -p droidless-sys`. Later tasks changing droidless-sys's API may need the same locally.
+Task 2: d0d830f adds the hooks ruling (piped_child_calls_ended_once_when_reaped, piped_child_calls_ended_when_killed). Review dispatched (opus).
+Task 2: review ✅ spec, approved: 0 Critical, 0 Important, 6 Minor (deferred; task-2-review in the workspace). ⚠️ resolved: Windows refusal — verified by the draft PR's Windows CI job; Chrome's helper processes after kill — carried to Task 5 (launch in its own process group/session and kill the group, as `own_session`/`kill_group` do for builds).
+Task 2: complete (commits 6759e29..d0d830f, review clean)

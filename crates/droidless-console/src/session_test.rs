@@ -781,3 +781,157 @@ fn wait_saved_waits_for_the_consoles_snackbar_when_the_session_saves() {
         "{waited}"
     );
 }
+
+const ROOT_PICKER: &str = "https://play.google.com/console/developers/?hl=en";
+
+#[test]
+fn landed_knows_the_picker_when_its_path_has_no_account_segment() {
+    // Arrange
+    let mut page = ScriptedPage::new();
+    page.at(ROOT_PICKER);
+    let clock = clock();
+    let sleeper = AdvancingSleeper::new(Arc::clone(&clock));
+    // Act
+    let landing = landed(&mut page, &*clock, &sleeper).unwrap();
+    // Assert
+    assert!(matches!(landing, Landed::Picker));
+    assert!(sleeper.slept().is_empty());
+}
+
+#[test]
+fn landed_knows_the_picker_when_its_path_has_an_account_segment() {
+    // Arrange
+    let mut page = ScriptedPage::new();
+    page.at("https://play.google.com/console/u/1/developers#top");
+    let clock = clock();
+    let sleeper = AdvancingSleeper::new(Arc::clone(&clock));
+    // Act
+    let landing = landed(&mut page, &*clock, &sleeper).unwrap();
+    // Assert
+    assert!(matches!(landing, Landed::Picker));
+}
+
+#[test]
+fn landed_waits_when_the_console_path_is_neither_picker_nor_developer() {
+    // Arrange: a path below `developers/` that is not a developer id.
+    let mut page = ScriptedPage::new();
+    page.at("https://play.google.com/console/developers/create");
+    let clock = clock();
+    let sleeper = AdvancingSleeper::new(Arc::clone(&clock));
+    // Act
+    let error = landed(&mut page, &*clock, &sleeper).unwrap_err();
+    // Assert
+    assert_eq!(error.cause(), "the Play Console did not open in 60 s");
+}
+
+#[test]
+fn login_reads_the_developers_from_the_picker_when_the_console_lands_there() {
+    // Arrange: the account reaches two developers, so the Console stays on its picker.
+    let data = TempDir::new().unwrap();
+    let page = page_listing(
+        ROOT_PICKER,
+        &[
+            (DEV, "Example Developer"),
+            ("3333333333333333333", "Other Developer"),
+        ],
+    );
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let file = Session::login_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        data.path(),
+        &OsRandom,
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap();
+    // Assert
+    assert_eq!(
+        file.developers,
+        [
+            DeveloperRef {
+                id: DEV.to_owned(),
+                name: "Example Developer".to_owned(),
+            },
+            DeveloperRef {
+                id: "3333333333333333333".to_owned(),
+                name: "Other Developer".to_owned(),
+            },
+        ]
+    );
+    assert!(page.navigations().is_empty());
+    assert!(page.closed());
+}
+
+#[test]
+fn login_refuses_when_the_picker_lists_no_developer() {
+    // Arrange
+    let data = TempDir::new().unwrap();
+    let page = page_listing(ROOT_PICKER, &[]);
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::login_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        data.path(),
+        &OsRandom,
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::ConsoleShape);
+    assert_eq!(error.exit_code(), 25);
+    assert_eq!(
+        error.cause(),
+        "the Console's developer picker lists no developer account"
+    );
+    assert!(page.closed());
+    assert_eq!(SessionFile::read(data.path()).unwrap(), None);
+}
+
+#[test]
+fn open_names_the_reached_accounts_when_the_console_lands_on_the_picker() {
+    // Arrange: the developer's app list sends this sign-in to the picker.
+    let page = page_listing(
+        ROOT_PICKER,
+        &[
+            ("3333333333333333333", "Other Developer"),
+            ("4444444444444444444", "Third Developer"),
+        ],
+    );
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let error = Session::open_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        DEV,
+        at_terminal(),
+        &messages,
+        clock,
+        sleeper,
+    )
+    .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::WebSession);
+    assert_eq!(error.exit_code(), 24);
+    assert_eq!(
+        error.cause(),
+        "the Google account signed in does not reach developer 1111111111111111111; it reaches \
+         3333333333333333333 (Other Developer), 4444444444444444444 (Third Developer)"
+    );
+    assert!(page.navigations().is_empty());
+    assert!(page.closed());
+}

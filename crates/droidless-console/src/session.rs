@@ -161,10 +161,14 @@ pub(crate) type Launch<'a> = dyn FnMut(&str) -> Result<Box<dyn Page>> + 'a;
 /// Google refuses a sign-in in, and waits until the user quits it.
 pub(crate) type Window<'a> = dyn FnMut(&str) -> Result<()> + 'a;
 
-/// Where a headless browser landed: a developer page, with its developer's ID, or Google's
-/// sign-in.
+/// Where a headless browser landed: a developer page, with its developer's ID, the developer
+/// picker, or Google's sign-in.
+#[derive(Debug)]
 enum Landed {
     Developer(String),
+    /// The developer picker: the sign-in reaches several developer accounts, or not the one asked
+    /// for.
+    Picker,
     SignIn,
 }
 
@@ -189,8 +193,9 @@ impl Session {
     /// app list. When Google asks to sign in, it is refused under `--no-input` or without a
     /// terminal; otherwise the browser is started visibly, without the DevTools pipe, for the user
     /// to sign in, `messages` says so, and once the user quits it it is started headless again.
-    /// Then the developer picker's page data says which developer accounts the sign-in reaches,
-    /// and the page goes back to the app list. On any failure the browser is closed.
+    /// Then the developer picker's page data says which developer accounts the sign-in reaches
+    /// (read where it stands when the app list sent it to the picker), and the page goes back to
+    /// the app list. On any failure the browser is closed.
     ///
     /// # Errors
     ///
@@ -243,7 +248,8 @@ impl Session {
     /// Starts the browser at `path`, visibly and without the DevTools pipe, on the profile under
     /// `data` (made private first), at the Console; waits up to 10 minutes for the user to sign in
     /// and quit it; then starts it headless at the Console and writes the session file with every
-    /// developer account the developer picker's page data lists, the one it lands on first.
+    /// developer account the developer picker's page data lists, the one it lands on first. A
+    /// sign-in that reaches several developers lands on the picker, whose own list is written.
     ///
     /// # Errors
     ///
@@ -332,8 +338,8 @@ impl Session {
         let url =
             format!("https://{CONSOLE_HOST}/console/u/0/developers/{developer}/app-list?hl=en");
         let page = launch(&url)?;
-        let (mut page, first) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
-        if let Landed::SignIn = first {
+        let (mut page, mut landing) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
+        if let Landed::SignIn = landing {
             shut(page);
             if interaction.no_input || !interaction.terminal {
                 return Err(challenge());
@@ -341,15 +347,18 @@ impl Session {
             messages.line(SIGN_IN_LINE);
             window(&url)?;
             page = launch(&url)?;
-            let (again, second) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
-            page = again;
-            if let Landed::SignIn = second {
+            (page, landing) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
+            if let Landed::SignIn = landing {
                 shut(page);
                 return Err(challenge());
             }
         }
         let (page, ()) = on_page(page, |page| {
-            let reached = developers(page)?;
+            // The developer's own page sends a sign-in that does not reach it to the picker.
+            let reached = match landing {
+                Landed::Picker => listed(page)?,
+                Landed::Developer(_) | Landed::SignIn => developers(page)?,
+            };
             if !reached.iter().any(|reached| reached.id == developer) {
                 return Err(not_reached(developer, &reached));
             }
@@ -375,7 +384,8 @@ impl Session {
         let page = launch(CONSOLE)?;
         let (page, landing) = on_page(page, |page| landed(page, &*clock, &*sleeper))?;
         let id = match landing {
-            Landed::Developer(id) => id,
+            Landed::Developer(id) => Some(id),
+            Landed::Picker => None,
             Landed::SignIn => {
                 shut(page);
                 return Err(Error::new(
@@ -388,16 +398,37 @@ impl Session {
                 ));
             }
         };
-        let (page, mut reached) = on_page(page, developers)?;
-        page.close()?;
-        let landed_on = match reached.iter().position(|reached| reached.id == id) {
-            Some(at) => reached.remove(at),
-            None => DeveloperRef {
-                id,
-                name: String::new(),
-            },
+        let reached = match id {
+            // On the picker the list is the page's own; it must name someone.
+            None => {
+                let (page, reached) = on_page(page, |page| {
+                    let reached = listed(page)?;
+                    if reached.is_empty() {
+                        return Err(Error::new(
+                            Stage::ConsoleShape,
+                            "the Console's developer picker lists no developer account",
+                        )
+                        .with_fix(CONSOLE_FIX));
+                    }
+                    Ok(reached)
+                })?;
+                page.close()?;
+                reached
+            }
+            Some(id) => {
+                let (page, mut reached) = on_page(page, developers)?;
+                page.close()?;
+                let landed_on = match reached.iter().position(|reached| reached.id == id) {
+                    Some(at) => reached.remove(at),
+                    None => DeveloperRef {
+                        id,
+                        name: String::new(),
+                    },
+                };
+                reached.insert(0, landed_on);
+                reached
+            }
         };
-        reached.insert(0, landed_on);
         let file = SessionFile {
             developers: reached,
             signed_in: rfc3339(clock.now()),
@@ -528,6 +559,11 @@ fn on_page<T>(
 /// is that one developer, named by the page's address or its page data, without a name.
 fn developers(page: &mut dyn Page) -> Result<Vec<DeveloperRef>> {
     page.navigate(PICKER)?;
+    listed(page)
+}
+
+/// The developer accounts the page the browser is on lists, as [`developers`] reads them.
+fn listed(page: &mut dyn Page) -> Result<Vec<DeveloperRef>> {
     let url = page.url()?;
     if host(&url) == Some(SIGN_IN_HOST) {
         return Err(challenge());
@@ -606,6 +642,9 @@ fn landed(page: &mut dyn Page, clock: &dyn Clock, sleeper: &dyn Sleeper) -> Resu
         if let Some(id) = developer_of(&url) {
             return Ok(Landed::Developer(id.to_owned()));
         }
+        if is_picker(&url) {
+            return Ok(Landed::Picker);
+        }
         if host(&url) == Some(SIGN_IN_HOST) {
             return Ok(Landed::SignIn);
         }
@@ -633,6 +672,31 @@ fn developer_of(url: &str) -> Option<&str> {
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let id = rest.get(..end)?;
     (digits(user) && digits(id)).then_some(id)
+}
+
+/// Whether `url` is the Console's developer picker: `/console/developers/` or
+/// `/console/u/N/developers/`, with nothing after `developers/` but a query or a fragment.
+fn is_picker(url: &str) -> bool {
+    if host(url) != Some(CONSOLE_HOST) {
+        return false;
+    }
+    let Some((_, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let path = rest.find('/').and_then(|at| rest.get(at..)).unwrap_or("");
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let Some(rest) = path.strip_prefix("/console/") else {
+        return false;
+    };
+    let rest = match rest
+        .strip_prefix("u/")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        Some((user, rest)) if digits(user) => rest,
+        Some(_) => return false,
+        None => rest,
+    };
+    matches!(rest, "developers" | "developers/")
 }
 
 fn digits(text: &str) -> bool {

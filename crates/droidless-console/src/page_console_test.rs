@@ -1,0 +1,409 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use droidless_browser::ScriptedPage;
+use droidless_core::{Secret, Stage};
+use droidless_testkit::{AdvancingSleeper, FakeClock};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::rpc::READ;
+use crate::{Host, Rpc};
+
+const DEV: &str = "1111111111111111111";
+
+const SAVED_NOTICE: Control = Control {
+    name: "saved notice",
+    selectors: &["[role=status]"],
+};
+
+const SAVE: Control = Control {
+    name: "Save button",
+    selectors: &[r#"[debug-id="missing"]"#, r#"[debug-id="save-button"]"#],
+};
+
+const CONSENT: Control = Control {
+    name: "consent checkbox",
+    selectors: &[r#"[formcontrolname="consent"]"#],
+};
+
+const PASSWORD: Control = Control {
+    name: "password field",
+    selectors: &[r#"input[formcontrolname="password"]"#],
+};
+
+fn console(page: &ScriptedPage) -> PageConsole<ScriptedPage> {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    PageConsole::new(page.clone(), DEV.to_owned(), SAVED_NOTICE, clock, sleeper)
+}
+
+fn apps_read() -> Rpc {
+    Rpc {
+        host: Host::Apps,
+        method: "POST",
+        path: "v1/developers/1111111111111111111/apps:list".to_owned(),
+        body: Some(json!([1])),
+    }
+}
+
+fn found(index: usize, x: f64, y: f64, checked: Value) -> Value {
+    json!({"index": index, "x": x, "y": y, "checked": checked})
+}
+
+fn no_dialog() -> Value {
+    json!({"state": "none"})
+}
+
+#[test]
+fn read_returns_the_body_when_the_console_answers_200() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(
+        READ,
+        json!({"status": 200, "body": "[[\"2222222222222222222\"]]"}),
+    );
+    let mut console = console(&page);
+    // Act
+    let body = console.read(&apps_read()).unwrap();
+    // Assert
+    assert_eq!(body, json!([["2222222222222222222"]]));
+    let scripts = page.scripts();
+    assert_eq!(scripts.len(), 1);
+    assert!(scripts[0].contains(
+        "https://playconsoleapps-pa.clients6.google.com/v1/developers/1111111111111111111/apps:list"
+    ));
+}
+
+#[test]
+fn read_reports_the_session_gone_when_the_console_answers_401() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(READ, json!({"status": 401, "body": ""}));
+    let mut console = console(&page);
+    // Act
+    let refused = console.read(&apps_read()).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::WebSession);
+    assert_eq!(
+        refused.cause(),
+        "the Console answered 401 to v1/developers/1111111111111111111/apps:list: the session is gone"
+    );
+}
+
+#[test]
+fn read_refuses_with_path_and_status_when_the_console_answers_500() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(READ, json!({"status": 500, "body": "oops"}));
+    let mut console = console(&page);
+    // Act
+    let refused = console.read(&apps_read()).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console answered 500 to v1/developers/1111111111111111111/apps:list"
+    );
+    assert_eq!(refused.status(), Some(500));
+}
+
+#[test]
+fn press_clicks_the_centre_of_the_first_matching_selector_when_the_first_is_missing() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(LOCATE, found(1, 40.5, 12.0, Value::Null));
+    let mut console = console(&page);
+    // Act
+    console.press(&SAVE).unwrap();
+    // Assert
+    assert_eq!(page.clicks(), [(40.5, 12.0)]);
+    let locate = page
+        .scripts()
+        .into_iter()
+        .find(|script| script.contains(LOCATE))
+        .unwrap();
+    assert!(locate.contains(r#"["[debug-id=\"missing\"]","[debug-id=\"save-button\"]"]"#));
+}
+
+#[test]
+fn set_checked_does_not_click_when_already_in_that_state() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, found(0, 10.0, 20.0, json!(true)));
+    let mut console = console(&page);
+    // Act
+    console.set_checked(&CONSENT, true).unwrap();
+    // Assert
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn set_checked_clicks_once_and_waits_for_the_change_when_the_state_differs() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, found(0, 10.0, 20.0, json!(false)))
+        .on(LOCATE, found(0, 10.0, 20.0, json!(false)))
+        .on(LOCATE, found(0, 10.0, 20.0, json!(true)));
+    let mut console = console(&page);
+    // Act
+    console.set_checked(&CONSENT, true).unwrap();
+    // Assert
+    assert_eq!(page.clicks(), [(10.0, 20.0)]);
+}
+
+#[test]
+fn set_checked_refuses_when_the_click_does_not_change_the_state() {
+    // Arrange
+    let page = ScriptedPage::new();
+    for _ in 0..80 {
+        page.on(LOCATE, found(0, 10.0, 20.0, json!(true)));
+    }
+    let mut console = console(&page);
+    // Act
+    let refused = console.set_checked(&CONSENT, false).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the consent checkbox did not change when droidless clicked it"
+    );
+    assert_eq!(page.clicks(), [(10.0, 20.0)]);
+}
+
+#[test]
+fn set_checked_refuses_when_the_control_has_no_checked_state() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, found(0, 10.0, 20.0, Value::Null));
+    let mut console = console(&page);
+    // Act
+    let refused = console.set_checked(&CONSENT, true).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the consent checkbox shows no checked state"
+    );
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn fill_secret_keeps_the_value_out_of_every_script_when_filling() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(FILL, json!(0)).on(FILL, Value::Null);
+    let mut console = console(&page);
+    let secret = Secret::from("hunter2-reviewer".to_owned());
+    // Act
+    console.fill_secret(&PASSWORD, &secret).unwrap();
+    let refused = console.fill_secret(&PASSWORD, &secret).unwrap_err();
+    // Assert
+    let scripts = page.scripts();
+    assert_eq!(scripts.len(), 2);
+    assert!(scripts.iter().all(|script| script.contains("<secret>")));
+    assert!(scripts.iter().all(|script| !script.contains("hunter2")));
+    assert!(!format!("{refused}").contains("hunter2"));
+    assert_eq!(refused.cause(), "the Console page has no password field");
+}
+
+#[test]
+fn fill_sets_the_value_and_tells_the_page_when_a_selector_matches() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(FILL, json!(0));
+    let mut console = console(&page);
+    // Act
+    console
+        .fill(&PASSWORD, "https://example.com/\"privacy\"")
+        .unwrap();
+    // Assert
+    let script = &page.scripts()[0];
+    assert!(script.contains(r#""https://example.com/\"privacy\"""#));
+    assert!(script.contains(r#"input[formcontrolname=\"password\"]"#));
+}
+
+#[test]
+fn fill_refuses_naming_the_control_when_no_selector_matches() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(FILL, Value::Null);
+    let mut console = console(&page);
+    // Act
+    let refused = console.fill(&PASSWORD, "x").unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.cause(), "the Console page has no password field");
+}
+
+#[test]
+fn open_adds_hl_en_when_navigating() {
+    // Arrange
+    let page = ScriptedPage::new();
+    let mut console = console(&page);
+    // Act
+    console.open("app-list").unwrap();
+    console
+        .open("/app/2222222222222222222/app-content?tab=1")
+        .unwrap();
+    // Assert
+    assert_eq!(
+        page.navigations(),
+        [
+            "https://play.google.com/console/u/0/developers/1111111111111111111/app-list?hl=en",
+            "https://play.google.com/console/u/0/developers/1111111111111111111/app/2222222222222222222/app-content?tab=1&hl=en",
+        ]
+    );
+}
+
+#[test]
+fn any_step_reports_a_challenge_when_the_page_is_on_accounts_google_com() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.at("https://accounts.google.com/v3/signin/identifier?continue=x");
+    let mut console = console(&page);
+    let secret = Secret::from("s".to_owned());
+    let dir = Path::new("/tmp/downloads");
+    // Act
+    let refusals = [
+        console.read(&apps_read()).map(drop),
+        console.open("app-list"),
+        console.fill(&PASSWORD, "x"),
+        console.fill_secret(&PASSWORD, &secret),
+        console.set_checked(&CONSENT, true),
+        console.press(&SAVE),
+        console.present(&SAVE).map(drop),
+        console.wait_saved(),
+        console.download(&SAVE, dir).map(drop),
+    ];
+    // Assert
+    for refused in refusals {
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.stage(), Stage::WebSession);
+        assert_eq!(refused.cause(), "Google asked to sign in again");
+        assert_eq!(refused.fix(), Some("run droidless auth login"));
+    }
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn present_returns_the_selector_index_when_a_fallback_matches() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, found(1, 1.0, 2.0, Value::Null))
+        .on(LOCATE, Value::Null);
+    let mut console = console(&page);
+    // Act
+    let fallback = console.present(&SAVE).unwrap();
+    let missing = console.present(&SAVE).unwrap();
+    // Assert
+    assert_eq!(fallback, Some(1));
+    assert_eq!(missing, None);
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn press_refuses_when_an_unexpected_dialog_is_open() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, json!({"state": "dialog"}))
+        .on(LOCATE, found(0, 1.0, 2.0, Value::Null));
+    let mut console = console(&page);
+    // Act
+    let refused = console.press(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console showed a dialog droidless does not expect"
+    );
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn press_closes_the_tour_when_a_tour_dialog_is_open() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}))
+        .on(CLOSED, json!(true))
+        .on(LOCATE, found(0, 50.0, 60.0, Value::Null));
+    let mut console = console(&page);
+    // Act
+    console.press(&SAVE).unwrap();
+    // Assert
+    assert_eq!(page.clicks(), [(5.0, 6.0), (50.0, 60.0)]);
+    let dialog = page
+        .scripts()
+        .into_iter()
+        .find(|script| script.contains(DIALOG))
+        .unwrap();
+    assert!(dialog.contains(r#"[debug-id=\"save-button\"]"#));
+}
+
+#[test]
+fn wait_saved_returns_when_the_saved_notice_shows() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(SAVED, json!(false))
+        .on(SAVED, json!(true))
+        .on(DIALOG, no_dialog());
+    let mut console = console(&page);
+    // Act
+    console.wait_saved().unwrap();
+    // Assert
+    let saved = page
+        .scripts()
+        .into_iter()
+        .find(|script| script.contains(SAVED))
+        .unwrap();
+    assert!(saved.contains(r#"["[role=status]"]"#));
+}
+
+#[test]
+fn wait_saved_refuses_when_an_unexpected_dialog_opens_while_waiting() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(SAVED, json!(true))
+        .on(DIALOG, json!({"state": "dialog"}));
+    let mut console = console(&page);
+    // Act
+    let refused = console.wait_saved().unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console showed a dialog droidless does not expect"
+    );
+}
+
+#[test]
+fn download_returns_the_file_when_its_control_is_pressed() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(LOCATE, found(0, 7.0, 8.0, Value::Null))
+        .download(PathBuf::from("/tmp/downloads/report.csv"));
+    let mut console = console(&page);
+    // Act
+    let file = console
+        .download(&SAVE, Path::new("/tmp/downloads"))
+        .unwrap();
+    // Assert
+    assert_eq!(file, PathBuf::from("/tmp/downloads/report.csv"));
+    assert_eq!(page.clicks(), [(7.0, 8.0)]);
+}
+
+#[test]
+fn close_closes_the_page_when_the_console_is_done() {
+    // Arrange
+    let page = ScriptedPage::new();
+    let console = console(&page);
+    // Act
+    console.close().unwrap();
+    // Assert
+    assert!(page.closed());
+}

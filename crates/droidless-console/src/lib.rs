@@ -1,0 +1,17 @@
+//! The Play Console steps: a `Console` that reads through calls inside the Console page and
+//! writes through the Console's own forms, its page form `PageConsole`, and, behind the feature
+//! `testing`, the `ScriptedConsole` the commands' tests drive.
+
+mod console;
+mod control;
+#[cfg(any(test, feature = "testing"))]
+mod fake;
+mod page_console;
+mod rpc;
+
+pub use console::Console;
+pub use control::Control;
+#[cfg(any(test, feature = "testing"))]
+pub use fake::{ConsoleAction, ScriptedConsole};
+pub use page_console::PageConsole;
+pub use rpc::{Host, Rpc};

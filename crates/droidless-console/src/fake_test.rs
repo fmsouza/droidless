@@ -1,0 +1,177 @@
+use std::path::{Path, PathBuf};
+
+use droidless_core::{Error, Secret, Stage};
+use serde_json::json;
+
+use super::*;
+use crate::{Console, Control, Host, Rpc};
+
+const FIELD: Control = Control {
+    name: "privacy policy field",
+    selectors: &[r#"input[formcontrolname="privacyPolicyUrl"]"#],
+};
+
+const SAVE: Control = Control {
+    name: "Save button",
+    selectors: &[r#"[debug-id="save-button"]"#],
+};
+
+fn read(path: &str) -> Rpc {
+    Rpc {
+        host: Host::Apps,
+        method: "GET",
+        path: path.to_owned(),
+        body: None,
+    }
+}
+
+#[test]
+fn read_answers_in_order_by_path_fragment_when_several_are_queued() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console
+        .answer("privacyPolicy", json!(["a"]))
+        .answer("privacyPolicy", json!(["b"]))
+        .answer("apps", json!([]));
+    let mut driven = console.clone();
+    // Act
+    let first = driven.read(&read("v1/apps/2/privacyPolicy")).unwrap();
+    let apps = driven.read(&read("v1/apps")).unwrap();
+    let second = driven.read(&read("v1/apps/2/privacyPolicy")).unwrap();
+    // Assert
+    assert_eq!(
+        [first, apps, second],
+        [json!(["a"]), json!([]), json!(["b"])]
+    );
+    assert_eq!(
+        console.actions(),
+        [
+            ConsoleAction::Read("v1/apps/2/privacyPolicy".to_owned()),
+            ConsoleAction::Read("v1/apps".to_owned()),
+            ConsoleAction::Read("v1/apps/2/privacyPolicy".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn read_returns_the_queued_error_when_the_path_is_failed() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    console.fail(
+        "privacyPolicy",
+        Error::new(Stage::WebSession, "Google asked to sign in again"),
+    );
+    // Act
+    let refused = console.read(&read("v1/apps/2/privacyPolicy")).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::WebSession);
+    assert_eq!(refused.cause(), "Google asked to sign in again");
+}
+
+#[test]
+fn read_refuses_naming_the_path_when_nothing_is_queued() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    // Act
+    let refused = console.read(&read("v1/apps")).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::Run);
+    assert_eq!(refused.cause(), "ScriptedConsole has no answer for v1/apps");
+}
+
+#[test]
+fn actions_record_every_step_without_the_secret_when_driven() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console.download_file(PathBuf::from("/tmp/report.csv"));
+    let mut driven: Box<dyn Console> = Box::new(console.clone());
+    let secret = Secret::from("hunter2-reviewer".to_owned());
+    // Act
+    driven.open("app-list").unwrap();
+    driven.fill(&FIELD, "https://example.com/privacy").unwrap();
+    driven.fill_secret(&FIELD, &secret).unwrap();
+    driven.set_checked(&FIELD, true).unwrap();
+    driven.press(&SAVE).unwrap();
+    driven.wait_saved().unwrap();
+    let file = driven.download(&SAVE, Path::new("/tmp")).unwrap();
+    // Assert
+    assert_eq!(file, PathBuf::from("/tmp/report.csv"));
+    let actions = console.actions();
+    assert_eq!(
+        actions,
+        [
+            ConsoleAction::Open("app-list".to_owned()),
+            ConsoleAction::Fill(
+                "privacy policy field",
+                "https://example.com/privacy".to_owned()
+            ),
+            ConsoleAction::FillHidden("privacy policy field"),
+            ConsoleAction::Check("privacy policy field", true),
+            ConsoleAction::Press("Save button"),
+            ConsoleAction::WaitSaved,
+            ConsoleAction::Download("Save button"),
+        ]
+    );
+    assert!(!format!("{actions:?}").contains("hunter2"));
+}
+
+#[test]
+fn present_gives_the_first_selector_when_nothing_was_set() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    // Act
+    let index = Console::present(&mut console, &FIELD).unwrap();
+    // Assert
+    assert_eq!(index, Some(0));
+}
+
+#[test]
+fn present_gives_what_was_set_when_the_control_is_named() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console
+        .present("privacy policy field", Some(2))
+        .present("Save button", None);
+    let mut driven = console.clone();
+    // Act
+    let field = Console::present(&mut driven, &FIELD).unwrap();
+    let save = Console::present(&mut driven, &SAVE).unwrap();
+    // Assert
+    assert_eq!((field, save), (Some(2), None));
+    assert!(console.actions().is_empty());
+}
+
+#[test]
+fn press_refuses_like_the_page_console_when_the_control_is_absent() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console.present("Save button", None);
+    let mut driven = console.clone();
+    // Act
+    let refused = driven.press(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.cause(), "the Console page has no Save button");
+    assert!(console.actions().is_empty());
+}
+
+#[test]
+fn download_refuses_when_no_file_is_queued() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    // Act
+    let refused = console.download(&SAVE, Path::new("/tmp")).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::Run);
+    assert_eq!(refused.cause(), "ScriptedConsole has no download left");
+}
+
+#[test]
+fn developer_is_the_one_given_when_made() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    // Act
+    let developer = console.developer();
+    // Assert
+    assert_eq!(developer, "1111111111111111111");
+}

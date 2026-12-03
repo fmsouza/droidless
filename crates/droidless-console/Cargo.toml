@@ -1,0 +1,38 @@
+[package]
+name = "droidless-console"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The Play Console steps: reads as calls inside the Console page, writes through the Console's own forms."
+
+[lints]
+workspace = true
+
+[features]
+# `ScriptedConsole`, for tests of the crates that drive the Console.
+testing = []
+
+[dependencies]
+# `Error`, `Result`, `Stage`, `Secret`, the clock and the sleeper.
+droidless-core.workspace = true
+# The page a Console step drives.
+droidless-browser.workspace = true
+# The Console's protobuf-JSON bodies, and the values passed into the page's scripts.
+serde_json.workspace = true
+
+[dev-dependencies]
+# `ScriptedPage`, which the page console's tests drive.
+droidless-browser = { workspace = true, features = ["testing"] }
+# The fake clock, and the loopback server that answers the real browser's read.
+droidless-testkit.workspace = true
+# The browser's profile and the download directory of the real-browser test.
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+# The real-browser test starts the browser in a group of its own and checks none of it survives.
+droidless-sys.workspace = true

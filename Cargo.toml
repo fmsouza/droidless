@@ -94,6 +94,8 @@ droidless-sign = { version = "0.0.0", path = "crates/droidless-sign" }
 droidless-build = { version = "0.0.0", path = "crates/droidless-build" }
 # Finds the installed Chrome, Chromium, Edge or Brave, and drives it for the Play Console steps.
 droidless-browser = { version = "0.0.0", path = "crates/droidless-browser" }
+# The Play Console: reads inside its page, writes through its forms, and the fake Console.
+droidless-console = { version = "0.0.0", path = "crates/droidless-console" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

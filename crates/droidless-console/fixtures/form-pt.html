@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- The fixture Console form of form.html, labelled in Portuguese: the same controls, so the
+     selectors that find them in English find them here. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Formulário do Console de teste</title>
+<style>
+  body { font-family: sans-serif; margin: 2rem; }
+  label { display: block; margin: 1rem 0 0.25rem; }
+  .checkbox { display: inline-block; width: 18px; height: 18px; border: 2px solid #333; }
+  .checkbox[aria-checked="true"] { background: #1a73e8; }
+  .spacer { height: 1500px; }
+</style>
+</head>
+<body>
+<form onsubmit="return false">
+  <label for="website">Política de privacidade</label>
+  <input id="website" formcontrolname="websiteUrl" type="url">
+
+  <label for="password">Senha</label>
+  <input id="password" formcontrolname="password" type="password">
+
+  <div class="spacer"></div>
+  <label>Eu concordo</label>
+  <div class="checkbox" role="checkbox" aria-checked="false" formcontrolname="consent" tabindex="0"></div>
+
+  <p><a debug-id="download-report" href="data:text/csv;charset=utf-8,package%2Cinstalls%0Aio.example%2C1%0A" download="report.csv">Baixar o relatório</a></p>
+
+  <button debug-id="save-button" type="button">Salvar</button>
+</form>
+<script src="form.js"></script>
+</body>
+</html>

@@ -507,6 +507,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-console"
+version = "0.0.0"
+dependencies = [
+ "droidless-browser",
+ "droidless-core",
+ "droidless-sys",
+ "droidless-testkit",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "droidless-core"
 version = "0.0.0"
 dependencies = [

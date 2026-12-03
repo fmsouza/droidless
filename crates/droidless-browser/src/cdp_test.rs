@@ -379,3 +379,23 @@ fn send_only_writes_the_command_and_returns_when_no_answer_comes() {
     );
     assert!(sleeper.slept().is_empty());
 }
+
+#[test]
+fn call_or_refusal_gives_the_refusal_message_when_the_browser_answers_an_error() {
+    // Arrange
+    let (mut cdp, mut browser) = connect_real();
+    let played = thread::spawn(move || {
+        let command = browser.read();
+        browser.send(json!({"id": command["id"], "error": {"code": -32000, "message": "Execution context was destroyed."}}));
+        browser
+    });
+
+    // Act
+    let answer = cdp
+        .call_or_refusal(Some("S1"), "Runtime.evaluate", json!({"expression": "1"}))
+        .unwrap();
+
+    // Assert
+    let _browser = played.join().unwrap();
+    assert_eq!(answer, Err("Execution context was destroyed.".to_owned()));
+}

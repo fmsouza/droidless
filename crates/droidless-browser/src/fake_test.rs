@@ -135,3 +135,16 @@ fn call_with_secret_records_a_stand_in_when_given_a_secret() {
             .all(|script| !script.contains("hunter2"))
     );
 }
+
+#[test]
+fn closed_is_true_when_the_boxed_page_was_closed() {
+    // Arrange
+    let page = ScriptedPage::new();
+    let boxed: Box<dyn Page> = Box::new(page.clone());
+    let open_before = page.closed();
+    // Act
+    boxed.close().unwrap();
+    // Assert
+    assert!(!open_before);
+    assert!(page.closed());
+}

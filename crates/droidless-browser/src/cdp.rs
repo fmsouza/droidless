@@ -81,11 +81,24 @@ impl Cdp {
     /// returns the answer's `result`. Events read while waiting are kept for `events` and
     /// `wait_event`.
     pub fn call(&mut self, session: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        let answer = self.call_or_refusal(session, method, params)?;
+        answer.map_err(|message| refused(method, &message))
+    }
+
+    /// As `call`, with the browser's refusal (its error answer) as the inner `Err`, holding the
+    /// refusal's message: for a caller that waits through refusals, such as a script evaluated
+    /// while its page navigates.
+    pub fn call_or_refusal(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> Result<core::result::Result<Value, String>> {
         let id = self.next_id();
         let mut frame = message(id, session, method, params)?;
         frame.push(END);
         self.send(&frame)?;
-        self.answer(id, method)
+        self.answer(id, method).map(result)
     }
 
     /// Sends `method` with `params` and does not wait for its answer, which is dropped if it
@@ -134,13 +147,13 @@ impl Cdp {
         frame.extend_from_slice(after);
         frame.push(END);
         self.send(&frame)?;
-        self.answer(id, method)
+        result(self.answer(id, method)?).map_err(|message| refused(method, &message))
     }
 
     /// The params of every kept event of `method`, oldest first; they are no longer kept.
     ///
     /// Events are kept by method only, whatever session sent them: this assumes one attached
-    /// (flattened) page session, plus the browser's own events, as `Browser` and `CdpPage` use it.
+    /// (flattened) page session, plus the browser's own events, as `Browser` and `BrowserPage` use it.
     pub fn events(&mut self, method: &str) -> Vec<Value> {
         self.drain(None);
         let (taken, kept) = std::mem::take(&mut self.kept)
@@ -184,12 +197,12 @@ impl Cdp {
             .map_err(|_| closed())
     }
 
-    /// Waits up to `ANSWER_WAIT` for the answer to `id`.
+    /// Waits up to `ANSWER_WAIT` for the whole answer to `id`.
     fn answer(&mut self, id: u64, method: &str) -> Result<Value> {
         let start = self.clock.monotonic();
         loop {
             match self.drain(Some(id)) {
-                Drained::Answer(answer) => return result(answer, method),
+                Drained::Answer(answer) => return Ok(answer),
                 Drained::Closed => return Err(closed()),
                 Drained::Open => {}
             }
@@ -272,8 +285,8 @@ fn message(id: u64, session: Option<&str>, method: &str, params: Value) -> Resul
     serde_json::to_vec(&Value::Object(fields)).map_err(|e| unwritable(method, &e))
 }
 
-/// The answer's `result`, or the browser's refusal.
-fn result(answer: Value, method: &str) -> Result<Value> {
+/// The answer's `result`, or the message of the browser's refusal.
+fn result(answer: Value) -> core::result::Result<Value, String> {
     let Value::Object(mut fields) = answer else {
         return Ok(Value::Null);
     };
@@ -282,13 +295,17 @@ fn result(answer: Value, method: &str) -> Result<Value> {
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("no message");
-        return Err(Error::new(
-            Stage::ConsoleShape,
-            format!("the browser refused {method}: {message}"),
-        )
-        .with_fix("run it again; if the browser keeps refusing, report it as a droidless bug"));
+        return Err(message.to_owned());
     }
     Ok(fields.remove("result").unwrap_or(Value::Null))
+}
+
+fn refused(method: &str, message: &str) -> Error {
+    Error::new(
+        Stage::ConsoleShape,
+        format!("the browser refused {method}: {message}"),
+    )
+    .with_fix("run it again; if the browser keeps refusing, report it as a droidless bug")
 }
 
 fn closed() -> Error {

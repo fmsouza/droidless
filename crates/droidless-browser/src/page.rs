@@ -1,9 +1,9 @@
 //! One page of the browser, driven through the DevTools protocol, and the `Page` trait the
 //! Console steps drive it through.
 //!
-//! `CdpPage` speaks to its page as one flattened session on the browser's connection. Events are
-//! kept by method, whatever session sent them (see `Cdp::events`), so a `Browser` drives one page
-//! at a time.
+//! `BrowserPage` owns its `Browser` and speaks to its page as one flattened session on the
+//! browser's connection. Events are kept by method, whatever session sent them (see
+//! `Cdp::events`), so a browser drives one page at a time.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -19,6 +19,10 @@ const LOAD_WAIT: Duration = Duration::from_secs(60);
 
 /// How often `wait_until` evaluates its script.
 const WAIT_POLL: Duration = Duration::from_millis(250);
+
+/// The fix for a script in the page that failed or never showed what it waited for.
+const SCRIPT_FIX: &str =
+    "the Console may have changed; run droidless live-check --web, and report it if it fails";
 
 /// How much of the browser's own text an error quotes.
 const QUOTED: usize = 200;
@@ -44,24 +48,32 @@ pub trait Page {
     /// Calls the JavaScript `function` with the page's `document` as `this` and the secret as its
     /// one argument, and returns its value. The secret is never part of a script's text.
     fn call_with_secret(&mut self, function: &str, secret: &Secret) -> Result<Value>;
+    /// Closes the page and what holds it; for a browser's page, the browser.
+    fn close(self: Box<Self>) -> Result<()>;
 }
 
-/// The browser's page, attached by `Browser::page`.
+/// The browser's page, attached by `Browser::into_page`. It owns the browser: `close` closes it,
+/// and dropping the page without `close` kills it, as dropping the `Browser` does.
 #[derive(Debug)]
-pub struct CdpPage<'a> {
-    browser: &'a mut Browser,
+pub struct BrowserPage {
+    browser: Browser,
     session: String,
     /// Where `allow_downloads` sent downloads.
     downloads: Option<PathBuf>,
 }
 
-impl<'a> CdpPage<'a> {
-    pub(crate) fn new(browser: &'a mut Browser, session: String) -> Self {
+impl BrowserPage {
+    pub(crate) fn new(browser: Browser, session: String) -> Self {
         Self {
             browser,
             session,
             downloads: None,
         }
+    }
+
+    /// Closes the browser as `Browser::close` does: `Browser.close`, up to 5 s, then a kill.
+    pub fn close(self) -> Result<()> {
+        self.browser.close()
     }
 
     /// Sends `method` to this page's session.
@@ -92,9 +104,10 @@ impl<'a> CdpPage<'a> {
     }
 }
 
-impl Page for CdpPage<'_> {
+impl Page for BrowserPage {
     /// A load event kept from before is dropped first, so only this navigation's load ends the
-    /// wait. One still on its way when `Page.navigate` is sent cannot be told apart.
+    /// wait. One still on its way when `Page.navigate` is sent cannot be told apart. A navigation
+    /// within the document returns at once.
     fn navigate(&mut self, url: &str) -> Result<()> {
         let _stale = self.browser.cdp.events("Page.loadEventFired");
         let answer = self.call("Page.navigate", json!({"url": url}))?;
@@ -107,6 +120,11 @@ impl Page for CdpPage<'_> {
                 ),
             )
             .with_fix("check the network connection, then run it again"));
+        }
+        // A navigation within the document (a new fragment) loads nothing, and Chrome gives it no
+        // loader.
+        if answer.get("loaderId").is_none() {
+            return Ok(());
         }
         self.browser
             .cdp
@@ -122,10 +140,7 @@ impl Page for CdpPage<'_> {
     }
 
     fn evaluate(&mut self, script: &str) -> Result<Value> {
-        let answer = self.call(
-            "Runtime.evaluate",
-            json!({"expression": script, "awaitPromise": true, "returnByValue": true}),
-        )?;
+        let answer = self.call("Runtime.evaluate", evaluation(script))?;
         value(answer)
     }
 
@@ -137,10 +152,19 @@ impl Page for CdpPage<'_> {
         Ok(())
     }
 
+    /// The browser refusing the evaluation, as it does while the page navigates ("Execution
+    /// context was destroyed"), counts as not yet; a script that throws ends the wait.
     fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
         let start = self.browser.clock.monotonic();
         loop {
-            if self.evaluate(script)? == Value::Bool(true) {
+            let answer = self.browser.cdp.call_or_refusal(
+                Some(&self.session),
+                "Runtime.evaluate",
+                evaluation(script),
+            )?;
+            if let Ok(answer) = answer
+                && value(answer)? == Value::Bool(true)
+            {
                 return Ok(());
             }
             if self.browser.clock.monotonic().saturating_sub(start) >= timeout {
@@ -234,8 +258,24 @@ impl Page for CdpPage<'_> {
             "/arguments/0/value",
             secret,
         )?;
+        // The exception's text may hold the argument, so none of it is kept.
+        if answer.get("exceptionDetails").is_some() {
+            return Err(
+                Error::new(Stage::ConsoleShape, "the page's fill function failed")
+                    .with_fix(SCRIPT_FIX),
+            );
+        }
         value(answer)
     }
+
+    fn close(self: Box<Self>) -> Result<()> {
+        BrowserPage::close(*self)
+    }
+}
+
+/// The params that evaluate `script`, waiting for a promise and returning its value.
+fn evaluation(script: &str) -> Value {
+    json!({"expression": script, "awaitPromise": true, "returnByValue": true})
 }
 
 /// The value in a `Runtime.evaluate` or `Runtime.callFunctionOn` answer; `undefined` is `null`.
@@ -260,9 +300,7 @@ fn threw(details: &Value) -> Error {
         Stage::ConsoleShape,
         format!("a script in the page failed: {}", quoted(text, QUOTED)),
     )
-    .with_fix(
-        "the Console may have changed; run droidless live-check --web, and report it if it fails",
-    )
+    .with_fix(SCRIPT_FIX)
 }
 
 /// `wait_until`'s timeout; `ScriptedPage` gives the same.
@@ -271,9 +309,7 @@ pub(crate) fn not_shown(what: &str, timeout: Duration) -> Error {
         Stage::ConsoleShape,
         format!("the Console did not show {what} in {} s", timeout.as_secs()),
     )
-    .with_fix(
-        "the Console may have changed; run droidless live-check --web, and report it if it fails",
-    )
+    .with_fix(SCRIPT_FIX)
 }
 
 fn unfinished(timeout: Duration) -> Error {

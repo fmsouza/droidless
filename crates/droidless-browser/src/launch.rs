@@ -14,7 +14,7 @@ use droidless_core::{
 };
 use serde_json::{Value, json};
 
-use crate::{BrowserPath, Cdp, CdpPage};
+use crate::{BrowserPage, BrowserPath, Cdp};
 
 /// How long `close` waits for the browser to exit before it kills it.
 const EXIT_WAIT: Duration = Duration::from_secs(5);
@@ -78,9 +78,10 @@ impl Browser {
         Ok(browser)
     }
 
-    /// Attaches to the browser's first page, flattened into this connection, and turns on its
-    /// page events.
-    pub fn page(&mut self) -> Result<CdpPage<'_>> {
+    /// Attaches to the browser's first page, flattened into this connection, turns on its page
+    /// events, and returns the page, which owns the browser from then on. On an error the browser
+    /// is dropped, and so killed.
+    pub fn into_page(mut self) -> Result<BrowserPage> {
         let targets = self.targets()?;
         let target = targets
             .iter()
@@ -104,7 +105,7 @@ impl Browser {
             .ok_or_else(|| unexpected("Target.attachToTarget"))?
             .to_owned();
         self.cdp.call(Some(&session), "Page.enable", json!({}))?;
-        Ok(CdpPage::new(self, session))
+        Ok(BrowserPage::new(self, session))
     }
 
     /// Asks the browser to close, waits up to 5 s for it to exit, then kills it. `Browser.close`

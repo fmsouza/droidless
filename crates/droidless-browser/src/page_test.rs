@@ -7,33 +7,45 @@ use droidless_testkit::ScriptedProcessRunner;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::Browser;
 use crate::launch::tests::{FakeBrowser, Time, launch_with};
 
-/// A browser launched against a thread that opens its page, then plays `play`. The thread gives
-/// back the fake browser with what `play` returns, so its end of the pipe stays open until joined.
-fn browser_with<T: Send + 'static>(
+/// The page of a browser launched against a thread that opens it, then plays `play`, and the
+/// runner that started it. The thread gives back the fake browser with what `play` returns, so its
+/// end of the pipe stays open until joined.
+fn page_on<T: Send + 'static>(
     time: &Time,
     play: impl FnOnce(&mut FakeBrowser) -> T + Send + 'static,
-) -> (Browser, JoinHandle<(T, FakeBrowser)>) {
-    let (browser, _runner, played) = launch_with(ScriptedProcessRunner::new(), time, |mut fake| {
+) -> (
+    BrowserPage,
+    ScriptedProcessRunner,
+    JoinHandle<(T, FakeBrowser)>,
+) {
+    let (browser, runner, played) = launch_with(ScriptedProcessRunner::new(), time, |mut fake| {
         fake.open_page();
         (play(&mut fake), fake)
     });
-    (browser.unwrap(), played)
+    (browser.unwrap().into_page().unwrap(), runner, played)
+}
+
+/// As `page_on`, without the runner.
+fn page_with<T: Send + 'static>(
+    time: &Time,
+    play: impl FnOnce(&mut FakeBrowser) -> T + Send + 'static,
+) -> (BrowserPage, JoinHandle<(T, FakeBrowser)>) {
+    let (page, _runner, played) = page_on(time, play);
+    (page, played)
 }
 
 #[test]
 fn navigate_waits_for_load_when_the_event_comes_late() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
-        let navigate = fake.reply("Page.navigate", json!({"frameId": "F1"}));
+    let (mut page, played) = page_with(&time, |fake| {
+        let navigate = fake.reply("Page.navigate", json!({"frameId": "F1", "loaderId": "L2"}));
         ThreadSleeper.sleep(Duration::from_millis(100));
         fake.send(json!({"method": "Page.loadEventFired", "sessionId": "S1", "params": {"timestamp": 2.0}}));
         navigate
     });
-    let mut page = browser.page().unwrap();
     // Act
     let navigated = page.navigate("https://play.example/console");
     // Assert
@@ -50,10 +62,9 @@ fn navigate_waits_for_load_when_the_event_comes_late() {
 fn navigate_refuses_when_no_load_comes_in_60_s() {
     // Arrange
     let time = Time::paced();
-    let (mut browser, played) = browser_with(&time, |fake| {
-        fake.reply("Page.navigate", json!({"frameId": "F1"}));
+    let (mut page, played) = page_with(&time, |fake| {
+        fake.reply("Page.navigate", json!({"frameId": "F1", "loaderId": "L2"}));
     });
-    let mut page = browser.page().unwrap();
     // Act
     let refused = page.navigate("https://play.example/console").unwrap_err();
     // Assert
@@ -69,7 +80,7 @@ fn navigate_refuses_when_no_load_comes_in_60_s() {
 fn navigate_refuses_when_only_a_load_from_before_was_kept() {
     // Arrange
     let time = Time::paced();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         // The last page's load comes in while a script runs, and is kept.
         let evaluate = fake.expect("Runtime.evaluate");
         fake.send(json!({"method": "Page.loadEventFired", "sessionId": "S1", "params": {"timestamp": 1.0}}));
@@ -77,9 +88,8 @@ fn navigate_refuses_when_only_a_load_from_before_was_kept() {
             &evaluate,
             json!({"result": {"type": "boolean", "value": true}}),
         );
-        fake.reply("Page.navigate", json!({"frameId": "F1"}));
+        fake.reply("Page.navigate", json!({"frameId": "F1", "loaderId": "L2"}));
     });
-    let mut page = browser.page().unwrap();
     page.evaluate("document.readyState === 'complete'").unwrap();
     // Act
     let refused = page.navigate("https://play.example/console").unwrap_err();
@@ -95,13 +105,12 @@ fn navigate_refuses_when_only_a_load_from_before_was_kept() {
 fn navigate_refuses_with_the_reason_when_the_browser_cannot_open_the_address() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply(
             "Page.navigate",
             json!({"frameId": "F1", "errorText": "net::ERR_NAME_NOT_RESOLVED"}),
         );
     });
-    let mut page = browser.page().unwrap();
     // Act
     let refused = page.navigate("https://play.example/console").unwrap_err();
     // Assert
@@ -117,13 +126,12 @@ fn navigate_refuses_with_the_reason_when_the_browser_cannot_open_the_address() {
 fn evaluate_returns_the_value_when_the_script_settles() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply(
             "Runtime.evaluate",
             json!({"result": {"type": "number", "value": 3}}),
         )
     });
-    let mut page = browser.page().unwrap();
     // Act
     let value = page.evaluate("Promise.resolve(1 + 2)").unwrap();
     // Assert
@@ -140,7 +148,7 @@ fn evaluate_returns_the_value_when_the_script_settles() {
 fn evaluate_refuses_with_console_shape_when_the_script_throws() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply(
             "Runtime.evaluate",
             json!({
@@ -152,7 +160,6 @@ fn evaluate_refuses_with_console_shape_when_the_script_throws() {
             }),
         );
     });
-    let mut page = browser.page().unwrap();
     // Act
     let refused = page.evaluate("x.click()").unwrap_err();
     // Assert
@@ -168,13 +175,12 @@ fn evaluate_refuses_with_console_shape_when_the_script_throws() {
 fn url_returns_the_address_when_the_page_is_open() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply(
             "Runtime.evaluate",
             json!({"result": {"type": "string", "value": "https://play.example/console/u/0"}}),
         )
     });
-    let mut page = browser.page().unwrap();
     // Act
     let url = page.url().unwrap();
     // Assert
@@ -187,12 +193,11 @@ fn url_returns_the_address_when_the_page_is_open() {
 fn click_at_sends_move_press_release_when_clicking() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         (0..3)
             .map(|_| fake.reply("Input.dispatchMouseEvent", json!({})))
             .collect::<Vec<_>>()
     });
-    let mut page = browser.page().unwrap();
     // Act
     page.click_at(120.5, 48.0).unwrap();
     // Assert
@@ -213,7 +218,7 @@ fn click_at_sends_move_press_release_when_clicking() {
 fn wait_until_returns_when_the_script_turns_true() {
     // Arrange
     let time = Time::paced();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         [false, false, true].map(|done| {
             fake.reply(
                 "Runtime.evaluate",
@@ -221,7 +226,6 @@ fn wait_until_returns_when_the_script_turns_true() {
             )
         })
     });
-    let mut page = browser.page().unwrap();
     // Act
     let waited = page.wait_until(
         "the saved banner",
@@ -242,10 +246,9 @@ fn wait_until_returns_when_the_script_turns_true() {
 fn wait_until_times_out_with_what_it_waited_for_when_never_true() {
     // Arrange
     let time = Time::paced();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.answer_all(&json!({"result": {"type": "boolean", "value": false}}))
     });
-    let mut page = browser.page().unwrap();
     // Act
     let refused = page
         .wait_until(
@@ -255,7 +258,6 @@ fn wait_until_times_out_with_what_it_waited_for_when_never_true() {
         )
         .unwrap_err();
     drop(page);
-    drop(browser);
     // Assert
     let scripts = played.join().unwrap().0;
     assert_eq!(refused.stage(), Stage::ConsoleShape);
@@ -271,10 +273,9 @@ fn wait_until_times_out_with_what_it_waited_for_when_never_true() {
 fn allow_downloads_sends_allow_with_events_when_given_a_directory() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply("Browser.setDownloadBehavior", json!({}))
     });
-    let mut page = browser.page().unwrap();
     // Act
     page.allow_downloads(Path::new("/tmp/droidless/download"))
         .unwrap();
@@ -306,11 +307,10 @@ fn download(fake: &mut FakeBrowser, states: &[&str], file_path: Option<&str>) {
 fn wait_download_returns_the_file_in_the_directory_when_the_download_completes() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply("Browser.setDownloadBehavior", json!({}));
         download(fake, &["inProgress", "completed"], None);
     });
-    let mut page = browser.page().unwrap();
     page.allow_downloads(Path::new("/tmp/droidless/download"))
         .unwrap();
     // Act
@@ -324,7 +324,7 @@ fn wait_download_returns_the_file_in_the_directory_when_the_download_completes()
 fn wait_download_returns_the_browser_s_path_when_it_names_one() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply("Browser.setDownloadBehavior", json!({}));
         download(
             fake,
@@ -332,7 +332,6 @@ fn wait_download_returns_the_browser_s_path_when_it_names_one() {
             Some("/tmp/droidless/download/report (1).csv"),
         );
     });
-    let mut page = browser.page().unwrap();
     page.allow_downloads(Path::new("/tmp/droidless/download"))
         .unwrap();
     // Act
@@ -349,11 +348,10 @@ fn wait_download_returns_the_browser_s_path_when_it_names_one() {
 fn wait_download_refuses_when_the_download_is_canceled() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply("Browser.setDownloadBehavior", json!({}));
         download(fake, &["inProgress", "canceled"], None);
     });
-    let mut page = browser.page().unwrap();
     page.allow_downloads(Path::new("/tmp/droidless/download"))
         .unwrap();
     // Act
@@ -368,11 +366,10 @@ fn wait_download_refuses_when_the_download_is_canceled() {
 fn wait_download_refuses_when_no_download_finishes_in_time() {
     // Arrange
     let time = Time::paced();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         fake.reply("Browser.setDownloadBehavior", json!({}));
         download(fake, &["inProgress"], None);
     });
-    let mut page = browser.page().unwrap();
     page.allow_downloads(Path::new("/tmp/droidless/download"))
         .unwrap();
     // Act
@@ -387,8 +384,7 @@ fn wait_download_refuses_when_no_download_finishes_in_time() {
 fn wait_download_refuses_when_downloads_were_not_allowed() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |_| ());
-    let mut page = browser.page().unwrap();
+    let (mut page, played) = page_with(&time, |_| ());
     // Act
     let refused = page.wait_download(Duration::from_secs(30)).unwrap_err();
     // Assert
@@ -400,7 +396,7 @@ fn wait_download_refuses_when_downloads_were_not_allowed() {
 fn call_with_secret_sends_the_value_only_in_the_frame_when_filling() {
     // Arrange
     let time = Time::real();
-    let (mut browser, played) = browser_with(&time, |fake| {
+    let (mut page, played) = page_with(&time, |fake| {
         let document = fake.reply(
             "Runtime.evaluate",
             json!({"result": {"type": "object", "objectId": "O1"}}),
@@ -411,7 +407,6 @@ fn call_with_secret_sends_the_value_only_in_the_frame_when_filling() {
         );
         (document, call)
     });
-    let mut page = browser.page().unwrap();
     let secret = Secret::from("hunter\"2".to_owned());
     // Act
     let value = page
@@ -436,4 +431,177 @@ fn call_with_secret_sends_the_value_only_in_the_frame_when_filling() {
             "returnByValue": true
         })
     );
+}
+
+#[test]
+fn navigate_returns_without_a_load_when_the_navigation_stays_in_the_document() {
+    // Arrange
+    let time = Time::paced();
+    let (mut page, played) = page_with(&time, |fake| {
+        fake.reply("Page.navigate", json!({"frameId": "F1"}));
+    });
+    // Act
+    let navigated = page.navigate("https://play.example/console#reviews");
+    // Assert
+    played.join().unwrap();
+    assert!(navigated.is_ok(), "{navigated:?}");
+}
+
+#[test]
+fn wait_until_waits_past_a_refused_evaluate_when_the_page_is_navigating() {
+    // Arrange
+    let time = Time::paced();
+    let (mut page, played) = page_with(&time, |fake| {
+        let refused = fake.expect("Runtime.evaluate");
+        fake.send(json!({"id": refused["id"], "error": {"code": -32000, "message": "Execution context was destroyed."}}));
+        fake.reply(
+            "Runtime.evaluate",
+            json!({"result": {"type": "boolean", "value": true}}),
+        );
+    });
+    // Act
+    let waited = page.wait_until(
+        "the saved banner",
+        "!!document.querySelector('.saved')",
+        Duration::from_secs(10),
+    );
+    // Assert
+    assert!(waited.is_ok(), "{waited:?}");
+    drop(page);
+    played.join().unwrap();
+}
+
+#[test]
+fn wait_until_times_out_with_what_it_waited_for_when_every_evaluate_is_refused() {
+    // Arrange
+    let time = Time::paced();
+    let (mut page, played) = page_with(&time, |fake| {
+        let mut refused = 0;
+        while let Some(command) = fake.next() {
+            fake.send(json!({"id": command["id"], "error": {"code": -32000, "message": "Execution context was destroyed."}}));
+            refused += 1;
+        }
+        refused
+    });
+    // Act
+    let refused = page
+        .wait_until(
+            "the saved banner",
+            "!!document.querySelector('.saved')",
+            Duration::from_secs(10),
+        )
+        .unwrap_err();
+    drop(page);
+    // Assert
+    let evaluations = played.join().unwrap().0;
+    assert_eq!(
+        refused.cause(),
+        "the Console did not show the saved banner in 10 s"
+    );
+    assert!(evaluations >= 2, "{evaluations}");
+}
+
+#[test]
+fn wait_until_refuses_at_once_when_the_script_throws() {
+    // Arrange
+    let time = Time::paced();
+    let (mut page, played) = page_with(&time, |fake| {
+        fake.reply(
+            "Runtime.evaluate",
+            json!({
+                "result": {"type": "object", "subtype": "error"},
+                "exceptionDetails": {"text": "Uncaught", "exception": {"description": "ReferenceError: saved is not defined"}}
+            }),
+        );
+        // Any second evaluation is answered, so only the code under test can end the wait.
+        fake.answer_all(&json!({"result": {"type": "boolean", "value": true}}))
+            .len()
+    });
+    // Act
+    let refused = page
+        .wait_until("the saved banner", "saved", Duration::from_secs(10))
+        .unwrap_err();
+    drop(page);
+    // Assert
+    let later = played.join().unwrap().0;
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "a script in the page failed: ReferenceError: saved is not defined"
+    );
+    assert_eq!(later, 0);
+}
+
+#[test]
+fn call_with_secret_keeps_the_value_out_of_the_error_when_the_function_throws() {
+    // Arrange
+    let time = Time::real();
+    let (mut page, played) = page_with(&time, |fake| {
+        fake.reply(
+            "Runtime.evaluate",
+            json!({"result": {"type": "object", "objectId": "O1"}}),
+        );
+        fake.reply(
+            "Runtime.callFunctionOn",
+            json!({
+                "result": {"type": "object", "subtype": "error"},
+                "exceptionDetails": {
+                    "text": "Uncaught",
+                    "exception": {"description": "SyntaxError: Unexpected token 'h', \"hunter2\" is not valid JSON"}
+                }
+            }),
+        );
+    });
+    let secret = Secret::from("hunter2".to_owned());
+    // Act
+    let refused = page
+        .call_with_secret("function (value) { JSON.parse(value); }", &secret)
+        .unwrap_err();
+    // Assert
+    played.join().unwrap();
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.cause(), "the page's fill function failed");
+    assert!(!refused.to_string().contains("hunter2"), "{refused}");
+}
+
+#[test]
+fn close_closes_the_browser_when_the_page_is_boxed_as_a_page() {
+    // Arrange
+    let time = Time::paced();
+    let (page, runner, played) = page_on(&time, |fake| fake.next());
+    let page: Box<dyn Page> = Box::new(page);
+    // Act
+    let closed = page.close();
+    // Assert
+    let close = played.join().unwrap().0;
+    assert!(closed.is_ok(), "{closed:?}");
+    assert_eq!(close.unwrap()["method"], "Browser.close");
+    assert_eq!(runner.killed(), 1);
+}
+
+#[test]
+fn drop_kills_the_browser_when_the_boxed_page_was_not_closed() {
+    // Arrange
+    let time = Time::real();
+    let (page, runner, played) = page_on(&time, |_| ());
+    let page: Box<dyn Page> = Box::new(page);
+    // Act
+    drop(page);
+    // Assert
+    played.join().unwrap();
+    assert_eq!(runner.killed(), 1);
+}
+
+#[test]
+fn browser_page_can_be_held_by_a_session_when_it_moves_across_threads() {
+    // Arrange
+    fn held<T: Page + Send + 'static>(_: &T) {}
+    let time = Time::real();
+    let (page, played) = page_with(&time, |_| ());
+    // Act
+    held(&page);
+    let moved = std::thread::spawn(move || drop(page)).join();
+    // Assert
+    played.join().unwrap();
+    assert!(moved.is_ok());
 }

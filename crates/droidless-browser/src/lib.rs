@@ -14,4 +14,4 @@ pub use cdp::Cdp;
 pub use fake::ScriptedPage;
 pub use find::{BrowserKind, BrowserPath, find_browser};
 pub use launch::{Browser, LaunchOptions};
-pub use page::{CdpPage, Page};
+pub use page::{BrowserPage, Page};

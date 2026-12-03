@@ -22,7 +22,8 @@ const NAMED: usize = 80;
 /// `url` gives what [`at`](Self::at) set (`about:blank` at first); a navigation does not change
 /// it. `wait_until` takes one answer per evaluation and times out once none is left.
 /// `call_with_secret` is recorded as `({function})(<secret>)`, and is answered as a script with
-/// that text. An unanswered script is an error naming its first 80 characters.
+/// that text. An unanswered script is an error naming its first 80 characters. `close` marks it
+/// [`closed`](Self::closed).
 #[derive(Debug, Clone, Default)]
 pub struct ScriptedPage {
     state: Arc<Mutex<State>>,
@@ -37,6 +38,7 @@ struct State {
     navigations: Vec<String>,
     clicks: Vec<(f64, f64)>,
     scripts: Vec<String>,
+    closed: bool,
 }
 
 impl ScriptedPage {
@@ -82,6 +84,12 @@ impl ScriptedPage {
     #[must_use]
     pub fn clicks(&self) -> Vec<(f64, f64)> {
         self.lock().clicks.clone()
+    }
+
+    /// Whether the page was closed.
+    #[must_use]
+    pub fn closed(&self) -> bool {
+        self.lock().closed
     }
 
     /// Every script evaluated, and every `call_with_secret` as `({function})(<secret>)`.
@@ -153,6 +161,11 @@ impl Page for ScriptedPage {
     fn call_with_secret(&mut self, function: &str, _secret: &Secret) -> Result<Value> {
         let recorded = format!("({function})(<secret>)");
         self.answer(&recorded).ok_or_else(|| unanswered(&recorded))
+    }
+
+    fn close(self: Box<Self>) -> Result<()> {
+        self.lock().closed = true;
+        Ok(())
     }
 }
 

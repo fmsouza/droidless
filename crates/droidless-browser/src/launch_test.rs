@@ -249,7 +249,7 @@ fn launch_kills_the_browser_when_it_closes_before_answering() {
 }
 
 #[test]
-fn page_attaches_flat_to_the_first_page_and_enables_its_events_when_opened() {
+fn into_page_attaches_flat_to_the_first_page_and_enables_its_events_when_opened() {
     // Arrange
     let time = Time::real();
     let (browser, _runner, played) =
@@ -267,9 +267,9 @@ fn page_attaches_flat_to_the_first_page_and_enables_its_events_when_opened() {
             let enable = fake.reply("Page.enable", json!({}));
             (attach, enable, fake)
         });
-    let mut browser = browser.unwrap();
+    let browser = browser.unwrap();
     // Act
-    let page = browser.page();
+    let page = browser.into_page();
     // Assert
     assert!(page.is_ok());
     let (attach, enable, _fake) = played.join().unwrap();
@@ -278,23 +278,23 @@ fn page_attaches_flat_to_the_first_page_and_enables_its_events_when_opened() {
 }
 
 #[test]
-fn page_refuses_with_web_session_when_the_browser_has_no_page() {
+fn into_page_kills_and_refuses_with_web_session_when_the_browser_has_no_page() {
     // Arrange
     let time = Time::real();
-    let (browser, _runner, played) =
-        launch_with(ScriptedProcessRunner::new(), &time, |mut fake| {
-            fake.reply("Target.getTargets", json!({"targetInfos": []}));
-            fake.reply(
-                "Target.getTargets",
-                json!({"targetInfos": [{"targetId": "B1", "type": "browser", "url": ""}]}),
-            );
-            fake
-        });
-    let mut browser = browser.unwrap();
+    let (browser, runner, played) = launch_with(ScriptedProcessRunner::new(), &time, |mut fake| {
+        fake.reply("Target.getTargets", json!({"targetInfos": []}));
+        fake.reply(
+            "Target.getTargets",
+            json!({"targetInfos": [{"targetId": "B1", "type": "browser", "url": ""}]}),
+        );
+        fake
+    });
+    let browser = browser.unwrap();
     // Act
-    let refused = browser.page().map(drop).unwrap_err();
+    let refused = browser.into_page().map(drop).unwrap_err();
     // Assert
     let _fake = played.join().unwrap();
+    assert_eq!(runner.killed(), 1);
     assert_eq!(refused.stage(), Stage::WebSession);
     assert_eq!(refused.cause(), "the browser opened no page");
 }

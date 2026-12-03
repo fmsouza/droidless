@@ -54,3 +54,13 @@ Task 6: review ✅ spec, approved: 0 Critical, 0 Important, 3 Minor (deferred: c
 Task 6: complete (commits 949ccd0..dd7366b, review clean)
 Task 7: implementer dispatched (opus), BASE 0fbb4c1. Ruling: read's headers come from one JS constant that sets only the content type until Task 8 records the Console's header recipe — the recipe needs the owner signed in — cost: none, Task 8 fills it. Carried: the opt-in browser test checks no process of the browser's group survives close (Task 5 ⚠️).
 Task 7: DONE_WITH_CONCERNS (dacae1f): CI browser job not yet run; macOS Keychain stalls a credentialed fetch in a fresh profile (test uses --use-mock-keychain; Task 8 must handle it); tour close selector is a placeholder until Task 8; wait_saved may see an old saved notice; Task 8 needs impl Page for Box<P>. Chrome for Testing came from Playwright's existing cache, nothing downloaded. Review dispatched (opus).
+Task 7: review ✅ spec, needs fixes: 0 Critical, 1 Important (I1: wait_saved returns on a stale saved notice → false exit 26 in write_verified), 7 Minor. ⚠️ Chrome sandbox on ubuntu-24.04: resolved — the CI `browser` job passed on 5b8cae4. Ruling: mark the notices showing before the press and wait for an unmarked one; Minor 1 (a sign-in redirect during a wait is exit 24, not a timeout) and Minor 3 (hl=en before #fragment) in the same round. Fix round 1/5 dispatched (resume implementer).
+Task 7: minor (deferred): a 2xx with an empty body is refused as not JSON (test uses 204 with a body).
+Task 7: minor (deferred): set_checked does not clear dialogs before clicking.
+Task 7: minor (deferred): no unit test of wait_saved closing a tour, nor of its deadline.
+Task 7: minor (deferred): unused workspace dependency droidless-console until Task 8.
+Task 7: minor (deferred): uneven doc comments on ConsoleAction variants.
+Task 7: fix round 1/5 (I1, Minor 1, Minor 3 addressed, 0 open; commits dacae1f..9e1d73e). Re-review: clean.
+Task 7: minor (deferred): the stale-notice unit test checks script text; behaviour is covered only by the opt-in browser test.
+Task 7: complete (commits 0fbb4c1..9e1d73e, review clean)
+Ruling (Task 8, macOS Keychain): droidless never passes --use-mock-keychain outside tests. `auth login` is visible, so macOS asks once for "<browser> Safe Storage" and the user allows it; headless runs then reuse that grant. A headless read that stalls on the Keychain shows as a read timeout, and `auth status --check` says to run `auth login` again. Why: a mock keychain stores the session's cookies under a fixed key on disk. Cost if wrong: a user who denies the prompt gets timeouts until they run login and allow it.

@@ -57,6 +57,11 @@ const SAVE: Control = Control {
     selectors: &[r#"[debug-id="save-button"]"#],
 };
 
+const DONE: Control = Control {
+    name: "Done button",
+    selectors: &[r#"[debug-id="done-button"]"#],
+};
+
 /// The real runner as droidless's own: the browser in a session and process group of its own,
 /// killed with its group. Chrome's own traffic is turned off (pre-flight 25).
 #[derive(Debug)]
@@ -125,13 +130,23 @@ fn answer_one_read(server: &LoopbackServer) {
     );
 }
 
-/// What one fixture form gave: the read's body, the fallback index, the downloaded file, and
-/// the address Save landed on.
+/// What one fixture form gave: the read's body, the fallback index, the downloaded file, the
+/// saved notices on the page once each of two saves in a row was waited for, and the address
+/// Done landed on.
 struct Run {
     body: serde_json::Value,
     fallback: Option<usize>,
     download: PathBuf,
+    notices: [serde_json::Value; 2],
     landed: String,
+}
+
+/// How many saved notices the page shows.
+fn notices(console: &mut PageConsole<BrowserPage>) -> serde_json::Value {
+    console
+        .page
+        .evaluate("document.querySelectorAll('[role=status]').length")
+        .unwrap()
 }
 
 /// Drives one fixture form through every step of the console.
@@ -164,11 +179,20 @@ fn run_form(
     let download = console.download(&REPORT, downloads).unwrap();
     console.press(&SAVE).unwrap();
     console.wait_saved().unwrap();
+    let first = notices(console);
+    // The first save's notice is still showing: the second wait must hold out for its own.
+    console.fill(&WEBSITE, "https://example.com/terms").unwrap();
+    console.press(&SAVE).unwrap();
+    console.wait_saved().unwrap();
+    let second = notices(console);
+    console.press(&DONE).unwrap();
+    console.wait_saved().unwrap();
     let landed = console.page.url().unwrap();
     Run {
         body,
         fallback,
         download,
+        notices: [first, second],
         landed,
     }
 }
@@ -251,6 +275,7 @@ fn fills_saves_and_downloads_when_the_fixture_console_runs_in_a_real_browser() {
     for (run, lang) in [(&english, "en"), (&portuguese, "pt-BR")] {
         assert_eq!(run.body, json!([["2222222222222222222", "io.example.app"]]));
         assert_eq!(run.fallback, Some(1));
+        assert_eq!(run.notices, [json!(1), json!(2)]);
         assert_eq!(run.download.file_name().unwrap(), "report.csv");
         assert_eq!(
             std::fs::read_to_string(&run.download).unwrap(),
@@ -261,7 +286,7 @@ fn fills_saves_and_downloads_when_the_fixture_console_runs_in_a_real_browser() {
         assert_eq!(
             sent,
             format!(
-                "websiteUrl=https%3A%2F%2Fexample.com%2Fprivacy&consent=true&password=12&lang={lang}"
+                "websiteUrl=https%3A%2F%2Fexample.com%2Fterms&consent=true&password=12&lang={lang}"
             )
         );
     }

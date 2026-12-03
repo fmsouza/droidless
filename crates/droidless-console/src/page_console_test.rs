@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use droidless_browser::ScriptedPage;
 use droidless_core::{Secret, Stage};
@@ -50,6 +50,76 @@ fn apps_read() -> Rpc {
 
 fn found(index: usize, x: f64, y: f64, checked: Value) -> Value {
     json!({"index": index, "x": x, "y": y, "checked": checked})
+}
+
+/// A `ScriptedPage` that lands on Google's sign-in once a wait has run, as a session that
+/// expires during a save or a download does.
+#[derive(Debug)]
+struct SignsOutWhileWaiting {
+    page: ScriptedPage,
+    waited: bool,
+}
+
+impl Page for SignsOutWhileWaiting {
+    fn navigate(&mut self, url: &str) -> droidless_core::Result<()> {
+        self.page.navigate(url)
+    }
+
+    fn url(&mut self) -> droidless_core::Result<String> {
+        if self.waited {
+            return Ok("https://accounts.google.com/v3/signin/challenge".to_owned());
+        }
+        self.page.url()
+    }
+
+    fn evaluate(&mut self, script: &str) -> droidless_core::Result<Value> {
+        self.page.evaluate(script)
+    }
+
+    fn click_at(&mut self, x: f64, y: f64) -> droidless_core::Result<()> {
+        self.page.click_at(x, y)
+    }
+
+    fn wait_until(
+        &mut self,
+        what: &str,
+        script: &str,
+        timeout: Duration,
+    ) -> droidless_core::Result<()> {
+        self.waited = true;
+        self.page.wait_until(what, script, timeout)
+    }
+
+    fn allow_downloads(&mut self, dir: &Path) -> droidless_core::Result<()> {
+        self.page.allow_downloads(dir)
+    }
+
+    fn wait_download(&mut self, timeout: Duration) -> droidless_core::Result<PathBuf> {
+        self.waited = true;
+        self.page.wait_download(timeout)
+    }
+
+    fn call_with_secret(
+        &mut self,
+        function: &str,
+        secret: &Secret,
+    ) -> droidless_core::Result<Value> {
+        self.page.call_with_secret(function, secret)
+    }
+
+    fn close(self: Box<Self>) -> droidless_core::Result<()> {
+        Box::new(self.page).close()
+    }
+}
+
+fn signs_out(page: &ScriptedPage) -> PageConsole<SignsOutWhileWaiting> {
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let page = SignsOutWhileWaiting {
+        page: page.clone(),
+        waited: false,
+    };
+    PageConsole::new(page, DEV.to_owned(), SAVED_NOTICE, clock, sleeper)
 }
 
 fn no_dialog() -> Value {
@@ -114,7 +184,8 @@ fn press_clicks_the_centre_of_the_first_matching_selector_when_the_first_is_miss
     // Arrange
     let page = ScriptedPage::new();
     page.on(DIALOG, no_dialog())
-        .on(LOCATE, found(1, 40.5, 12.0, Value::Null));
+        .on(LOCATE, found(1, 40.5, 12.0, Value::Null))
+        .on(MARK, Value::Null);
     let mut console = console(&page);
     // Act
     console.press(&SAVE).unwrap();
@@ -328,7 +399,8 @@ fn press_closes_the_tour_when_a_tour_dialog_is_open() {
     let page = ScriptedPage::new();
     page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}))
         .on(CLOSED, json!(true))
-        .on(LOCATE, found(0, 50.0, 60.0, Value::Null));
+        .on(LOCATE, found(0, 50.0, 60.0, Value::Null))
+        .on(MARK, Value::Null);
     let mut console = console(&page);
     // Act
     console.press(&SAVE).unwrap();
@@ -386,6 +458,7 @@ fn download_returns_the_file_when_its_control_is_pressed() {
     let page = ScriptedPage::new();
     page.on(DIALOG, no_dialog())
         .on(LOCATE, found(0, 7.0, 8.0, Value::Null))
+        .on(MARK, Value::Null)
         .download(PathBuf::from("/tmp/downloads/report.csv"));
     let mut console = console(&page);
     // Act
@@ -406,4 +479,99 @@ fn close_closes_the_page_when_the_console_is_done() {
     console.close().unwrap();
     // Assert
     assert!(page.closed());
+}
+
+#[test]
+fn wait_saved_ignores_a_notice_that_was_showing_before_the_press_when_waiting() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(LOCATE, found(0, 7.0, 8.0, Value::Null))
+        .on(MARK, Value::Null)
+        .on(DIALOG, no_dialog())
+        .on(SAVED, json!(true))
+        .on(DIALOG, no_dialog());
+    let mut console = console(&page);
+    // Act
+    console.press(&SAVE).unwrap();
+    console.wait_saved().unwrap();
+    // Assert
+    let scripts = page.scripts();
+    let mark = scripts.iter().position(|s| s.contains(MARK)).unwrap();
+    let locate = scripts.iter().position(|s| s.contains(LOCATE)).unwrap();
+    assert!(
+        locate < mark,
+        "the notices are marked just before the click"
+    );
+    assert!(scripts[mark].contains(r#"["[role=status]"]"#));
+    assert!(scripts[mark].contains("data-droidless-seen"));
+    let saved = scripts.iter().find(|s| s.contains(SAVED)).unwrap();
+    assert!(saved.contains(r#"fresh(["[role=status]"])"#));
+    assert_eq!(page.clicks(), [(7.0, 8.0)]);
+}
+
+#[test]
+fn wait_saved_reports_a_challenge_when_the_page_lands_on_sign_in_while_waiting() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog()).on(SAVED, json!(false));
+    let mut console = signs_out(&page);
+    // Act
+    let refused = console.wait_saved().unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::WebSession);
+    assert_eq!(refused.cause(), "Google asked to sign in again");
+}
+
+#[test]
+fn download_reports_a_challenge_when_the_page_lands_on_sign_in_while_waiting() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(LOCATE, found(0, 7.0, 8.0, Value::Null))
+        .on(MARK, Value::Null);
+    let mut console = signs_out(&page);
+    // Act
+    let refused = console
+        .download(&SAVE, Path::new("/tmp/downloads"))
+        .unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::WebSession);
+    assert_eq!(refused.cause(), "Google asked to sign in again");
+}
+
+#[test]
+fn wait_saved_keeps_the_timeout_when_the_page_stays_off_sign_in() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog()).on(SAVED, json!(false));
+    let mut console = console(&page);
+    // Act
+    let refused = console.wait_saved().unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console did not show the saved notice in 30 s"
+    );
+}
+
+#[test]
+fn open_puts_hl_en_before_the_fragment_when_the_path_has_one() {
+    // Arrange
+    let page = ScriptedPage::new();
+    let mut console = console(&page);
+    // Act
+    console
+        .open("app/2222222222222222222/main?x=1#store")
+        .unwrap();
+    console.open("app-list#top").unwrap();
+    // Assert
+    assert_eq!(
+        page.navigations(),
+        [
+            "https://play.google.com/console/u/0/developers/1111111111111111111/app/2222222222222222222/main?x=1&hl=en#store",
+            "https://play.google.com/console/u/0/developers/1111111111111111111/app-list?hl=en#top",
+        ]
+    );
 }

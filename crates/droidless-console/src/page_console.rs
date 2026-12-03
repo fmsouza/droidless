@@ -21,6 +21,7 @@ pub(crate) const DIALOG: &str = "droidless: dialog";
 pub(crate) const CLOSED: &str = "droidless: closed";
 pub(crate) const FILL: &str = "droidless: fill";
 pub(crate) const SAVED: &str = "droidless: saved";
+pub(crate) const MARK: &str = "droidless: mark";
 
 /// The close control of a tour (a dialog that only introduces a page), which `press` and
 /// `wait_saved` close. A dialog without one stops the step. The research document's "Forms"
@@ -44,7 +45,8 @@ const SAVED_WAIT: Duration = Duration::from_secs(30);
 const DOWNLOAD_WAIT: Duration = Duration::from_secs(120);
 
 /// The helpers every form script starts with. `first` gives the first selector, in order, that
-/// matches a visible element; `dialog` the first visible dialog that holds none of `expected`.
+/// matches a visible element; `fresh` the first visible element of the selectors that `press` did
+/// not mark as already showing; `dialog` the first visible dialog that holds none of `expected`.
 const PRELUDE: &str = r#"
 const visible = (el) => {
   const box = el.getBoundingClientRect();
@@ -54,6 +56,14 @@ const first = (selectors) => {
   for (let i = 0; i < selectors.length; i++) {
     for (const el of document.querySelectorAll(selectors[i])) {
       if (visible(el)) return {index: i, el};
+    }
+  }
+  return null;
+};
+const fresh = (selectors) => {
+  for (const s of selectors) {
+    for (const el of document.querySelectorAll(s)) {
+      if (visible(el) && !el.hasAttribute("data-droidless-seen")) return el;
     }
   }
   return null;
@@ -161,12 +171,31 @@ impl<P: Page> PageConsole<P> {
     fn guard(&mut self) -> Result<()> {
         let url = self.page.url()?;
         if host(&url) == Some(SIGN_IN_HOST) {
-            return Err(
-                Error::new(Stage::WebSession, "Google asked to sign in again")
-                    .with_fix(SIGN_IN_FIX),
-            );
+            return Err(challenge());
         }
         Ok(())
+    }
+
+    /// A wait's error, or the challenge when the page went to Google's sign-in meanwhile: a
+    /// session that ends during a save or a download is exit 24, not a timeout.
+    fn waited(&mut self, error: Error) -> Error {
+        match self.page.url() {
+            Ok(url) if host(&url) == Some(SIGN_IN_HOST) => challenge(),
+            _ => error,
+        }
+    }
+
+    /// Marks the saved notices on the page now, so `wait_saved` waits for one that comes after.
+    /// Material shows each message in an element of its own, so a new notice has no mark.
+    fn mark_notices(&mut self) -> Result<()> {
+        let notice = selectors(self.saved.selectors);
+        let script = format!(
+            "/* {MARK} */ (() => {{ \
+             for (const s of {notice}) {{ \
+             for (const el of document.querySelectorAll(s)) el.setAttribute(\"data-droidless-seen\", \"\"); }} \
+             return null; }})()"
+        );
+        self.page.evaluate(&script).map(drop)
     }
 
     /// The control's first visible element, scrolled to the middle of the view when `scroll`.
@@ -290,8 +319,12 @@ impl<P: Page> Console for PageConsole<P> {
     /// The navigation may land on Google's sign-in, so the page is checked after it.
     fn open(&mut self, path: &str) -> Result<()> {
         let path = path.trim_start_matches('/');
+        let (path, fragment) = match path.split_once('#') {
+            Some((path, fragment)) => (path, format!("#{fragment}")),
+            None => (path, String::new()),
+        };
         let join = if path.contains('?') { '&' } else { '?' };
-        let url = format!("{}{path}{join}hl=en", self.pages);
+        let url = format!("{}{path}{join}hl=en{fragment}", self.pages);
         self.page.navigate(&url)?;
         self.guard()
     }
@@ -342,10 +375,12 @@ impl<P: Page> Console for PageConsole<P> {
         }
     }
 
+    /// The saved notices already showing are marked just before the click (see `wait_saved`).
     fn press(&mut self, control: &Control) -> Result<()> {
         self.guard()?;
         self.clear_dialogs(control)?;
         let found = self.require(control, true)?;
+        self.mark_notices()?;
         self.page.click_at(found.x, found.y)
     }
 
@@ -354,8 +389,9 @@ impl<P: Page> Console for PageConsole<P> {
         Ok(self.locate(control, false)?.map(|found| found.index))
     }
 
-    /// Waits up to 30 s for the saved notice, or for a dialog: a tour is closed and the wait goes
-    /// on; any other dialog stops it. The wait survives the page navigating.
+    /// Waits up to 30 s for a saved notice that was not showing when the last `press` clicked,
+    /// or for a dialog: a tour is closed and the wait goes on; any other dialog stops it. The wait
+    /// survives the page navigating; a page that lands on Google's sign-in is the challenge.
     fn wait_saved(&mut self) -> Result<()> {
         self.guard()?;
         let saved = self.saved;
@@ -365,12 +401,14 @@ impl<P: Page> Console for PageConsole<P> {
         let tour = selectors(TOUR_CLOSE);
         let script = format!(
             "/* {SAVED} */ (() => {{ {PRELUDE} \
-             return first({notice}) !== null || dialog({notice}, {tour}).state !== \"none\"; }})()"
+             return fresh({notice}) !== null || dialog({notice}, {tour}).state !== \"none\"; }})()"
         );
         let what = format!("the {}", saved.name);
         loop {
             let left = SAVED_WAIT.saturating_sub(self.clock.monotonic().saturating_sub(start));
-            self.page.wait_until(&what, &script, left)?;
+            if let Err(e) = self.page.wait_until(&what, &script, left) {
+                return Err(self.waited(e));
+            }
             match self.dialog(&saved)? {
                 Dialog::None => return Ok(()),
                 Dialog::Unexpected => return Err(unexpected_dialog()),
@@ -383,7 +421,10 @@ impl<P: Page> Console for PageConsole<P> {
         self.guard()?;
         self.page.allow_downloads(dir)?;
         self.press(control)?;
-        self.page.wait_download(DOWNLOAD_WAIT)
+        match self.page.wait_download(DOWNLOAD_WAIT) {
+            Ok(file) => Ok(file),
+            Err(e) => Err(self.waited(e)),
+        }
     }
 }
 
@@ -398,6 +439,10 @@ fn host(url: &str) -> Option<&str> {
     let authority = rest.split(['/', '?', '#']).next()?;
     let host = authority.rsplit('@').next()?;
     host.split(':').next()
+}
+
+fn challenge() -> Error {
+    Error::new(Stage::WebSession, "Google asked to sign in again").with_fix(SIGN_IN_FIX)
 }
 
 fn missing(control: &Control) -> Error {

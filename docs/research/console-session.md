@@ -167,3 +167,16 @@ The Console's forms that droidless fills: the controls it finds, and how each sa
 ## Settled
 
 What the research and the live runs settled, and what stays open.
+
+### Item 1: sign-in with the DevTools pipe (2026-12-03)
+
+Google refused the sign-in in Brave started with `--remote-debugging-pipe` (visible, droidless's
+own profile). The same profile, started without the pipe, signed in normally. So `auth login`
+starts the browser without the pipe and waits for the user to quit it; droidless attaches with the
+pipe only after that.
+
+### Item 2: a headless start keeps the session
+
+- At once: yes. Brave, headless with the pipe on the same profile, reached the developer's app list
+  (`auth status --check` answered "works").
+- After 1 hour, 24 hours, 7 days: not yet tried.

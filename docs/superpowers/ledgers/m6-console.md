@@ -100,3 +100,4 @@ Task 8: owner's live re-run of auth login with fix round 2 (23:56): window witho
 Task 8 Step 7: item 7 not tried (no Windows machine); D9 holds.
 Task 8 Step 8: every capture deleted from the scratchpad (capture/, its runs and probes).
 Task 8 Step 8: also deleted the Portavia run's notes (console-captures.md), its network capture (exp/) and the data-safety export (ds/) from the scratchpad.
+Task 8: complete (commits ed69856..086ee88; Step 6's 24 h and 7 d readings pending, later tasks do not wait)

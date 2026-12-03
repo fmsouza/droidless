@@ -20,6 +20,10 @@ use zeroize::Zeroizing;
 /// How often a wait looks at what the browser sent.
 const POLL: Duration = Duration::from_millis(50);
 
+/// How long a command's answer is waited for. A hung page or a promise that never settles keeps
+/// the pipe open and never answers, so the wait needs its own end.
+const ANSWER_WAIT: Duration = Duration::from_secs(60);
+
 /// What ends each message on the pipe.
 const END: u8 = 0;
 
@@ -147,7 +151,7 @@ impl Cdp {
             }
             if self.clock.monotonic().saturating_sub(start) >= timeout {
                 return Err(Error::new(
-                    Stage::WebSession,
+                    Stage::ConsoleShape,
                     format!("the browser sent no {method} in {} s", timeout.as_secs()),
                 )
                 .with_fix("check the network connection, then run it again"));
@@ -168,15 +172,28 @@ impl Cdp {
             .map_err(|_| closed())
     }
 
-    /// Waits for the answer to `id`, without a deadline: the browser answers every command or
-    /// closes its end.
+    /// Waits up to `ANSWER_WAIT` for the answer to `id`.
     fn answer(&mut self, id: u64, method: &str) -> Result<Value> {
+        let start = self.clock.monotonic();
         loop {
             match self.drain(Some(id)) {
                 Drained::Answer(answer) => return result(answer, method),
                 Drained::Closed => return Err(closed()),
-                Drained::Open => self.sleeper.sleep(POLL),
+                Drained::Open => {}
             }
+            if self.clock.monotonic().saturating_sub(start) >= ANSWER_WAIT {
+                return Err(Error::new(
+                    Stage::ConsoleShape,
+                    format!(
+                        "the browser did not answer {method} in {} s",
+                        ANSWER_WAIT.as_secs()
+                    ),
+                )
+                .with_fix(
+                    "the page may be stuck; run the command again, and droidless live-check --web if it keeps happening",
+                ));
+            }
+            self.sleeper.sleep(POLL);
         }
     }
 

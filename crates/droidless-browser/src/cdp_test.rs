@@ -1,10 +1,10 @@
 use std::io::{PipeReader, PipeWriter, Read, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 use droidless_core::{Clock, DevtoolsPipe, Secret, Sleeper, Stage, SystemClock, ThreadSleeper};
-use droidless_testkit::FakeClock;
+use droidless_testkit::{AdvancingSleeper, FakeClock};
 use serde_json::{Value, json};
 
 use super::*;
@@ -55,23 +55,6 @@ fn connect(clock: Arc<dyn Clock>, sleeper: Arc<dyn Sleeper>) -> (Cdp, Browser) {
 
 fn connect_real() -> (Cdp, Browser) {
     connect(Arc::new(SystemClock), Arc::new(ThreadSleeper))
-}
-
-/// A sleeper that moves a fake clock by what it is asked to sleep.
-#[derive(Debug)]
-struct AdvancingSleeper {
-    clock: Arc<FakeClock>,
-    slept: Mutex<Vec<Duration>>,
-}
-
-impl Sleeper for AdvancingSleeper {
-    fn sleep(&self, duration: Duration) {
-        self.clock.advance(duration);
-        self.slept
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(duration);
-    }
 }
 
 #[test]
@@ -228,10 +211,7 @@ fn wait_event_returns_the_event_when_it_comes_while_waiting() {
 fn wait_event_refuses_when_no_event_comes_in_time() {
     // Arrange
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    let sleeper = Arc::new(AdvancingSleeper {
-        clock: Arc::clone(&clock),
-        slept: Mutex::new(Vec::new()),
-    });
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
     let (mut cdp, _browser) = connect(clock.clone(), sleeper.clone());
 
     // Act
@@ -240,13 +220,47 @@ fn wait_event_refuses_when_no_event_comes_in_time() {
         .unwrap_err();
 
     // Assert
-    assert_eq!(refused.stage(), Stage::WebSession);
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
     assert_eq!(
         refused.cause(),
         "the browser sent no Page.loadEventFired in 60 s"
     );
     assert_eq!(clock.monotonic(), Duration::from_secs(60));
-    let slept = sleeper.slept.lock().unwrap().clone();
+    let slept = sleeper.slept();
+    assert_eq!(slept.len(), 1200);
+    assert!(slept.iter().all(|step| *step == Duration::from_millis(50)));
+}
+
+#[test]
+fn call_refuses_when_no_answer_comes_in_time() {
+    // Arrange
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let (mut cdp, _browser) = connect(clock.clone(), sleeper.clone());
+
+    // Act
+    let refused = cdp
+        .call(
+            None,
+            "Runtime.evaluate",
+            json!({"expression": "new Promise(() => {})", "awaitPromise": true}),
+        )
+        .unwrap_err();
+
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the browser did not answer Runtime.evaluate in 60 s"
+    );
+    assert_eq!(
+        refused.fix(),
+        Some(
+            "the page may be stuck; run the command again, and droidless live-check --web if it keeps happening"
+        )
+    );
+    assert_eq!(clock.monotonic(), Duration::from_secs(60));
+    let slept = sleeper.slept();
     assert_eq!(slept.len(), 1200);
     assert!(slept.iter().all(|step| *step == Duration::from_millis(50)));
 }

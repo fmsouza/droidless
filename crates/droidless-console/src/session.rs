@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use droidless_browser::{Browser, BrowserPath, LaunchOptions, Page};
+use droidless_browser::{Browser, BrowserPath, LaunchOptions, Page, run_window};
 use droidless_core::{
     Clock, Error, Interaction, Messages, ProcessRunner, Random, Result, Secret, Sleeper, Stage, fs,
     rfc3339,
@@ -34,13 +34,11 @@ const CONSOLE: &str = "https://play.google.com/console?hl=en";
 const CONSOLE_HOST: &str = "play.google.com";
 
 /// What the user is told when a visible browser opens for them to sign in.
-const SIGN_IN_LINE: &str = "Sign in to Google in the browser droidless opened; it closes by itself";
+const SIGN_IN_LINE: &str = "Sign in to Google in the browser droidless opened, then quit the \
+                            browser once the Play Console shows";
 
 /// How long a headless browser has to land on a developer page or on Google's sign-in.
 const OPEN_WAIT: Duration = Duration::from_secs(60);
-
-/// How long the user has to sign in, in a visible browser.
-const SIGN_IN_WAIT: Duration = Duration::from_secs(600);
 
 /// How often the page's address is read during a wait.
 const POLL: Duration = Duration::from_millis(500);
@@ -135,12 +133,18 @@ impl SessionFile {
     }
 }
 
-/// Starts the browser on the session's profile at a URL, headless or not, and gives its page.
-pub(crate) type Launch<'a> = dyn FnMut(&str, bool) -> Result<Box<dyn Page>> + 'a;
+/// Starts the browser headless on the session's profile at a URL, with the DevTools pipe, and
+/// gives its page.
+pub(crate) type Launch<'a> = dyn FnMut(&str) -> Result<Box<dyn Page>> + 'a;
 
-/// Where a headless browser landed.
+/// Starts the browser visibly on the session's profile at a URL, without the DevTools pipe, which
+/// Google refuses a sign-in in, and waits until the user quits it.
+pub(crate) type Window<'a> = dyn FnMut(&str) -> Result<()> + 'a;
+
+/// Where a headless browser landed: a developer page, with its developer's ID, or Google's
+/// sign-in.
 enum Landed {
-    Developer,
+    Developer(String),
     SignIn,
 }
 
@@ -163,14 +167,14 @@ impl std::fmt::Debug for Session {
 impl Session {
     /// Starts the browser at `path`, headless, on the profile under `data`, at `developer`'s
     /// app list. When Google asks to sign in, it is refused under `--no-input` or without a
-    /// terminal; otherwise the browser is started visibly for the user to sign in, `messages`
-    /// says so, and once a developer page shows it is started headless again.
+    /// terminal; otherwise the browser is started visibly, without the DevTools pipe, for the user
+    /// to sign in, `messages` says so, and once the user quits it it is started headless again.
     ///
     /// # Errors
     ///
-    /// Fails in the `web` stage when Google asks to sign in and no one can, when the user does not
-    /// sign in within 10 minutes, or when the Console does not open in 60 s; and as
-    /// [`Browser::launch`] does.
+    /// Fails in the `web` stage when Google asks to sign in and no one can, when Google still asks
+    /// after the user quits the browser, when the user does not quit it within 10 minutes, or when
+    /// the Console does not open in 60 s; and as [`Browser::launch`] does.
     #[expect(
         clippy::too_many_arguments,
         reason = "the browser, the profile, the developer, who may be asked, and the time seams"
@@ -194,8 +198,16 @@ impl Session {
             Arc::clone(&clock),
             Arc::clone(&sleeper),
         );
+        let mut window = windower(
+            runner,
+            path,
+            &profile,
+            Arc::clone(&clock),
+            Arc::clone(&sleeper),
+        );
         Self::open_with(
             &mut launch,
+            &mut window,
             developer,
             interaction,
             &messages,
@@ -204,14 +216,16 @@ impl Session {
         )
     }
 
-    /// Starts the browser at `path`, visibly, on the profile under `data` (made private first), at
-    /// the Console; waits up to 10 minutes for the user to sign in and reach a developer page;
-    /// closes the browser and writes the session file with that developer.
+    /// Starts the browser at `path`, visibly and without the DevTools pipe, on the profile under
+    /// `data` (made private first), at the Console; waits up to 10 minutes for the user to sign in
+    /// and quit it; then starts it headless at the Console and writes the session file with the
+    /// developer whose page it lands on.
     ///
     /// # Errors
     ///
-    /// Fails in the `web` stage when no developer page shows within 10 minutes, when the profile
-    /// or the file cannot be written, and as [`Browser::launch`] does.
+    /// Fails in the `web` stage when the user does not quit the browser within 10 minutes, when
+    /// the headless browser lands on Google's sign-in or on neither page within 60 s, when the
+    /// profile or the file cannot be written, and as [`Browser::launch`] does.
     pub fn login(
         runner: &dyn ProcessRunner,
         path: &BrowserPath,
@@ -229,7 +243,22 @@ impl Session {
             Arc::clone(&clock),
             Arc::clone(&sleeper),
         );
-        Self::login_with(&mut launch, data, random, messages, clock, sleeper)
+        let mut window = windower(
+            runner,
+            path,
+            &profile,
+            Arc::clone(&clock),
+            Arc::clone(&sleeper),
+        );
+        Self::login_with(
+            &mut launch,
+            &mut window,
+            data,
+            random,
+            messages,
+            clock,
+            sleeper,
+        )
     }
 
     /// The session of `developer` on a page already open at the Console.
@@ -264,9 +293,11 @@ impl Session {
         }
     }
 
-    /// [`Session::open`], with the browser started by `launch`.
+    /// [`Session::open`], with the headless browser started by `launch` and the visible one by
+    /// `window`.
     pub(crate) fn open_with(
         launch: &mut Launch<'_>,
+        window: &mut Window<'_>,
         developer: &str,
         interaction: Interaction,
         messages: &Messages,
@@ -275,19 +306,15 @@ impl Session {
     ) -> Result<Session> {
         let url =
             format!("https://{CONSOLE_HOST}/console/u/0/developers/{developer}/app-list?hl=en");
-        let mut page = launch(&url, true)?;
+        let mut page = launch(&url)?;
         if let Landed::SignIn = landed(&mut *page, &*clock, &*sleeper)? {
             shut(page);
             if interaction.no_input || !interaction.terminal {
                 return Err(challenge());
             }
-            let mut visible = launch(&url, false)?;
             messages.line(SIGN_IN_LINE);
-            let signed_in = signed_in(&mut *visible, &*clock, &*sleeper);
-            let closed = visible.close();
-            signed_in?;
-            closed?;
-            page = launch(&url, true)?;
+            window(&url)?;
+            page = launch(&url)?;
             if let Landed::SignIn = landed(&mut *page, &*clock, &*sleeper)? {
                 shut(page);
                 return Err(challenge());
@@ -296,9 +323,11 @@ impl Session {
         Ok(Self::with_page(page, developer, clock, sleeper))
     }
 
-    /// [`Session::login`], with the browser started by `launch`.
+    /// [`Session::login`], with the headless browser started by `launch` and the visible one by
+    /// `window`.
     pub(crate) fn login_with(
         launch: &mut Launch<'_>,
+        window: &mut Window<'_>,
         data: &Path,
         random: &dyn Random,
         messages: &Messages,
@@ -306,12 +335,24 @@ impl Session {
         sleeper: Arc<dyn Sleeper>,
     ) -> Result<SessionFile> {
         fs::create_private_dir(&profile_dir(data))?;
-        let mut page = launch(CONSOLE, false)?;
         messages.line(SIGN_IN_LINE);
-        let reached = signed_in(&mut *page, &*clock, &*sleeper);
-        let closed = page.close();
-        let id = reached?;
-        closed?;
+        window(CONSOLE)?;
+        let mut page = launch(CONSOLE)?;
+        let id = match landed(&mut *page, &*clock, &*sleeper)? {
+            Landed::Developer(id) => id,
+            Landed::SignIn => {
+                shut(page);
+                return Err(Error::new(
+                    Stage::WebSession,
+                    "the sign-in was not finished before the browser was quit",
+                )
+                .with_fix(
+                    "run droidless auth login and quit the browser only once the Play Console \
+                     shows",
+                ));
+            }
+        };
+        page.close()?;
         let file = SessionFile {
             developers: vec![DeveloperRef {
                 id,
@@ -383,18 +424,18 @@ impl Console for Session {
     }
 }
 
-/// Starts the real browser at `path` on `profile`.
+/// Starts the real browser at `path` on `profile`, headless, with the DevTools pipe.
 fn launcher<'a>(
     runner: &'a dyn ProcessRunner,
     path: &'a BrowserPath,
     profile: &'a Path,
     clock: Arc<dyn Clock>,
     sleeper: Arc<dyn Sleeper>,
-) -> impl FnMut(&str, bool) -> Result<Box<dyn Page>> + 'a {
-    move |url, headless| {
+) -> impl FnMut(&str) -> Result<Box<dyn Page>> + 'a {
+    move |url| {
         let options = LaunchOptions {
             profile: profile.to_path_buf(),
-            headless,
+            headless: true,
             url: url.to_owned(),
         };
         let browser = Browser::launch(
@@ -408,6 +449,18 @@ fn launcher<'a>(
     }
 }
 
+/// Starts the real browser at `path` on `profile`, visibly, without the DevTools pipe, and waits
+/// until the user quits it.
+fn windower<'a>(
+    runner: &'a dyn ProcessRunner,
+    path: &'a BrowserPath,
+    profile: &'a Path,
+    clock: Arc<dyn Clock>,
+    sleeper: Arc<dyn Sleeper>,
+) -> impl FnMut(&str) -> Result<()> + 'a {
+    move |url| run_window(runner, path, profile, url, &*clock, &*sleeper)
+}
+
 /// Closes a page droidless is done with; one that does not close is killed by its drop.
 fn shut(page: Box<dyn Page>) {
     let _ = page.close();
@@ -418,8 +471,8 @@ fn landed(page: &mut dyn Page, clock: &dyn Clock, sleeper: &dyn Sleeper) -> Resu
     let start = clock.monotonic();
     loop {
         let url = page.url()?;
-        if developer_of(&url).is_some() {
-            return Ok(Landed::Developer);
+        if let Some(id) = developer_of(&url) {
+            return Ok(Landed::Developer(id.to_owned()));
         }
         if host(&url) == Some(SIGN_IN_HOST) {
             return Ok(Landed::SignIn);
@@ -430,29 +483,6 @@ fn landed(page: &mut dyn Page, clock: &dyn Clock, sleeper: &dyn Sleeper) -> Resu
                 format!("the Play Console did not open in {} s", OPEN_WAIT.as_secs()),
             )
             .with_fix(LOGIN_AGAIN));
-        }
-        sleeper.sleep(POLL);
-    }
-}
-
-/// Reads the page's address until it is a developer page, for up to 10 minutes, and gives the
-/// developer's ID.
-fn signed_in(page: &mut dyn Page, clock: &dyn Clock, sleeper: &dyn Sleeper) -> Result<String> {
-    let start = clock.monotonic();
-    loop {
-        let url = page.url()?;
-        if let Some(id) = developer_of(&url) {
-            return Ok(id.to_owned());
-        }
-        if clock.monotonic().saturating_sub(start) >= SIGN_IN_WAIT {
-            return Err(Error::new(
-                Stage::WebSession,
-                format!(
-                    "no Play Console developer page opened in {} minutes",
-                    SIGN_IN_WAIT.as_secs() / 60
-                ),
-            )
-            .with_fix("run droidless auth login again, and sign in within 10 minutes"));
         }
         sleeper.sleep(POLL);
     }

@@ -250,13 +250,17 @@ droidless auth login
 ```
 
 ```text
-Sign in to Google in the browser droidless opened; it closes by itself
+Sign in to Google in the browser droidless opened, then quit the browser once the Play Console shows
 Signed in to Play Console. The session reaches developer 5166846112789481355.
 ```
 
 - The browser opens visibly at Play Console. Sign in as you always do; droidless never sees your
-  password. Once a page of a developer account shows, the browser closes by itself.
-- You have 10 minutes. After that it is exit 24, and nothing is kept.
+  password, and does not drive this window: Google refuses a sign-in in a browser a program
+  drives. Once a page of a developer account shows, quit the browser (not just its window).
+- droidless then starts the browser headless on the same profile and keeps the developer account
+  it lands on. When it lands on Google's sign-in instead, the sign-in was not finished: exit 24,
+  and nothing is kept.
+- You have 10 minutes to quit the browser. After that droidless closes it, and it is exit 24.
 - On macOS the system may ask whether the browser may use its "Safe Storage" key. Allow it: the
   browser keeps the session's cookies encrypted with it, and the headless runs later need the same
   answer.
@@ -267,8 +271,8 @@ Signed in to Play Console. The session reaches developer 5166846112789481355.
 - Its `--json` document is `{"developers": [{"id": "…", "name": ""}], "signedIn": "…"}`.
 
 The steps that need the session start the same browser on that profile, headless. When Google asks
-to sign in again, the browser opens visibly for you, as `auth login` does; under `--no-input` that
-is exit 24 instead. `auth status --check` is such a step: it never opens a window.
+to sign in again, the browser opens visibly for you, as `auth login` does: sign in, quit it, and the
+step goes on headless. Under `--no-input` that is exit 24 instead. `auth status --check` is such a step: it never opens a window.
 
 ```bash
 droidless auth logout

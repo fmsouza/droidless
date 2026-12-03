@@ -8,6 +8,7 @@ mod fake;
 mod find;
 mod launch;
 mod page;
+mod window;
 
 pub use cdp::Cdp;
 #[cfg(any(test, feature = "testing"))]
@@ -15,3 +16,4 @@ pub use fake::ScriptedPage;
 pub use find::{BrowserKind, BrowserPath, find_browser};
 pub use launch::{Browser, LaunchOptions};
 pub use page::{BrowserPage, Page};
+pub use window::run_window;

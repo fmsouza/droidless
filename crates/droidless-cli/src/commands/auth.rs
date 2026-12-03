@@ -624,12 +624,14 @@ fn from_store(
 }
 
 /// `droidless auth login`: starts the browser visibly on droidless's own profile for the user to
-/// sign in to Play Console, and keeps the developer account the sign-in reaches.
+/// sign in to Play Console and quit, then keeps the developer account a headless start on the
+/// profile reaches.
 ///
 /// # Errors
 ///
 /// Fails in the `input` stage under `--no-input` or without a terminal, and in the `web` stage
-/// when no browser is found or the user does not reach a developer page within 10 minutes.
+/// when no browser is found, the user does not quit it within 10 minutes, or the sign-in did not
+/// reach a developer page.
 pub(crate) fn login(context: &mut Context<'_>) -> Result<()> {
     let interaction = context.settings.interaction;
     if interaction.no_input || !interaction.terminal {

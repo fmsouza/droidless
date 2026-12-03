@@ -20,3 +20,8 @@ Note: a local cargo registry copy of droidless-sys 0.0.0 went stale and broke pa
 Task 2: d0d830f adds the hooks ruling (piped_child_calls_ended_once_when_reaped, piped_child_calls_ended_when_killed). Review dispatched (opus).
 Task 2: review ✅ spec, approved: 0 Critical, 0 Important, 6 Minor (deferred; task-2-review in the workspace). ⚠️ resolved: Windows refusal — verified by the draft PR's Windows CI job; Chrome's helper processes after kill — carried to Task 5 (launch in its own process group/session and kill the group, as `own_session`/`kill_group` do for builds).
 Task 2: complete (commits 6759e29..d0d830f, review clean)
+Draft PR #20 opened (CI runs on pull requests only).
+Task 3: implementer dispatched (sonnet), BASE 41b8320.
+Task 3: DONE_WITH_CONCERNS (5e4418c): no behavioural red (tests and code in one pass); unused workspace dep warning until Task 5's consumer. Review dispatched (sonnet).
+Task 3: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred: no behavioural red, PATH-order test does not test order, dep comment ahead of code, unused-dep warning, split_paths uses the host separator). ⚠️ Env/fs signatures: resolved — the crate compiles and `just check` is green.
+Task 3: complete (commits 41b8320..5e4418c, review clean)

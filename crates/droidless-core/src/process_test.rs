@@ -951,3 +951,119 @@ fn piped_child_takes_what_it_started_when_killed_with_the_session_hooks() {
     });
     assert!(gone, "the group {group} still has a process");
 }
+
+#[cfg(unix)]
+static WATCHED_STARTED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static WATCHED_ENDED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn spawn_watched_tells_started_and_ended_when_the_child_runs_and_is_reaped() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| WATCHED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |pid| WATCHED_ENDED.store(pid, Ordering::SeqCst),
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    // Act
+    let mut child = runner.spawn_watched(&command).unwrap();
+    let started = WATCHED_STARTED.load(Ordering::SeqCst);
+    let ended_before = WATCHED_ENDED.load(Ordering::SeqCst);
+    child.wait().unwrap();
+    // Assert
+    assert_eq!(started, child.id());
+    assert_eq!(ended_before, 0);
+    assert_eq!(WATCHED_ENDED.load(Ordering::SeqCst), child.id());
+}
+
+#[cfg(unix)]
+#[test]
+fn spawn_watched_takes_what_it_started_when_killed_with_the_session_hooks() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: droidless_sys::unix::own_session,
+        kill_tree: droidless_sys::unix::kill_group,
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    // A browser window and the helper it starts, which stays in its group.
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("sleep 30 & wait")
+        .streams(Streams::Null);
+    let mut child = runner.spawn_watched(&command).unwrap();
+    let group = child.id();
+    let helper_runs = (0..500).any(|_| {
+        let listed = SystemProcessRunner::new(real_parent(&[]))
+            .run(
+                &Command::new("pgrep")
+                    .arg("-g")
+                    .arg(group.to_string())
+                    .streams(Streams::Captured),
+            )
+            .map(|out| String::from_utf8_lossy(&out.stdout).lines().count())
+            .unwrap_or(0);
+        if listed < 2 {
+            crate::Sleeper::sleep(&crate::ThreadSleeper, Duration::from_millis(10));
+        }
+        listed >= 2
+    });
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert!(helper_runs, "the helper never started in the group {group}");
+    let gone = (0..500).any(|_| {
+        let left = droidless_sys::unix::group_has_a_process(group);
+        if left {
+            crate::Sleeper::sleep(&crate::ThreadSleeper, Duration::from_millis(10));
+        }
+        !left
+    });
+    assert!(gone, "the group {group} still has a process");
+}
+
+#[cfg(unix)]
+static SCRUBBED_STARTED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn scrubbing_hands_the_child_to_the_watching_runner_when_spawn_watched() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| SCRUBBED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |_| {},
+    };
+    let inner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let runner = Scrubbing::new(std::sync::Arc::new(inner), vec!["MY_KEY".to_owned()]);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    // Act
+    let mut child = runner.spawn_watched(&command).unwrap();
+    // Assert
+    assert_eq!(SCRUBBED_STARTED.load(Ordering::SeqCst), child.id());
+    child.wait().unwrap();
+}
+
+#[test]
+fn spawn_watched_spawns_as_spawn_does_when_the_runner_watches_nothing() {
+    // Arrange
+    let runner = Recording::default();
+    let command = long_command().streams(Streams::Null);
+    // Act
+    let spawned = runner.spawn_watched(&command);
+    // Assert: `Recording` records each spawn, then refuses it.
+    assert!(spawned.is_err());
+    assert_eq!(runner.ran.lock().unwrap().clone(), [command]);
+}

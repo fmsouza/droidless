@@ -30,12 +30,14 @@ impl std::fmt::Debug for Scripted {
 /// It refuses the streams the real runner refuses. `run` takes the next queued output. `spawn` returns a child at once whose `wait` takes the
 /// status of the next queued output; [`killed`](Self::killed) counts its `kill` calls.
 /// `spawn_with_devtools_pipe` returns such a child and the next pipe queued with
-/// [`then_piped`](Self::then_piped).
+/// [`then_piped`](Self::then_piped). `spawn_watched` spawns as `spawn` does, and
+/// [`watched`](Self::watched) names the programs it was given.
 #[derive(Debug, Default)]
 pub struct ScriptedProcessRunner {
     outputs: Arc<Mutex<VecDeque<Scripted>>>,
     pipes: Mutex<VecDeque<DevtoolsPipe>>,
     ran: Mutex<Vec<Command>>,
+    watched: Mutex<Vec<String>>,
     killed: Arc<AtomicUsize>,
 }
 
@@ -101,6 +103,15 @@ impl ScriptedProcessRunner {
             .clone()
     }
 
+    /// The programs `spawn_watched` started, in order.
+    #[must_use]
+    pub fn watched(&self) -> Vec<String> {
+        self.watched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// How many times a spawned child was killed.
     #[must_use]
     pub fn killed(&self) -> usize {
@@ -138,6 +149,15 @@ impl ProcessRunner for ScriptedProcessRunner {
         check_spawn_streams(command)?;
         self.record(command);
         Ok(Box::new(self.child(command)))
+    }
+
+    fn spawn_watched(&self, command: &Command) -> Result<Box<dyn Child>> {
+        let child = self.spawn(command)?;
+        self.watched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(command.program.clone());
+        Ok(child)
     }
 
     fn spawn_with_devtools_pipe(

@@ -148,7 +148,7 @@ fn login_refuses_when_the_headless_start_lands_on_sign_in() {
 
 #[test]
 fn login_leaves_the_devtools_pipe_out_when_it_starts_the_window() {
-    // Arrange: the user quits the window at once.
+    // Arrange: the window exits at once, as when a browser is already open on the profile.
     let data = TempDir::new().unwrap();
     let quit = Output {
         status: 0,
@@ -185,7 +185,12 @@ fn login_leaves_the_devtools_pipe_out_when_it_starts_the_window() {
         sleeper,
     );
     // Assert
-    assert!(file.is_ok());
+    let error = file.unwrap_err();
+    assert_eq!(
+        error.cause(),
+        "a browser is already open on droidless's profile"
+    );
+    assert_eq!(runner.watched(), ["/opt/chrome/chrome"]);
     let ran = runner.ran();
     assert_eq!(ran.len(), 1);
     assert_eq!(

@@ -190,3 +190,30 @@ fn try_wait_returns_none_when_no_status_is_queued() {
     // Assert
     assert_eq!(status, None);
 }
+
+#[test]
+fn watched_names_the_programs_spawned_watched_when_one_of_two_spawns_is() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new();
+    // Act
+    runner
+        .spawn(&Command::new("agent").streams(Streams::Null))
+        .unwrap();
+    runner
+        .spawn_watched(&Command::new("chrome").streams(Streams::Null))
+        .unwrap();
+    // Assert
+    assert_eq!(runner.watched(), ["chrome"]);
+    assert_eq!(runner.ran().len(), 2);
+}
+
+#[test]
+fn spawn_watched_is_a_run_error_when_the_scripted_command_has_captured_streams() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new();
+    // Act
+    let error = runner.spawn_watched(&Command::new("chrome")).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+    assert!(runner.watched().is_empty());
+}

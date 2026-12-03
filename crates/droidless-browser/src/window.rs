@@ -20,14 +20,20 @@ const QUIT_WAIT: Duration = Duration::from_secs(600);
 /// How often the browser is looked at to see whether it has exited.
 const QUIT_POLL: Duration = Duration::from_millis(500);
 
+/// A window that exits sooner than this did not wait for a sign-in: the browser handed the URL to
+/// one already open on the profile, and exited.
+const HANDED_OFF: Duration = Duration::from_secs(2);
+
 /// Starts the browser at `path` on `profile`, visibly and without a DevTools pipe, at `url`, and
 /// waits up to 10 minutes for the user to quit it. Its output is not shown: a browser prints
-/// noise on stderr. Past the wait the browser is killed.
+/// noise on stderr, and on Windows the null streams keep droidless's own handles from it. It is
+/// spawned watched, so an interrupt, and the kill past the wait, end its whole process group.
 ///
 /// # Errors
 ///
-/// Fails in the `web` stage when the browser is still open after 10 minutes, and when it cannot
-/// be started or looked at.
+/// Fails in the `web` stage when the browser exits within 2 s (one already open on the profile
+/// took the URL), when it is still open after 10 minutes, and when it cannot be started or looked
+/// at.
 pub fn run_window(
     runner: &dyn ProcessRunner,
     path: &BrowserPath,
@@ -43,10 +49,17 @@ pub fn run_window(
         .arg(url)
         .env_policy(EnvPolicy::Tool)
         .streams(Streams::Null);
-    let mut child = runner.spawn(&command)?;
+    let mut child = runner.spawn_watched(&command)?;
     let start = clock.monotonic();
     loop {
         match child.try_wait() {
+            Ok(Some(_)) if clock.monotonic().saturating_sub(start) < HANDED_OFF => {
+                return Err(Error::new(
+                    Stage::WebSession,
+                    "a browser is already open on droidless's profile",
+                )
+                .with_fix("quit it and run droidless auth login again"));
+            }
             Ok(Some(_)) => return Ok(()),
             Ok(None) => {}
             Err(error) => {

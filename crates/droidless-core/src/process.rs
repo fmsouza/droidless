@@ -221,6 +221,12 @@ pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
     fn run(&self, command: &Command) -> Result<Output>;
     /// Starts the command and returns at once. Its streams are `Inherited` or `Null`.
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>>;
+    /// As `spawn`, for a child that must not outlive droidless: the runner's `started` hook is
+    /// told its pid, so an interrupt ends it with its group, `ended` once it is reaped, and its
+    /// `kill` ends its group too. A runner that watches nothing spawns it as `spawn` does.
+    fn spawn_watched(&self, command: &Command) -> Result<Box<dyn Child>> {
+        self.spawn(command)
+    }
     /// As `spawn`, with a [`DevtoolsPipe`] on the child's fds 3 and 4. A runner that cannot give
     /// one refuses.
     fn spawn_with_devtools_pipe(
@@ -265,6 +271,10 @@ impl ProcessRunner for Scrubbing {
         self.runner.spawn(&self.scrubbed(command))
     }
 
+    fn spawn_watched(&self, command: &Command) -> Result<Box<dyn Child>> {
+        self.runner.spawn_watched(&self.scrubbed(command))
+    }
+
     fn spawn_with_devtools_pipe(
         &self,
         command: &Command,
@@ -278,8 +288,9 @@ impl ProcessRunner for Scrubbing {
 /// and `Only` children unless their streams are `Inherited`, so an interactive child stays in the
 /// terminal's foreground group, and for every child whose streams are `Null`, which is how a
 /// detached child is spawned), and `kill_tree` stops it and what it started when it overruns its
-/// timeout, or when a child spawned with a devtools pipe is killed. `started` and `ended` are told
-/// the pid of every child `run` starts and when it is done, for the signal cleanup.
+/// timeout, or when a child spawned watched or with a devtools pipe is killed. `started` and
+/// `ended` are told the pid of every child `run` starts, and of every child spawned watched or
+/// with a devtools pipe, and when it is done, for the signal cleanup.
 #[derive(Debug, Clone, Copy)]
 pub struct ProcessHooks {
     pub pre_spawn: fn(&mut std::process::Command),
@@ -524,6 +535,14 @@ impl SystemProcessRunner {
             kill_tree: None,
         })
     }
+
+    /// Tells the `started` hook the child's pid, and has it tell `ended` once reaped and take
+    /// its group with it when killed.
+    fn watch(&self, child: &mut SystemChild) {
+        (self.hooks.started)(child.id());
+        child.ended = Some(self.hooks.ended);
+        child.kill_tree = Some(self.hooks.kill_tree);
+    }
 }
 
 /// Tells the `ended` hook that a child `run` started is done, on every way out of `run`.
@@ -676,6 +695,13 @@ impl ProcessRunner for SystemProcessRunner {
         Ok(Box::new(self.start(command, self.prepare(command))?))
     }
 
+    fn spawn_watched(&self, command: &Command) -> Result<Box<dyn Child>> {
+        check_spawn_streams(command)?;
+        let mut child = self.start(command, self.prepare(command))?;
+        self.watch(&mut child);
+        Ok(Box::new(child))
+    }
+
     /// The child reads the first pipe on its fd 3 and writes the second on its fd 4; this process
     /// keeps the other ends. The child's ends close here once it has started, so `from_child`
     /// ends when the child does. The `started` hook is told its pid at once, and the child tells
@@ -693,9 +719,7 @@ impl ProcessRunner for SystemProcessRunner {
         let mut process = self.prepare(command);
         droidless_sys::unix::devtools_fds(&mut process, child_reads.into(), child_writes.into());
         let mut child = self.start(command, process)?;
-        (self.hooks.started)(child.id());
-        child.ended = Some(self.hooks.ended);
-        child.kill_tree = Some(self.hooks.kill_tree);
+        self.watch(&mut child);
         Ok((
             Box::new(child),
             DevtoolsPipe {

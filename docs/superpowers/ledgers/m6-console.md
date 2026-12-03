@@ -25,3 +25,14 @@ Task 3: implementer dispatched (sonnet), BASE 41b8320.
 Task 3: DONE_WITH_CONCERNS (5e4418c): no behavioural red (tests and code in one pass); unused workspace dep warning until Task 5's consumer. Review dispatched (sonnet).
 Task 3: review ✅ spec, approved: 0 Critical, 0 Important, 5 Minor (deferred: no behavioural red, PATH-order test does not test order, dep comment ahead of code, unused-dep warning, split_paths uses the host separator). ⚠️ Env/fs signatures: resolved — the crate compiles and `just check` is green.
 Task 3: complete (commits 41b8320..5e4418c, review clean)
+Task 4: implementer dispatched (opus), BASE fd4fa48.
+Task 4: DONE_WITH_CONCERNS (025bfc9): call has no deadline; events drop sessionId; wait_event timeout staged WebSession. Review dispatched (opus).
+Task 4: review ❌ spec, needs fixes: 0 Critical, 1 Important (I1: call has no deadline), 8 Minor. Ruling: ANSWER_WAIT 60 s, timeout is ConsoleShape "the browser did not answer {method} in {secs} s"; Minor 1 (wait_event timeout → ConsoleShape) and Minor 6 (AdvancingSleeper → testkit) fixed in the same round. Fix round 1/5 dispatched (resume implementer).
+Task 4: minor (deferred): events keep only params, sessionId dropped (document the one-session limit).
+Task 4: minor (deferred): `kept` events grow without bound.
+Task 4: minor (deferred): reader rescans pending from byte 0 after each chunk (O(n²) on huge frames).
+Task 4: minor (deferred): a non-JSON frame is dropped silently (now a timeout).
+Task 4: minor (deferred): untested reader branches (split frame, several frames per read), wait_event on close, failed send.
+Carried to Task 5: navigate drains stale Page.loadEventFired before Page.navigate; close needs a send-only Browser.close (or a short bound) so "5 s then kill" holds.
+Task 4: fix round 1/5 (I1, Minor 1, Minor 6 addressed, 0 open; commits 025bfc9..034816b). Re-review: clean.
+Task 4: complete (commits fd4fa48..034816b, review clean)

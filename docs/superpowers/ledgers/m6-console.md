@@ -185,3 +185,5 @@ Ruling (Task 14, I1): the storesettings answer the tag read already fetches deci
 Task 14: minor (deferred): push does not flag an unknown tag (Minor 1); a failed tag-cache write fails the read with 10 though the cache is advisory (Minor 2); `--dry-run` writes the tag cache (Minor 3); duplicated slug/sort/dedup (Minor 4); `category_name` reverses the slug rule (Minor 6); push reads the category page when app.yml declares neither (Minor 7); cache uses deny_unknown_fields (Minor 8).
 Carried to acceptance: the category read-out for an app with no category, and whether it can show empty text briefly after it appears (Minor 5).
 Task 14: fix round 1/5 dispatched (resume implementer): I1.
+Task 14: fix round 1/5 (1 addressed, 0 open — category from storesettings first; commits 2ed1e15..b2e7dab). Re-review: clean.
+Task 14: complete (commits f7cd387..b2e7dab, review clean)

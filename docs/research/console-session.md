@@ -317,6 +317,17 @@ is AngularDart: its controls are `material-*` elements.
 | `app/{app}/publishing` | `managed-publishing-dropdown`, `latest-published-time`, `submission-activity-link` | — |
 | `users-and-permissions` | `users-button`, `groups-button`, `email-recipients-button`, `users-table`, `export-users-button`; the invite page itself not opened | — |
 | `create-new-app` | `app-name-input`, `app-package-name-input`, `check-package-name-availability-button`, `language-dropdown`, `app-type-radio` (`app-radio`, `game-radio`), `paid-type-radio` (`free-radio`, `paid-radio`), `guidelines-checkbox`, `export-laws-checkbox` | `create-app-button`; `cancel-button` |
+| `app/{app}/app-content/ad-id-declaration` | `no-radio`, `yes-radio` (`material-radio`, `input` inside), `ack-checkbox` (unticked when the saved answer is No) | `main-button`; `discard-button` |
+| `app/{app}/app-content/government-apps` | `no-radio`, `yes-radio`; Yes opens `entity-question-expandable-container` (`national-checkbox`, `state-checkbox`, `city-checkbox`, `other-checkbox`, website and Wikipedia inputs, `app-goal-inputs`, `app-relationship-inputs`) | `main-button`; `discard-button` |
+| `app/{app}/app-content/finance` (`financial-features` redirects here) | a stepper: question `POLICY_QUESTION_ID_FINANCIAL_PRODUCT_TYPES`, one `material-checkbox` per choice named `POLICY_RESPONSE_CHOICE_ID_FINANCE_*` (21 products, `…_OTHER` with `other-specify`), and `POLICY_RESPONSE_CHOICE_ID_FINANCE_NONE` | `next-button`, `back-button`, `save-draft-button`; `discard-button` |
+| `app/{app}/app-content/health` | a stepper: question `POLICY_QUESTION_ID_HEALTH_CATEGORY`, one `material-checkbox` per choice named `POLICY_RESPONSE_CHOICE_ID_*` (18 categories, `…_HEALTH_OTHER` with an input), and `POLICY_RESPONSE_CHOICE_ID_NOT_HEALTH_APP` | `next-button`, `back-button`; `discard-button` |
+
+**Policy choices and their ids.** The policy read answers option ids (see "Policy declarations
+(read)"); the form names its choices. Matched on the Portavia app by the ticked box against the
+read: `130` is `POLICY_RESPONSE_CHOICE_ID_FINANCE_NONE`, `330` is
+`POLICY_RESPONSE_CHOICE_ID_NOT_HEALTH_APP`, and a `false` advertising-ID or government answer is
+`no-radio`. No other choice's id is matched: the questionnaire lists `130` first and the form shows
+None last, so order does not give the mapping. Not seen: the news page (no candidate URL opened it).
 
 Every app page has `fallback-error-panel` (shown when a save fails) and `publishing-bottom-bar`.
 

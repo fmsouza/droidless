@@ -258,3 +258,4 @@ Task 19: fix round 1 dispatched (resumed implementer; Important 1, Minors 1, 3, 
 Task 19: fix round 1/5 (4 addressed, 0 open — missing internal track degrades to a checklist; --dry-run previews the Console; failure-path tests; list decision in store with the list ID carried; commits d05b8ff..d05b8ff)
 Task 19: complete (commits a0d425c..d05b8ff, review clean)
 Task 20: dispatched (sonnet implementer, BASE after this commit)
+Task 20: DONE_WITH_CONCERNS (1f1c8bc): tests and code written before the first run (no separate red); --web without --app is exit 64 (Usage), the brief's 2 was clap's; a fallback match fails the row (exit 20); 'developer list' read as one web:apps row; data safety export and publishing are not Operations and are not probed; defaulted Operation::behind_a_press() for email list, invite, app access, countries; --web skips the API checks and the credential.

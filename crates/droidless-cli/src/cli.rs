@@ -132,7 +132,8 @@ pub(crate) enum Commands {
 /// `droidless live-check`
 #[derive(Debug, clap::Args)]
 pub(crate) struct LiveCheckArgs {
-    /// Probe the Play Console's pages for drift instead of the API's answers; needs `--app`
+    /// Probe the Play Console's pages for drift instead of the API's answers, through Play
+    /// Console's undocumented web interface; needs `--app`
     #[arg(long)]
     pub(crate) web: bool,
 }
@@ -318,6 +319,8 @@ pub(crate) enum AuthCommand {
     #[command(name = "service-account", subcommand)]
     ServiceAccount(ServiceAccountCommand),
     /// Sign in to Play Console in a browser droidless opens, for the steps only its pages offer
+    ///
+    /// The session it keeps is how droidless uses Play Console's undocumented web interface.
     Login,
     /// Remove the Play Console session droidless keeps
     Logout,
@@ -328,7 +331,8 @@ pub(crate) enum AuthCommand {
 /// `droidless auth status`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct StatusArgs {
-    /// Also start the browser, headless, to see whether the Play Console session still works
+    /// Also start the browser, headless, to see whether the Play Console session still works,
+    /// through Play Console's undocumented web interface
     #[arg(long)]
     pub(crate) check: bool,
 }
@@ -487,7 +491,8 @@ pub(crate) enum AppsCommand {
 /// `droidless apps list`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct AppsListArgs {
-    /// List the apps the Play Console shows, with their Console IDs, instead of the API's
+    /// List the apps the Play Console shows, with their Console IDs, instead of the API's,
+    /// through Play Console's undocumented web interface
     #[arg(long)]
     pub(crate) web: bool,
 }
@@ -568,7 +573,7 @@ pub(crate) enum TracksCommand {
     Show(TrackName),
     /// Create a closed testing track
     Create(TracksCreateArgs),
-    /// The countries of a testing track, through Play Console
+    /// The countries of a testing track, through Play Console's undocumented web interface
     Countries(TracksCountriesArgs),
 }
 
@@ -581,9 +586,12 @@ pub(crate) struct TracksCountriesArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum TracksCountriesCommand {
-    /// The countries of a track, and whether they follow production
+    /// The countries of a track, and whether they follow production, through Play Console's
+    /// undocumented web interface
     Show(TestersTrack),
     /// List the countries to add and remove so a track has these, to do by hand
+    ///
+    /// Reads the track's countries through Play Console's undocumented web interface.
     Set(CountriesSet),
 }
 
@@ -641,7 +649,8 @@ pub(crate) enum TestersCommand {
     Add(TestersChange),
     /// Remove Google Groups or email lists from the testers of a track
     Remove(TestersChange),
-    /// The developer's email lists of testers, through Play Console
+    /// The developer's email lists of testers; list and create use Play Console's undocumented web
+    /// interface
     Lists(TestersListsArgs),
 }
 
@@ -654,9 +663,10 @@ pub(crate) struct TestersListsArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum TestersListsCommand {
-    /// Every email list of the developer and its addresses
+    /// Every email list of the developer and its addresses, through Play Console's undocumented web
+    /// interface
     List,
-    /// Create an email list
+    /// Create an email list, through Play Console's undocumented web interface
     Create(ListsCreate),
     /// Add and remove addresses of an email list, to do by hand
     Update(ListsUpdate),
@@ -716,7 +726,8 @@ pub(crate) struct TestersChange {
     /// The Google Groups, by their email addresses
     #[arg(value_name = "GROUP", required_unless_present = "list")]
     pub(crate) groups: Vec<String>,
-    /// An email list, by its name; lists go through Play Console, groups through the API
+    /// An email list, by its name; lists go through Play Console's undocumented web interface,
+    /// groups through the API
     #[arg(long = "list", id = "list", value_name = "NAME")]
     pub(crate) lists: Vec<String>,
     #[command(flatten)]
@@ -830,7 +841,8 @@ pub(crate) struct UsersInviteArgs {
     )]
     pub(crate) email: Option<String>,
     /// Invite the API account (its address is read from the API credential) to the app of the
-    /// global --app, through Play Console, with the permissions droidless's commands need
+    /// global --app, through Play Console's undocumented web interface, with the permissions
+    /// droidless's commands need
     #[arg(long, conflicts_with_all = ["permissions", "expires"])]
     pub(crate) service_account: bool,
     /// A permission for the whole account; repeat it for several
@@ -983,6 +995,8 @@ pub(crate) enum ReleaseCommand {
     /// Check a release and send it to review on the production track
     Submit(ReleaseSubmitArgs),
     /// The changes waiting in Play Console's Publishing overview, and sending them for review
+    ///
+    /// Uses Play Console's undocumented web interface.
     Review(ReleaseReviewArgs),
 }
 
@@ -995,9 +1009,10 @@ pub(crate) struct ReleaseReviewArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum ReleaseReviewCommand {
-    /// Whether changes wait in the Publishing overview, through Play Console
+    /// Whether changes wait in the Publishing overview, through Play Console's undocumented web
+    /// interface
     Status,
-    /// Send the waiting changes for review, through Play Console
+    /// Send the waiting changes for review, through Play Console's undocumented web interface
     Send(ReleaseReviewSendArgs),
 }
 

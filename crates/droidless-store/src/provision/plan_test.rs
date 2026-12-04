@@ -423,3 +423,24 @@ fn plan_says_apply_refuses_when_a_catalog_file_would_deactivate() {
         "1 changes to send; it deactivates 1 item(s), which apply refuses: run droidless store push --only products,subscriptions, which asks first"
     );
 }
+
+#[test]
+fn grant_app_checklist_names_the_account_and_the_app_when_both_are_given() {
+    // Arrange
+    let email = "droidless@example-project.iam.gserviceaccount.com";
+    // Act
+    let step = super::grant_app_checklist(Some("1111111111111111111"), email, "com.example.app");
+    // Assert
+    assert_eq!(step.title, "Give the API account the app");
+    assert!(
+        step.steps[1].contains(email) && step.steps[1].contains("com.example.app"),
+        "{:?}",
+        step.steps
+    );
+    assert!(
+        step.console
+            .ends_with("/developers/1111111111111111111/users-and-permissions"),
+        "{}",
+        step.console
+    );
+}

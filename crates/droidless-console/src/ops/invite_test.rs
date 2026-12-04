@@ -281,3 +281,64 @@ fn controls_are_the_form_s_own_when_probed() {
     assert_eq!(op.page(APP), "users-and-permissions/invite");
     assert_eq!(InviteAccount::ID, "web:invite");
 }
+
+#[test]
+fn read_finds_account_wide_permissions_when_the_account_holds_5_and_no_entry_for_the_app() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(READ, json!({"1": [{"1": ACCOUNT, "5": [1, 2]}]}));
+    console.answer(
+        READ,
+        json!({"1": [{"1": ACCOUNT, "5": [1], "6": [{"1": {"1": OTHER_APP}, "2": [4]}]}]}),
+    );
+    // Act
+    let alone = invite(ACCOUNT).read(&mut console, APP).unwrap();
+    let with_other = invite(ACCOUNT).read(&mut console, APP).unwrap();
+    // Assert
+    assert_eq!(alone, Invitation::ListedAccountWide);
+    assert_eq!(with_other, Invitation::ListedAccountWide);
+}
+
+#[test]
+fn read_finds_the_account_without_the_app_when_its_account_permissions_are_empty() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(READ, json!({"1": [{"1": ACCOUNT, "5": []}]}));
+    // Act
+    let held = invite(ACCOUNT).read(&mut console, APP).unwrap();
+    // Assert
+    assert_eq!(held, Invitation::ListedWithoutTheApp);
+}
+
+#[test]
+fn read_refuses_with_25_when_the_account_permissions_are_not_a_list() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(READ, json!({"1": [{"1": ACCOUNT, "5": 1}]}));
+    // Act
+    let refused = invite(ACCOUNT).read(&mut console, APP).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        format!(
+            "the account permissions of {ACCOUNT} in the Console's users answer are not a list"
+        )
+    );
+}
+
+#[test]
+fn read_before_create_finds_the_account_without_the_app_when_it_holds_other_apps() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(READ, recorded());
+    console.answer(READ, recorded());
+    // Act
+    let listed = invite(ACCOUNT).read_before_create(&mut console).unwrap();
+    let absent = invite("new@example.com")
+        .read_before_create(&mut console)
+        .unwrap();
+    // Assert
+    assert_eq!(listed, Invitation::ListedWithoutTheApp);
+    assert_eq!(absent, Invitation::NotListed);
+}

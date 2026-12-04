@@ -1160,10 +1160,45 @@ fn invite_refuses_with_24_when_the_account_is_a_user_without_the_app() {
     // Assert
     assert_eq!(ran.code, 24, "{}", ran.messages);
     assert!(
-        ran.messages.contains("already a user of developer"),
+        ran.messages
+            .contains(&format!("is listed without permissions for {PACKAGE}")),
         "{}",
         ran.messages
     );
+    assert!(
+        ran.messages.contains("Give the API account the app"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn invite_sends_nothing_and_says_so_when_the_account_holds_account_wide_permissions() {
+    // Arrange
+    let (home, console) = inviting(
+        json!({"1": [{"1": ACCOUNT, "3": 1, "5": [1, 2]}]}),
+        json!({}),
+    );
+    // Act
+    let ran = invite_web(&home, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "{ACCOUNT} is listed with account-wide permissions, taken to cover {PACKAGE}"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(ran.json()["changed"], json!(false));
     assert!(
         !console
             .actions()

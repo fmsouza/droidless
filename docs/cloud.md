@@ -116,11 +116,18 @@ private file and the error names it ([the rescue file](secrets.md#the-rescue-fil
 
 With a Play Console session and `--app`, the plan says
 `With the Play Console session, droidless sends the invitation for <package> through Play Console.`
-and, once the Cloud steps are made, droidless invites the service account
+and the question names the invitation too: `Make these changes in the Google Cloud project
+my-project, then invite <account> to <package> through Play Console, granting it app permissions?`,
+or, when the Cloud project needs no change, `Invite <account> to <package> through Play Console,
+granting it app permissions?` (`--yes` answers it; under `--no-input` without `--yes` it is exit
+23). Once the Cloud steps are made, droidless invites the service account
 ([as `users invite --service-account` does](#inviting-it-through-play-console)): `done` then ends
 with `+ invite <account> to <package> (through Play Console)`, and the `!` step is no longer left.
-`--dry-run` opens no Play Console. With a session but no app known, a note says the invitation
-stays by hand. If the invitation fails, droidless prints what it made, then the error.
+An account already listed with account-wide permissions is left as it is, with a note. An account
+listed without permissions for the app keeps the `!` step, with a note naming what to do in the
+Console, and the command still succeeds. `--dry-run` opens no Play Console. With a session but no
+app known, a note says the invitation stays by hand. If the invitation fails, droidless prints
+what it made, then the error.
 
 If Google refuses a step, droidless prints what is `Done` and what is `Left`, then the error. Run
 the command again: it picks up from there. IAM may take a few seconds to see what was just made;
@@ -256,9 +263,12 @@ droidless users invite --service-account --app com.example.app
 
 The address is read from the API credential (the key's `client_email`, or the account a workload
 identity file impersonates), never typed. droidless reads the developer's users first: an account
-already listed for the app is left as it is (`nothing was sent`), and an account that is a user
-without the app is exit 24, since the invite form only invites new users; give it the app in the
-Console. Otherwise it opens Users and permissions → Invite new users, enters the address, adds the
+already listed for the app is left as it is (`nothing was sent`). An account listed with
+account-wide permissions and none for the app is left as it is too, with a note: those permissions
+are taken to cover the app, and the [API calls](#checking-the-invitation) prove it. An account
+listed with no permissions for the app is exit 24 (`listed without permissions for <package>`),
+since the invite form only invites new users; the fix is the checklist that gives it the app in
+the Console. Otherwise it opens Users and permissions → Invite new users, enters the address, adds the
 app, ticks the app permissions below, presses Invite, and reads the users again: the account must
 be listed with permissions for the app, else exit 26. `--dry-run` reads and sends nothing.
 `cloud bootstrap` and `provision apply` do the same when a session is held.

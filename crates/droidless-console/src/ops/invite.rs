@@ -109,7 +109,10 @@ const PERMISSIONS: [Control; 10] = [
 pub enum Invitation {
     /// The users read does not list the account.
     NotListed,
-    /// The account is listed, with no app permissions for the app.
+    /// The account is listed with account permissions (`5`) and no app permissions for the app:
+    /// account-wide permissions, taken to cover the app; the API calls prove it.
+    ListedAccountWide,
+    /// The account is listed, with neither account permissions nor app permissions for the app.
     ListedWithoutTheApp,
     /// The account is listed with app permissions for the app.
     ListedForTheApp,
@@ -131,23 +134,20 @@ impl InviteAccount {
             package: package.to_owned(),
         }
     }
-}
 
-impl Operation for InviteAccount {
-    type Value = Invitation;
-    const ID: &'static str = "web:invite";
-
-    fn name(&self) -> &'static str {
-        "the invitation of the API account"
+    /// Where the account stands before its app exists, as `read` finds it for an app the Console
+    /// does not hold yet: [`Invitation::ListedForTheApp`] cannot be the answer.
+    ///
+    /// # Errors
+    ///
+    /// As [`Operation::read`].
+    pub fn read_before_create(&self, console: &mut dyn Console) -> Result<Invitation> {
+        self.standing(console, None)
     }
 
-    fn page(&self, _app: &str) -> String {
-        INVITE_PAGE.to_owned()
-    }
-
-    /// Reads `GET …/users` on the platform host and finds the account, compared without case;
-    /// `app` is the Console ID of the app.
-    fn read(&self, console: &mut dyn Console, app: &str) -> Result<Invitation> {
+    /// The account among the developer's users, for the app whose Console ID is `app`; `None`
+    /// for an app not made yet.
+    fn standing(&self, console: &mut dyn Console, app: Option<&str>) -> Result<Invitation> {
         let rpc = users_rpc(console);
         let answer = console.read(&rpc)?;
         let Some(answer) = answer.as_object() else {
@@ -168,13 +168,36 @@ impl Operation for InviteAccount {
                 continue;
             }
             let apps = app_ids(user, address)?;
-            return Ok(if apps.contains(&app) {
-                Invitation::ListedForTheApp
+            if app.is_some_and(|app| apps.contains(&app)) {
+                return Ok(Invitation::ListedForTheApp);
+            }
+            return Ok(if account_wide(user, address)? {
+                Invitation::ListedAccountWide
             } else {
                 Invitation::ListedWithoutTheApp
             });
         }
         Ok(Invitation::NotListed)
+    }
+}
+
+impl Operation for InviteAccount {
+    type Value = Invitation;
+    const ID: &'static str = "web:invite";
+
+    fn name(&self) -> &'static str {
+        "the invitation of the API account"
+    }
+
+    fn page(&self, _app: &str) -> String {
+        INVITE_PAGE.to_owned()
+    }
+
+    /// Reads `GET …/users` on the platform host and finds the account, compared without case;
+    /// `app` is the Console ID of the app. App permissions for the app come first; else account
+    /// permissions make the account [`Invitation::ListedAccountWide`].
+    fn read(&self, console: &mut dyn Console, app: &str) -> Result<Invitation> {
+        self.standing(console, Some(app))
     }
 
     /// Opens the form, enters the address, picks the app by the end of its label, ticks each
@@ -243,6 +266,17 @@ fn app_ids<'a>(user: &'a Value, address: &str) -> Result<Vec<&'a str>> {
                 })
         })
         .collect()
+}
+
+/// Whether `user` (whose address is `address`) holds account permissions: a non-empty `5`.
+fn account_wide(user: &Value, address: &str) -> Result<bool> {
+    match user.get("5") {
+        None => Ok(false),
+        Some(Value::Array(permissions)) => Ok(!permissions.is_empty()),
+        Some(_) => Err(shape(&format!(
+            "the account permissions of {address} in the Console's users answer are not a list"
+        ))),
+    }
 }
 
 fn shape(cause: &str) -> Error {

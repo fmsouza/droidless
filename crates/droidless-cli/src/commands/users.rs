@@ -13,7 +13,7 @@ use droidless_play::types::{
     Grant, GrantAppLevelPermissions, User, UserDeveloperAccountPermissions,
 };
 use droidless_play::{PAGE_LIMIT, Play};
-use droidless_store::provision::invite_checklist;
+use droidless_store::provision::{grant_app_checklist, invite_checklist};
 use serde_json::json;
 
 use super::address;
@@ -304,6 +304,12 @@ pub(crate) fn invite(context: &mut Context<'_>, args: &UsersInviteArgs) -> Resul
 pub(crate) enum WebInvite {
     /// The users read already lists the account for the app: nothing was sent.
     Already,
+    /// The users read lists the account with account-wide permissions and no app permissions for
+    /// the app: taken to cover it, nothing was sent ([`account_wide_note`]).
+    AccountWide,
+    /// The users read lists the account with no permissions for the app: the invite form only
+    /// invites new users, so nothing was sent; the app is added by hand ([`without_the_app`]).
+    WithoutTheApp,
     /// A dry run: the account is not listed for the app, and nothing was sent.
     Would,
     /// The invitation was sent and read back.
@@ -334,13 +340,13 @@ pub(crate) fn api_account_email(context: &Context<'_>) -> Result<String> {
 
 /// Invites `email` to the app `package` through `console`'s invite form, with the app-level
 /// permissions of [`APP_PERMISSIONS`], and reads it back; nothing is sent when the Console's users
-/// read already lists the account for the app, or under `dry_run`.
+/// read already lists the account (for the app, with account-wide permissions, or without the
+/// app: the form only invites new users), or under `dry_run`; the caller says which.
 ///
 /// # Errors
 ///
-/// Fails in the `account` stage when the developer has no app `package`; in the `web` stage when
-/// the account is already a user without the app (the form only invites new users; exit 24), on
-/// a control or dialog droidless does not know (exit 25) and when the read-back does not list the
+/// Fails in the `account` stage when the developer has no app `package`; in the `web` stage on a
+/// control or dialog droidless does not know (exit 25) and when the read-back does not list the
 /// account for the app (exit 26).
 pub(crate) fn invite_through_console(
     console: &mut dyn Console,
@@ -352,18 +358,8 @@ pub(crate) fn invite_through_console(
     let op = InviteAccount::new(email, package);
     match op.read(console, &app)? {
         Invitation::ListedForTheApp => return Ok(WebInvite::Already),
-        Invitation::ListedWithoutTheApp => {
-            return Err(Error::new(
-                Stage::WebSession,
-                format!(
-                    "{email} is already a user of developer {} without access to {package}, and droidless only invites new users",
-                    console.developer()
-                ),
-            )
-            .with_fix(format!(
-                "in Play Console's Users and permissions, open {email}, add {package} and give it the permissions docs/cloud.md lists"
-            )));
-        }
+        Invitation::ListedAccountWide => return Ok(WebInvite::AccountWide),
+        Invitation::ListedWithoutTheApp => return Ok(WebInvite::WithoutTheApp),
         Invitation::NotListed => {}
     }
     if dry_run {
@@ -373,15 +369,36 @@ pub(crate) fn invite_through_console(
     Ok(WebInvite::Sent)
 }
 
+/// What is said when the account is listed with account-wide permissions: nothing is sent.
+pub(crate) fn account_wide_note(email: &str, package: &str) -> String {
+    format!(
+        "{email} is listed with account-wide permissions, taken to cover {package}; nothing was sent. \
+         The API calls prove it: droidless api POST /androidpublisher/v3/applications/{package}/edits answers 200 once it works."
+    )
+}
+
+/// The refusal when the account is listed without permissions for the app (exit 24): the invite
+/// form only invites new users, so the fix is the checklist that adds the app by hand.
+pub(crate) fn without_the_app(developer: &str, email: &str, package: &str) -> Error {
+    Error::new(
+        Stage::WebSession,
+        format!(
+            "{email} is listed without permissions for {package} on developer {developer}, and the invite form only invites new users"
+        ),
+    )
+    .with_fix(grant_app_checklist(Some(developer), email, package).instructions())
+}
+
 /// `droidless users invite --service-account`: invites the API account, its address read from
 /// the credential, to the app of `--app` through Play Console, with [`APP_PERMISSIONS`]. Nothing
-/// is sent when the account is already listed for the app; `--dry-run` reads only.
+/// is sent when the account is already listed for the app, or with account-wide permissions (a
+/// note says so); `--dry-run` reads only.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid developer or app; as [`api_account_email`] does;
-/// in the `web` stage with the step's checklist without a session (exit 24); and as
-/// [`invite_through_console`] does.
+/// in the `web` stage with the step's checklist without a session, and when the account is
+/// listed without permissions for the app (exit 24); and as [`invite_through_console`] does.
 fn invite_api_account(context: &mut Context<'_>, dry_run: bool) -> Result<()> {
     let developer = developer_id(context)?.to_owned();
     let package = context.require_app()?.to_owned();
@@ -393,6 +410,13 @@ fn invite_api_account(context: &mut Context<'_>, dry_run: bool) -> Result<()> {
         WebInvite::Already => {
             format!("{address} already has access to {package} in Play Console; nothing was sent.")
         }
+        WebInvite::AccountWide => {
+            context
+                .ui
+                .message(&format!("Note: {}", account_wide_note(&address, &package)));
+            format!("Nothing was sent to {address}.")
+        }
+        WebInvite::WithoutTheApp => return Err(without_the_app(&developer, &address, &package)),
         WebInvite::Would => format!(
             "Would invite {address} to {package} through Play Console, with: {}.",
             APP_PERMISSIONS.join(", ")

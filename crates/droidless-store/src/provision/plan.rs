@@ -181,6 +181,24 @@ pub fn invite_checklist(developer: Option<&str>) -> WebStep {
     )
 }
 
+/// The checklist of the `access` step when the API account `email` is already a user of the
+/// developer without the app `package`: adding the app to its permissions by hand, which the
+/// invite form cannot do.
+#[must_use]
+pub fn grant_app_checklist(developer: Option<&str>, email: &str, package: &str) -> WebStep {
+    let open = format!("Open {email}, then add the app {package} to its app permissions");
+    checklist(
+        "Give the API account the app",
+        &[
+            "Open Users and permissions",
+            &open,
+            "Tick the permissions your commands need (docs/cloud.md lists them), then save",
+        ],
+        console_url(developer, ConsolePage::UsersAndPermissions),
+        Some(EDIT_OPENS),
+    )
+}
+
 /// The checklist of the `app` step: creating the app record in the Play Console by hand.
 #[must_use]
 pub fn create_app_checklist(developer: Option<&str>) -> WebStep {

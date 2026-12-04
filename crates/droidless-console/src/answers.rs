@@ -71,6 +71,39 @@ pub fn apps(developer: &str, apps: &[(&str, &str)]) -> Value {
     json!({ "1": list })
 }
 
+/// The developer's email lists, each `(ID, name, addresses)` of `lists`.
+#[must_use]
+pub fn email_lists(developer: &str, lists: &[(&str, &str, &[&str])]) -> Value {
+    let lists: Vec<Value> = lists
+        .iter()
+        .map(|(id, name, addresses)| {
+            let addresses: Vec<Value> = addresses.iter().map(|a| json!({"1": a})).collect();
+            json!({"1": {"1": {"1": developer}, "3": {"1": id}}, "2": name,
+                "3": addresses.len(), "4": addresses})
+        })
+        .collect();
+    json!({ "1": lists })
+}
+
+/// One track of the tracks answer: its Console `id`, its `name`, the IDs of the email `lists`
+/// that test it, its `countries` and whether they are synced with production.
+#[must_use]
+pub fn track(id: &str, name: &str, lists: &[&str], countries: &[&str], synced: bool) -> Value {
+    let lists: Vec<Value> = lists.iter().map(|list| json!({"3": {"1": list}})).collect();
+    let countries: Vec<Value> = countries.iter().map(|code| json!({"1": code})).collect();
+    let mut availability = json!({ "2": countries });
+    if synced && let Some(fields) = availability.as_object_mut() {
+        fields.insert("1".to_owned(), json!(true));
+    }
+    json!({"1": {"3": {"1": id}}, "3": name, "5": {"3": {"1": lists}}, "8": {"1": availability}})
+}
+
+/// The app's tracks answer, holding `tracks` (each built by [`track`]).
+#[must_use]
+pub fn tracks(tracks: &[Value]) -> Value {
+    json!({ "1": tracks })
+}
+
 /// The store settings' answer: every tag of `all`, `(id, English name)`, the app's tags by id,
 /// and, when `category`, a category (`3.1` 33, Travel & Local). The contact details are
 /// example.com's.

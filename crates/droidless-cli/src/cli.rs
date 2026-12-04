@@ -560,6 +560,42 @@ pub(crate) enum TracksCommand {
     Show(TrackName),
     /// Create a closed testing track
     Create(TracksCreateArgs),
+    /// The countries of a testing track, through Play Console
+    Countries(TracksCountriesArgs),
+}
+
+/// `droidless tracks countries …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TracksCountriesArgs {
+    #[command(subcommand)]
+    pub(crate) command: TracksCountriesCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TracksCountriesCommand {
+    /// The countries of a track, and whether they follow production
+    Show(TestersTrack),
+    /// List the countries to add and remove so a track has these, to do by hand
+    Set(CountriesSet),
+}
+
+/// `droidless tracks countries set`: the codes, or `--sync-production`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CountriesSet {
+    #[command(flatten)]
+    pub(crate) track: TestersTrack,
+    /// The countries the track should have, as two-letter codes such as BR or US
+    #[arg(
+        value_name = "CODE",
+        required_unless_present = "sync_production",
+        conflicts_with = "sync_production"
+    )]
+    pub(crate) codes: Vec<String>,
+    /// Make the track take its countries from production
+    #[arg(long)]
+    pub(crate) sync_production: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The track a command names.
@@ -593,10 +629,67 @@ pub(crate) struct TestersArgs {
 pub(crate) enum TestersCommand {
     /// The Google Groups that test a track
     List(TestersTrack),
-    /// Add Google Groups to the testers of a track
+    /// Add Google Groups or email lists to the testers of a track
     Add(TestersChange),
-    /// Remove Google Groups from the testers of a track
+    /// Remove Google Groups or email lists from the testers of a track
     Remove(TestersChange),
+    /// The developer's email lists of testers, through Play Console
+    Lists(TestersListsArgs),
+}
+
+/// `droidless testers lists …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersListsArgs {
+    #[command(subcommand)]
+    pub(crate) command: TestersListsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TestersListsCommand {
+    /// Every email list of the developer and its addresses
+    List,
+    /// Create an email list
+    Create(ListsCreate),
+    /// Add and remove addresses of an email list, to do by hand
+    Update(ListsUpdate),
+}
+
+/// `droidless testers lists create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ListsCreate {
+    /// The list's name
+    #[arg(value_name = "NAME")]
+    pub(crate) name: String,
+    /// The testers' email addresses
+    #[arg(value_name = "ADDRESS", required = true)]
+    pub(crate) addresses: Vec<String>,
+    /// The closed track of --app whose Testers tab holds the create-list dialog
+    #[arg(long, value_name = "TRACK", default_value = "alpha")]
+    pub(crate) track: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless testers lists update`: at least one of `--add` and `--remove`.
+#[derive(Debug, clap::Args)]
+#[command(group(
+    clap::ArgGroup::new("changes")
+        .required(true)
+        .multiple(true)
+        .args(["add", "remove"])
+))]
+pub(crate) struct ListsUpdate {
+    /// The list's name
+    #[arg(value_name = "NAME")]
+    pub(crate) name: String,
+    /// An address to add
+    #[arg(long, value_name = "ADDRESS")]
+    pub(crate) add: Vec<String>,
+    /// An address to remove
+    #[arg(long, value_name = "ADDRESS")]
+    pub(crate) remove: Vec<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The track whose testers a command reads.
@@ -613,8 +706,11 @@ pub(crate) struct TestersChange {
     #[command(flatten)]
     pub(crate) track: TestersTrack,
     /// The Google Groups, by their email addresses
-    #[arg(value_name = "GROUP", required = true)]
+    #[arg(value_name = "GROUP", required_unless_present = "list")]
     pub(crate) groups: Vec<String>,
+    /// An email list, by its name; lists go through Play Console, groups through the API
+    #[arg(long = "list", id = "list", value_name = "NAME")]
+    pub(crate) lists: Vec<String>,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]

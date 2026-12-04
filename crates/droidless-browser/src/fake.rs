@@ -16,8 +16,8 @@ use crate::page::not_shown;
 const NAMED: usize = 80;
 
 /// A [`Page`] that answers each script from what [`on`](Self::on) queued, and records the
-/// navigations, clicks and scripts it was given. Clones share it, so a test keeps one while the
-/// code under test drives another.
+/// navigations, clicks, keys and scripts it was given. Clones share it, so a test keeps one while
+/// the code under test drives another.
 ///
 /// `url` gives what [`at`](Self::at) set (`about:blank` at first); a navigation does not change
 /// it. `wait_until` takes one answer per evaluation and times out once none is left.
@@ -37,6 +37,8 @@ struct State {
     downloads: VecDeque<PathBuf>,
     navigations: Vec<String>,
     clicks: Vec<(f64, f64)>,
+    /// The keys pressed, by name.
+    keys: Vec<String>,
     scripts: Vec<String>,
     closed: bool,
 }
@@ -84,6 +86,12 @@ impl ScriptedPage {
     #[must_use]
     pub fn clicks(&self) -> Vec<(f64, f64)> {
         self.lock().clicks.clone()
+    }
+
+    /// The keys pressed, in order, by name (`Enter`).
+    #[must_use]
+    pub fn keys(&self) -> Vec<String> {
+        self.lock().keys.clone()
     }
 
     /// Whether the page was closed.
@@ -135,6 +143,11 @@ impl Page for ScriptedPage {
 
     fn click_at(&mut self, x: f64, y: f64) -> Result<()> {
         self.lock().clicks.push((x, y));
+        Ok(())
+    }
+
+    fn press_enter(&mut self) -> Result<()> {
+        self.lock().keys.push("Enter".to_owned());
         Ok(())
     }
 

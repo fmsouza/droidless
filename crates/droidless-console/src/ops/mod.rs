@@ -8,12 +8,15 @@ use crate::Control;
 pub(crate) mod ads;
 pub(crate) mod app_access;
 pub(crate) mod content_rating;
+pub(crate) mod countries;
 pub(crate) mod create_app;
 pub(crate) mod data_safety;
+pub(crate) mod email_lists;
 pub(crate) mod policy;
 pub(crate) mod privacy_policy;
 pub(crate) mod settings;
 pub(crate) mod target_audience;
+pub(crate) mod track_testers;
 
 /// Binary protobuf for the operations' tests: the page data a `:startupData` read answers.
 #[cfg(test)]

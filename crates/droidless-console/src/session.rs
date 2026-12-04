@@ -476,8 +476,16 @@ impl Console for Session {
         self.console()?.fill_secret(control, text)
     }
 
+    fn enter(&mut self, control: &Control, text: &str) -> Result<()> {
+        self.console()?.enter(control, text)
+    }
+
     fn set_checked(&mut self, control: &Control, on: bool) -> Result<()> {
         self.console()?.set_checked(control, on)
+    }
+
+    fn set_checked_labelled(&mut self, control: &Control, label: &str, on: bool) -> Result<()> {
+        self.console()?.set_checked_labelled(control, label, on)
     }
 
     fn press(&mut self, control: &Control) -> Result<()> {

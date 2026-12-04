@@ -19,10 +19,27 @@ pub trait Console {
     fn open(&mut self, path: &str) -> Result<()>;
     /// Puts `text` into the field.
     fn fill(&mut self, control: &Control, text: &str) -> Result<()>;
+    /// Puts `text` into the field and presses Enter in it, as a field that takes one entry at a
+    /// time (an address of an email list) is given each.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `web` stage (exit 25) naming the control when no selector matches; Enter is
+    /// then not pressed.
+    fn enter(&mut self, control: &Control, text: &str) -> Result<()>;
     /// Puts the secret into the field; it appears in no script, error or record.
     fn fill_secret(&mut self, control: &Control, text: &Secret) -> Result<()>;
     /// Reads the checkbox's state, and clicks it only if that differs from `on`.
     fn set_checked(&mut self, control: &Control, on: bool) -> Result<()>;
+    /// As [`set_checked`](Self::set_checked), for the one checkbox of `control` whose
+    /// `aria-label` is `label`: a row named by the user's own data, such as an email list's name,
+    /// which is the same in every language. The label is quoted for CSS.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `web` stage (exit 25) naming the control and the label when no checkbox has
+    /// it, and as `set_checked` does.
+    fn set_checked_labelled(&mut self, control: &Control, label: &str, on: bool) -> Result<()>;
     /// Clicks the control.
     fn press(&mut self, control: &Control) -> Result<()>;
     /// The index of the control's first selector that matches a visible element, or `None` when

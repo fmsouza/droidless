@@ -215,6 +215,30 @@ fn click_at_sends_move_press_release_when_clicking() {
 }
 
 #[test]
+fn press_enter_sends_key_down_and_up_when_pressing() {
+    // Arrange
+    let time = Time::real();
+    let (mut page, played) = page_with(&time, |fake| {
+        (0..2)
+            .map(|_| fake.reply("Input.dispatchKeyEvent", json!({})))
+            .collect::<Vec<_>>()
+    });
+    // Act
+    page.press_enter().unwrap();
+    // Assert
+    let sent = played.join().unwrap().0;
+    let params: Vec<&Value> = sent.iter().map(|command| &command["params"]).collect();
+    assert_eq!(
+        params,
+        [
+            &json!({"type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": "\r"}),
+            &json!({"type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}),
+        ]
+    );
+    assert!(sent.iter().all(|command| command["sessionId"] == "S1"));
+}
+
+#[test]
 fn wait_until_returns_when_the_script_turns_true() {
     // Arrange
     let time = Time::paced();

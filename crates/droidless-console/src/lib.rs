@@ -27,8 +27,10 @@ pub use operation::{Operation, Probe, probe, write_and_verify, write_verified};
 pub use ops::ads::Ads;
 pub use ops::app_access::{Access, AppAccess, ReviewerLogin};
 pub use ops::content_rating::{AuthorityRating, ContentRating, Rating};
+pub use ops::countries::{Countries, country_codes};
 pub use ops::create_app::{CreateApp, Prepared, Term};
 pub use ops::data_safety::export_data_safety;
+pub use ops::email_lists::{CreateEmailList, EmailList, email_lists};
 pub use ops::policy::{Policy, PolicyAnswer, PolicyId};
 pub use ops::privacy_policy::PrivacyPolicy;
 pub use ops::settings::{
@@ -36,6 +38,7 @@ pub use ops::settings::{
     read_tag_cache, tag_cache, write_tag_cache,
 };
 pub use ops::target_audience::{Audience, TargetAudience};
+pub use ops::track_testers::{ConsoleTrack, TrackLists, console_track, console_tracks};
 pub use page_console::PageConsole;
 pub use rpc::{Host, Rpc, app_ref};
 pub use session::{DeveloperRef, Session, SessionFile, profile_dir, remove_session, session_file};

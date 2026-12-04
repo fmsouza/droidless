@@ -1,13 +1,17 @@
-//! `droidless testers …`: the Google Groups that test a track.
+//! `droidless testers …`: the Google Groups that test a track, through the API, and the email
+//! lists, through the Play Console session.
 
+use droidless_console::{TrackLists, app_id, console_track, email_lists, write_verified};
 use droidless_core::{Error, Result, Stage, quoted};
 use droidless_play::Change;
 use droidless_play::call::segment;
 use droidless_play::generated::edits::testers;
 use droidless_play::types::Testers;
-use serde_json::json;
+use droidless_store::declarations::track_lists_checklist;
+use serde_json::{Map, Value, json};
 
 use super::address;
+use super::email_lists::list_name;
 use crate::cli::{TestersChange, TestersTrack};
 use crate::context::Context;
 
@@ -112,94 +116,282 @@ fn replacement(found: Testers, planned: &Planned) -> Testers {
     }
 }
 
-/// `droidless testers add`: the given groups that do not already test the track; nothing is sent
-/// when there are none, or under `--dry-run`.
+/// What a change of the groups did: the groups changed and kept, and whether it was committed.
+struct GroupsDone {
+    planned: Planned,
+    committed: bool,
+}
+
+/// What a change of the email lists did.
+struct ListsDone {
+    /// The lists added or removed, by name.
+    changed: Vec<String>,
+    /// The lists that test the track after the change, by name.
+    lists: Vec<String>,
+    /// Whether the Testers tab was saved and read back.
+    saved: bool,
+    /// Whether the user declined the removal.
+    declined: bool,
+}
+
+/// Whether a change adds to the testers or removes from them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Add,
+    Remove,
+}
+
+/// The plural of "email list" for `count`.
+fn list_noun(count: usize) -> &'static str {
+    if count == 1 {
+        "email list"
+    } else {
+        "email lists"
+    }
+}
+
+/// The email lists the user named with `--list`, each checked not to be blank, without repeats,
+/// in the order given.
+fn typed_lists(args: &TestersChange) -> Result<Vec<String>> {
+    let mut lists: Vec<String> = Vec::new();
+    for name in &args.lists {
+        let name = list_name(name)?;
+        if !lists.iter().any(|known| known == name) {
+            lists.push(name.to_owned());
+        }
+    }
+    Ok(lists)
+}
+
+/// The refusal of a list name the developer has no list by.
+fn unknown_list(developer: &str, name: &str) -> Error {
+    Error::new(
+        Stage::Usage,
+        format!(
+            "developer {developer} has no email list named {}",
+            quoted(name, MAX_SHOWN)
+        ),
+    )
+    .with_fix(
+        "droidless testers lists list shows the lists; create one with droidless testers lists create",
+    )
+}
+
+/// Adds the email lists `names` to the testers of `track_name`, or removes them, through the
+/// Play Console session: the track and the developer's lists are read, the Testers tab's
+/// checkboxes are set and saved, and the track is read back. Nothing opens the tab when nothing
+/// changes, under `--dry-run`, or when the user declines a removal.
+fn change_lists(
+    context: &mut Context<'_>,
+    package: &str,
+    track_name: &str,
+    names: &[String],
+    direction: Direction,
+    dry_run: bool,
+) -> Result<ListsDone> {
+    let step = track_lists_checklist(context.developer()?, track_name);
+    let mut console = context.console(&step)?;
+    let developer = console.developer().to_owned();
+    let app = app_id(&mut *console, package)?;
+    let track = console_track(&mut *console, &app, track_name)?;
+    let lists = email_lists(&mut *console)?;
+    let mut want = track.lists.clone();
+    let mut changed = Vec::new();
+    for name in names {
+        let list = lists
+            .iter()
+            .find(|list| list.name == *name)
+            .ok_or_else(|| unknown_list(&developer, name))?;
+        let at = want.iter().position(|id| *id == list.id);
+        match (direction, at) {
+            (Direction::Add, None) => {
+                want.push(list.id.clone());
+                changed.push(name.clone());
+            }
+            (Direction::Remove, Some(at)) => {
+                want.remove(at);
+                changed.push(name.clone());
+            }
+            (Direction::Add, Some(_)) => {}
+            (Direction::Remove, None) => context.ui.message(&format!(
+                "{} does not test {track_name}; skipped.",
+                quoted(name, MAX_SHOWN)
+            )),
+        }
+    }
+    let names_of = |ids: &[String]| -> Vec<String> {
+        ids.iter()
+            .map(|id| {
+                lists
+                    .iter()
+                    .find(|list| list.id == *id)
+                    .map_or_else(|| id.clone(), |list| list.name.clone())
+            })
+            .collect()
+    };
+    let mut done = ListsDone {
+        lists: names_of(&want),
+        changed,
+        saved: false,
+        declined: false,
+    };
+    if done.changed.is_empty() || dry_run {
+        return Ok(done);
+    }
+    if direction == Direction::Remove {
+        let count = done.changed.len();
+        let question = format!(
+            "Remove {count} {} from the testers of {track_name}?",
+            list_noun(count)
+        );
+        if !context.confirm(&question)? {
+            done.lists = names_of(&track.lists);
+            done.declined = true;
+            return Ok(done);
+        }
+    }
+    want.sort();
+    want.dedup();
+    let op = TrackLists::new(track, lists);
+    write_verified(&op, &mut *console, &app, &want)?;
+    done.saved = true;
+    Ok(done)
+}
+
+/// What a change of the lists says, and its part of the JSON document.
+fn lists_outcome(done: &ListsDone, direction: Direction, track: &str) -> (String, Value) {
+    let count = done.changed.len();
+    let noun = list_noun(count);
+    let human = match direction {
+        Direction::Add if count == 0 => format!("Every email list given already tests {track}."),
+        Direction::Add if done.saved => format!("Added {count} {noun} to the testers of {track}."),
+        Direction::Add => format!("Would add {count} {noun} to the testers of {track}."),
+        Direction::Remove if count == 0 => format!("No email list given tests {track}."),
+        Direction::Remove if done.saved => {
+            format!("Removed {count} {noun} from the testers of {track}.")
+        }
+        Direction::Remove if done.declined => format!("Kept the email lists of {track}."),
+        Direction::Remove => format!("Would remove {count} {noun} from the testers of {track}."),
+    };
+    let key = match direction {
+        Direction::Add => "added",
+        Direction::Remove => "removed",
+    };
+    let mut part = Map::new();
+    part.insert(key.to_owned(), json!(done.changed));
+    part.insert("lists".to_owned(), json!(done.lists));
+    part.insert("saved".to_owned(), json!(done.saved));
+    (human, Value::Object(part))
+}
+
+/// The groups half of `add`: the given groups that do not already test the track, committed
+/// unless there are none or under `--dry-run`.
+fn add_groups(
+    context: &mut Context<'_>,
+    app: &str,
+    track: &str,
+    wanted: &[String],
+    args: &TestersChange,
+) -> Result<GroupsDone> {
+    let dry_run = args.dry.dry_run;
+    let changed = context.play()?.change(app, args.commit.options(), |edit| {
+        let mut found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
+        let mut groups = found.google_groups.take().unwrap_or_default();
+        let added: Vec<String> = wanted
+            .iter()
+            .filter(|group| !contains(&groups, group))
+            .cloned()
+            .collect();
+        groups.extend(added.iter().cloned());
+        let planned = Planned {
+            changed: added,
+            groups,
+        };
+        if planned.changed.is_empty() || dry_run {
+            return Ok(Change::Discard(planned));
+        }
+        let body = replacement(found, &planned);
+        edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
+        Ok(Change::Commit(planned))
+    })?;
+    Ok(GroupsDone {
+        committed: changed.committed.is_some(),
+        planned: changed.value,
+    })
+}
+
+/// `droidless testers add`: the given groups that do not already test the track, through the
+/// API, and the given email lists, through the Play Console session. Nothing is sent for either
+/// when none is new, or under `--dry-run`.
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`, or
-/// with a group that is not an address, and in the `account` stage when Google refuses the edit,
-/// the testers or the commit.
+/// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`,
+/// with a group that is not an address or a blank or unknown list, in the `account` stage when
+/// Google refuses the edit, the testers or the commit, and in the `web` stage without a session
+/// or when the Testers tab does not take the lists.
 pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()> {
     let app = context.require_app()?.to_owned();
     segment("track", &args.track.track)?;
     let wanted = typed(args)?;
+    let lists = typed_lists(args)?;
     let track = args.track.track.as_str();
     let dry_run = args.dry.dry_run;
-    let changed = context
-        .play()?
-        .change(&app, args.commit.options(), |edit| {
-            let mut found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
-            let mut groups = found.google_groups.take().unwrap_or_default();
-            let added: Vec<String> = wanted
-                .iter()
-                .filter(|group| !contains(&groups, group))
-                .cloned()
-                .collect();
-            groups.extend(added.iter().cloned());
-            let planned = Planned {
-                changed: added,
-                groups,
-            };
-            if planned.changed.is_empty() || dry_run {
-                return Ok(Change::Discard(planned));
-            }
-            let body = replacement(found, &planned);
-            edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
-            Ok(Change::Commit(planned))
-        })?;
-    let committed = changed.committed.is_some();
-    let planned = changed.value;
-    let human = if planned.changed.is_empty() {
-        format!("Every group given already tests {track}.")
-    } else if committed {
-        format!(
-            "Added {} {} to the testers of {track}.",
-            planned.changed.len(),
-            noun(planned.changed.len())
-        )
-    } else {
-        format!(
-            "Would add {} {} to the testers of {track}.",
-            planned.changed.len(),
-            noun(planned.changed.len())
-        )
-    };
-    context.ui.result(
-        &human,
-        &json!({
-            "packageName": app,
-            "track": track,
-            "added": planned.changed,
-            "googleGroups": planned.groups,
-            "dryRun": dry_run,
-            "committed": committed,
-        }),
-    )
+    let mut human = Vec::new();
+    let mut document = Map::new();
+    document.insert("packageName".to_owned(), json!(app));
+    document.insert("track".to_owned(), json!(track));
+    document.insert("dryRun".to_owned(), json!(dry_run));
+    if !wanted.is_empty() {
+        let done = add_groups(context, &app, track, &wanted, args)?;
+        let planned = &done.planned;
+        human.push(if planned.changed.is_empty() {
+            format!("Every group given already tests {track}.")
+        } else if done.committed {
+            format!(
+                "Added {} {} to the testers of {track}.",
+                planned.changed.len(),
+                noun(planned.changed.len())
+            )
+        } else {
+            format!(
+                "Would add {} {} to the testers of {track}.",
+                planned.changed.len(),
+                noun(planned.changed.len())
+            )
+        });
+        document.insert("added".to_owned(), json!(planned.changed));
+        document.insert("googleGroups".to_owned(), json!(planned.groups));
+        document.insert("committed".to_owned(), json!(done.committed));
+    }
+    if !lists.is_empty() {
+        let done = change_lists(context, &app, track, &lists, Direction::Add, dry_run)?;
+        let (line, part) = lists_outcome(&done, Direction::Add, track);
+        human.push(line);
+        document.insert("emailLists".to_owned(), part);
+    }
+    context
+        .ui
+        .result(&human.join("\n"), &Value::Object(document))
 }
 
-/// `droidless testers remove`: the given groups that test the track, after a confirmation; the
-/// others are reported and skipped. Nothing is sent when none is left, when the user declines, or
-/// under `--dry-run`.
-///
-/// # Errors
-///
-/// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`, or
-/// with a group that is not an address, in the `input` stage when the question cannot be asked,
-/// and in the `account` stage when Google refuses the edit, the testers or the commit.
-pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<()> {
-    let app = context.require_app()?.to_owned();
-    segment("track", &args.track.track)?;
-    let unwanted = typed(args)?;
-    let track = args.track.track.as_str();
+/// The groups half of `remove`: the given groups that test the track, after a confirmation; the
+/// others are reported and skipped.
+fn remove_groups(
+    context: &mut Context<'_>,
+    app: &str,
+    track: &str,
+    unwanted: &[String],
+    args: &TestersChange,
+) -> Result<GroupsDone> {
     let dry_run = args.dry.dry_run;
     let play = context.play()?;
-    let changed = play.change(&app, args.commit.options(), |edit| {
+    let changed = play.change(app, args.commit.options(), |edit| {
         let mut found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
         let groups = found.google_groups.take().unwrap_or_default();
         let (removed, kept): (Vec<String>, Vec<String>) = groups
             .into_iter()
-            .partition(|group| contains(&unwanted, group));
+            .partition(|group| contains(unwanted, group));
         for group in unwanted.iter().filter(|group| !contains(&removed, group)) {
             context.ui.message(&format!(
                 "{} does not test {track}; skipped.",
@@ -225,35 +417,67 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<
         edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
         Ok(Change::Commit(planned))
     })?;
-    let committed = changed.committed.is_some();
-    let planned = changed.value;
-    let count = planned.changed.len();
-    let human = if count == 0 {
-        format!("No group given tests {track}.")
-    } else if committed {
-        format!(
-            "Removed {count} {} from the testers of {track}.",
-            noun(count)
-        )
-    } else if dry_run {
-        format!(
-            "Would remove {count} {} from the testers of {track}.",
-            noun(count)
-        )
-    } else {
-        format!("Kept the testers of {track}.")
-    };
-    context.ui.result(
-        &human,
-        &json!({
-            "packageName": app,
-            "track": track,
-            "removed": planned.changed,
-            "googleGroups": planned.groups,
-            "dryRun": dry_run,
-            "committed": committed,
-        }),
-    )
+    Ok(GroupsDone {
+        committed: changed.committed.is_some(),
+        planned: changed.value,
+    })
+}
+
+/// `droidless testers remove`: the given groups that test the track, through the API, and the
+/// given email lists, through the Play Console session, each after a confirmation; the others are
+/// reported and skipped. Nothing is sent for either when none is left, when the user declines, or
+/// under `--dry-run`.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid `--app`, with a track that is empty, `.` or `..`,
+/// with a group that is not an address or a blank or unknown list, in the `input` stage when the
+/// question cannot be asked, in the `account` stage when Google refuses the edit, the testers or
+/// the commit, and in the `web` stage without a session or when the Testers tab does not take the
+/// change.
+pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<()> {
+    let app = context.require_app()?.to_owned();
+    segment("track", &args.track.track)?;
+    let unwanted = typed(args)?;
+    let lists = typed_lists(args)?;
+    let track = args.track.track.as_str();
+    let dry_run = args.dry.dry_run;
+    let mut human = Vec::new();
+    let mut document = Map::new();
+    document.insert("packageName".to_owned(), json!(app));
+    document.insert("track".to_owned(), json!(track));
+    document.insert("dryRun".to_owned(), json!(dry_run));
+    if !unwanted.is_empty() {
+        let done = remove_groups(context, &app, track, &unwanted, args)?;
+        let count = done.planned.changed.len();
+        human.push(if count == 0 {
+            format!("No group given tests {track}.")
+        } else if done.committed {
+            format!(
+                "Removed {count} {} from the testers of {track}.",
+                noun(count)
+            )
+        } else if dry_run {
+            format!(
+                "Would remove {count} {} from the testers of {track}.",
+                noun(count)
+            )
+        } else {
+            format!("Kept the testers of {track}.")
+        });
+        document.insert("removed".to_owned(), json!(done.planned.changed));
+        document.insert("googleGroups".to_owned(), json!(done.planned.groups));
+        document.insert("committed".to_owned(), json!(done.committed));
+    }
+    if !lists.is_empty() {
+        let done = change_lists(context, &app, track, &lists, Direction::Remove, dry_run)?;
+        let (line, part) = lists_outcome(&done, Direction::Remove, track);
+        human.push(line);
+        document.insert("emailLists".to_owned(), part);
+    }
+    context
+        .ui
+        .result(&human.join("\n"), &Value::Object(document))
 }
 
 #[cfg(test)]

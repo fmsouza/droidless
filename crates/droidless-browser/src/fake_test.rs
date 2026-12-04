@@ -148,3 +148,15 @@ fn closed_is_true_when_the_boxed_page_was_closed() {
     assert!(!open_before);
     assert!(page.closed());
 }
+
+#[test]
+fn press_enter_is_recorded_when_the_page_is_driven() {
+    // Arrange
+    let page = ScriptedPage::new();
+    let mut driven = page.clone();
+    // Act
+    driven.press_enter().unwrap();
+    driven.press_enter().unwrap();
+    // Assert
+    assert_eq!(page.keys(), ["Enter", "Enter"]);
+}

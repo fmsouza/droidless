@@ -1,3 +1,4 @@
+use droidless_console::{ConsoleAction, ScriptedConsole, answers};
 use droidless_http::{Body, Method};
 use serde_json::{Value, json};
 
@@ -6,6 +7,11 @@ use crate::home::{Home, PASS, Ran};
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
 const COMMIT: &str = "e1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW";
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
+const BETA: &str = "4700000000000000002";
+const QA: &str = "5550000000000000001";
+const LICENSE: &str = "5550000000000000002";
 
 fn run(home: &Home, args: &[&str]) -> Ran {
     home.run(args, false)
@@ -500,4 +506,256 @@ fn testers_list_and_add_are_exit_23_when_the_vault_is_locked_under_no_input() {
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
+}
+
+/// A Console whose app `com.example.app` has the track beta tested by the lists `on_beta`, and
+/// whose developer has the lists `QA team` and `License testers`; the tracks read answers
+/// `after` the second time, as the read-back.
+fn console_with(on_beta: &[&str], after: &[&str]) -> ScriptedConsole {
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", answers::apps(DEV, &[(CONSOLE_APP, APP)]));
+    for lists in [on_beta, after] {
+        console.answer(
+            "/tracks",
+            answers::tracks(&[answers::track(BETA, "beta", lists, &["BR"], false)]),
+        );
+    }
+    console.answer(
+        "emaillists",
+        answers::email_lists(
+            DEV,
+            &[
+                (QA, "QA team", &["a@example.com"]),
+                (LICENSE, "License testers", &["c@example.com"]),
+            ],
+        ),
+    );
+    console
+}
+
+/// `testers <verb> --track beta`, then `extra`, for the app and developer.
+fn change(home: &Home, verb: &str, extra: &[&str]) -> Ran {
+    let mut args = vec![
+        "testers",
+        verb,
+        "--track",
+        "beta",
+        "--app",
+        APP,
+        "--developer",
+        DEV,
+    ];
+    args.extend_from_slice(extra);
+    run(home, &args)
+}
+
+#[test]
+fn add_reads_back_the_list_on_the_track_when_a_list_is_added() {
+    // Arrange
+    let console = console_with(&[QA], &[QA, LICENSE]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = change(&home, "add", &["--list", "License testers", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        console.actions(),
+        [
+            ConsoleAction::Read(format!("v1/developers/{DEV}/appSummaries?pageSize=500")),
+            ConsoleAction::Read(format!("v1/developers/{DEV}/apps/{CONSOLE_APP}/tracks")),
+            ConsoleAction::Read(format!("v1/developers/{DEV}/emaillists")),
+            ConsoleAction::Open(format!("app/{CONSOLE_APP}/tracks/{BETA}?tab=testers")),
+            ConsoleAction::WaitFor("email list table"),
+            ConsoleAction::CheckLabelled("email list checkbox", "License testers".to_owned(), true),
+            ConsoleAction::Press("Save button"),
+            ConsoleAction::WaitSaved,
+            ConsoleAction::Read(format!("v1/developers/{DEV}/apps/{CONSOLE_APP}/tracks")),
+        ]
+    );
+    assert!(home.calls().is_empty(), "no API call: {:?}", home.calls());
+    assert_eq!(
+        ran.json(),
+        json!({
+            "packageName": APP,
+            "track": "beta",
+            "dryRun": false,
+            "emailLists": {
+                "added": ["License testers"],
+                "lists": ["QA team", "License testers"],
+                "saved": true,
+            },
+        })
+    );
+}
+
+#[test]
+fn add_refuses_with_26_when_the_track_does_not_show_the_list_after_the_save() {
+    // Arrange
+    let console = console_with(&[QA], &[QA]);
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = change(&home, "add", &["--list", "License testers"]);
+    // Assert
+    assert_eq!(ran.code, 26, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("Set the email lists that test beta"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn add_mixes_lists_and_groups_when_both_are_given() {
+    // Arrange
+    let console = console_with(&[], &[LICENSE]);
+    let home = testing(&["a@x.example"]).with_console(console.clone());
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = change(
+        &home,
+        "add",
+        &["c@x.example", "--list", "License testers", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        replaced(&home),
+        [json!({"googleGroups": ["a@x.example", "c@x.example"]})]
+    );
+    assert!(
+        console.actions().contains(&ConsoleAction::CheckLabelled(
+            "email list checkbox",
+            "License testers".to_owned(),
+            true
+        )),
+        "{:?}",
+        console.actions()
+    );
+    assert_eq!(
+        ran.json(),
+        json!({
+            "packageName": APP,
+            "track": "beta",
+            "added": ["c@x.example"],
+            "googleGroups": ["a@x.example", "c@x.example"],
+            "dryRun": false,
+            "committed": true,
+            "emailLists": {
+                "added": ["License testers"],
+                "lists": ["License testers"],
+                "saved": true,
+            },
+        })
+    );
+}
+
+#[test]
+fn add_with_a_list_opens_no_form_when_dry_run() {
+    // Arrange
+    let console = console_with(&[QA], &[QA]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = change(&home, "add", &["--list", "License testers", "--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.out, "Would add 1 email list to the testers of beta.\n");
+    assert!(
+        console
+            .actions()
+            .iter()
+            .all(|action| matches!(action, ConsoleAction::Read(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn add_refuses_naming_the_list_when_the_developer_has_no_list_by_that_name() {
+    // Arrange
+    let console = console_with(&[], &[]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = change(&home, "add", &["--list", "Nobody"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("developer 1111111111111111111 has no email list named Nobody"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn remove_unticks_the_list_after_confirming_when_a_list_is_removed() {
+    // Arrange
+    let console = console_with(&[QA, LICENSE], &[LICENSE]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = change(&home, "remove", &["--list", "QA team", "--yes"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        console.actions().contains(&ConsoleAction::CheckLabelled(
+            "email list checkbox",
+            "QA team".to_owned(),
+            false
+        )),
+        "{:?}",
+        console.actions()
+    );
+    assert_eq!(ran.out, "Removed 1 email list from the testers of beta.\n");
+}
+
+#[test]
+fn remove_is_exit_23_and_opens_no_form_when_it_would_ask_under_no_input() {
+    // Arrange
+    let console = console_with(&[QA], &[]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = home.run(
+        &[
+            "--no-input",
+            "testers",
+            "remove",
+            "--track",
+            "beta",
+            "--list",
+            "QA team",
+            "--app",
+            APP,
+            "--developer",
+            DEV,
+        ],
+        true,
+    );
+    // Assert
+    assert!(ran.refused_to_ask(), "{} {}", ran.code, ran.messages);
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn add_refuses_with_usage_when_neither_a_group_nor_a_list_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let ran = change(&home, "add", &[]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
 }

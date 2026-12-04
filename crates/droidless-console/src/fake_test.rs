@@ -280,3 +280,39 @@ fn text_refuses_with_25_when_no_text_was_set_or_the_control_is_absent() {
     assert_eq!(missing.exit_code(), 25);
     assert_eq!(missing.cause(), "the Console page has no category read-out");
 }
+
+#[test]
+fn enter_and_labelled_checks_are_recorded_when_driven() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    let mut driven = console.clone();
+    // Act
+    driven.enter(&FIELD, "a@example.com").unwrap();
+    driven.set_checked_labelled(&SAVE, "QA team", true).unwrap();
+    // Assert
+    assert_eq!(
+        console.actions(),
+        [
+            ConsoleAction::Enter("privacy policy field", "a@example.com".to_owned()),
+            ConsoleAction::CheckLabelled("Save button", "QA team".to_owned(), true),
+        ]
+    );
+}
+
+#[test]
+fn wait_saved_refuses_with_25_when_a_dialog_shows_after_the_save() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console.dialog_after_save();
+    let mut driven = console.clone();
+    // Act
+    let refused = driven.wait_saved().unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.exit_code(), 25);
+    assert_eq!(
+        refused.cause(),
+        "the Console showed a dialog droidless does not expect"
+    );
+    assert_eq!(console.actions(), [ConsoleAction::WaitSaved]);
+}

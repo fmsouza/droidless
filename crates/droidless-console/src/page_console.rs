@@ -208,9 +208,9 @@ impl<P: Page> PageConsole<P> {
         self.page.evaluate(&script).map(drop)
     }
 
-    /// The control's first visible element, scrolled to the middle of the view when `scroll`.
-    fn locate(&mut self, control: &Control, scroll: bool) -> Result<Option<Found>> {
-        let selectors = selectors(control.selectors);
+    /// The first visible element of `selectors` (a JavaScript array literal), scrolled to the
+    /// middle of the view when `scroll`.
+    fn locate(&mut self, selectors: &Value, scroll: bool) -> Result<Option<Found>> {
         let script = format!(
             "/* {LOCATE} */ (() => {{ {PRELUDE} \
              const found = first({selectors}); \
@@ -238,10 +238,9 @@ impl<P: Page> PageConsole<P> {
         }
     }
 
-    /// The control's element, or the refusal naming the control.
-    fn require(&mut self, control: &Control, scroll: bool) -> Result<Found> {
-        self.locate(control, scroll)?
-            .ok_or_else(|| missing(control))
+    /// The element of `selectors`, or the refusal naming the control `name`.
+    fn require(&mut self, name: &str, selectors: &Value, scroll: bool) -> Result<Found> {
+        self.locate(selectors, scroll)?.ok_or_else(|| missing(name))
     }
 
     /// The first visible dialog that does not hold `expected`.
@@ -283,20 +282,36 @@ impl<P: Page> PageConsole<P> {
         }
     }
 
+    /// Reads the checkbox `name` of `selectors`, and clicks it only if its state differs from
+    /// `on`.
+    fn check(&mut self, name: &str, selectors: &Value, on: bool) -> Result<()> {
+        self.guard()?;
+        let found = self.require(name, selectors, true)?;
+        match found.checked {
+            None => Err(Error::new(
+                Stage::ConsoleShape,
+                format!("the {name} shows no checked state"),
+            )
+            .with_fix(CONSOLE_FIX)),
+            Some(state) if state == on => Ok(()),
+            Some(_) => {
+                self.page.click_at(found.x, found.y)?;
+                self.wait_checked(name, selectors, on)
+            }
+        }
+    }
+
     /// Reads the checkbox every 100 ms until it shows `on`, for up to 5 s.
-    fn wait_checked(&mut self, control: &Control, on: bool) -> Result<()> {
+    fn wait_checked(&mut self, name: &str, selectors: &Value, on: bool) -> Result<()> {
         let start = self.clock.monotonic();
         loop {
-            if self.require(control, false)?.checked == Some(on) {
+            if self.require(name, selectors, false)?.checked == Some(on) {
                 return Ok(());
             }
             if self.clock.monotonic().saturating_sub(start) >= CHECK_WAIT {
                 return Err(Error::new(
                     Stage::ConsoleShape,
-                    format!(
-                        "the {} did not change when droidless clicked it",
-                        control.name
-                    ),
+                    format!("the {name} did not change when droidless clicked it"),
                 )
                 .with_fix(CONSOLE_FIX));
             }
@@ -320,7 +335,7 @@ impl<P: Page> PageConsole<P> {
     /// Fills the control through `fill(field, value)`'s answer: the selector's index, or null.
     fn filled(control: &Control, answer: &Value) -> Result<()> {
         match answer {
-            Value::Null => Err(missing(control)),
+            Value::Null => Err(missing(control.name)),
             Value::Number(_) => Ok(()),
             _ => Err(odd_answer()),
         }
@@ -382,35 +397,42 @@ impl<P: Page> Console for PageConsole<P> {
         Self::filled(control, &answer)
     }
 
+    /// Fills the field as `fill` does, which leaves it focused, then presses Enter.
+    fn enter(&mut self, control: &Control, text: &str) -> Result<()> {
+        self.fill(control, text)?;
+        self.page.press_enter()
+    }
+
     fn set_checked(&mut self, control: &Control, on: bool) -> Result<()> {
-        self.guard()?;
-        let found = self.require(control, true)?;
-        match found.checked {
-            None => Err(Error::new(
-                Stage::ConsoleShape,
-                format!("the {} shows no checked state", control.name),
-            )
-            .with_fix(CONSOLE_FIX)),
-            Some(state) if state == on => Ok(()),
-            Some(_) => {
-                self.page.click_at(found.x, found.y)?;
-                self.wait_checked(control, on)
-            }
-        }
+        self.check(control.name, &selectors(control.selectors), on)
+    }
+
+    /// Each of the control's selectors, narrowed to the element whose `aria-label` is `label`.
+    fn set_checked_labelled(&mut self, control: &Control, label: &str, on: bool) -> Result<()> {
+        let label_selector = format!("[aria-label={}]", css_string(label));
+        let narrowed: Vec<String> = control
+            .selectors
+            .iter()
+            .map(|selector| format!("{selector}{label_selector}"))
+            .collect();
+        let name = format!("{} labelled {}", control.name, css_string(label));
+        self.check(&name, &Value::from(narrowed), on)
     }
 
     /// The saved notices already showing are marked just before the click (see `wait_saved`).
     fn press(&mut self, control: &Control) -> Result<()> {
         self.guard()?;
         self.clear_dialogs(control)?;
-        let found = self.require(control, true)?;
+        let found = self.require(control.name, &selectors(control.selectors), true)?;
         self.mark_notices()?;
         self.page.click_at(found.x, found.y)
     }
 
     fn present(&mut self, control: &Control) -> Result<Option<usize>> {
         self.guard()?;
-        Ok(self.locate(control, false)?.map(|found| found.index))
+        Ok(self
+            .locate(&selectors(control.selectors), false)?
+            .map(|found| found.index))
     }
 
     /// Reads the first visible element's rendered text (`innerText`); nothing is clicked.
@@ -423,7 +445,7 @@ impl<P: Page> Console for PageConsole<P> {
              return found ? found.el.innerText : null; }})()"
         );
         match self.page.evaluate(&script)? {
-            Value::Null => Err(missing(control)),
+            Value::Null => Err(missing(control.name)),
             Value::String(text) => Ok(text.trim().to_owned()),
             _ => Err(odd_answer()),
         }
@@ -511,6 +533,25 @@ fn selectors(selectors: &[&str]) -> Value {
     Value::from(selectors.to_vec())
 }
 
+/// `text` as a CSS string: in double quotes, with `"` and `\` escaped, and each control character
+/// as its code point.
+fn css_string(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => {
+                quoted.push('\\');
+                quoted.push(c);
+            }
+            c if c.is_control() => quoted.push_str(&format!("\\{:x} ", u32::from(c))),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
 /// The host of `url`, if it has one.
 pub(crate) fn host(url: &str) -> Option<&str> {
     let (_, rest) = url.split_once("://")?;
@@ -523,15 +564,15 @@ pub(crate) fn challenge() -> Error {
     Error::new(Stage::WebSession, "Google asked to sign in again").with_fix(SIGN_IN_FIX)
 }
 
-fn missing(control: &Control) -> Error {
+fn missing(name: &str) -> Error {
     Error::new(
         Stage::ConsoleShape,
-        format!("the Console page has no {}", control.name),
+        format!("the Console page has no {name}"),
     )
     .with_fix(CONSOLE_FIX)
 }
 
-fn unexpected_dialog() -> Error {
+pub(crate) fn unexpected_dialog() -> Error {
     Error::new(
         Stage::ConsoleShape,
         "the Console showed a dialog droidless does not expect",

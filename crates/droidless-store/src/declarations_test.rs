@@ -70,3 +70,47 @@ fn app_access_checklist_asks_for_each_login_when_asked() {
     assert_eq!(step.title, "Give the reviewers access");
     assert!(step.steps[1].contains("login"), "{}", step.steps[1]);
 }
+
+#[test]
+fn testing_checklists_open_the_track_and_name_it_when_a_track_is_given() {
+    // Arrange
+    let steps = [
+        track_lists_checklist(Some(DEV), "beta"),
+        track_countries_checklist(Some(DEV), "beta"),
+        track_sync_checklist(Some(DEV), "beta"),
+    ];
+    // Act
+    let firsts: Vec<&str> = steps.iter().map(|step| step.steps[0].as_str()).collect();
+    // Assert
+    for first in firsts {
+        assert_eq!(
+            first,
+            "Open the app, then Test and release, Testing, and the track beta"
+        );
+    }
+    for step in &steps {
+        assert!(step.title.contains(" beta"), "{}", step.title);
+        assert!(
+            step.console
+                .ends_with(&format!("/developers/{DEV}/app-list"))
+        );
+    }
+}
+
+#[test]
+fn email_list_checklists_name_the_list_when_one_is_given() {
+    // Arrange
+    let developer = Some(DEV);
+    // Act
+    let create = email_list_checklist(developer, "QA team");
+    let update = email_list_update_checklist(developer, "QA team");
+    let see = email_lists_checklist(developer);
+    // Assert
+    assert_eq!(see.title, "See the email lists");
+    assert_eq!(create.title, "Create the email list QA team");
+    assert_eq!(
+        update.title,
+        "Change the addresses of the email list QA team"
+    );
+    assert!(update.steps.iter().any(|step| step.contains("QA team")));
+}

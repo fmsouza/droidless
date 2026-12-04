@@ -78,6 +78,10 @@ impl Page for Moves {
         self.0.click_at(x, y)
     }
 
+    fn press_enter(&mut self) -> Result<()> {
+        self.0.press_enter()
+    }
+
     fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
         self.0.wait_until(what, script, timeout)
     }

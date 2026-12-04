@@ -28,6 +28,16 @@ const CONSENT: Control = Control {
     selectors: &[r#"[formcontrolname="consent"]"#],
 };
 
+const LIST_CHECKBOX: Control = Control {
+    name: "email list checkbox",
+    selectors: &[r#"[debug-id="email-list-table"] mat-checkbox"#],
+};
+
+const EMAILS: Control = Control {
+    name: "email addresses field",
+    selectors: &[r#"[debug-id="email-input"]"#],
+};
+
 const PASSWORD: Control = Control {
     name: "password field",
     selectors: &[r#"input[formcontrolname="password"]"#],
@@ -78,6 +88,10 @@ impl Page for SignsOutWhileWaiting {
 
     fn click_at(&mut self, x: f64, y: f64) -> droidless_core::Result<()> {
         self.page.click_at(x, y)
+    }
+
+    fn press_enter(&mut self) -> droidless_core::Result<()> {
+        self.page.press_enter()
     }
 
     fn wait_until(
@@ -711,4 +725,76 @@ fn text_refuses_with_25_naming_the_control_when_no_selector_matches() {
     // Assert
     assert_eq!(refused.exit_code(), 25);
     assert_eq!(refused.cause(), "the Console page has no category read-out");
+}
+
+#[test]
+fn enter_fills_the_field_then_presses_enter_when_the_field_shows() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(FILL, json!(0));
+    let mut console = console(&page);
+    // Act
+    console.enter(&EMAILS, "a@example.com").unwrap();
+    // Assert
+    let script = &page.scripts()[0];
+    assert!(script.contains(r#""a@example.com""#));
+    assert!(script.contains(r#"[debug-id=\"email-input\"]"#));
+    assert_eq!(page.keys(), ["Enter"]);
+}
+
+#[test]
+fn enter_refuses_naming_the_control_and_presses_nothing_when_no_selector_matches() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(FILL, Value::Null);
+    let mut console = console(&page);
+    // Act
+    let refused = console.enter(&EMAILS, "a@example.com").unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console page has no email addresses field"
+    );
+    assert!(page.keys().is_empty());
+}
+
+#[test]
+fn set_checked_labelled_selects_the_row_by_its_escaped_label_when_the_name_has_quotes() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, found(0, 10.0, 20.0, json!(false)))
+        .on(LOCATE, found(0, 10.0, 20.0, json!(true)));
+    let mut console = console(&page);
+    // Act
+    console
+        .set_checked_labelled(&LIST_CHECKBOX, r#"QA "core" \ team"#, true)
+        .unwrap();
+    // Assert
+    let script = &page.scripts()[0];
+    let selector = Value::from(
+        r#"[debug-id="email-list-table"] mat-checkbox[aria-label="QA \"core\" \\ team"]"#,
+    )
+    .to_string();
+    assert!(script.contains(&selector), "{script}");
+    assert_eq!(page.clicks(), [(10.0, 20.0)]);
+}
+
+#[test]
+fn set_checked_labelled_refuses_naming_the_label_when_no_row_has_it() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, Value::Null);
+    let mut console = console(&page);
+    // Act
+    let refused = console
+        .set_checked_labelled(&LIST_CHECKBOX, "Beta testers", true)
+        .unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console page has no email list checkbox labelled \"Beta testers\""
+    );
+    assert!(page.clicks().is_empty());
 }

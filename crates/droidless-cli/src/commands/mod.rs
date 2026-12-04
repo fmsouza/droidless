@@ -5,7 +5,7 @@ use std::path::Path;
 
 use droidless_build::{FileRecord, Partial, StageName, StageRecord, WorkCopyLock, lock_work_copy};
 use droidless_core::{Error, Result, Stage, fs, rfc3339};
-use droidless_store::Rollout;
+use droidless_store::{Rollout, WebStep};
 use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
@@ -15,8 +15,8 @@ use crate::cli::{
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
     PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
     RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand,
-    VoidedCommand,
+    TestersCommand, TestersListsCommand, TestingCommand, TracksCommand, TracksCountriesCommand,
+    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 use crate::context::Context;
 
@@ -30,8 +30,10 @@ mod catalog;
 mod check;
 mod clean;
 mod cloud;
+mod countries;
 mod developer;
 mod device_tiers;
+mod email_lists;
 mod errors;
 mod inbox;
 mod inspect;
@@ -158,6 +160,19 @@ impl HeldLock {
             _guard: guard,
         })
     }
+}
+
+/// A checklist step as lines for a person: `  {title}, starting at {console}:`, its numbered
+/// steps, and how droidless sees it done.
+pub(super) fn checklist_lines(step: &WebStep) -> String {
+    let mut text = format!("  {}, starting at {}:", step.title, step.console);
+    for (number, line) in step.steps.iter().enumerate() {
+        text.push_str(&format!("\n    {}. {line}", number + 1));
+    }
+    if let Some(verify) = &step.verify {
+        text.push_str(&format!("\n  Done when {verify}."));
+    }
+    text
 }
 
 /// `text` when it is one email address: one `@`, no whitespace, no `/`; otherwise the caller's
@@ -323,11 +338,20 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             TracksCommand::List => tracks::list(context),
             TracksCommand::Show(args) => tracks::show(context, args),
             TracksCommand::Create(args) => tracks::create(context, args),
+            TracksCommand::Countries(countries) => match &countries.command {
+                TracksCountriesCommand::Show(args) => countries::show(context, args),
+                TracksCountriesCommand::Set(args) => countries::set(context, args),
+            },
         },
         Commands::Testers(testers) => match &testers.command {
             TestersCommand::List(args) => testers::list(context, args),
             TestersCommand::Add(args) => testers::add(context, args),
             TestersCommand::Remove(args) => testers::remove(context, args),
+            TestersCommand::Lists(lists) => match &lists.command {
+                TestersListsCommand::List => email_lists::list(context),
+                TestersListsCommand::Create(args) => email_lists::create(context, args),
+                TestersListsCommand::Update(args) => email_lists::update(context, args),
+            },
         },
         Commands::Users(users) => match &users.command {
             UsersCommand::List => users::list(context),

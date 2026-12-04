@@ -94,6 +94,10 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "builds symbols upload" => vec!["1", "--file", "f"],
                 "testers list" => vec!["--track", "t"],
                 "testers add" | "testers remove" => vec!["--track", "t", "g@x.example"],
+                "testers lists create" => vec!["QA", "a@example.com"],
+                "testers lists update" => vec!["QA", "--add", "a@example.com"],
+                "tracks countries show" => vec!["--track", "t"],
+                "tracks countries set" => vec!["--track", "t", "BR"],
                 "users show" | "users invite" | "users update" | "users remove" => {
                     vec!["a@x.example"]
                 }

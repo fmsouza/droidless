@@ -8,8 +8,8 @@ use crate::cli::{
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
     PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
     RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand,
-    VoidedCommand,
+    TestersCommand, TestersListsCommand, TestingCommand, TracksCommand, TracksCountriesCommand,
+    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,9 +51,14 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("tracks list", Prompts::MayAsk),
     ("tracks show", Prompts::MayAsk),
     ("tracks create", Prompts::MayAsk),
+    ("tracks countries show", Prompts::MayAsk),
+    ("tracks countries set", Prompts::MayAsk),
     ("testers list", Prompts::MayAsk),
     ("testers add", Prompts::MayAsk),
     ("testers remove", Prompts::MayAsk),
+    ("testers lists list", Prompts::Never),
+    ("testers lists create", Prompts::MayAsk),
+    ("testers lists update", Prompts::MayAsk),
     ("users list", Prompts::MayAsk),
     ("users show", Prompts::MayAsk),
     ("users invite", Prompts::MayAsk),
@@ -192,15 +197,24 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             AppsCommand::Update(_) => "apps update",
             AppsCommand::Create(_) => "apps create",
         },
-        Commands::Tracks(tracks) => match tracks.command {
+        Commands::Tracks(tracks) => match &tracks.command {
             TracksCommand::List => "tracks list",
             TracksCommand::Show(_) => "tracks show",
             TracksCommand::Create(_) => "tracks create",
+            TracksCommand::Countries(countries) => match &countries.command {
+                TracksCountriesCommand::Show(_) => "tracks countries show",
+                TracksCountriesCommand::Set(_) => "tracks countries set",
+            },
         },
-        Commands::Testers(testers) => match testers.command {
+        Commands::Testers(testers) => match &testers.command {
             TestersCommand::List(_) => "testers list",
             TestersCommand::Add(_) => "testers add",
             TestersCommand::Remove(_) => "testers remove",
+            TestersCommand::Lists(lists) => match &lists.command {
+                TestersListsCommand::List => "testers lists list",
+                TestersListsCommand::Create(_) => "testers lists create",
+                TestersListsCommand::Update(_) => "testers lists update",
+            },
         },
         Commands::Users(users) => match &users.command {
             UsersCommand::List => "users list",

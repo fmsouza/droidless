@@ -152,6 +152,106 @@ pub fn content_rating_checklist(developer: Option<&str>) -> WebStep {
     )
 }
 
+/// Where a testing track's tabs are reached from.
+fn track_menu(track: &str) -> String {
+    format!("Open the app, then Test and release, Testing, and the track {track}")
+}
+
+/// A testing track's step: open the track, then `steps`.
+fn track_step(title: String, track: &str, steps: &[&str], developer: Option<&str>) -> WebStep {
+    let mut all = vec![track_menu(track)];
+    all.extend(steps.iter().map(|step| (*step).to_owned()));
+    WebStep {
+        title,
+        steps: all,
+        console: console_url(developer, ConsolePage::AppList),
+        verify: None,
+    }
+}
+
+/// Seeing the developer's email lists of testers.
+#[must_use]
+pub fn email_lists_checklist(developer: Option<&str>) -> WebStep {
+    WebStep {
+        title: "See the email lists".to_owned(),
+        steps: vec![
+            "Open the app, then Test and release, Testing, Closed testing, and a track's Testers tab"
+                .to_owned(),
+            "Read the email lists in its table".to_owned(),
+        ],
+        console: console_url(developer, ConsolePage::AppList),
+        verify: None,
+    }
+}
+
+/// Creating the email list `name` of testers, from a closed track's Testers tab.
+#[must_use]
+pub fn email_list_checklist(developer: Option<&str>, name: &str) -> WebStep {
+    WebStep {
+        title: format!("Create the email list {name}"),
+        steps: vec![
+            "Open the app, then Test and release, Testing, Closed testing, and a track's Testers tab"
+                .to_owned(),
+            "Choose Create email list, enter its name and its addresses, and create it".to_owned(),
+        ],
+        console: console_url(developer, ConsolePage::AppList),
+        verify: Some("droidless testers lists list shows the list".to_owned()),
+    }
+}
+
+/// Changing the addresses of the email list `name`.
+#[must_use]
+pub fn email_list_update_checklist(developer: Option<&str>, name: &str) -> WebStep {
+    WebStep {
+        title: format!("Change the addresses of the email list {name}"),
+        steps: vec![
+            "Open the app, then Test and release, Testing, Closed testing, and a track's Testers tab"
+                .to_owned(),
+            format!("Open the email list {name}, add and remove the addresses, and save it"),
+        ],
+        console: console_url(developer, ConsolePage::AppList),
+        verify: Some("droidless testers lists list shows the list's addresses".to_owned()),
+    }
+}
+
+/// Ticking the email lists that test the track `track`.
+#[must_use]
+pub fn track_lists_checklist(developer: Option<&str>, track: &str) -> WebStep {
+    track_step(
+        format!("Set the email lists that test {track}"),
+        track,
+        &[
+            "Open the Testers tab, tick the email lists that test it and untick the others, and save",
+        ],
+        developer,
+    )
+}
+
+/// Choosing the countries of the track `track`.
+#[must_use]
+pub fn track_countries_checklist(developer: Option<&str>, track: &str) -> WebStep {
+    track_step(
+        format!("Set the countries of {track}"),
+        track,
+        &[
+            "Open the Countries / regions tab and choose Edit countries / regions",
+            "Tick the countries to add, untick those to remove, and save",
+        ],
+        developer,
+    )
+}
+
+/// Making the track `track` take its countries from production.
+#[must_use]
+pub fn track_sync_checklist(developer: Option<&str>, track: &str) -> WebStep {
+    track_step(
+        format!("Sync the countries of {track} with production"),
+        track,
+        &["Open the Countries / regions tab, choose to use production's countries, and save"],
+        developer,
+    )
+}
+
 #[cfg(test)]
 #[path = "declarations_test.rs"]
 mod tests;

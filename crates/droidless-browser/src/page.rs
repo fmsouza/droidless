@@ -38,6 +38,8 @@ pub trait Page {
     fn evaluate(&mut self, script: &str) -> Result<Value>;
     /// Moves the mouse to the point, then presses and releases its left button there.
     fn click_at(&mut self, x: f64, y: f64) -> Result<()>;
+    /// Presses and releases Enter in the element that has the focus, as a person's key does.
+    fn press_enter(&mut self) -> Result<()>;
     /// Evaluates `script` every 250 ms until it is `true`. After `timeout` it is
     /// `Stage::ConsoleShape`, naming `what` was waited for.
     fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()>;
@@ -69,6 +71,10 @@ impl<P: Page + ?Sized> Page for Box<P> {
 
     fn click_at(&mut self, x: f64, y: f64) -> Result<()> {
         (**self).click_at(x, y)
+    }
+
+    fn press_enter(&mut self) -> Result<()> {
+        (**self).press_enter()
     }
 
     fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
@@ -190,6 +196,27 @@ impl Page for BrowserPage {
             self.mouse(json!({"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}))?;
         }
         Ok(())
+    }
+
+    /// The key down carries the text a person's Enter types, so the page sees it as typed.
+    fn press_enter(&mut self) -> Result<()> {
+        let key = json!({
+            "type": "keyDown",
+            "key": "Enter",
+            "code": "Enter",
+            "windowsVirtualKeyCode": 13,
+            "nativeVirtualKeyCode": 13,
+            "text": "\r",
+        });
+        self.call("Input.dispatchKeyEvent", key).map(drop)?;
+        let key = json!({
+            "type": "keyUp",
+            "key": "Enter",
+            "code": "Enter",
+            "windowsVirtualKeyCode": 13,
+            "nativeVirtualKeyCode": 13,
+        });
+        self.call("Input.dispatchKeyEvent", key).map(drop)
     }
 
     /// The browser refusing the evaluation, as it does while the page navigates ("Execution

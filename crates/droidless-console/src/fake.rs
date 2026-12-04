@@ -25,8 +25,12 @@ pub enum ConsoleAction {
     Fill(&'static str, String),
     /// A field filled with a secret, by the control's name.
     FillHidden(&'static str),
+    /// A field given an entry and Enter, by the control's name, with the text.
+    Enter(&'static str, String),
     /// A checkbox set, by the control's name, to the state.
     Check(&'static str, bool),
+    /// A checkbox of the control set by its label, by the control's name, to the state.
+    CheckLabelled(&'static str, String, bool),
     Press(&'static str),
     /// A control's text read, by the control's name.
     Text(&'static str),
@@ -72,6 +76,8 @@ struct State {
     /// The text each control shows, by its name.
     texts: Vec<(&'static str, String)>,
     downloads: VecDeque<Download>,
+    /// Whether the next `wait_saved` finds a dialog droidless does not expect.
+    dialog_after_save: bool,
     actions: Vec<ConsoleAction>,
 }
 
@@ -217,6 +223,13 @@ impl ScriptedConsole {
         self
     }
 
+    /// Makes the next `wait_saved` find a dialog droidless does not expect, and refuse as the
+    /// page console does (exit 25).
+    pub fn dialog_after_save(&self) -> &Self {
+        self.lock().dialog_after_save = true;
+        self
+    }
+
     /// Every step taken, in order.
     #[must_use]
     pub fn actions(&self) -> Vec<ConsoleAction> {
@@ -297,12 +310,23 @@ impl Console for ScriptedConsole {
         self.act(control, ConsoleAction::Fill(control.name, text.to_owned()))
     }
 
+    fn enter(&mut self, control: &Control, text: &str) -> Result<()> {
+        self.act(control, ConsoleAction::Enter(control.name, text.to_owned()))
+    }
+
     fn fill_secret(&mut self, control: &Control, _text: &Secret) -> Result<()> {
         self.act(control, ConsoleAction::FillHidden(control.name))
     }
 
     fn set_checked(&mut self, control: &Control, on: bool) -> Result<()> {
         self.act(control, ConsoleAction::Check(control.name, on))
+    }
+
+    fn set_checked_labelled(&mut self, control: &Control, label: &str, on: bool) -> Result<()> {
+        self.act(
+            control,
+            ConsoleAction::CheckLabelled(control.name, label.to_owned(), on),
+        )
     }
 
     fn press(&mut self, control: &Control) -> Result<()> {
@@ -367,6 +391,9 @@ impl Console for ScriptedConsole {
 
     fn wait_saved(&mut self) -> Result<()> {
         self.record(ConsoleAction::WaitSaved);
+        if std::mem::take(&mut self.lock().dialog_after_save) {
+            return Err(crate::page_console::unexpected_dialog());
+        }
         Ok(())
     }
 

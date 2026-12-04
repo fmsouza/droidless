@@ -280,3 +280,7 @@ Task 22: DONE_WITH_CONCERNS (2a13c74; commit subject made imperative for the hoo
 Task 22: review — spec ✅, quality needs fixes (0 Critical, 1 Important, 5 Minor). Important 1: console.md and security.md say droidless uses the page's own calls and never reads cookies, but rpc.rs's injected script reads SAPISID and builds the SAPISIDHASH Authorization header for direct calls to the Console's private hosts (values stay in the page).
 Task 22: minor (deferred): the 19-digit developer ID 5166846112789481355 in docs/cloud.md, credentials.md, generated-api.md predates M6 and is not the owner's account (checked); the spec's testkit row still says "browser"; release.md omits some status values; automate.md too absolute about CI; `tracks countries set --help` text off.
 Task 22: fix round 1 dispatched (resumed implementer; FIX_BASE 2a13c74)
+Task 22: fix round 1/5 (1 addressed, 0 open — console.md and security.md say how reads authenticate; commits 6ed1fb5..6ed1fb5)
+Task 22: minor (deferred): the design spec's "Reads" section still says droidless "reads none of their values" (SAPISID is read in the page) — for the final review.
+Task 22: complete (commits 3de7bd8..6ed1fb5, review clean)
+Final review: dispatched (opus) on the whole branch

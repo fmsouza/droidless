@@ -218,3 +218,5 @@ Ruling (Task 17, I2): a dialog is the tour only when it also holds `pagination-c
 Task 17: minor (deferred): `console_session()?` inside the match guard can replace submit's checklist 24 with a session-file error (Minor 1); `review_status_checklist` never seen red (Minor 2); right after a by-hand send, unseen fields still read as pending (Minor 3, carried to the live read); the tour test does not check the sleep between presses, and no test of the tour inside `wait_saved` (Minor 4).
 Carried to acceptance: on Portavia's next release, read the overview with changes waiting, in review and rejected; `1.1` with managed publishing on; whether the carousel is a `[role=dialog]`.
 Task 17: fix round 1/5 dispatched (resume implementer): I1, I2.
+Task 17: fix round 1/5 (2 addressed, 0 open — managed publishing shown only, tour known by its circles; commits 0647bad..4f1b2a4). Re-review: clean.
+Task 17: complete (commits 1d79cce..4f1b2a4, review clean)

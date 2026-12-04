@@ -329,6 +329,12 @@ read: `130` is `POLICY_RESPONSE_CHOICE_ID_FINANCE_NONE`, `330` is
 `no-radio`. No other choice's id is matched: the questionnaire lists `130` first and the form shows
 None last, so order does not give the mapping. Not seen: the news page (no candidate URL opened it).
 
+**Policy choices, in the form's order** (each `debug-id` is `POLICY_RESPONSE_CHOICE_ID_` and the
+name below; captured 2026-12-03 in English):
+
+- Finance (`FINANCE_` and): `PERSONAL_LOAN_DIRECT_LENDER`, `LOAN_FACILITATOR`, `PAYDAY_LOANS`, `BANKING`, `LINE_OF_CREDIT`, `EARNED_WAGED_ADVANCES`, `MICROFINANCE_BANKS`, `MOBILE_PAYMENTS`, `MONEY_TRANSFER`, `REWARDS`, `BUY_NOW_PAY_LATER`, `CRYPTO_WALLET`, `CRYPTO_EXCHANGE`, `NFT_TRADING`, `STOCK_TRADING`, `CROWDFUNDING`, `PREDICTION_MARKETS`, `CREDIT_REPORT`, `ADVICE`, `INSURANCE`, `OTHER`; then `FINANCE_NONE`.
+- Health: `HEALTH_ACTIVITY_TRACKING`, `HEALTH_NUTRITION_WEIGHT_MANAGEMENT`, `HEALTH_CYCLE_TRACKING`, `HEALTH_SLEEP_TRACKING`, `HEALTH_STRESS_MANAGEMENT`, `DISEASES_CONDITIONS_MANAGEMENT`, `HEALTH_CLINICAL_DECISION_SUPPORT`, `DISEASE_PREVENTION_PUBLIC_HEALTH`, `HEALTH_FIRST_AID_EMERGENCY`, `HEALTHCARE_SERVICES_MANAGEMENT`, `MEDICAL_DEVICE`, `HEALTH_MENTAL_HEALTH`, `HEALTH_MEDICAL_REFERENCE_EDUCATION`, `HEALTH_MEDICATION_MANAGEMENT`, `HEALTH_PHYSICAL_THERAPY_REHABILITATION`, `HEALTH_REPRODUCTIVE_HEALTH`, `HEALTH_RESEARCH`, `HEALTH_OTHER`; then `NOT_HEALTH_APP`.
+
 Every app page has `fallback-error-panel` (shown when a save fails) and `publishing-bottom-bar`.
 
 **The saved signal (inferred, not observed).** Each page hosts a `material-snackbar-host` with a

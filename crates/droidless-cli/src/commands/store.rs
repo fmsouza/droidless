@@ -74,12 +74,15 @@ fn load_play(context: &Context<'_>, parts: &Parts) -> Result<PlayDir> {
 
 /// The Play Console session's web parts, when a part of `selected` needs one and a session is
 /// held. Without a session, a part `--only` named (`named`) is refused; one selected by
-/// `play/app.yml`'s keys alone is left out, and the plan notes it.
+/// `play/app.yml`'s keys alone is left out, and the plan notes it. A session that turns out
+/// gone when it is opened (Google shows its sign-in, or a challenge under `--no-input`) is no
+/// session.
 ///
 /// # Errors
 ///
 /// Fails in the `web` stage with the part's checklist when `--only` names a part that needs a
-/// session and none is held, and as the session's opening does.
+/// session and none is held, and as the session's opening does: in the `web` stage only when
+/// `--only` was given.
 fn open_web(
     context: &mut Context<'_>,
     named: &[String],
@@ -101,8 +104,11 @@ fn open_web(
         }
         return Err(step.refusal(&format!("the {} part", first.as_str())));
     }
-    let console = context.console(&step)?;
-    Ok(Some(ConsoleWebParts::new(console, options)))
+    match context.console(&step) {
+        Ok(console) => Ok(Some(ConsoleWebParts::new(console, options))),
+        Err(error) if error.stage() == Stage::WebSession && named.is_empty() => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Looks up, before anything is sent, the password of each reviewer login the push will add:

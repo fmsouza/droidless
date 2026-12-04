@@ -1844,6 +1844,100 @@ fn push_refuses_with_24_when_only_declarations_and_no_session() {
     assert_eq!(ran.out, "");
 }
 
+/// `play/app.yml` with a declaration and a store setting: both session parts are selected.
+const NO_ADS_TOOLS: (&str, &[u8]) = (
+    "play/app.yml",
+    b"package: com.example.app\ncategory: TOOLS\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n",
+);
+
+/// A home whose Play Console session turns out gone when it is opened: Google shows its sign-in.
+fn gone_session() -> Home {
+    Home::new(&[]).with_play().with_console_opening(DEV, || {
+        Err(droidless_core::Error::new(
+            droidless_core::Stage::WebSession,
+            "the Play Console session has ended: Google shows its sign-in page",
+        )
+        .with_fix("run droidless auth login"))
+    })
+}
+
+#[test]
+fn push_sends_api_parts_and_notes_web_parts_when_the_session_is_gone() {
+    // Arrange
+    let home = gone_session();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Old"}]}),
+    );
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[NO_ADS_TOOLS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--developer", DEV, "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["committed"], true);
+    assert_eq!(
+        json["notes"],
+        json!([
+            "left out without a Play Console session: declarations, settings — droidless auth login"
+        ])
+    );
+    assert_eq!(json["webChanges"], json!([]));
+    assert!(home.calls().contains(&format!("PUT {EDIT}/listings/en-US")));
+}
+
+#[test]
+fn pull_reads_api_parts_and_notes_web_parts_when_the_session_is_gone() {
+    // Arrange
+    let home = gone_session();
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[NO_ADS_TOOLS, TITLE]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--developer", DEV, "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["notes"],
+        json!([
+            "left out without a Play Console session: declarations, settings — droidless auth login"
+        ])
+    );
+}
+
+#[test]
+fn push_refuses_with_24_when_only_declarations_and_the_session_is_gone() {
+    // Arrange
+    let home = gone_session();
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.lines().last(),
+        Some(
+            "[web] the Play Console session has ended: Google shows its sign-in page — run \
+             droidless auth login"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+}
+
 #[test]
 fn push_sends_web_changes_when_only_declarations_differ() {
     // Arrange

@@ -179,6 +179,19 @@ impl Message {
         Ok(values)
     }
 
+    /// The numbers of the fields the message holds, each once, in the order they first come:
+    /// what a read checks against the fields it knows, without reading any field's value.
+    #[must_use]
+    pub fn numbers(&self) -> Vec<u32> {
+        let mut numbers: Vec<u32> = Vec::new();
+        for (number, _) in &self.fields {
+            if !numbers.contains(number) {
+                numbers.push(*number);
+            }
+        }
+        numbers
+    }
+
     fn occurrences(&self, n: u32) -> impl DoubleEndedIterator<Item = &Field> {
         self.fields
             .iter()

@@ -252,6 +252,34 @@ pub fn track_sync_checklist(developer: Option<&str>, track: &str) -> WebStep {
     )
 }
 
+/// Seeing what waits in the app's Publishing overview to be sent for review.
+#[must_use]
+pub fn review_status_checklist(developer: Option<&str>) -> WebStep {
+    WebStep {
+        title: "See what waits for review".to_owned(),
+        steps: vec![
+            "Open the app, then Publishing overview".to_owned(),
+            "Read the changes listed there as ready to send for review".to_owned(),
+        ],
+        console: console_url(developer, ConsolePage::AppList),
+        verify: None,
+    }
+}
+
+/// Sending the app's saved changes for review, from its Publishing overview.
+#[must_use]
+pub fn review_send_checklist(developer: Option<&str>) -> WebStep {
+    WebStep {
+        title: "Send the changes for review".to_owned(),
+        steps: vec![
+            "Open the app, then Publishing overview".to_owned(),
+            "Choose Send changes for review, and confirm".to_owned(),
+        ],
+        console: console_url(developer, ConsolePage::AppList),
+        verify: Some("droidless release review status shows nothing waiting".to_owned()),
+    }
+}
+
 #[cfg(test)]
 #[path = "declarations_test.rs"]
 mod tests;

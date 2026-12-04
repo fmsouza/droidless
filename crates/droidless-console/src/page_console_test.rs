@@ -512,7 +512,7 @@ fn press_closes_the_tour_when_a_tour_dialog_is_open() {
     // Arrange
     let page = ScriptedPage::new();
     page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}))
-        .on(CLOSED, json!(true))
+        .on(DIALOG, no_dialog())
         .on(LOCATE, found(0, 50.0, 60.0, Value::Null))
         .on(MARK, Value::Null);
     let mut console = console(&page);
@@ -526,6 +526,45 @@ fn press_closes_the_tour_when_a_tour_dialog_is_open() {
         .find(|script| script.contains(DIALOG))
         .unwrap();
     assert!(dialog.contains(r#"[debug-id=\"save-button\"]"#));
+}
+
+#[test]
+fn press_presses_next_until_the_carousel_goes_when_a_tour_has_several_pages() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}))
+        .on(DIALOG, json!({"state": "tour", "x": 7.0, "y": 8.0}))
+        .on(DIALOG, no_dialog())
+        .on(LOCATE, found(0, 50.0, 60.0, Value::Null))
+        .on(MARK, Value::Null);
+    let mut console = console(&page);
+    // Act
+    console.press(&SAVE).unwrap();
+    // Assert
+    assert_eq!(page.clicks(), [(5.0, 6.0), (7.0, 8.0), (50.0, 60.0)]);
+    let dialog = page
+        .scripts()
+        .into_iter()
+        .find(|script| script.contains(DIALOG))
+        .unwrap();
+    assert!(dialog.contains(r#"[debug-id=\"desktop-navigation-next-button\"]"#));
+    assert!(dialog.contains(r#"[debug-id=\"next-button\"]"#));
+}
+
+#[test]
+fn press_refuses_without_pressing_the_control_when_the_tour_never_goes() {
+    // Arrange
+    let page = ScriptedPage::new();
+    for _ in 0..=TOUR_PRESSES {
+        page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}));
+    }
+    let mut console = console(&page);
+    // Act
+    let refused = console.press(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert!(refused.cause().contains("tour"), "{}", refused.cause());
+    assert_eq!(page.clicks().len(), TOUR_PRESSES);
 }
 
 #[test]

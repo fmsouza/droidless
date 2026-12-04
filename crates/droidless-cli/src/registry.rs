@@ -6,10 +6,10 @@ use crate::cli::{
     Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
     GrantsCommand, InboxCommand, IntegrityCommand, ListingCommand, NotificationsCommand,
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
-    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestersListsCommand, TestingCommand, TracksCommand, TracksCountriesCommand,
-    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReleaseReviewCommand, ReportsCommand,
+    ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand,
+    SubscriptionsCommand, TestersCommand, TestersListsCommand, TestingCommand, TracksCommand,
+    TracksCountriesCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +141,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("release notes", Prompts::MayAsk),
     ("release status", Prompts::MayAsk),
     ("release submit", Prompts::MayAsk),
+    ("release review status", Prompts::Never),
+    ("release review send", Prompts::MayAsk),
     ("release rollout set", Prompts::MayAsk),
     ("release rollout halt", Prompts::MayAsk),
     ("release rollout resume", Prompts::MayAsk),
@@ -351,6 +353,10 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             ReleaseCommand::Notes(_) => "release notes",
             ReleaseCommand::Status(_) => "release status",
             ReleaseCommand::Submit(_) => "release submit",
+            ReleaseCommand::Review(ref review) => match review.command {
+                ReleaseReviewCommand::Status => "release review status",
+                ReleaseReviewCommand::Send(_) => "release review send",
+            },
             ReleaseCommand::Rollout(ref rollout) => match rollout.command {
                 RolloutCommand::Set(_) => "release rollout set",
                 RolloutCommand::Halt(_) => "release rollout halt",

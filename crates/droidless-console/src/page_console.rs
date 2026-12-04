@@ -18,17 +18,19 @@ use crate::{Console, Control, Rpc};
 /// What marks each script, for a test's `ScriptedPage`.
 pub(crate) const LOCATE: &str = "droidless: locate";
 pub(crate) const DIALOG: &str = "droidless: dialog";
-pub(crate) const CLOSED: &str = "droidless: closed";
 pub(crate) const FILL: &str = "droidless: fill";
 pub(crate) const SAVED: &str = "droidless: saved";
 pub(crate) const MARK: &str = "droidless: mark";
 pub(crate) const TEXT: &str = "droidless: text";
 
-/// The close control of a tour (a dialog that only introduces a page), which `press` and
-/// `wait_saved` close. A dialog without one stops the step. No tour showed in any live run (the
-/// research document's "Forms"), so this is a guess kept until one shows; a tour it does not
-/// close stops the step as any other dialog does.
-const TOUR_CLOSE: &[&str] = &[r#"[debug-id="tour-close-button"]"#];
+/// The next control of a tour (a carousel that only introduces a page), which `press` and
+/// `wait_saved` press until the tour goes. A dialog without one stops the step. The controls are
+/// those of the Publishing overview's first-visit carousel (the research document's "Forms → The
+/// tour"); a tour without them stops the step as any other dialog does.
+const TOUR_CLOSE: &[&str] = &[
+    r#"[debug-id="desktop-navigation-next-button"]"#,
+    r#"[debug-id="next-button"]"#,
+];
 
 /// The host of Google's sign-in, where a session that is gone or challenged lands.
 pub(crate) const SIGN_IN_HOST: &str = "accounts.google.com";
@@ -42,8 +44,10 @@ const CHECK_POLL: Duration = Duration::from_millis(100);
 const FORM_WAIT: Duration = Duration::from_secs(20);
 const FORM_POLL: Duration = Duration::from_millis(250);
 
-/// How long a closed tour has to go away.
-const TOUR_WAIT: Duration = Duration::from_secs(5);
+/// How many times a tour's next control is pressed before droidless gives up on it, and how long
+/// a press has to turn the page or close the tour before droidless looks again.
+pub(crate) const TOUR_PRESSES: usize = 10;
+const TOUR_STEP: Duration = Duration::from_millis(500);
 
 /// How long the Console has to confirm a save.
 const SAVED_WAIT: Duration = Duration::from_secs(30);
@@ -264,20 +268,26 @@ impl<P: Page> PageConsole<P> {
         }
     }
 
-    /// Closes a tour in the way of `expected` and waits for it to go; refuses any other dialog.
+    /// Presses a tour's next control in the way of `expected`, page after page, until the tour
+    /// goes; refuses any other dialog, and a tour still there after `TOUR_PRESSES` presses.
     fn clear_dialogs(&mut self, expected: &Control) -> Result<()> {
-        match self.dialog(expected)? {
-            Dialog::None => Ok(()),
-            Dialog::Unexpected => Err(unexpected_dialog()),
-            Dialog::Tour(x, y) => {
-                self.page.click_at(x, y)?;
-                let expected = selectors(expected.selectors);
-                let tour = selectors(TOUR_CLOSE);
-                let script = format!(
-                    "/* {CLOSED} */ (() => {{ {PRELUDE} \
-                     return dialog({expected}, {tour}).state === \"none\"; }})()"
-                );
-                self.page.wait_until("the tour closed", &script, TOUR_WAIT)
+        let mut presses = 0;
+        loop {
+            match self.dialog(expected)? {
+                Dialog::None => return Ok(()),
+                Dialog::Unexpected => return Err(unexpected_dialog()),
+                Dialog::Tour(..) if presses == TOUR_PRESSES => {
+                    return Err(Error::new(
+                        Stage::ConsoleShape,
+                        format!("the Console's tour was still open after {TOUR_PRESSES} presses of its next control"),
+                    )
+                    .with_fix(CONSOLE_FIX));
+                }
+                Dialog::Tour(x, y) => {
+                    self.page.click_at(x, y)?;
+                    presses += 1;
+                    self.sleeper.sleep(TOUR_STEP);
+                }
             }
         }
     }

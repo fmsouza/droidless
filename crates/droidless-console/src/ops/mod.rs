@@ -14,6 +14,7 @@ pub(crate) mod data_safety;
 pub(crate) mod email_lists;
 pub(crate) mod policy;
 pub(crate) mod privacy_policy;
+pub(crate) mod publishing;
 pub(crate) mod settings;
 pub(crate) mod target_audience;
 pub(crate) mod track_testers;

@@ -114,3 +114,38 @@ fn email_list_checklists_name_the_list_when_one_is_given() {
     );
     assert!(update.steps.iter().any(|step| step.contains("QA team")));
 }
+
+#[test]
+fn review_send_checklist_opens_the_publishing_overview_when_a_developer_is_given() {
+    // Arrange
+    let developer = Some(DEV);
+    // Act
+    let step = review_send_checklist(developer);
+    // Assert
+    assert_eq!(step.title, "Send the changes for review");
+    assert_eq!(step.steps[0], "Open the app, then Publishing overview");
+    assert!(
+        step.steps[1].contains("Send changes for review"),
+        "{step:?}"
+    );
+    assert!(
+        step.console
+            .ends_with(&format!("/developers/{DEV}/app-list"))
+    );
+    assert!(step.verify.is_some());
+}
+
+#[test]
+fn review_status_checklist_reads_the_publishing_overview_when_a_developer_is_given() {
+    // Arrange
+    let developer = Some(DEV);
+    // Act
+    let step = review_status_checklist(developer);
+    // Assert
+    assert_eq!(step.steps[0], "Open the app, then Publishing overview");
+    assert!(!step.title.contains("Send"), "{step:?}");
+    assert!(
+        step.console
+            .ends_with(&format!("/developers/{DEV}/app-list"))
+    );
+}

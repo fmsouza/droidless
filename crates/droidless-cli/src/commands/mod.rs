@@ -13,10 +13,10 @@ use crate::cli::{
     Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
     GrantsCommand, InboxCommand, IntegrityCommand, ListingCommand, NotificationsCommand,
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
-    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestersListsCommand, TestingCommand, TracksCommand, TracksCountriesCommand,
-    UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
+    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReleaseReviewCommand, ReportsCommand,
+    ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand,
+    SubscriptionsCommand, TestersCommand, TestersListsCommand, TestingCommand, TracksCommand,
+    TracksCountriesCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 use crate::context::Context;
 
@@ -51,6 +51,7 @@ mod provision;
 mod purchases;
 mod recovery;
 mod release;
+mod release_review;
 mod reports;
 mod reviews;
 mod run;
@@ -490,6 +491,10 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReleaseCommand::Notes(args) => release::notes(context, args),
             ReleaseCommand::Status(args) => release::status(context, args),
             ReleaseCommand::Submit(args) => release::submit(context, args),
+            ReleaseCommand::Review(review) => match &review.command {
+                ReleaseReviewCommand::Status => release_review::status(context),
+                ReleaseReviewCommand::Send(args) => release_review::send(context, args),
+            },
             ReleaseCommand::Rollout(rollout) => match &rollout.command {
                 RolloutCommand::Set(args) => release::rollout_set(context, args),
                 RolloutCommand::Halt(target) => release::rollout(context, target, Rollout::Halt),

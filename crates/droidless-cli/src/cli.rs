@@ -966,6 +966,30 @@ pub(crate) enum ReleaseCommand {
     Rollout(RolloutArgs),
     /// Check a release and send it to review on the production track
     Submit(ReleaseSubmitArgs),
+    /// The changes waiting in Play Console's Publishing overview, and sending them for review
+    Review(ReleaseReviewArgs),
+}
+
+/// `droidless release review …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseReviewArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReleaseReviewCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReleaseReviewCommand {
+    /// Whether changes wait in the Publishing overview, through Play Console
+    Status,
+    /// Send the waiting changes for review, through Play Console
+    Send(ReleaseReviewSendArgs),
+}
+
+/// `droidless release review send`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseReviewSendArgs {
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `droidless release submit`.

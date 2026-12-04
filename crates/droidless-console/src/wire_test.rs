@@ -319,3 +319,21 @@ fn from_answer_is_a_console_shape_error_when_the_payload_is_truncated() {
         "PrivacyPolicyPageStartupData is not a protobuf message droidless can read"
     );
 }
+
+#[test]
+fn numbers_lists_each_field_once_in_order_when_fields_repeat() {
+    // Arrange: field 1, field 18 (bytes), field 1 again, then field 21.
+    use crate::answers::{bytes as field, number, text};
+    let bytes = [
+        number(1, 1),
+        text(18, "opaque"),
+        number(1, 2),
+        field(21, &number(1, 5)),
+    ]
+    .concat();
+    let message = Message::parse(&bytes).unwrap();
+    // Act
+    let numbers = message.numbers();
+    // Assert
+    assert_eq!(numbers, [1, 18, 21]);
+}

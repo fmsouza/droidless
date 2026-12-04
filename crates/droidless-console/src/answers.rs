@@ -11,7 +11,7 @@ use base64::engine::general_purpose::STANDARD;
 use droidless_manifest::AgeGroup;
 use serde_json::{Value, json};
 
-use crate::ops::{ads, app_access, policy, privacy_policy, target_audience};
+use crate::ops::{ads, app_access, policy, privacy_policy, publishing, target_audience};
 use crate::{Access, Audience, PolicyAnswer, PolicyId, Rating};
 
 /// `value` as a varint.
@@ -231,4 +231,22 @@ pub fn content_rating(held: Option<&Rating>) -> Value {
         })
         .collect();
     json!({"1": [{"2": rating.email, "10": ratings}]})
+}
+
+/// The Publishing overview's page data, as recorded with nothing waiting (managed publishing off,
+/// last published 2023-11-14T22:13:20Z, field 18 a stand-in token), and, when `pending`, one more
+/// field droidless has not seen, as changes waiting would add.
+#[must_use]
+pub fn publishing(pending: bool) -> Value {
+    let mut payload = [
+        bytes(1, &number(1, 1)),
+        bytes(12, &number(1, 1)),
+        text(18, "token"),
+        bytes(21, &number(1, 1_700_000_000)),
+    ]
+    .concat();
+    if pending {
+        payload.extend(bytes(5, &text(1, "Store listing")));
+    }
+    answer(publishing::STARTUP_TYPE, &payload)
 }

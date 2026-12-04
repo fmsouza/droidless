@@ -204,3 +204,7 @@ Ruling (Task 16, ISO table): no read gives the countries Play offers, so codes a
 Ruling (Task 16, I1): with both groups and lists, every list check (session open, list names known) runs before the groups are committed; if a list write still fails after the groups landed, the error and `--json` name the groups that landed (D10). Cost if wrong: none.
 Task 16: minor (deferred): ISO table wider than Play's list (M1, covered by the fix text); `lists create` needs --app and a fixed `alpha` track — better the app's first closed track (M3); Groups-mode track fails with 25 instead of a clear refusal from `5.10` (M4); typos.toml `[A-Z]{2}` ignored repo-wide — scope it to the table file (M5); list names not trimmed, compared case-sensitively (M7); reads have no --dry-run (M8, harmless); six Console method tests never seen red (M9); `Countries` op used only by tests (M10).
 Task 16: fix round 1/5 dispatched (resume implementer): I1, I2, M2, M6.
+Task 16: fix round 1/5 (4 addressed, 0 open — list checks before groups, country names, create-dialog wait, testers list text; M5 typos ignore narrowed; commits db82647..d092070). Re-review: clean.
+Task 16: note: the ISO table uses Google's spellings ("Antigua & Barbuda"), so the ISO-table ruling's cost line is narrower than written.
+Carried to acceptance: whether `create-email-list-component` leaves the DOM after Create (else `wait_gone` ends in 25 after 20 s); `Page::press_enter` against a real browser.
+Task 16: complete (commits 640ab2e..d092070, review clean)

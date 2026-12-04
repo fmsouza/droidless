@@ -69,6 +69,25 @@ pub(crate) fn run_tool(
     Ok(output)
 }
 
+/// The fix when a tool cannot read the upload keystore: the file itself is damaged, so the alias
+/// and the passwords are not the cause (#22).
+pub const DAMAGED_KEYSTORE_FIX: &str = "the upload keystore is damaged: a keystore kept as text \
+     loses its bytes; set it again from the keystore file, in base64 in its variable or as the \
+     path in its _FILE variable";
+
+/// Whether a tool's output says it could not read the keystore at all: `keytool` and `jarsigner`
+/// on a PKCS #12 or JKS file damaged past its first bytes.
+fn cannot_read_keystore(printed: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(printed);
+    [
+        "Unrecognized keystore format",
+        "Invalid keystore format",
+        "DerInputStream",
+    ]
+    .iter()
+    .any(|said| text.contains(said))
+}
+
 /// The error of a tool that exited with a failure: its last lines of output, stdout then stderr
 /// (`keytool` and `jarsigner` print their own errors on stdout), each made one line with no
 /// ` — `. Stdin is never quoted: for the sign container, it holds the key itself. `name` names
@@ -84,6 +103,11 @@ pub fn tool_failed(name: &str, output: &Output, passwords: &[&Secret], fix: &str
     printed.push(b'\n');
     printed.extend_from_slice(&output.stderr);
     let printed = Zeroizing::new(printed);
+    let fix = if cannot_read_keystore(&printed) {
+        DAMAGED_KEYSTORE_FIX
+    } else {
+        fix
+    };
     if passwords
         .iter()
         .any(|password| could_show(password.expose(), &printed))

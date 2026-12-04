@@ -370,7 +370,10 @@ fn create_makes_the_developers_entry_when_only_the_bare_one_is_stored() {
     // Assert
     assert_eq!(ran.code, 0, "{}", ran.messages);
     assert!(held(&home, &format!("{ENTRY}@123")).is_some());
-    assert_eq!(held(&home, ENTRY).unwrap().1, b"s3cret");
+    assert_eq!(
+        held(&home, ENTRY).unwrap().1,
+        crate::home::stored_value(ENTRY).expose()
+    );
 }
 
 #[test]

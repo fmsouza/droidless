@@ -156,3 +156,6 @@ Task 12: minor (deferred): content-rating read takes the first submitted entry, 
 Carried to Task 13: call `AppAccess::writes` first and `resolve` passwords only when it is true, so a checklist-only change never fails on a missing password (Minor 3). Also from the review's "cannot verify": Resolver wiring, the rating hash file, `--accept iarc-terms`, `--resend-logins`, the push-level missing-password test.
 Carried to acceptance: target-audience field `11` vs `adults-only-checkbox` (if it is the checkbox, tick it with 18+) (Minor 2); the Next loop's step count and settle (Minor 1).
 Task 12: fix round 1/5 dispatched (resume implementer): I1.
+Task 12: fix round 1/5 (1 addressed, 0 open — Add and overlay waits; commits ce9a6b0..45920c5). Re-review: clean.
+Task 12: minor (deferred): no app_access test shows an overlay that never goes ending in 25; ScriptedConsole counts an unscripted control as gone for `wait_gone`.
+Task 12: complete (commits 81f1927..45920c5, review clean)

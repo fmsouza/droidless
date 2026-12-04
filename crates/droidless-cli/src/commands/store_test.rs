@@ -2074,6 +2074,144 @@ fn push_refuses_with_24_when_only_declarations_and_the_session_is_gone() {
     assert!(home.calls().is_empty());
 }
 
+/// The Console's shape changed under droidless.
+fn shape_changed() -> droidless_core::Error {
+    droidless_core::Error::new(
+        droidless_core::Stage::ConsoleShape,
+        "the Console answered in a shape droidless does not know",
+    )
+    .with_fix("run droidless live-check --web, and report it if it fails")
+}
+
+#[test]
+fn push_names_only_in_the_fix_when_the_held_session_opens_on_a_changed_console() {
+    // Arrange
+    let home = Home::new(&[])
+        .with_play()
+        .with_console_opening(DEV, || Err(shape_changed()));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    let last = ran.messages.lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("[web] the Console answered in a shape droidless does not know — "),
+        "{last}"
+    );
+    assert!(last.contains("--only"), "{last}");
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn push_names_only_in_the_fix_when_a_console_read_meets_a_changed_shape() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.fail("", shape_changed());
+    let home = Home::new(&[]).with_play().with_console(console);
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    let last = ran.messages.lines().last().unwrap_or_default();
+    assert!(last.contains("--only"), "{last}");
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn push_keeps_the_fix_when_only_names_the_declarations_and_the_console_changed() {
+    // Arrange
+    let home = Home::new(&[])
+        .with_play()
+        .with_console_opening(DEV, || Err(shape_changed()));
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.lines().last(),
+        Some(
+            "[web] the Console answered in a shape droidless does not know — run droidless \
+             live-check --web, and report it if it fails"
+        )
+    );
+}
+
+#[test]
+fn push_sends_api_parts_and_notes_the_file_when_the_session_file_is_corrupt() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = droidless_console::session_file(&home.dirs.data);
+    droidless_core::fs::create_private_dir(&home.dirs.data).unwrap();
+    droidless_core::fs::write_new_private(&file, b"not json").unwrap();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Old"}]}),
+    );
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["committed"], true);
+    assert!(
+        ran.messages.contains(&file.display().to_string()),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages.contains("droidless auth login"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn pull_reads_api_parts_and_notes_the_file_when_the_session_file_is_corrupt() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = droidless_console::session_file(&home.dirs.data);
+    droidless_core::fs::create_private_dir(&home.dirs.data).unwrap();
+    droidless_core::fs::write_new_private(&file, b"not json").unwrap();
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[NO_ADS_TOOLS, TITLE]);
+    // Act
+    let ran = pull(&home, &project, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&file.display().to_string()),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn push_refuses_with_24_when_only_declarations_and_the_session_file_is_corrupt() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = droidless_console::session_file(&home.dirs.data);
+    droidless_core::fs::create_private_dir(&home.dirs.data).unwrap();
+    droidless_core::fs::write_new_private(&file, b"not json").unwrap();
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(&home, &project, &["--only", "declarations"]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(home.calls().is_empty());
+}
+
 #[test]
 fn push_sends_web_changes_when_only_declarations_differ() {
     // Arrange

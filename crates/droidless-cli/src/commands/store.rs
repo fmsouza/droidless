@@ -12,8 +12,9 @@ use droidless_manifest::{
 };
 use droidless_store::declarations::data_safety_checklist;
 use droidless_store::{
-    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, SESSION_PARTS, StorePlan,
-    WebParts, WebStep, by_hand_lines, catalog_findings, render, web_checklist,
+    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, SESSION_PARTS, Sorted,
+    StorePlan, WebChange, WebParts, WebState, WebStep, WriteFailed, by_hand_lines,
+    catalog_findings, render, web_checklist,
 };
 use serde_json::json;
 
@@ -88,18 +89,20 @@ fn load_play(context: &Context<'_>, parts: &Parts) -> Result<PlayDir> {
 /// held. Without a session, a part `--only` named (`named`) is refused; one selected by
 /// `play/app.yml`'s keys alone is left out, and the plan notes it. A session that turns out
 /// gone when it is opened (Google shows its sign-in, or a challenge under `--no-input`) is no
-/// session.
+/// session, and so is a session file that cannot be read, with a note naming it.
 ///
 /// # Errors
 ///
 /// Fails in the `web` stage with the part's checklist when `--only` names a part that needs a
 /// session and none is held, and as the session's opening does: in the `web` stage only when
-/// `--only` was given.
+/// `--only` was given; without `--only`, a Console of a shape droidless does not know names
+/// `--only` in its fix (`verb` is what the command does with the parts).
 fn open_web(
     context: &mut Context<'_>,
     named: &[String],
     selected: &[WebPart],
     options: WebOptions,
+    verb: &str,
 ) -> Result<Option<ConsoleWebParts>> {
     let Some(first) = selected
         .iter()
@@ -110,7 +113,19 @@ fn open_web(
     };
     let developer = context.developer()?.map(str::to_owned);
     let step = web_checklist(first, developer.as_deref());
-    if context.console_session()?.is_none() {
+    let held = match context.console_session() {
+        Ok(held) => held,
+        Err(error) if named.is_empty() => {
+            context.ui.message(&format!(
+                "Note: the Play Console's parts are left out, since the session file cannot be \
+                 read ({}); run droidless auth login to sign in again.",
+                error.cause()
+            ));
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    if held.is_none() {
         if named.is_empty() {
             return Ok(None);
         }
@@ -122,7 +137,59 @@ fn open_web(
             Arc::clone(&context.seams.random),
         ))),
         Err(error) if error.stage() == Stage::WebSession && named.is_empty() => Ok(None),
+        Err(error) if named.is_empty() => Err(leave_web_out(error, verb)),
         Err(error) => Err(error),
+    }
+}
+
+/// `error`, when it is the Console's shape, with a fix that also says how to leave the Play
+/// Console's parts out, so a push or pull that named no part can still `verb` the others.
+fn leave_web_out(error: Error, verb: &str) -> Error {
+    if error.stage() != Stage::ConsoleShape {
+        return error;
+    }
+    let hint = format!(
+        "or leave the Play Console's parts out: name the parts to {verb} with --only, such as \
+         --only text,media"
+    );
+    let fix = match error.fix() {
+        Some(fix) => format!("{fix}; {hint}"),
+        None => hint,
+    };
+    error.with_fix(fix)
+}
+
+/// The session's web parts in a push or pull that named no part (`verb` set): a Console read of
+/// a shape droidless does not know names `--only` in its fix, as `leave_web_out` does.
+struct Hinted<'a> {
+    parts: &'a mut ConsoleWebParts,
+    verb: Option<&'static str>,
+}
+
+impl WebParts for Hinted<'_> {
+    fn covers(&self, part: WebPart) -> bool {
+        self.parts.covers(part)
+    }
+
+    fn read(&mut self, package: &str, part: WebPart) -> Result<WebState> {
+        let read = self.parts.read(package, part);
+        match self.verb {
+            Some(verb) => read.map_err(|error| leave_web_out(error, verb)),
+            None => read,
+        }
+    }
+
+    fn sort(&self, held: &WebState, want: &WebState, changes: Vec<WebChange>) -> Sorted {
+        self.parts.sort(held, want, changes)
+    }
+
+    fn write(
+        &mut self,
+        package: &str,
+        change: &WebChange,
+        want: &WebState,
+    ) -> std::result::Result<(), WriteFailed> {
+        self.parts.write(package, change, want)
     }
 }
 
@@ -189,17 +256,29 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
         resend_logins: args.resend_logins,
         resend_rating: args.resend_rating,
     };
+    let plain = args.parts.only.is_empty();
     let mut web = open_web(
         context,
         &args.parts.only,
         &parts.web(dir.app.as_ref()),
         web_options,
+        "send",
     )?;
     if let Some(web) = web.as_mut()
         && !args.dry.dry_run
     {
-        resolve_logins(context, web, &app, &parts, dir.app.as_ref())?;
+        resolve_logins(context, web, &app, &parts, dir.app.as_ref()).map_err(|error| {
+            if plain {
+                leave_web_out(error, "send")
+            } else {
+                error
+            }
+        })?;
     }
+    let mut web = web.as_mut().map(|parts| Hinted {
+        parts,
+        verb: plain.then_some("send"),
+    });
     let commit = args.commit.options();
     let options = PushOptions {
         parts,
@@ -371,7 +450,12 @@ pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()
         &args.parts.only,
         &options.parts.web_with(local_app.as_ref(), &SESSION_PARTS),
         WebOptions::default(),
+        "pull",
     )?;
+    let mut web = web.as_mut().map(|parts| Hinted {
+        parts,
+        verb: args.parts.only.is_empty().then_some("pull"),
+    });
     let play = context.play()?;
     let random = std::sync::Arc::clone(&context.seams.random);
     let mut approve = |lost: &[&PullItem]| -> Result<bool> {

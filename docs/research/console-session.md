@@ -349,6 +349,21 @@ in the headless runs, so no option id is known. The tags dialog (`mega-overlay-h
 `ess-cell` rows with no `debug-id` per row: a row is known only by its text. The read-outs
 `category-value` and `associated-tags` show the English names.
 
+**Testers and countries** (checked 2026-12-04 on a closed track, read only, nothing saved).
+- `tracks/{track}?tab=testers`: `email-list-radio`, `email-list-table` (a grid of `role=row`; each
+  list's `mat-checkbox` has `role=checkbox`, `aria-checked`, and `aria-label` = **the list's own
+  name**, the first row being "select all"), `create-list-button`, `google-group-radio`,
+  `google-group-picker`, `feedback-mechanism-input`; save `main-button`, `discard-button`.
+- `create-list-button` opens a dialog (`role=dialog`, `aria-modal`) holding
+  `create-email-list-component`: `list-name`, `email-input`, `open-upload-csv-dialog`, `create-button`.
+  How `email-input` takes several addresses, and the confirm dialog the Portavia run met after
+  Create, are not recorded (nothing was created).
+- `tracks/{track}?tab=countryAvailability`: `countries-regions-section`, `edit-countries-button`.
+  Edit shows, on the same page, a grid of about 178 countries: each `mat-checkbox` has
+  `aria-label` = the country's **English name** ("Albania", "Antigua & Barbuda"), no code; then
+  `publishing-bottom-bar` with `main-button`. No "unsync from production" warning showed on this
+  track (it is not synced).
+
 Every app page has `fallback-error-panel` (shown when a save fails) and `publishing-bottom-bar`.
 
 **The saved signal (inferred, not observed).** Each page hosts a `material-snackbar-host` with a

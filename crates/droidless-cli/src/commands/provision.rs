@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use droidless_console::{
     Console, ConsoleTrack, ConsoleWebParts, CreateApp, CreateEmailList, EmailList, Invitation,
-    InviteAccount, TrackLists, WebOptions, app_id, app_summaries, console_track, email_lists,
+    InviteAccount, TrackLists, WebOptions, app_id, app_summaries, console_tracks, email_lists,
     write_verified,
 };
 use droidless_core::{Error, Result, Stage};
@@ -13,8 +13,8 @@ use droidless_manifest::{Finding, Parts, PlayDir, ProjectFile, WebPart, errors, 
 use droidless_play::Play;
 use droidless_store::provision::{
     Applied, ApplyOptions, ConsoleSeen, CredentialSeen, DeclarationsSeen, Failed, Observed,
-    ProvisionPlan, TestersSeen, app_content_checklist, apply as apply_steps, invite_checklist,
-    observe_play, plan as plan_provision, testers_list_name, with_console,
+    ProvisionPlan, TesterList, TestersSeen, app_content_checklist, apply as apply_steps,
+    invite_checklist, observe_play, plan as plan_provision, testers_seen, with_console,
 };
 use droidless_store::{PushOptions, Pushed};
 
@@ -138,7 +138,8 @@ pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
 /// reads the account again and does the rest without asking twice. After the API's steps, the
 /// session saves the declarations `play/app.yml` declares and puts an email list of the internal
 /// testers on the internal track; without a session those steps stay checklists.
-/// `--dry-run` asks nothing and sends nothing.
+/// `--dry-run` asks nothing and sends nothing; with a session it reads the Play Console, as
+/// `store push --dry-run` does, so it counts the steps the session would do.
 ///
 /// # Errors
 ///
@@ -610,8 +611,8 @@ fn normalized<'a>(addresses: impl Iterator<Item = &'a String>) -> Vec<String> {
 /// a write adds have their passwords looked up), and the internal testers with the developer's
 /// email lists; the plan's steps then say what the session does. It reads through `console`, or
 /// a session it opens; a session that turns out gone counts as none (a note, as in `store push`).
-/// Without a session, under a dry run, with a blocker, or with nothing to drive, the steps stay
-/// checklists.
+/// A dry run reads as `store push --dry-run` does, and looks up no password. Without a session,
+/// with a blocker, or with nothing to drive, the steps stay checklists.
 ///
 /// # Errors
 ///
@@ -622,7 +623,7 @@ fn console_work(
     found: &mut Read,
     console: Option<Box<dyn Console>>,
 ) -> Result<Option<ConsoleWork>> {
-    if args.dry.dry_run || !found.plan.blockers.is_empty() {
+    if !found.plan.blockers.is_empty() {
         return Ok(None);
     }
     let Some(client) = found.client.as_ref() else {
@@ -682,7 +683,7 @@ fn console_work(
         };
         let read = push_declarations(context, args, &target, &mut web, true)?;
         sends = !read.plan.web_changes.is_empty();
-        if sends {
+        if sends && !args.dry.dry_run {
             let parts = declarations_part()?;
             resolve_logins(context, &mut web, &found.app, &parts, local.app.as_ref())?;
         }
@@ -694,7 +695,14 @@ fn console_work(
     let testers = if testers.is_empty() {
         None
     } else {
-        Some(read_testers(web.console(), &found.app, &testers)?)
+        let read = read_testers(web.console(), &found.app, &testers)?;
+        if read.is_none() {
+            context.ui.message(&format!(
+                "Note: the Console's tracks of {} have no internal track, so the internal testers stay a checklist",
+                found.app
+            ));
+        }
+        read
     };
     seen.internal_testers = testers.as_ref().map(|work| work.seen.clone());
     with_console(&mut found.plan, developer.as_deref(), &seen);
@@ -750,50 +758,42 @@ fn push_declarations(
 }
 
 /// The internal testers `wanted` against the developer's email lists and those on the internal
-/// track: held when the lists on the track name every tester; else the list that holds exactly
-/// them is put on the track; else droidless's own list is created, or, when one by its name holds
-/// other addresses, left by hand.
+/// track, decided by [`testers_seen`]; `None` when the Console's tracks of the app hold no internal
+/// track, so the step stays its checklist.
 ///
 /// # Errors
 ///
-/// Fails as the Console's reads do, and in the `usage` stage when the app has no internal track.
+/// Fails as the Console's reads do.
 fn read_testers(
     console: &mut dyn Console,
     package: &str,
     wanted: &[String],
-) -> Result<TestersWork> {
+) -> Result<Option<TestersWork>> {
     let app = app_id(console, package)?;
-    let track = console_track(console, &app, INTERNAL)?;
-    let lists = email_lists(console)?;
-    let addresses = normalized(wanted.iter());
-    let on_track: BTreeSet<String> = lists
-        .iter()
-        .filter(|list| track.lists.contains(&list.id))
-        .flat_map(|list| list.addresses.iter().map(|address| address.to_lowercase()))
-        .collect();
-    let name = testers_list_name(package);
-    let seen = if addresses.iter().all(|address| on_track.contains(address)) {
-        TestersSeen::Held
-    } else if let Some(list) = lists
-        .iter()
-        .find(|list| normalized(list.addresses.iter()) == addresses)
-    {
-        TestersSeen::Put(list.name.clone())
-    } else if lists.iter().any(|list| list.name == name) {
-        TestersSeen::ByHand(name)
-    } else {
-        TestersSeen::Create {
-            name,
-            count: addresses.len(),
-        }
+    let Some(track) = console_tracks(console, &app)?
+        .into_iter()
+        .find(|track| track.name == INTERNAL)
+    else {
+        return Ok(None);
     };
-    Ok(TestersWork {
+    let lists = email_lists(console)?;
+    let read: Vec<TesterList> = lists
+        .iter()
+        .map(|list| TesterList {
+            id: list.id.clone(),
+            name: list.name.clone(),
+            addresses: list.addresses.clone(),
+        })
+        .collect();
+    let seen = testers_seen(package, wanted, &read, &track.lists);
+    let addresses = normalized(wanted.iter());
+    Ok(Some(TestersWork {
         app,
         track,
         lists,
         addresses,
         seen,
-    })
+    }))
 }
 
 /// Does the Play Console steps of `work` after the API's, the declarations first, then the
@@ -852,19 +852,14 @@ fn record(applied: &mut Applied, area: &str, subject: Option<&str>, outcome: Res
 /// As the Console's writes and reads do: exit 25 on a form droidless does not know, 26 when a
 /// write reads back otherwise.
 fn put_testers(console: &mut dyn Console, work: &TestersWork) -> Result<()> {
-    let (name, created) = match &work.seen {
-        TestersSeen::Put(name) => (name, false),
-        TestersSeen::Create { name, .. } => {
-            let op = CreateEmailList::new(name, &work.addresses, &work.track.id);
-            write_verified(&op, console, &work.app, &op.wanted())?;
-            (name, true)
-        }
+    let name = match &work.seen {
+        TestersSeen::Put { id, .. } => return put_on_track(console, work, id, work.lists.clone()),
+        TestersSeen::Create { name, .. } => name,
         TestersSeen::Held | TestersSeen::ByHand(_) => return Ok(()),
     };
-    put_on_track(console, work, name, created).map_err(|error| {
-        if !created {
-            return error;
-        }
+    let op = CreateEmailList::new(name, &work.addresses, &work.track.id);
+    write_verified(&op, console, &work.app, &op.wanted())?;
+    created_list_on_track(console, work, name).map_err(|error| {
         let mut told = Error::new(
             error.stage(),
             format!("created the email list {name}, but {}", error.cause()),
@@ -876,32 +871,33 @@ fn put_testers(console: &mut dyn Console, work: &TestersWork) -> Result<()> {
     })
 }
 
-/// Puts the list `name` on the internal track and reads it back; the lists are read again when
-/// the list was just `created`, for its ID.
-fn put_on_track(
-    console: &mut dyn Console,
-    work: &TestersWork,
-    name: &str,
-    created: bool,
-) -> Result<()> {
-    let lists = if created {
-        email_lists(console)?
-    } else {
-        work.lists.clone()
-    };
+/// Puts the email list `name`, just created, on the internal track: the lists are read again for
+/// its ID.
+fn created_list_on_track(console: &mut dyn Console, work: &TestersWork, name: &str) -> Result<()> {
+    let lists = email_lists(console)?;
     let id = lists
         .iter()
-        .find(|list| list.name == name)
+        .find(|list| list.name == name && !work.lists.iter().any(|old| old.id == list.id))
         .map(|list| list.id.clone())
         .ok_or_else(|| {
             Error::new(
                 Stage::ConsoleShape,
-                format!("the Console's email lists no longer hold {name}"),
+                format!("the Console's email lists do not hold {name}"),
             )
             .with_fix("check the list in Play Console, then run droidless provision apply again")
         })?;
+    put_on_track(console, work, &id, lists)
+}
+
+/// Puts the email list `id`, one of `lists`, on the internal track and reads it back.
+fn put_on_track(
+    console: &mut dyn Console,
+    work: &TestersWork,
+    id: &str,
+    lists: Vec<EmailList>,
+) -> Result<()> {
     let mut want = work.track.lists.clone();
-    want.push(id);
+    want.push(id.to_owned());
     want.sort();
     want.dedup();
     let op = TrackLists::new(work.track.clone(), lists);

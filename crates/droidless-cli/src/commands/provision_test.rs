@@ -1661,3 +1661,238 @@ fn apply_puts_the_list_that_holds_the_testers_on_internal_when_one_exists() {
         "put the email list QA team on internal"
     );
 }
+
+/// `droidless.yml` naming one internal tester and a closed track alpha with one group.
+const INTERNAL_AND_ALPHA: &[u8] = b"package: com.example.app\ntesting:\n  internal:\n    testers: [a@example.com]\n  closed:\n    - track: alpha\n      groups: [qa@example.com]\n";
+
+/// The plan's read of an app with no bundle and no track, and a `play/` with only `app.yml`;
+/// then the apply's edit `e2`, which creates alpha, puts its group and commits.
+fn reading_then_alpha(home: &Home) {
+    home.edit("e1");
+    home.answer(200, json!({"bundles": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.answer(200, json!({"listings": []}));
+    home.empty(204);
+    home.edit("e2");
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e2"}));
+}
+
+/// The Console's form steps: what it opens, fills, enters, ticks and presses.
+fn form_actions(
+    console: &droidless_console::ScriptedConsole,
+) -> Vec<droidless_console::ConsoleAction> {
+    use droidless_console::ConsoleAction;
+    console
+        .actions()
+        .into_iter()
+        .filter(|action| !matches!(action, ConsoleAction::Read(_)))
+        .collect()
+}
+
+#[test]
+fn apply_leaves_the_internal_testers_a_checklist_when_the_console_has_no_internal_track() {
+    // Arrange
+    use droidless_console::answers;
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer(
+        "appSummaries",
+        answers::apps(DEV, &[(CONSOLE_APP, "com.example.app")]),
+    );
+    console.answer(
+        "/tracks",
+        answers::tracks(&[answers::track(INTERNAL, "beta", &[], &[], false)]),
+    );
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    reading(&home, &[]);
+    home.edit("e2");
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e2"}));
+    let project = home.project(&[("droidless.yml", INTERNAL_AND_ALPHA)]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes", "--json"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        home.calls().contains(&APPLY_COMMIT.to_owned()),
+        "{:?}",
+        home.calls()
+    );
+    assert!(
+        ran.messages.contains(
+            "Note: the Console's tracks of com.example.app have no internal track, so the internal testers stay a checklist"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(!ran.messages.contains("--track"), "{}", ran.messages);
+    let document = ran.json();
+    let left = document["left"].as_array().unwrap();
+    let testers = left
+        .iter()
+        .find(|step| step["subject"] == "internal testers")
+        .unwrap();
+    assert_eq!(testers["action"], "manual");
+    assert_eq!(testers["checklist"]["title"], "Set the internal testers");
+    assert!(form_actions(&console).is_empty(), "{:?}", console.actions());
+}
+
+#[test]
+fn write_does_nothing_when_dry_run() {
+    // Arrange
+    use droidless_console::answers;
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.holds(
+        CONSOLE_APP,
+        "com.example.app",
+        &droidless_manifest::Declarations {
+            ads: Some(false),
+            ..droidless_manifest::Declarations::default()
+        },
+    );
+    console.answer(
+        "appSummaries",
+        answers::apps(DEV, &[(CONSOLE_APP, "com.example.app")]),
+    );
+    console.answer(
+        "/tracks",
+        answers::tracks(&[answers::track(INTERNAL, "internal", &[], &[], false)]),
+    );
+    console.answer("emaillists", answers::email_lists(DEV, &[]));
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    holding_a_bundle(&home, json!([]));
+    let project = home.project(&[("droidless.yml", INTERNAL_TESTERS), DECLARING]);
+    // Act
+    let ran = apply_with(&home, &project, &[], &["--developer", DEV, "--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(form_actions(&console).is_empty(), "{:?}", console.actions());
+    assert!(
+        ran.out
+            .contains("declarations  send  app content declarations [web] (checked)\n    1 change(s) to save in Play Console"),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(&format!(
+            "testing  create  internal testers [web] (checked)\n    create the email list {LIST_NAME} with 1 address(es), then put it on internal"
+        )),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains("Dry run: 2 step(s) would be applied; nothing was sent."),
+        "{}",
+        ran.out
+    );
+    assert!(home.calls().iter().all(|call| !call.starts_with("PUT ")));
+}
+
+#[test]
+fn apply_reports_what_landed_and_skips_the_testers_when_a_declaration_does_not_read_back() {
+    // Arrange
+    use droidless_console::{ConsoleAction, answers};
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.holds(
+        CONSOLE_APP,
+        "com.example.app",
+        &droidless_manifest::Declarations {
+            ads: Some(false),
+            ..droidless_manifest::Declarations::default()
+        },
+    );
+    console.answer("privacyPolicy:startupData", answers::privacy_policy(None));
+    console.answer(
+        "appSummaries",
+        answers::apps(DEV, &[(CONSOLE_APP, "com.example.app")]),
+    );
+    console.answer(
+        "/tracks",
+        answers::tracks(&[answers::track(INTERNAL, "internal", &[], &[], false)]),
+    );
+    console.answer("emaillists", answers::email_lists(DEV, &[]));
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    reading_then_alpha(&home);
+    let project = home.project(&[("droidless.yml", INTERNAL_AND_ALPHA), DECLARING]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes", "--json"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 26, "{}", ran.messages);
+    assert!(
+        home.calls().contains(&APPLY_COMMIT.to_owned()),
+        "{:?}",
+        home.calls()
+    );
+    let document = ran.json();
+    assert_eq!(
+        steps_of(&document, "done"),
+        [
+            ("testing".to_owned(), "alpha".to_owned()),
+            ("testing".to_owned(), "qa@example.com to alpha".to_owned()),
+        ]
+    );
+    assert_eq!(document["failed"]["step"]["area"], "declarations");
+    let left = steps_of(&document, "left");
+    assert!(
+        left.contains(&("testing".to_owned(), "internal testers".to_owned()))
+            && !left.iter().any(|(area, _)| area == "declarations"),
+        "{left:?}"
+    );
+    let actions = console.actions();
+    assert!(
+        !actions.contains(&ConsoleAction::Press("Create button"))
+            && !actions
+                .iter()
+                .any(|action| matches!(action, ConsoleAction::CheckLabelled(..))),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn apply_names_the_created_list_when_the_track_does_not_read_it_back() {
+    // Arrange
+    use droidless_console::answers;
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer(
+        "appSummaries",
+        answers::apps(DEV, &[(CONSOLE_APP, "com.example.app")]),
+    );
+    for _ in 0..2 {
+        console.answer(
+            "/tracks",
+            answers::tracks(&[answers::track(INTERNAL, "internal", &[], &[], false)]),
+        );
+    }
+    console.answer("emaillists", answers::email_lists(DEV, &[]));
+    for _ in 0..2 {
+        console.answer(
+            "emaillists",
+            answers::email_lists(DEV, &[(LIST, LIST_NAME, &["a@example.com"])]),
+        );
+    }
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    holding_a_bundle(&home, json!([]));
+    let project = home.project(&[("droidless.yml", INTERNAL_TESTERS)]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 26, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "[web] created the email list {LIST_NAME}, but the email lists of the track: sent"
+        )),
+        "{}",
+        ran.messages
+    );
+}

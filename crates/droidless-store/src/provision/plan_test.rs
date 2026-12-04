@@ -651,3 +651,111 @@ fn with_console_gives_the_list_update_step_when_the_list_holds_other_addresses()
         ))
     );
 }
+
+fn list(id: &str, name: &str, addresses: &[&str]) -> TesterList {
+    TesterList {
+        id: id.to_string(),
+        name: name.to_string(),
+        addresses: addresses.iter().map(|a| (*a).to_string()).collect(),
+    }
+}
+
+fn wanted(addresses: &[&str]) -> Vec<String> {
+    addresses.iter().map(|a| (*a).to_string()).collect()
+}
+
+#[test]
+fn testers_seen_is_held_when_the_lists_on_the_track_name_every_tester() {
+    // Arrange
+    let lists = [
+        list("1", "QA team", &["A@example.com"]),
+        list("2", "Others", &["b@example.com"]),
+    ];
+    // Act
+    let seen = testers_seen(
+        "com.example.app",
+        &wanted(&["a@example.com", "b@example.com"]),
+        &lists,
+        &[String::from("1"), String::from("2")],
+    );
+    // Assert
+    assert_eq!(seen, TestersSeen::Held);
+}
+
+#[test]
+fn testers_seen_puts_the_list_holding_exactly_the_testers_when_it_is_off_the_track() {
+    // Arrange
+    let lists = [list("1", "QA team", &["a@example.com", "B@example.com"])];
+    // Act
+    let seen = testers_seen(
+        "com.example.app",
+        &wanted(&["b@example.com", "a@example.com"]),
+        &lists,
+        &[],
+    );
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::Put {
+            id: String::from("1"),
+            name: String::from("QA team"),
+        }
+    );
+}
+
+#[test]
+fn testers_seen_puts_the_exact_list_by_id_when_two_lists_share_its_name() {
+    // Arrange
+    let lists = [
+        list("1", "QA team", &["a@example.com", "c@example.com"]),
+        list("2", "QA team", &["a@example.com"]),
+    ];
+    // Act
+    let seen = testers_seen("com.example.app", &wanted(&["a@example.com"]), &lists, &[]);
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::Put {
+            id: String::from("2"),
+            name: String::from("QA team"),
+        }
+    );
+}
+
+#[test]
+fn testers_seen_is_by_hand_when_droidless_list_holds_other_addresses() {
+    // Arrange
+    let lists = [list(
+        "1",
+        "com.example.app internal testers",
+        &["c@example.com"],
+    )];
+    // Act
+    let seen = testers_seen("com.example.app", &wanted(&["a@example.com"]), &lists, &[]);
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::ByHand(String::from("com.example.app internal testers"))
+    );
+}
+
+#[test]
+fn testers_seen_creates_droidless_list_when_no_list_holds_the_testers() {
+    // Arrange
+    let lists = [list("1", "QA team", &["c@example.com"])];
+    // Act
+    let seen = testers_seen(
+        "com.example.app",
+        &wanted(&["a@example.com", "A@example.com", "b@example.com"]),
+        &lists,
+        &[String::from("1")],
+    );
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::Create {
+            name: String::from("com.example.app internal testers"),
+            count: 2,
+        }
+    );
+}

@@ -15,7 +15,7 @@ pub use observe::observe_play;
 pub use plan::{
     app_content_checklist, app_signing_checklist, create_app_checklist, first_bundle_checklist,
     grant_app_checklist, internal_testers_checklist, invite_checklist, plan, testers_list_name,
-    with_console,
+    testers_seen, with_console,
 };
 
 /// The areas of a project's setup, in the order they are done.
@@ -159,10 +159,19 @@ pub struct DeclarationsSeen {
 pub enum TestersSeen {
     /// The lists on the internal track hold every tester.
     Held,
-    /// The developer's email list of this name holds every tester: it is put on the track.
-    Put(String),
+    /// The developer's email list `id`, named `name`, holds exactly the testers: it is put on the
+    /// track.
+    Put { id: String, name: String },
     /// No list holds them: the list `name` is created with `count` addresses and put on the track.
     Create { name: String, count: usize },
     /// The list of this name holds other addresses, which droidless cannot change: by hand.
     ByHand(String),
+}
+
+/// One email list of the developer, as a Play Console session reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TesterList {
+    pub id: String,
+    pub name: String,
+    pub addresses: Vec<String>,
 }

@@ -1,10 +1,12 @@
 //! The plan: what was read, turned into one step per area.
 
+use std::collections::BTreeSet;
+
 use droidless_manifest::{ClosedTrack, Part, ProjectFile};
 
 use super::{
     Blocker, CatalogSeen, ConsoleSeen, CredentialSeen, DataSafetySeen, DeclarationsSeen, Drift,
-    Observed, PlaySeen, ProvisionPlan, Step, TestersSeen,
+    Observed, PlaySeen, ProvisionPlan, Step, TesterList, TestersSeen,
 };
 use crate::declarations::email_list_update_checklist;
 use crate::web::{ConsolePage, WebStep, console_url};
@@ -493,6 +495,52 @@ fn declarations(developer: Option<&str>) -> Step {
     )
 }
 
+/// `addresses` lowercased, sorted, without repeats: how a list's addresses compare.
+fn normalized<'a>(addresses: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let set: BTreeSet<String> = addresses.map(|address| address.to_lowercase()).collect();
+    set.into_iter().collect()
+}
+
+/// The internal testers `wanted` against the developer's email `lists` and the IDs of those on
+/// the internal track, `on_track`. Held when the lists on the track name every tester; else the
+/// list holding exactly them is put on the track, by its ID; else droidless's own list
+/// ([`testers_list_name`]) is created, or, when a list by that name holds other addresses, left by
+/// hand. Addresses compare without case or repeats.
+#[must_use]
+pub fn testers_seen(
+    package: &str,
+    wanted: &[String],
+    lists: &[TesterList],
+    on_track: &[String],
+) -> TestersSeen {
+    let addresses = normalized(wanted.iter());
+    let held: BTreeSet<String> = lists
+        .iter()
+        .filter(|list| on_track.contains(&list.id))
+        .flat_map(|list| list.addresses.iter().map(|address| address.to_lowercase()))
+        .collect();
+    if addresses.iter().all(|address| held.contains(address)) {
+        return TestersSeen::Held;
+    }
+    if let Some(list) = lists
+        .iter()
+        .find(|list| normalized(list.addresses.iter()) == addresses)
+    {
+        return TestersSeen::Put {
+            id: list.id.clone(),
+            name: list.name.clone(),
+        };
+    }
+    let name = testers_list_name(package);
+    if lists.iter().any(|list| list.name == name) {
+        return TestersSeen::ByHand(name);
+    }
+    TestersSeen::Create {
+        name,
+        count: addresses.len(),
+    }
+}
+
 /// The subject of the internal testers' step.
 const INTERNAL_TESTERS: &str = "internal testers";
 
@@ -559,7 +607,7 @@ fn testers_read(step: &mut Step, developer: Option<&str>, read: &TestersSeen) {
             "none",
             String::from("the email lists on internal hold every tester"),
         ),
-        TestersSeen::Put(name) => ("add", format!("put the email list {name} on internal")),
+        TestersSeen::Put { name, .. } => ("add", format!("put the email list {name} on internal")),
         TestersSeen::Create { name, count } => (
             "create",
             format!(

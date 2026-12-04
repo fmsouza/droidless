@@ -262,3 +262,30 @@ fn feature_names_follow_the_forms_order_when_the_choices_are_recorded() {
         );
     }
 }
+
+#[test]
+fn validate_refuses_when_the_content_rating_answers_name_another_file() {
+    // Arrange
+    let declarations = Declarations {
+        content_rating: Some(ContentRating {
+            email: "rating@example.com".into(),
+            category: "utility".into(),
+            answers: "rating.yml".into(),
+        }),
+        ..Declarations::default()
+    };
+    // Act
+    let problems = declarations.validate();
+    // Assert
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].starts_with("declarations.contentRating.answers names rating.yml"),
+        "{}",
+        problems[0]
+    );
+    assert!(
+        problems[0].contains("content-rating.yml"),
+        "{}",
+        problems[0]
+    );
+}

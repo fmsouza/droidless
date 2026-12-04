@@ -13,6 +13,9 @@ fn checklists_start_at_the_app_list_and_open_app_content_when_a_developer_is_giv
         financial_features_checklist(Some(DEV)),
         health_checklist(Some(DEV)),
         news_checklist(Some(DEV)),
+        app_access_checklist(Some(DEV)),
+        target_audience_checklist(Some(DEV)),
+        content_rating_checklist(Some(DEV)),
     ];
     // Act
     let consoles: Vec<&str> = steps.iter().map(|step| step.console.as_str()).collect();
@@ -38,4 +41,31 @@ fn financial_features_checklist_offers_none_when_no_developer_is_given() {
     // Assert
     assert_eq!(step.title, "Declare the financial features");
     assert!(step.steps[1].contains("None"), "{}", step.steps[1]);
+}
+
+#[test]
+fn content_rating_checklist_names_the_answers_file_and_the_iarc_terms_when_asked() {
+    // Arrange
+    let developer = Some(DEV);
+    // Act
+    let step = content_rating_checklist(developer);
+    // Assert
+    assert_eq!(step.title, "Fill the content-rating questionnaire");
+    assert!(
+        step.steps[1].contains("play/content-rating.yml"),
+        "{}",
+        step.steps[1]
+    );
+    assert!(step.steps[1].contains("IARC terms"), "{}", step.steps[1]);
+}
+
+#[test]
+fn app_access_checklist_asks_for_each_login_when_asked() {
+    // Arrange
+    let developer = None;
+    // Act
+    let step = app_access_checklist(developer);
+    // Assert
+    assert_eq!(step.title, "Give the reviewers access");
+    assert!(step.steps[1].contains("login"), "{}", step.steps[1]);
 }

@@ -6,9 +6,17 @@ use droidless_store::WebStep;
 use crate::Control;
 
 pub(crate) mod ads;
+pub(crate) mod app_access;
+pub(crate) mod content_rating;
 pub(crate) mod create_app;
 pub(crate) mod policy;
 pub(crate) mod privacy_policy;
+pub(crate) mod target_audience;
+
+/// Binary protobuf for the operations' tests: the page data a `:startupData` read answers.
+#[cfg(test)]
+#[path = "encode_test.rs"]
+pub(crate) mod encode;
 
 /// The Save button of an app page's publishing bar ("Forms").
 pub(crate) const SAVE: Control = Control {

@@ -515,6 +515,7 @@ dependencies = [
  "base64",
  "droidless-browser",
  "droidless-core",
+ "droidless-manifest",
  "droidless-store",
  "droidless-sys",
  "droidless-testkit",

@@ -224,3 +224,32 @@ fn load_is_a_config_error_naming_the_link_when_play_holds_a_symlink() {
     assert_eq!(error.exit_code(), 10);
     assert!(error.to_string().contains(&link.display().to_string()));
 }
+
+#[test]
+fn load_keeps_the_content_rating_bytes_and_hash_when_the_file_exists() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("play");
+    let bytes = b"questionnaire: \"10.0\"\nanswers:\n  1: [2]\n";
+    put(&root, "content-rating.yml", bytes);
+    // Act
+    let play = load(&root).unwrap().unwrap();
+    // Assert
+    let rating = play.content_rating.unwrap();
+    assert_eq!(rating.path, root.join("content-rating.yml"));
+    assert_eq!(rating.bytes, bytes);
+    assert_eq!(rating.sha256, sha256_hex(bytes));
+    assert!(play.unread.is_empty());
+}
+
+#[test]
+fn load_has_no_content_rating_when_the_file_is_absent() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("play");
+    put(&root, "app.yml", b"package: com.example.app\n");
+    // Act
+    let play = load(&root).unwrap().unwrap();
+    // Assert
+    assert!(play.content_rating.is_none());
+}

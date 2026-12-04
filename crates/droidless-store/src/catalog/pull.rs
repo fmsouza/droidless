@@ -331,6 +331,7 @@ pub(crate) fn empty_play_dir(root: &Path) -> PlayDir {
         data_safety: None,
         media_lock: droidless_manifest::MediaLock::default(),
         data_safety_lock: None,
+        content_rating: None,
         unread: Vec::new(),
         products: BTreeMap::new(),
         subscriptions: BTreeMap::new(),

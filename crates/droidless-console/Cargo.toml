@@ -24,6 +24,8 @@ droidless-core.workspace = true
 droidless-browser.workspace = true
 # `WebStep`, the checklist an operation hands a person when the Console refuses a write.
 droidless-store.workspace = true
+# The declarations of `play/app.yml` and `play/content-rating.yml` the operations write from.
+droidless-manifest.workspace = true
 # The session file.
 serde.workspace = true
 # The Console's protobuf-JSON bodies, and the values passed into the page's scripts.

@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::content_rating::CONTENT_RATING;
+
 /// The store entry or variable a reviewer login's password is in when the login names none.
 pub const DEMO_PASSWORD_ENTRY: &str = "DROIDLESS_DEMO_PASSWORD";
 
@@ -161,7 +163,7 @@ impl AgeGroup {
 }
 
 /// The content-rating questionnaire: the contact address, the IARC category, and the file (in
-/// `play/`) that holds the answers.
+/// `play/`) that holds the answers, which is always `content-rating.yml`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ContentRating {
@@ -192,6 +194,14 @@ impl Declarations {
                     ));
                 }
             }
+        }
+        if let Some(rating) = &self.content_rating
+            && rating.answers != CONTENT_RATING
+        {
+            problems.push(format!(
+                "declarations.contentRating.answers names {}; droidless reads the answers only from play/{CONTENT_RATING}, so write answers: {CONTENT_RATING}",
+                rating.answers
+            ));
         }
         problems
     }

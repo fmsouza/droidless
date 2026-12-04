@@ -3,6 +3,7 @@
 
 mod app;
 mod catalog;
+mod content_rating;
 mod csv;
 mod declarations;
 mod image;
@@ -22,6 +23,7 @@ pub use app::{APP_FILE, AppFile, Availability, Contact, load_app, package_confli
 pub use catalog::{
     CatalogFile, MAX_CATALOG_BYTES, PRODUCTS_DIR, SUBSCRIPTIONS_DIR, is_catalog_id, is_item_id,
 };
+pub use content_rating::{CONTENT_RATING, ContentRatingDoc, ContentRatingFile};
 pub use csv::{CsvProblem, csv_rows};
 pub use declarations::{
     AgeGroup, AppAccess, ContentRating, DEMO_PASSWORD_ENTRY, Declarations, FINANCIAL_FEATURES,

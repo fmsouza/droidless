@@ -86,6 +86,36 @@ pub fn news_checklist(developer: Option<&str>) -> WebStep {
     )
 }
 
+/// Saying whether reviewers need a sign-in, and giving them the logins.
+#[must_use]
+pub fn app_access_checklist(developer: Option<&str>) -> WebStep {
+    declaration(
+        "Give the reviewers access",
+        "Open App access, choose whether parts of the app are restricted, add, change or remove each reviewer login as play/app.yml lists it, with its password, and save",
+        developer,
+    )
+}
+
+/// Choosing the ages the app is for, and whether it could appeal to children.
+#[must_use]
+pub fn target_audience_checklist(developer: Option<&str>) -> WebStep {
+    declaration(
+        "Set the target audience",
+        "Open Target audience and content, tick the age groups play/app.yml lists, answer whether the app could appeal to children, and press Next until it saves",
+        developer,
+    )
+}
+
+/// Filling the IARC questionnaire and applying the rating it gives.
+#[must_use]
+pub fn content_rating_checklist(developer: Option<&str>) -> WebStep {
+    declaration(
+        "Fill the content-rating questionnaire",
+        "Open Content rating, start a new questionnaire, give the email address and category of play/app.yml and the answers of play/content-rating.yml, accept the IARC terms, submit, and apply the rating",
+        developer,
+    )
+}
+
 #[cfg(test)]
 #[path = "declarations_test.rs"]
 mod tests;

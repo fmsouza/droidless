@@ -373,6 +373,20 @@ nothing pending there is no changes section and no Send control, so neither is r
 `leafblower` blocked this page shows "An unexpected error has occurred" (other pages read fine);
 droidless never blocks it, and with it allowed the page shows no error.
 
+**The invite form** (2026-12-04, read only, nothing sent): `users-and-permissions/invite` (a page,
+opened by URL). `email-input`; `enable-access-expiration-switch`; `make-admin-switch`;
+`app-permissions-card` with `add-app-button`, which opens a picker (`popup-picker-search`, a
+"Search apps" input; each app a `role=option` with `aria-selected` and `aria-label` =
+"{app name}, {package}", the user's own data); `app-permissions-dialog` holding one checkbox per
+app permission, named `app-permission-can-manage-permissions`, `-view-non-financial-data`,
+`-view-app-quality`, `-manage-draft-apps`, `-view-financial-data`, `-manage-orders`,
+`-manage-public-apks`, `-manage-track-apks`, `-manage-track-users`, `-manage-public-listing`,
+`-reply-to-reviews`, `-manage-app-content`, `-manage-deeplinks`; `developer-permissions-card` and
+`developer-permissions-dialog` with the account-wide `developer-permission-can-*` set;
+`bottom-bar-primary-action-button` (Invite), `bottom-bar-cancel-button`. How the picker's choice
+is confirmed and how the app-permissions dialog is applied are not recorded. Which numbers in the
+`users` read (`"6"."2"`) match which name is not recorded either.
+
 Every app page has `fallback-error-panel` (shown when a save fails) and `publishing-bottom-bar`.
 
 **The saved signal (inferred, not observed).** Each page hosts a `material-snackbar-host` with a

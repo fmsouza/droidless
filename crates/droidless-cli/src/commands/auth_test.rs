@@ -1353,3 +1353,23 @@ fn login_refuses_when_no_input_is_given() {
     );
     assert!(home.runner.ran().is_empty());
 }
+
+#[test]
+fn login_refuses_with_24_before_any_browser_opens_when_the_system_is_windows() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut seams = home.seams();
+    seams.platform.os = Os::Windows;
+    // Act
+    let ran = home.run_seams(&["auth", "login"], true, "", seams);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .starts_with("[web] the Console session is not available on Windows yet — "),
+        "{}",
+        ran.messages
+    );
+    assert!(ran.messages.contains("milestone 6b"), "{}", ran.messages);
+    assert!(home.runner.ran().is_empty());
+}

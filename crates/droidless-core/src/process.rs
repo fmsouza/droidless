@@ -735,12 +735,22 @@ impl ProcessRunner for SystemProcessRunner {
         command: &Command,
     ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
         check_spawn_streams(command)?;
-        Err(Error::new(
-            Stage::WebSession,
-            "the Console session is not available on Windows yet",
-        )
-        .with_fix("run the Console steps on Linux or macOS"))
+        Err(console_session_on_windows())
     }
+}
+
+/// The refusal of the Play Console session on Windows, where droidless cannot give the headless
+/// browser its DevTools pipe yet (exit 24).
+#[must_use]
+pub fn console_session_on_windows() -> Error {
+    Error::new(
+        Stage::WebSession,
+        "the Console session is not available on Windows yet",
+    )
+    .with_fix(
+        "Console automation on Windows comes in milestone 6b; until then, run the Console steps \
+         on Linux or macOS",
+    )
 }
 
 /// A real child that was spawned. `ended`, when set, is the hook told its pid once it is reaped:

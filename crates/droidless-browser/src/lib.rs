@@ -13,7 +13,7 @@ mod window;
 pub use cdp::Cdp;
 #[cfg(any(test, feature = "testing"))]
 pub use fake::ScriptedPage;
-pub use find::{BrowserKind, BrowserPath, find_browser};
+pub use find::{BrowserKind, BrowserPath, check_session_system, find_browser};
 pub use launch::{Browser, LaunchOptions};
 pub use page::{BrowserPage, Page};
 pub use window::run_window;

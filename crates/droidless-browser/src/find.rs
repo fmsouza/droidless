@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use droidless_core::{Env, Error, Os, Result, Stage, fs};
+use droidless_core::{Env, Error, Os, Result, Stage, console_session_on_windows, fs};
 
 const OVERRIDE: &str = "DROIDLESS_BROWSER";
 
@@ -54,6 +54,20 @@ const WINDOWS: [(&[&str], BrowserKind); 3] = [
         BrowserKind::Brave,
     ),
 ];
+
+/// Refuses the Play Console session on a system where droidless cannot drive its browser yet:
+/// Windows, until milestone 6b. `auth login` checks it before it opens the sign-in window, so no
+/// one signs in to Google for a session droidless then cannot use.
+///
+/// # Errors
+///
+/// Fails in the `web` stage (exit 24) on Windows.
+pub fn check_session_system(os: Os) -> Result<()> {
+    if os == Os::Windows {
+        return Err(console_session_on_windows());
+    }
+    Ok(())
+}
 
 /// The first browser found: `DROIDLESS_BROWSER`, then the places its system keeps one.
 pub fn find_browser(env: &Env) -> Result<BrowserPath> {

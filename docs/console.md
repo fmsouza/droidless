@@ -82,9 +82,10 @@ reach is exit 24, naming the ones it does. When Google asks you to sign in again
 visibly for you; under `--no-input` that is exit 24 instead.
 
 **Windows:** the session is not available on Windows yet (milestone 6b). droidless cannot start the
-headless browser there, so `auth login` and every `[web]` command end in exit 24 (`the Console
-session is not available on Windows yet — run the Console steps on Linux or macOS`). Without a
-session the steps stay checklists, as on every system.
+headless browser there, so `auth login` refuses before it opens a browser, and every `[web]`
+command ends in exit 24 (`the Console session is not available on Windows yet — Console
+automation on Windows comes in milestone 6b; until then, run the Console steps on Linux or
+macOS`). Without a session the steps stay checklists, as on every system.
 
 ## The commands
 

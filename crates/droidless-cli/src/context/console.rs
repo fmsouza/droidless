@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use droidless_browser::find_browser;
+use droidless_browser::{check_session_system, find_browser};
 use droidless_console::{Console, Session, SessionFile};
 use droidless_core::{Result, rfc3339};
 use droidless_store::WebStep;
@@ -64,6 +64,7 @@ impl Context<'_> {
         if let Some(seam) = &self.seams.console {
             return (seam.0)();
         }
+        check_session_system(self.seams.platform.os)?;
         let browser = find_browser(self.env)?;
         let session = Session::open(
             &*self.seams.runner,

@@ -172,3 +172,35 @@ fn find_browser_follows_a_linked_program_when_path_holds_a_symlink() {
     assert_eq!(found.kind, BrowserKind::Chrome);
     assert_eq!(found.program, bin.join("google-chrome"));
 }
+
+#[test]
+fn check_session_system_refuses_with_24_naming_milestone_6b_when_the_system_is_windows() {
+    // Arrange
+    let os = Os::Windows;
+    // Act
+    let refused = check_session_system(os).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::WebSession);
+    assert_eq!(refused.exit_code(), 24);
+    assert_eq!(
+        refused.cause(),
+        "the Console session is not available on Windows yet"
+    );
+    assert!(
+        refused.fix().unwrap_or_default().contains("milestone 6b"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn check_session_system_allows_the_session_when_the_system_is_linux_or_macos() {
+    // Arrange
+    let systems = [Os::Linux, Os::Macos];
+    // Act
+    let checked: Vec<bool> = systems
+        .iter()
+        .map(|os| check_session_system(*os).is_ok())
+        .collect();
+    // Assert
+    assert_eq!(checked, [true, true]);
+}

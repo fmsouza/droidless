@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use droidless_browser::find_browser;
+use droidless_browser::{check_session_system, find_browser};
 use droidless_cloud::Cloud;
 use droidless_console::{Session, SessionFile, remove_session};
 use droidless_core::{Error, Result, Secret, Stage, fs, rfc3339};
@@ -629,10 +629,11 @@ fn from_store(
 ///
 /// # Errors
 ///
-/// Fails in the `input` stage under `--no-input` or without a terminal, and in the `web` stage
-/// when no browser is found, the user does not quit it within 10 minutes, or the sign-in did not
-/// reach a developer page.
+/// Fails in the `web` stage on Windows before any browser opens, in the `input` stage under
+/// `--no-input` or without a terminal, and in the `web` stage when no browser is found, the user
+/// does not quit it within 10 minutes, or the sign-in did not reach a developer page.
 pub(crate) fn login(context: &mut Context<'_>) -> Result<()> {
+    check_session_system(context.seams.platform.os)?;
     let interaction = context.settings.interaction;
     if interaction.no_input || !interaction.terminal {
         return Err(Error::new(

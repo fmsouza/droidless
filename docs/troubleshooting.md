@@ -114,7 +114,8 @@ with `droidless auth login` ([the Play Console steps](console.md)) and run it ag
   the accounts it names, or sign in with the Google account that reaches it.
 - **A step droidless leaves to you** (changes waiting for review, an account listed without the
   app): do the checklist; a session does not help there yet.
-- **Windows**: the session is not available there yet; do the checklist.
+- **Windows**: the session is not available there yet (milestone 6b); `auth login` refuses before
+  it opens a browser. Do the checklist.
 
 ## Exit code 25 or 26: the Play Console changed
 

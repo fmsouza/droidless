@@ -125,6 +125,7 @@ fn write_fills_the_name_and_enters_each_address_and_creates_when_the_list_is_new
             ConsoleAction::Enter("email addresses field", "a@example.com".to_owned()),
             ConsoleAction::Enter("email addresses field", "b@example.com".to_owned()),
             ConsoleAction::Press("Create button"),
+            ConsoleAction::WaitGone("create email list dialog"),
         ]
     );
 }

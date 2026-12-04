@@ -50,7 +50,9 @@ fn country_codes_refuses_naming_the_unknown_codes_when_one_is_not_iso() {
     );
     assert_eq!(
         refused.fix(),
-        Some("give each country as its two-letter code, such as BR or US")
+        Some(
+            "give each country as its two-letter code, such as BR or US; a code Play does not list passes this check, but Play Console shows no row for it"
+        )
     );
 }
 
@@ -59,15 +61,13 @@ fn iso_codes_are_249_sorted_two_letter_codes_when_counted() {
     // Arrange
     let codes = ISO_3166;
     // Act
-    let sorted = codes.windows(2).all(|pair| pair[0] < pair[1]);
+    let sorted = codes.windows(2).all(|pair| pair[0].0 < pair[1].0);
     // Assert
     assert_eq!(codes.len(), 249);
     assert!(sorted);
-    assert!(
-        codes
-            .iter()
-            .all(|code| code.len() == 2 && code.chars().all(|c| c.is_ascii_uppercase()))
-    );
+    assert!(codes.iter().all(|(code, name)| code.len() == 2
+        && code.chars().all(|c| c.is_ascii_uppercase())
+        && !name.is_empty()));
 }
 
 #[test]
@@ -112,5 +112,23 @@ fn page_is_the_track_s_countries_tab_when_asked() {
     assert_eq!(
         page,
         format!("app/{APP}/tracks/4700000000000000002?tab=countryAvailability")
+    );
+}
+
+#[test]
+fn country_name_gives_the_english_name_when_the_code_is_known() {
+    // Arrange
+    let codes = ["DE", "AG", "US", "XX"];
+    // Act
+    let names: Vec<Option<&str>> = codes.iter().map(|code| country_name(code)).collect();
+    // Assert
+    assert_eq!(
+        names,
+        [
+            Some("Germany"),
+            Some("Antigua & Barbuda"),
+            Some("United States"),
+            None
+        ]
     );
 }

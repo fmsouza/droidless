@@ -26,6 +26,15 @@ const EMAILS: Control = Control {
     name: "email addresses field",
     selectors: &[r#"[debug-id="email-input"]"#],
 };
+/// The create-list dialog's own component, which goes once Create is pressed; the page's
+/// `create-email-list-component`, by its element or by a `debug-id` of that name.
+const CREATE_DIALOG: Control = Control {
+    name: "create email list dialog",
+    selectors: &[
+        "create-email-list-component",
+        r#"[debug-id="create-email-list-component"]"#,
+    ],
+};
 /// The dialog's Create button.
 const CREATE: Control = Control {
     name: "Create button",
@@ -180,9 +189,10 @@ impl Operation for CreateEmailList {
             .map(|list| normalized(list.addresses.iter().map(String::as_str))))
     }
 
-    /// Opens the dialog, fills the name, enters each address followed by Enter, and presses
-    /// Create. A dialog that shows after it is not one droidless expects: the save's wait refuses
-    /// it (exit 25).
+    /// Opens the dialog, fills the name, enters each address followed by Enter, presses Create
+    /// and waits for the dialog to go, so the save's wait does not take it for another dialog. A
+    /// dialog that shows after it is not one droidless expects: the save's wait refuses it (exit
+    /// 25).
     fn write(
         &self,
         console: &mut dyn Console,
@@ -200,7 +210,8 @@ impl Operation for CreateEmailList {
         for address in addresses {
             console.enter(&EMAILS, address)?;
         }
-        console.press(&CREATE)
+        console.press(&CREATE)?;
+        console.wait_gone(&CREATE_DIALOG)
     }
 
     fn checklist(&self, developer: Option<&str>) -> WebStep {

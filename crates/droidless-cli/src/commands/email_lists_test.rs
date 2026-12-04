@@ -121,6 +121,7 @@ fn lists_create_fills_the_dialog_and_reads_the_list_back_when_it_is_new() {
             ConsoleAction::Enter("email addresses field", "a@example.com".to_owned()),
             ConsoleAction::Enter("email addresses field", "b@example.com".to_owned()),
             ConsoleAction::Press("Create button"),
+            ConsoleAction::WaitGone("create email list dialog"),
             ConsoleAction::WaitSaved,
             ConsoleAction::Read(format!("v1/developers/{DEV}/emaillists")),
         ]

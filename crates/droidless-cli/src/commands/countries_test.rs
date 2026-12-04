@@ -102,7 +102,7 @@ fn countries_set_lists_what_to_add_and_remove_and_writes_nothing_when_codes_are_
     assert_eq!(human.code, 0, "{}", human.messages);
     assert!(
         human.out.starts_with(
-            "droidless does not set a track's countries yet; do it by hand in Play Console:\n  Add: DE, US\n  Remove: PT\n"
+            "droidless does not set a track's countries yet; do it by hand in Play Console:\n  Add: DE Germany, US United States\n  Remove: PT Portugal\n"
         ),
         "{}",
         human.out
@@ -114,8 +114,14 @@ fn countries_set_lists_what_to_add_and_remove_and_writes_nothing_when_codes_are_
     );
     assert!(opened_nothing(&console), "{:?}", console.actions());
     let document = json.json();
-    assert_eq!(document["add"], json!(["DE", "US"]));
-    assert_eq!(document["remove"], json!(["PT"]));
+    assert_eq!(
+        document["add"],
+        json!([{"code": "DE", "name": "Germany"}, {"code": "US", "name": "United States"}])
+    );
+    assert_eq!(
+        document["remove"],
+        json!([{"code": "PT", "name": "Portugal"}])
+    );
     assert_eq!(document["countries"], json!(["BR", "PT"]));
     assert_eq!(document["syncProduction"], false);
     assert_eq!(document["byHand"], true);

@@ -66,7 +66,7 @@ fn testers_list_reads_the_groups_and_says_email_lists_are_not_checked_when_asked
     assert_eq!(
         human.out,
         "a@x.example\nb@x.example\n\
-         Email lists of testers are kept in Play Console only; droidless cannot read them.\n"
+         Email lists are not in the API; droidless testers lists list reads them with a Play Console session.\n"
     );
     assert_eq!(
         home.calls(),
@@ -758,4 +758,56 @@ fn add_refuses_with_usage_when_neither_a_group_nor_a_list_is_given() {
     let ran = change(&home, "add", &[]);
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
+}
+
+#[test]
+fn add_commits_no_group_when_a_list_given_with_it_is_unknown() {
+    // Arrange
+    let console = console_with(&[], &[]);
+    let home = testing(&["a@x.example"]).with_console(console);
+    // Act
+    let ran = change(&home, "add", &["c@x.example", "--list", "QA tem"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(home.calls().is_empty(), "no API call: {:?}", home.calls());
+}
+
+#[test]
+fn add_commits_no_group_when_lists_are_given_without_a_session() {
+    // Arrange
+    let home = testing(&["a@x.example"]);
+    // Act
+    let ran = change(&home, "add", &["c@x.example", "--list", "QA team"]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(home.calls().is_empty(), "no API call: {:?}", home.calls());
+}
+
+#[test]
+fn add_names_the_groups_that_landed_when_the_list_write_fails_after_them() {
+    // Arrange
+    let console = console_with(&[], &[]);
+    let home = testing(&["a@x.example"]).with_console(console);
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = change(
+        &home,
+        "add",
+        &["c@x.example", "--list", "License testers", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 26, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "[web] the Google Group c@x.example was added to the testers of beta, but the email lists of the track: sent"
+        ),
+        "{}",
+        ran.messages
+    );
+    let document = ran.json();
+    assert_eq!(document["added"], json!(["c@x.example"]));
+    assert_eq!(document["committed"], true);
+    assert_eq!(document["emailLists"]["saved"], false);
+    assert_eq!(document["emailLists"]["failed"], true);
 }

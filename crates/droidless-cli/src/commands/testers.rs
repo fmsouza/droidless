@@ -1,7 +1,7 @@
 //! `droidless testers …`: the Google Groups that test a track, through the API, and the email
 //! lists, through the Play Console session.
 
-use droidless_console::{TrackLists, app_id, console_track, email_lists, write_verified};
+use droidless_console::{Console, TrackLists, app_id, console_track, email_lists, write_verified};
 use droidless_core::{Error, Result, Stage, quoted};
 use droidless_play::Change;
 use droidless_play::call::segment;
@@ -19,8 +19,7 @@ use crate::context::Context;
 const MAX_SHOWN: usize = 60;
 
 /// What `list` adds for the testers the API does not return.
-const EMAIL_LISTS: &str =
-    "Email lists of testers are kept in Play Console only; droidless cannot read them.";
+const EMAIL_LISTS: &str = "Email lists are not in the API; droidless testers lists list reads them with a Play Console session.";
 
 /// What `list` prints for a track without groups.
 const NO_GROUPS: &str = "No Google Groups test this track.";
@@ -177,18 +176,41 @@ fn unknown_list(developer: &str, name: &str) -> Error {
     )
 }
 
-/// Adds the email lists `names` to the testers of `track_name`, or removes them, through the
-/// Play Console session: the track and the developer's lists are read, the Testers tab's
-/// checkboxes are set and saved, and the track is read back. Nothing opens the tab when nothing
-/// changes, under `--dry-run`, or when the user declines a removal.
-fn change_lists(
+/// The lists half of a change, resolved before anything is committed: the session, the track,
+/// the developer's lists and, for a removal, the user's answer. `write` is the Testers tab's
+/// change still to save, `None` when nothing is to be written.
+struct ListsPlan {
+    console: Box<dyn Console>,
+    /// The app's Console ID.
+    app: String,
+    write: Option<(TrackLists, Vec<String>)>,
+    done: ListsDone,
+}
+
+impl ListsPlan {
+    /// Saves the Testers tab's change, if any, and reads it back.
+    fn write(&mut self) -> Result<()> {
+        if let Some((op, want)) = &self.write {
+            write_verified(op, &mut *self.console, &self.app, want)?;
+            self.done.saved = true;
+        }
+        Ok(())
+    }
+}
+
+/// Plans adding the email lists `names` to the testers of `track_name`, or removing them,
+/// through the Play Console session: the track and the developer's lists are read, an unknown
+/// name is refused, and a removal is confirmed. Nothing is written: `ListsPlan::write` saves the
+/// tab, and nothing is to save when nothing changes, under `--dry-run`, or when the user declines
+/// a removal.
+fn plan_lists(
     context: &mut Context<'_>,
     package: &str,
     track_name: &str,
     names: &[String],
     direction: Direction,
     dry_run: bool,
-) -> Result<ListsDone> {
+) -> Result<ListsPlan> {
     let step = track_lists_checklist(context.developer()?, track_name);
     let mut console = context.console(&step)?;
     let developer = console.developer().to_owned();
@@ -229,33 +251,101 @@ fn change_lists(
             })
             .collect()
     };
-    let mut done = ListsDone {
-        lists: names_of(&want),
-        changed,
-        saved: false,
-        declined: false,
+    let mut plan = ListsPlan {
+        console,
+        app,
+        write: None,
+        done: ListsDone {
+            lists: names_of(&want),
+            changed,
+            saved: false,
+            declined: false,
+        },
     };
-    if done.changed.is_empty() || dry_run {
-        return Ok(done);
+    if plan.done.changed.is_empty() || dry_run {
+        return Ok(plan);
     }
     if direction == Direction::Remove {
-        let count = done.changed.len();
+        let count = plan.done.changed.len();
         let question = format!(
             "Remove {count} {} from the testers of {track_name}?",
             list_noun(count)
         );
         if !context.confirm(&question)? {
-            done.lists = names_of(&track.lists);
-            done.declined = true;
-            return Ok(done);
+            plan.done.lists = names_of(&track.lists);
+            plan.done.declined = true;
+            return Ok(plan);
         }
     }
     want.sort();
     want.dedup();
-    let op = TrackLists::new(track, lists);
-    write_verified(&op, &mut *console, &app, &want)?;
-    done.saved = true;
-    Ok(done)
+    plan.write = Some((TrackLists::new(track, lists), want));
+    Ok(plan)
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[String]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The failure of the lists' write after the groups were committed (D10): the result printed so
+/// far names the groups that landed, with the lists marked failed, and the error's cause names
+/// them too; its stage, fix and status are kept. Without committed groups it is `error` as it is.
+fn after_groups(
+    context: &mut Context<'_>,
+    error: Error,
+    groups: Option<&GroupsDone>,
+    plan: &ListsPlan,
+    direction: Direction,
+    report: (&[String], Map<String, Value>),
+) -> Error {
+    let Some(groups) = groups.filter(|done| done.committed && !done.planned.changed.is_empty())
+    else {
+        return error;
+    };
+    let track = report
+        .1
+        .get("track")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let (human, mut document) = report;
+    let (_, mut part) = lists_outcome(&plan.done, direction, &track);
+    if let Some(part) = part.as_object_mut() {
+        part.insert("failed".to_owned(), json!(true));
+    }
+    document.insert("emailLists".to_owned(), part);
+    // The failure is the command's outcome; a result that cannot be written changes nothing.
+    let _written = context
+        .ui
+        .result(&human.join("\n"), &Value::Object(document));
+    let changed = &groups.planned.changed;
+    let (verb, way) = match (changed.len(), direction) {
+        (1, Direction::Add) => ("was", "added to"),
+        (_, Direction::Add) => ("were", "added to"),
+        (1, Direction::Remove) => ("was", "removed from"),
+        (_, Direction::Remove) => ("were", "removed from"),
+    };
+    let mut told = Error::new(
+        error.stage(),
+        format!(
+            "the {} {} {verb} {way} the testers of {track}, but {}",
+            noun(changed.len()),
+            and_list(changed),
+            error.cause()
+        ),
+    );
+    if let Some(fix) = error.fix() {
+        told = told.with_fix(fix);
+    }
+    match error.status() {
+        Some(status) => told.with_status(status),
+        None => told,
+    }
 }
 
 /// What a change of the lists says, and its part of the JSON document.
@@ -321,8 +411,10 @@ fn add_groups(
 }
 
 /// `droidless testers add`: the given groups that do not already test the track, through the
-/// API, and the given email lists, through the Play Console session. Nothing is sent for either
-/// when none is new, or under `--dry-run`.
+/// API, and the given email lists, through the Play Console session. The lists are checked (the
+/// session, the track, their names) before the groups are committed, and a list write that fails
+/// after them names the groups that landed (D10). Nothing is sent for either when none is new, or
+/// under `--dry-run`.
 ///
 /// # Errors
 ///
@@ -342,6 +434,19 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
     document.insert("packageName".to_owned(), json!(app));
     document.insert("track".to_owned(), json!(track));
     document.insert("dryRun".to_owned(), json!(dry_run));
+    let mut lists_plan = if lists.is_empty() {
+        None
+    } else {
+        Some(plan_lists(
+            context,
+            &app,
+            track,
+            &lists,
+            Direction::Add,
+            dry_run,
+        )?)
+    };
+    let mut groups = None;
     if !wanted.is_empty() {
         let done = add_groups(context, &app, track, &wanted, args)?;
         let planned = &done.planned;
@@ -363,10 +468,21 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
         document.insert("added".to_owned(), json!(planned.changed));
         document.insert("googleGroups".to_owned(), json!(planned.groups));
         document.insert("committed".to_owned(), json!(done.committed));
+        groups = Some(done);
     }
-    if !lists.is_empty() {
-        let done = change_lists(context, &app, track, &lists, Direction::Add, dry_run)?;
-        let (line, part) = lists_outcome(&done, Direction::Add, track);
+    if let Some(plan) = lists_plan.as_mut() {
+        if let Err(error) = plan.write() {
+            let report = (human.as_slice(), document);
+            return Err(after_groups(
+                context,
+                error,
+                groups.as_ref(),
+                plan,
+                Direction::Add,
+                report,
+            ));
+        }
+        let (line, part) = lists_outcome(&plan.done, Direction::Add, track);
         human.push(line);
         document.insert("emailLists".to_owned(), part);
     }
@@ -425,8 +541,9 @@ fn remove_groups(
 
 /// `droidless testers remove`: the given groups that test the track, through the API, and the
 /// given email lists, through the Play Console session, each after a confirmation; the others are
-/// reported and skipped. Nothing is sent for either when none is left, when the user declines, or
-/// under `--dry-run`.
+/// reported and skipped. The lists are checked and confirmed before the groups are committed, and
+/// a list write that fails after them names the groups that landed (D10). Nothing is sent for
+/// either when none is left, when the user declines, or under `--dry-run`.
 ///
 /// # Errors
 ///
@@ -447,6 +564,19 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<
     document.insert("packageName".to_owned(), json!(app));
     document.insert("track".to_owned(), json!(track));
     document.insert("dryRun".to_owned(), json!(dry_run));
+    let mut lists_plan = if lists.is_empty() {
+        None
+    } else {
+        Some(plan_lists(
+            context,
+            &app,
+            track,
+            &lists,
+            Direction::Remove,
+            dry_run,
+        )?)
+    };
+    let mut groups = None;
     if !unwanted.is_empty() {
         let done = remove_groups(context, &app, track, &unwanted, args)?;
         let count = done.planned.changed.len();
@@ -468,10 +598,21 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<
         document.insert("removed".to_owned(), json!(done.planned.changed));
         document.insert("googleGroups".to_owned(), json!(done.planned.groups));
         document.insert("committed".to_owned(), json!(done.committed));
+        groups = Some(done);
     }
-    if !lists.is_empty() {
-        let done = change_lists(context, &app, track, &lists, Direction::Remove, dry_run)?;
-        let (line, part) = lists_outcome(&done, Direction::Remove, track);
+    if let Some(plan) = lists_plan.as_mut() {
+        if let Err(error) = plan.write() {
+            let report = (human.as_slice(), document);
+            return Err(after_groups(
+                context,
+                error,
+                groups.as_ref(),
+                plan,
+                Direction::Remove,
+                report,
+            ));
+        }
+        let (line, part) = lists_outcome(&plan.done, Direction::Remove, track);
         human.push(line);
         document.insert("emailLists".to_owned(), part);
     }

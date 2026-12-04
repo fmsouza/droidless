@@ -1,13 +1,14 @@
 //! `droidless tracks countries …`: the countries of a testing track, read through the Play
 //! Console session. A country's checkbox is known only by its English name, so setting them is a
-//! step by hand in M6: `set` checks the codes, reads the track and prints what to tick and untick.
+//! step by hand in M6: `set` checks the codes, reads the track and prints what to tick and untick,
+//! each code with its row's English name.
 
-use droidless_console::{ConsoleTrack, app_id, console_track, country_codes};
+use droidless_console::{ConsoleTrack, app_id, console_track, country_codes, country_name};
 use droidless_core::Result;
 use droidless_play::call::segment;
 use droidless_store::WebStep;
 use droidless_store::declarations::{track_countries_checklist, track_sync_checklist};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::checklist_lines;
 use crate::cli::{CountriesSet, TestersTrack};
@@ -20,6 +21,27 @@ fn and_list(items: &[String]) -> String {
         Some((last, [])) => last.clone(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
     }
+}
+
+/// Each code with the English name its row has on the Countries tab, as `DE Germany`; a code the
+/// table does not know (one the Console holds) stands alone.
+fn named(codes: &[String]) -> String {
+    codes
+        .iter()
+        .map(|code| match country_name(code) {
+            Some(name) => format!("{code} {name}"),
+            None => code.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Each code as `{code, name}`; the name is null for a code the table does not know.
+fn named_json(codes: &[String]) -> Vec<Value> {
+    codes
+        .iter()
+        .map(|code| json!({"code": code, "name": country_name(code)}))
+        .collect()
 }
 
 /// The track named `name` of the app, read through the session; `step` is the refusal's checklist
@@ -125,10 +147,10 @@ pub(crate) fn set(context: &mut Context<'_>, args: &CountriesSet) -> Result<()> 
             "droidless does not set a track's countries yet; do it by hand in Play Console:"
                 .to_owned();
         if !add.is_empty() {
-            text.push_str(&format!("\n  Add: {}", add.join(", ")));
+            text.push_str(&format!("\n  Add: {}", named(&add)));
         }
         if !remove.is_empty() {
-            text.push_str(&format!("\n  Remove: {}", remove.join(", ")));
+            text.push_str(&format!("\n  Remove: {}", named(&remove)));
         }
         if track.synced_with_production {
             text.push_str(
@@ -147,8 +169,8 @@ pub(crate) fn set(context: &mut Context<'_>, args: &CountriesSet) -> Result<()> 
             "countries": now,
             "syncedWithProduction": track.synced_with_production,
             "syncProduction": sync,
-            "add": add,
-            "remove": remove,
+            "add": named_json(&add),
+            "remove": named_json(&remove),
             "byHand": by_hand,
             "dryRun": args.dry.dry_run,
             "checklist": step,

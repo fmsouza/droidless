@@ -27,7 +27,7 @@ pub use operation::{Operation, Probe, probe, write_and_verify, write_verified};
 pub use ops::ads::Ads;
 pub use ops::app_access::{Access, AppAccess, ReviewerLogin};
 pub use ops::content_rating::{AuthorityRating, ContentRating, Rating};
-pub use ops::countries::{Countries, country_codes};
+pub use ops::countries::{Countries, country_codes, country_name};
 pub use ops::create_app::{CreateApp, Prepared, Term};
 pub use ops::data_safety::export_data_safety;
 pub use ops::email_lists::{CreateEmailList, EmailList, email_lists};

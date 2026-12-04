@@ -39,16 +39,17 @@ fn store(entries: &[(Entry, &[u8])]) -> Arc<MemoryStore> {
 #[test]
 fn resolve_upload_key_decodes_base64_when_the_keystore_is_in_the_environment() {
     // Arrange
-    // "keystore byte\xff" in base64 without its `=`, broken over lines as `base64` writes it.
+    // The start of a PKCS #12 file in base64 without its `==`, broken over lines as `base64`
+    // writes it.
     let env = env(&[
-        ("DROIDLESS_UPLOAD_KEYSTORE", "a2V5c3Rv\ncmUgYnl0\r\nZf8 "),
+        ("DROIDLESS_UPLOAD_KEYSTORE", "MIIK\nHwIB\r\nAw "),
         ("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", "store-pass\n"),
     ]);
     let resolver = Resolver::new(&env, || panic!("the store must stay closed"));
     // Act
     let key = resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, None).unwrap();
     // Assert
-    assert_eq!(key.keystore.expose(), b"keystore byte\xff");
+    assert_eq!(key.keystore.expose(), b"\x30\x82\x0a\x1f\x02\x01\x03");
     assert_eq!(key.password.expose(), b"store-pass");
     assert!(key.key_password.is_none());
     assert_eq!(key.alias, "upload");
@@ -72,6 +73,58 @@ fn resolve_upload_key_is_a_sign_error_quoting_nothing_when_the_base64_is_broken(
         "[sign] MY_KEY is not a keystore in base64 — set MY_KEY to the keystore file in base64, \
          or MY_KEY_FILE to its path"
     );
+}
+
+#[test]
+fn resolve_upload_key_is_exit_14_saying_text_lost_bytes_when_the_variable_holds_no_keystore() {
+    // Arrange: a PKCS #12 whose first bytes a store of text replaced with U+FFFD (#22).
+    let env = env(&[
+        ("MY_KEY", "77+977+9Ch8CAQM="),
+        ("MY_KEY_PASSWORD", "store-pass"),
+    ]);
+    let resolver = Resolver::new(&env, || panic!("the store must stay closed"));
+    // Act
+    let error = resolve_upload_key(&resolver, "MY_KEY", None, None).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 14);
+    assert_eq!(
+        error.to_string(),
+        "[sign] MY_KEY holds no keystore: its bytes are neither PKCS #12 nor JKS — a keystore \
+         kept as text loses its bytes; set it again from the keystore file, in base64 in MY_KEY \
+         or as the path in MY_KEY_FILE"
+    );
+}
+
+#[test]
+fn resolve_upload_key_is_exit_14_naming_the_entry_when_the_store_holds_no_keystore() {
+    // Arrange
+    let env = env(&[("MY_KEY_PASSWORD", "store-pass")]);
+    let held = store(&[(entry("MY_KEY", Kind::UploadKey, &[]), b"not a keystore")]);
+    let resolver = Resolver::new(&env, || Ok(Arc::clone(&held) as Arc<dyn SecretStore>));
+    // Act
+    let error = resolve_upload_key(&resolver, "MY_KEY", None, None).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 14);
+    assert!(
+        error
+            .to_string()
+            .starts_with("[sign] the store entry MY_KEY holds no keystore: its bytes are neither"),
+        "{error}"
+    );
+}
+
+#[test]
+fn resolve_upload_key_takes_a_jks_when_its_bytes_start_with_the_jks_magic() {
+    // Arrange
+    let env = env(&[
+        ("MY_KEY", "/u3+7QAAAAI="),
+        ("MY_KEY_PASSWORD", "store-pass"),
+    ]);
+    let resolver = Resolver::new(&env, || panic!("the store must stay closed"));
+    // Act
+    let key = resolve_upload_key(&resolver, "MY_KEY", None, None).unwrap();
+    // Assert
+    assert_eq!(key.keystore.expose(), b"\xfe\xed\xfe\xed\0\0\0\x02");
 }
 
 #[test]
@@ -120,7 +173,7 @@ fn resolve_upload_key_takes_the_alias_from_metadata_when_droidless_yml_has_none(
                 Kind::UploadKey,
                 &[("alias", "release")],
             ),
-            b"raw keystore",
+            b"\x30\x82raw keystore",
         ),
         (
             entry("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", Kind::Password, &[]),
@@ -135,7 +188,7 @@ fn resolve_upload_key_takes_the_alias_from_metadata_when_droidless_yml_has_none(
         resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, Some("named")).unwrap();
     // Assert
     assert_eq!(from_metadata.alias, "release");
-    assert_eq!(from_metadata.keystore.expose(), b"raw keystore");
+    assert_eq!(from_metadata.keystore.expose(), b"\x30\x82raw keystore");
     assert_eq!(from_metadata.password.expose(), b"stored-pass");
     assert_eq!(
         from_metadata.origin,
@@ -150,7 +203,7 @@ fn resolve_upload_key_reads_the_key_password_from_its_file_when_the_variable_nam
     let dir = tempfile::tempdir().unwrap();
     let keystore = dir.path().join("upload.jks");
     let key_password = dir.path().join("key-password");
-    std::fs::write(&keystore, b"jks bytes").unwrap();
+    std::fs::write(&keystore, b"\xfe\xed\xfe\xedjks bytes").unwrap();
     std::fs::write(&key_password, b"key-pass\n").unwrap();
     let env = env(&[
         ("DROIDLESS_UPLOAD_KEYSTORE_FILE", keystore.to_str().unwrap()),
@@ -164,7 +217,7 @@ fn resolve_upload_key_reads_the_key_password_from_its_file_when_the_variable_nam
     // Act
     let key = resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, None).unwrap();
     // Assert
-    assert_eq!(key.keystore.expose(), b"jks bytes");
+    assert_eq!(key.keystore.expose(), b"\xfe\xed\xfe\xedjks bytes");
     assert_eq!(key.key_password.unwrap().expose(), b"key-pass");
     assert_eq!(key.origin, "DROIDLESS_UPLOAD_KEYSTORE_FILE");
 }
@@ -181,7 +234,7 @@ fn resolve_upload_key_ignores_the_key_password_variable_when_droidless_stored_th
                 Kind::UploadKey,
                 &[("alias", "upload"), ("certificateSha256", "ab12")],
             ),
-            b"pkcs12 keystore",
+            b"\x30\x82pkcs12 keystore",
         ),
         (
             entry("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", Kind::Password, &[]),
@@ -203,7 +256,7 @@ fn resolve_upload_key_takes_the_key_password_variable_when_a_raw_keystore_is_sto
     let held = store(&[
         (
             entry("DROIDLESS_UPLOAD_KEYSTORE", Kind::UploadKey, &[]),
-            b"raw jks",
+            b"\xfe\xed\xfe\xedraw jks",
         ),
         (
             entry("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", Kind::Password, &[]),
@@ -215,14 +268,14 @@ fn resolve_upload_key_takes_the_key_password_variable_when_a_raw_keystore_is_sto
     let key = resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, None).unwrap();
     // Assert
     assert_eq!(key.key_password.unwrap().expose(), b"jks-key-pass");
-    assert_eq!(key.keystore.expose(), b"raw jks");
+    assert_eq!(key.keystore.expose(), b"\xfe\xed\xfe\xedraw jks");
 }
 
 #[test]
 fn resolve_upload_key_takes_the_key_password_variable_when_the_keystore_is_in_the_env() {
     // Arrange
     let env = env(&[
-        ("DROIDLESS_UPLOAD_KEYSTORE", "amtzIGJ5dGVz"),
+        ("DROIDLESS_UPLOAD_KEYSTORE", "/u3+7WprcyBieXRlcw=="),
         ("DROIDLESS_UPLOAD_KEYSTORE_PASSWORD", "store-pass"),
         ("DROIDLESS_UPLOAD_KEY_PASSWORD", "key-pass"),
     ]);
@@ -230,7 +283,7 @@ fn resolve_upload_key_takes_the_key_password_variable_when_the_keystore_is_in_th
     // Act
     let key = resolve_upload_key(&resolver, "DROIDLESS_UPLOAD_KEYSTORE", None, None).unwrap();
     // Assert
-    assert_eq!(key.keystore.expose(), b"jks bytes");
+    assert_eq!(key.keystore.expose(), b"\xfe\xed\xfe\xedjks bytes");
     assert_eq!(key.key_password.unwrap().expose(), b"key-pass");
 }
 

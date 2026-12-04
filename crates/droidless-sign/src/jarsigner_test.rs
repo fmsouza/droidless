@@ -12,7 +12,7 @@ use crate::support::{
     Effect, KEYSTORE, after, assert_key_variables_kept, assert_secret_free, java_home, ok, output,
     secret_names, secret_value,
 };
-use crate::{UploadKey, certificate, create_key};
+use crate::{DAMAGED_KEYSTORE_FIX, UploadKey, certificate, create_key};
 
 fn der(key: droidless_testkit::KeyAlgorithm, not_after: &str) -> Vec<u8> {
     x509_certificate(key, not_after)
@@ -418,6 +418,37 @@ fn sign_bundle_names_upload_key_import_in_its_one_fix_when_jarsigner_refuses_the
         "{shown}"
     );
     assert_eq!(shown.matches(" — ").count(), 1, "{shown}");
+}
+
+#[test]
+fn sign_bundle_says_the_keystore_is_damaged_in_its_fix_when_jarsigner_cannot_read_its_format() {
+    // Arrange: a keystore damaged past its first bytes, which only the tool can tell (#22).
+    let key = upload_key(None);
+    let world = world(&key, &unsigned());
+    let signer = der(droidless_testkit::KeyAlgorithm::Rsa, "2052-04-17T12:00:00Z");
+    let cert = Certificate::parse(&signer).unwrap();
+    let runner = ScriptedProcessRunner::new().then(output(
+        1,
+        b"jarsigner error: java.lang.RuntimeException: keystore load: Unrecognized keystore \
+          format. Please load it with a specified type",
+        b"",
+    ));
+    // Act
+    let error = sign_bundle(
+        &runner,
+        java_home(),
+        &key,
+        &world.key_file,
+        &cert,
+        &world.input,
+        &world.output,
+    )
+    .unwrap_err();
+    // Assert
+    let shown = error.to_string();
+    let fix = shown.split(" — ").nth(1).unwrap_or_default();
+    assert_eq!(error.exit_code(), 14);
+    assert_eq!(fix, DAMAGED_KEYSTORE_FIX, "{shown}");
 }
 
 #[test]

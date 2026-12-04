@@ -51,7 +51,8 @@ pub fn upload_key_variables(entry: &str) -> Vec<String> {
 ///
 /// # Errors
 ///
-/// `[sign]` when no keystore or no password is found, or the variable is not base64; the
+/// `[sign]` when no keystore or no password is found, the variable is not base64, or what
+/// holds the keystore holds neither a PKCS #12 nor a JKS; the
 /// resolver's errors as they are.
 pub fn resolve_upload_key(
     resolver: &Resolver<'_>,
@@ -82,6 +83,9 @@ pub fn resolve_upload_key(
         Source::File(_) => (secret, format!("{entry}_FILE")),
         Source::Store(name) => (secret, format!("the store entry {}", name.as_str())),
     };
+    if !is_keystore(keystore.expose()) {
+        return Err(not_a_keystore(&origin, entry));
+    }
     // A key droidless made or imported has one password: a key password variable left from a
     // JKS set up elsewhere would only make jarsigner refuse it.
     let key_password = if made_by_droidless {
@@ -124,6 +128,28 @@ fn from_base64(name: &str, text: &[u8]) -> Result<Secret> {
             )
         })?;
     Ok(Secret::new(std::mem::take(&mut *bytes)))
+}
+
+/// Whether `bytes` start as a keystore does: a PKCS #12 file is a DER (or BER) `SEQUENCE` with a
+/// long or indefinite length, a JKS starts with its magic number. Anything else, such as a keystore
+/// a store of text replaced bytes of with U+FFFD, would only make keytool say "Unrecognized
+/// keystore format" after the container is up (#22).
+fn is_keystore(bytes: &[u8]) -> bool {
+    matches!(
+        bytes,
+        [0x30, 0x80..=0x84, ..] | [0xfe, 0xed, 0xfe, 0xed, ..]
+    )
+}
+
+fn not_a_keystore(origin: &str, entry: &str) -> Error {
+    Error::new(
+        Stage::Sign,
+        format!("{origin} holds no keystore: its bytes are neither PKCS #12 nor JKS"),
+    )
+    .with_fix(format!(
+        "a keystore kept as text loses its bytes; set it again from the keystore file, in base64 \
+         in {entry} or as the path in {entry}_FILE"
+    ))
 }
 
 fn no_upload_key(entry: &str) -> Error {

@@ -219,6 +219,20 @@ fn download_refuses_when_no_file_is_queued() {
 }
 
 #[test]
+fn download_writes_the_queued_bytes_into_the_folder_when_a_file_is_written() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    console.download_writes("export.csv", b"a,b\n");
+    // Act
+    let file = console.download(&SAVE, dir.path()).unwrap();
+    // Assert
+    assert_eq!(file, dir.path().join("export.csv"));
+    assert_eq!(std::fs::read(&file).unwrap(), b"a,b\n");
+    assert_eq!(console.actions(), [ConsoleAction::Download("Save button")]);
+}
+
+#[test]
 fn developer_is_the_one_given_when_made() {
     // Arrange
     let console = ScriptedConsole::new("1111111111111111111");

@@ -1,17 +1,19 @@
 //! `droidless store …`: the Play listing, kept as files under `play/`.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use droidless_console::{ConsoleWebParts, WebOptions, read_tag_cache};
+use droidless_console::{ConsoleWebParts, WebOptions, app_id, export_data_safety, read_tag_cache};
 use droidless_core::{Error, Result, Stage, fs};
 use droidless_manifest::{
     AppFile, DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, ProjectFile, Severity,
     WebPart, data_safety_findings, errors, load, load_app, load_for, render_data_safety_lock,
     sha256_hex, validate as check, validate_tags,
 };
+use droidless_store::declarations::data_safety_checklist;
 use droidless_store::{
     Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, SESSION_PARTS, StorePlan,
-    WebParts, by_hand_lines, catalog_findings, render, web_checklist,
+    WebParts, WebStep, by_hand_lines, catalog_findings, render, web_checklist,
 };
 use serde_json::json;
 
@@ -458,26 +460,72 @@ fn pulled_text(pulled: &Pulled, dry_run: bool) -> String {
 /// The most a data safety export may hold.
 const EXPORT_LIMIT: u64 = 1024 * 1024;
 
-/// `droidless store data-safety pull --from <file>`: copies a CSV exported from Play Console into
-/// `play/data-safety.csv` and records its hash. The Play API cannot read the form, so without
-/// `--from` this only says where to export it. An existing CSV is replaced without a question.
+/// `droidless store data-safety pull`: copies the data safety form, as the CSV Play Console
+/// exports, into `play/data-safety.csv` and records its hash. The Play API cannot read the form:
+/// with `--from` the CSV is a file the user exported; without it, the Play Console session exports
+/// it into a fresh private folder under `<cache>/console/download`, which is removed again
+/// whatever happens. An existing CSV is replaced without a question.
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with an export over 1 MiB, in the `web` stage without
-/// `--from`, in the `config` stage when a file cannot be read or written, and in the `listing`
-/// stage when the CSV has an error.
+/// Fails in the `usage` stage with an export over 1 MiB, in the `web` stage without `--from` and
+/// without a session, and as the session's export does, in the `config` stage when a file cannot
+/// be read or written, and in the `listing` stage when the CSV has an error.
 pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullArgs) -> Result<()> {
-    let Some(from) = &args.from else {
-        return Err(Error::new(
-            Stage::WebSession,
-            "the Play API cannot read the data safety form",
-        )
-        .with_fix(
-            "export it in Play Console (Policy and programs › App content › Data safety), \
-             then run droidless store data-safety pull --from <file>",
-        ));
-    };
+    match &args.from {
+        Some(from) => copy_export(context, from, "pull --from", args.dry.dry_run),
+        None => pull_from_console(context, args.dry.dry_run),
+    }
+}
+
+/// Exports the form through the Play Console session into a fresh download folder, copies it as
+/// `--from` does, then removes the folder; its removal is the error only when the rest worked.
+fn pull_from_console(context: &mut Context<'_>, dry_run: bool) -> Result<()> {
+    let step = data_safety_checklist(context.developer()?);
+    if context.console_session()?.is_none() {
+        return Err(step.refusal("exporting the data safety form"));
+    }
+    let package = context.require_app()?.to_owned();
+    let dir = download_dir(context)?;
+    let pulled = export_into(context, &step, &package, &dir)
+        .and_then(|file| copy_export(context, &file, "pull", dry_run));
+    let removed = fs::remove_tree(&dir);
+    pulled?;
+    removed.map(drop)
+}
+
+/// The export's download folder: `<cache>/console/download/<16 hex>`, created private.
+fn download_dir(context: &Context<'_>) -> Result<PathBuf> {
+    let mut name = [0_u8; 8];
+    context.seams.random.fill(&mut name)?;
+    let name: String = name.iter().map(|byte| format!("{byte:02x}")).collect();
+    let dir = context
+        .dirs
+        .cache
+        .join("console")
+        .join("download")
+        .join(name);
+    fs::create_private_dir(&dir)?;
+    Ok(dir)
+}
+
+/// Opens the session, finds the app's Console ID and exports its form into `dir`; the browser is
+/// closed before the file is read.
+fn export_into(
+    context: &mut Context<'_>,
+    step: &WebStep,
+    package: &str,
+    dir: &Path,
+) -> Result<PathBuf> {
+    let mut console = context.console(step)?;
+    let app = app_id(&mut *console, package)?;
+    export_data_safety(&mut *console, &app, dir)
+}
+
+/// Copies the exported CSV at `from` into `play/data-safety.csv` and records its hash, after its
+/// size and findings are checked: `--from`'s path, and the session's. `command` is what a finding's
+/// fix says to run again.
+fn copy_export(context: &mut Context<'_>, from: &Path, command: &str, dry_run: bool) -> Result<()> {
     let mut export = fs::open(from)?;
     if export.len() > EXPORT_LIMIT {
         return Err(Error::new(
@@ -488,17 +536,12 @@ pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullA
     }
     let bytes = export.read_at(0, usize::try_from(EXPORT_LIMIT).unwrap_or(usize::MAX))?;
     let shown = format!("play/{DATA_SAFETY}");
-    refuse_findings(
-        context,
-        &data_safety_findings(&bytes, &shown),
-        "pull --from",
-    )?;
+    refuse_findings(context, &data_safety_findings(&bytes, &shown), command)?;
     let play_dir = context.play_dir()?;
     let target = play_dir.join(DATA_SAFETY);
     let existing = fs::read_optional(&target)?;
     let sha256 = sha256_hex(&bytes);
     let changed = existing.as_deref() != Some(bytes.as_slice());
-    let dry_run = args.dry.dry_run;
     if !dry_run {
         let random = std::sync::Arc::clone(&context.seams.random);
         fs::create_dirs(&play_dir)?;

@@ -38,6 +38,15 @@ pub enum ConsoleAction {
     Download(&'static str),
 }
 
+/// A download queued for [`ScriptedConsole::download`].
+#[derive(Debug)]
+enum Download {
+    /// A file returned as it is.
+    File(PathBuf),
+    /// A file of this name and these bytes, written into the download's folder.
+    Writes(String, Vec<u8>),
+}
+
 /// A [`Console`] that answers each read from what [`answer`](Self::answer) and
 /// [`fail`](Self::fail) queued for a fragment of its path, and records every step as a
 /// [`ConsoleAction`]. Clones share it, so a test keeps one while the code under test drives
@@ -62,7 +71,7 @@ struct State {
     present: Vec<(&'static str, Option<usize>)>,
     /// The text each control shows, by its name.
     texts: Vec<(&'static str, String)>,
-    downloads: VecDeque<PathBuf>,
+    downloads: VecDeque<Download>,
     actions: Vec<ConsoleAction>,
 }
 
@@ -195,7 +204,16 @@ impl ScriptedConsole {
 
     /// Queues the file the next `download` returns.
     pub fn download_file(&self, path: PathBuf) -> &Self {
-        self.lock().downloads.push_back(path);
+        self.lock().downloads.push_back(Download::File(path));
+        self
+    }
+
+    /// Queues a download that the next `download` writes into its folder as `name`, holding
+    /// `bytes`, as the browser does.
+    pub fn download_writes(&self, name: &str, bytes: &[u8]) -> &Self {
+        self.lock()
+            .downloads
+            .push_back(Download::Writes(name.to_owned(), bytes.to_vec()));
         self
     }
 
@@ -352,12 +370,21 @@ impl Console for ScriptedConsole {
         Ok(())
     }
 
-    fn download(&mut self, control: &Control, _dir: &Path) -> Result<PathBuf> {
+    fn download(&mut self, control: &Control, dir: &Path) -> Result<PathBuf> {
         self.act(control, ConsoleAction::Download(control.name))?;
-        self.lock().downloads.pop_front().ok_or_else(|| {
-            Error::new(Stage::Run, "ScriptedConsole has no download left")
-                .with_fix("queue one with ScriptedConsole::download_file")
-        })
+        let queued = self.lock().downloads.pop_front();
+        match queued {
+            Some(Download::File(path)) => Ok(path),
+            Some(Download::Writes(name, bytes)) => {
+                let path = dir.join(name);
+                droidless_core::fs::create_file(&path, &bytes)?;
+                Ok(path)
+            }
+            None => Err(
+                Error::new(Stage::Run, "ScriptedConsole has no download left")
+                    .with_fix("queue one with ScriptedConsole::download_file"),
+            ),
+        }
     }
 }
 

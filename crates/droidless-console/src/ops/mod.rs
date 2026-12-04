@@ -9,6 +9,7 @@ pub(crate) mod ads;
 pub(crate) mod app_access;
 pub(crate) mod content_rating;
 pub(crate) mod create_app;
+pub(crate) mod data_safety;
 pub(crate) mod policy;
 pub(crate) mod privacy_policy;
 pub(crate) mod settings;

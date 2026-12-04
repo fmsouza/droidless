@@ -665,7 +665,7 @@ fn data_safety(home: &Home, project: &std::path::Path, sub: &str, extra: &[&str]
 }
 
 #[test]
-fn store_data_safety_pull_is_exit_24_pointing_at_play_console_when_no_file_is_given() {
+fn pull_refuses_with_24_when_no_session_and_no_from() {
     // Arrange
     let home = Home::new(&[]).with_play();
     let project = home.project(&[APP_YML]);
@@ -675,12 +675,148 @@ fn store_data_safety_pull_is_exit_24_pointing_at_play_console_when_no_file_is_gi
     assert_eq!(ran.code, 24, "{}", ran.messages);
     assert_eq!(
         ran.messages.trim_end(),
-        "[web] the Play API cannot read the data safety form — export it in Play Console \
-         (Policy and programs › App content › Data safety), then run droidless store \
-         data-safety pull --from <file>"
+        "[web] exporting the data safety form needs a Play Console session; sign in with \
+         droidless auth login, or do it by hand — Export the data safety form: Open the app, \
+         then Policy and programs, App content; Open Data safety, export it as a CSV, then run \
+         droidless store data-safety pull --from <file>; start at https://play.google.com/console"
     );
     assert!(home.transport.sent().is_empty());
     assert!(!project.join("play/data-safety.csv").exists());
+}
+
+/// A Console that lists the app and exports `csv` as the data safety form.
+fn console_exporting(csv: &[u8]) -> droidless_console::ScriptedConsole {
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer(
+        "appSummaries",
+        droidless_console::answers::apps(DEV, &[(CONSOLE_APP, APP)]),
+    );
+    console.download_writes("data-safety.csv", csv);
+    console
+}
+
+/// What is left under `<cache>/console/download`.
+fn downloads_left(home: &Home) -> Vec<std::path::PathBuf> {
+    let dir = home.dirs.cache.join("console/download");
+    match std::fs::read_dir(&dir) {
+        Ok(entries) => entries.map(|entry| entry.unwrap().path()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[test]
+fn pull_writes_the_exported_csv_when_a_session_is_held() {
+    // Arrange
+    let console = console_exporting(FORM.as_bytes());
+    let home = Home::new(&[]).with_console(console.clone());
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--developer", DEV, "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let copied = std::fs::read(project.join("play/data-safety.csv")).unwrap();
+    assert_eq!(copied, FORM.as_bytes());
+    let hash = droidless_manifest::sha256_hex(FORM.as_bytes());
+    let lock = std::fs::read_to_string(project.join("play/data-safety.lock")).unwrap();
+    assert_eq!(lock, format!("{hash}\n"));
+    assert_eq!(
+        ran.json(),
+        json!({
+            "file": "play/data-safety.csv",
+            "sha256": hash,
+            "bytes": FORM.len(),
+            "dryRun": false,
+            "changed": true,
+        })
+    );
+    assert_eq!(
+        console.actions(),
+        [
+            droidless_console::ConsoleAction::Read(format!(
+                "v1/developers/{DEV}/appSummaries?pageSize=500"
+            )),
+            droidless_console::ConsoleAction::Open(format!(
+                "app/{CONSOLE_APP}/app-content/data-privacy-security"
+            )),
+            droidless_console::ConsoleAction::WaitFor("data safety export button"),
+            droidless_console::ConsoleAction::Download("data safety export button"),
+        ]
+    );
+    let downloads = home.dirs.cache.join("console/download");
+    assert!(downloads.is_dir());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&downloads).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn pull_removes_the_download_folder_when_the_exported_csv_has_an_error() {
+    // Arrange
+    let home = Home::new(&[]).with_console(console_exporting(b"a,b\n\"open,2\n"));
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.contains("has a quote that is not closed"));
+    assert!(!project.join("play/data-safety.csv").exists());
+    assert!(!project.join("play/data-safety.lock").exists());
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
+}
+
+#[test]
+fn pull_removes_the_download_folder_when_the_export_control_never_shows() {
+    // Arrange
+    let console = console_exporting(FORM.as_bytes());
+    console.present("data safety export button", None);
+    let home = Home::new(&[]).with_console(console);
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    assert!(!project.join("play/data-safety.csv").exists());
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
+}
+
+#[test]
+fn pull_writes_nothing_when_the_export_is_pulled_with_dry_run() {
+    // Arrange
+    let home = Home::new(&[]).with_console(console_exporting(FORM.as_bytes()));
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(
+        &home,
+        &project,
+        "pull",
+        &["--developer", DEV, "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["dryRun"], true);
+    assert!(!project.join("play/data-safety.csv").exists());
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
 }
 
 #[test]

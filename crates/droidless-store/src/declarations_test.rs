@@ -16,6 +16,7 @@ fn checklists_start_at_the_app_list_and_open_app_content_when_a_developer_is_giv
         app_access_checklist(Some(DEV)),
         target_audience_checklist(Some(DEV)),
         content_rating_checklist(Some(DEV)),
+        data_safety_checklist(Some(DEV)),
     ];
     // Act
     let consoles: Vec<&str> = steps.iter().map(|step| step.console.as_str()).collect();

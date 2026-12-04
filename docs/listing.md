@@ -249,7 +249,7 @@ Each line is a change to a local file or group of files: `+` made, `~` replaced,
 - **Images without a hash.** When Play lists an image of a group with no SHA-256, droidless leaves
   that group alone, on pull and on push, and says so under `notChecked`.
 - **Data safety.** Pull cannot read the form: the Play API has no read for it. It lists
-  `data-safety` under `notChecked` (unless `--only` leaves it out). See [`data-safety pull`](#store-data-safety-pull---from).
+  `data-safety` under `notChecked` (unless `--only` leaves it out). See [`data-safety pull`](#store-data-safety-pull).
 
 The new tree is written beside `play/` as `play.<8 hex>.partial`. Then `play/` is renamed to
 `play.<8 hex>.old`, the partial tree is renamed to `play/`, and the old tree is removed. A failure
@@ -510,22 +510,27 @@ content, and custom store listings. droidless knows them as `settings`, `availab
 send or read them yet. When `app.yml` holds one of their keys, or you name the part with
 `--only`, push and pull list it under `Not checked`, with the Console page that has it.
 
-## `store data-safety pull --from`
+## `store data-safety pull`
 
 ```bash
+droidless store data-safety pull
 droidless store data-safety pull --from export.csv
 ```
 
 Play Console exports the data safety form as a CSV (Policy and programs › App content › Data
-safety). The API cannot read it, so pull cannot ask Play. `--from <file>` copies your export into
+safety). The API cannot read it, so pull cannot ask Play. The command copies that export into
 `play/data-safety.csv`, records its hash in `play/data-safety.lock`, and **replaces an existing
-`data-safety.csv` without a question**: you named the replacement. When it replaces one, it says
+`data-safety.csv` without a question**: you asked for the export. When it replaces one, it says
 `Replaced play/data-safety.csv.`
 
-Without `--from`, the command sends nothing and exits 24:
-`[web] the Play API cannot read the data safety form — export it in Play Console (Policy and
-programs › App content › Data safety), then run droidless store data-safety pull --from <file>`.
-This is a `[web]` step until a later milestone reads the Console.
+With a Play Console session (`droidless auth login`), the session opens the Data safety page,
+presses its export control and waits for the download, in a private folder under
+`<cache>/console/download` that is removed again whether the pull works or not. `--from <file>`
+copies an export you made yourself instead, and needs no session.
+
+Without a session and without `--from`, the command sends nothing and exits 24:
+`[web] exporting the data safety form needs a Play Console session; sign in with droidless auth
+login, or do it by hand — Export the data safety form: …`, followed by where to export it.
 
 The file must be UTF-8 text, at most 1 MiB, not empty, with every quote closed and every row the
 same number of fields as the first. A file over 1 MiB is `[usage]` (exit 64). Any other fault is a
@@ -572,7 +577,7 @@ ask is the vault's passphrase, once, when the API credential is in a
 |---|---|
 | 0 | Done, nothing to do, valid (with or without warnings), or you declined the question. |
 | 10 | `config`: `play/` does not exist (`validate`, `push`), `play/data-safety.csv` does not exist (`data-safety push`), a file of it cannot be read or parsed, a lock is not a hash, or a pull left a directory that needs a person. |
-| 20 | `listing`: validate found errors, `--prune` would delete the default language, a catalog file sets a `state` Play cannot take, `data-safety.csv` has an error, such as text that is not UTF-8 (`data-safety pull --from` and `data-safety push`). `account`: no credential, or Google refused (the edit is then deleted, so nothing is half sent, except the data safety form). |
+| 20 | `listing`: validate found errors, `--prune` would delete the default language, a catalog file sets a `state` Play cannot take, `data-safety.csv` has an error, such as text that is not UTF-8 (`data-safety pull` and `data-safety push`). `account`: no credential, or Google refused (the edit is then deleted, so nothing is half sent, except the data safety form). |
 | 23 | `input`: push or pull would ask under `--no-input` or without a terminal. Pass `--yes`. |
-| 24 | `web`: `data-safety pull` without `--from`. |
+| 24 | `web`: `data-safety pull` without `--from` and without a Play Console session. |
 | 64 | `usage`: `--config` with `--project`; a part that does not exist; an `--app` that differs from `play/app.yml`'s package (`push`, `pull`, `data-safety push`); no app; a data safety export over 1 MiB. |

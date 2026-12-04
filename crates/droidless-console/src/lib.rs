@@ -28,6 +28,7 @@ pub use ops::ads::Ads;
 pub use ops::app_access::{Access, AppAccess, ReviewerLogin};
 pub use ops::content_rating::{AuthorityRating, ContentRating, Rating};
 pub use ops::create_app::{CreateApp, Prepared, Term};
+pub use ops::data_safety::export_data_safety;
 pub use ops::policy::{Policy, PolicyAnswer, PolicyId};
 pub use ops::privacy_policy::PrivacyPolicy;
 pub use ops::settings::{

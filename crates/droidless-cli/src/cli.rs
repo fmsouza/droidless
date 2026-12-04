@@ -195,7 +195,10 @@ pub(crate) enum ListingCommand {
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum DataSafetyCommand {
-    /// Copy a CSV exported from Play Console into play/data-safety.csv
+    /// Copy the CSV Play Console exports into play/data-safety.csv
+    ///
+    /// Without --from, the Play Console session (droidless auth login) exports it, through Play
+    /// Console's undocumented web interface.
     Pull(DataSafetyPullArgs),
     /// Send play/data-safety.csv to Play
     Push(DryRun),
@@ -204,7 +207,7 @@ pub(crate) enum DataSafetyCommand {
 /// `droidless store data-safety pull`
 #[derive(Debug, clap::Args)]
 pub(crate) struct DataSafetyPullArgs {
-    /// A CSV exported from Play Console
+    /// A CSV exported from Play Console, in place of the session's export
     #[arg(long, value_name = "PATH")]
     pub(crate) from: Option<PathBuf>,
     #[command(flatten)]

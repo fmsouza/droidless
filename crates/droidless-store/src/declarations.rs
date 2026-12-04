@@ -106,6 +106,17 @@ pub fn target_audience_checklist(developer: Option<&str>) -> WebStep {
     )
 }
 
+/// Exporting the data safety form as a CSV, for `store data-safety pull --from`: the Play API can
+/// send the form but not read it.
+#[must_use]
+pub fn data_safety_checklist(developer: Option<&str>) -> WebStep {
+    declaration(
+        "Export the data safety form",
+        "Open Data safety, export it as a CSV, then run droidless store data-safety pull --from <file>",
+        developer,
+    )
+}
+
 /// Answering every app-content declaration `play/app.yml` lists: what `--only declarations` hands
 /// over without a session.
 #[must_use]

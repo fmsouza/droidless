@@ -47,6 +47,7 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("apps list", Prompts::MayAsk),
     ("apps show", Prompts::MayAsk),
     ("apps update", Prompts::MayAsk),
+    ("apps create", Prompts::MayAsk),
     ("tracks list", Prompts::MayAsk),
     ("tracks show", Prompts::MayAsk),
     ("tracks create", Prompts::MayAsk),
@@ -189,6 +190,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             AppsCommand::List(_) => "apps list",
             AppsCommand::Show => "apps show",
             AppsCommand::Update(_) => "apps update",
+            AppsCommand::Create(_) => "apps create",
         },
         Commands::Tracks(tracks) => match tracks.command {
             TracksCommand::List => "tracks list",

@@ -60,6 +60,7 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "developer use" => vec!["123"],
                 "auth service-account import" => vec!["--file", "f"],
                 "auth service-account create" | "cloud bootstrap" => vec!["--project-id", "p"],
+                "apps create" => vec!["--name", "n", "--package", "p", "--language", "en-US"],
                 "tracks show" => vec!["internal"],
                 "tracks create" => vec!["beta"],
                 "products show"

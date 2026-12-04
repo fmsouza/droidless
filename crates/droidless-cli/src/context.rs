@@ -30,6 +30,7 @@ use crate::cli::GlobalArgs;
 use crate::commands::jdk_major;
 use crate::registry::{Prompts, prompts_at};
 use crate::settings::Settings;
+pub(crate) use api::refuse_non_package;
 pub(crate) use console::ConsoleSeam;
 
 const UNLOCK_HINT: &str = "Run droidless unlock to be asked once per terminal.";

@@ -1,15 +1,18 @@
 //! `droidless apps …`: the apps the account can see, and an app's contact details.
 
+use droidless_console::{Console, CreateApp};
 use droidless_core::{Error, Result, Stage};
 use droidless_play::generated::edits::details;
 use droidless_play::types::AppDetails;
-use droidless_play::{Change, PAGE_LIMIT};
+use droidless_play::{Change, CommitOptions, PAGE_LIMIT};
+use serde::Serialize;
 use serde_json::json;
 
+use droidless_store::provision::create_app_checklist;
 use droidless_store::{ConsolePage, WebStep, console_url};
 
-use crate::cli::{AppsListArgs, AppsUpdateArgs};
-use crate::context::Context;
+use crate::cli::{AppsCreateArgs, AppsListArgs, AppsUpdateArgs};
+use crate::context::{Context, refuse_non_package};
 
 /// What `show` prints for a detail the app does not have.
 const NOT_SET: &str = "(not set)";
@@ -95,6 +98,142 @@ pub(crate) fn show(context: &mut Context<'_>) -> Result<()> {
         &lines.join("\n"),
         &json!({ "packageName": app, "details": found }),
     )
+}
+
+/// `droidless apps create`: checks that the developer has no app with the package, fills Play
+/// Console's create form, ticking only the declarations `--accept` names, reads the app back and
+/// prints its Console ID; then sets the default language through the Play Developer API, since the
+/// form's language list is not one droidless can choose from. `--dry-run` checks the package and
+/// the declarations and changes nothing.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage when the package is not a package name or a declaration the form
+/// shows is not named, in the `account` stage when the package is already an app of the
+/// developer, as the Console session and its write do, and as the API does when the language is
+/// not set, naming the app that was created.
+pub(crate) fn create(context: &mut Context<'_>, args: &AppsCreateArgs) -> Result<()> {
+    refuse_non_package(&args.package)?;
+    let op = CreateApp::new(args.kind.game, args.kind.paid, &args.accept.accept)?;
+    let step = create_app_checklist(context.developer()?);
+    let console = context.console(&step)?;
+    let new = NewApp {
+        package: &args.package,
+        name: &args.name,
+        language: &args.language,
+    };
+    let made = make(context, console, &op, &new, args.dry.dry_run)?;
+    let human = match &made.app_id {
+        Some(app_id) => format!(
+            "Created {} as Console app {app_id}.\nDefault language: {}",
+            made.package_name, made.default_language
+        ),
+        None => format!(
+            "Would create {} ({}); nothing was sent.",
+            made.package_name, made.name
+        ),
+    };
+    context.ui.result(&human, &made)
+}
+
+/// The app record `make` creates.
+pub(crate) struct NewApp<'a> {
+    pub(crate) package: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) language: &'a str,
+}
+
+/// What `make` did, as `apps create` reports it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Made {
+    pub(crate) package_name: String,
+    /// The Console's ID of the new app; `None` under `--dry-run`.
+    pub(crate) app_id: Option<String>,
+    pub(crate) name: String,
+    pub(crate) default_language: String,
+    /// The declarations ticked.
+    pub(crate) accepted: Vec<&'static str>,
+    /// The `--accept` names the form did not ask for, which ticked nothing.
+    pub(crate) not_asked: Vec<&'static str>,
+    pub(crate) dry_run: bool,
+}
+
+/// Creates `new` through `console`'s create form, naming the link of each declaration it ticks
+/// and each `--accept` name the form does not ask for, then closes the Console and sets the default
+/// language through the API. Under `dry_run` it stops before the form is filled.
+///
+/// # Errors
+///
+/// As [`CreateApp::prepare`] and [`CreateApp::create`]; and with the API's stage when the
+/// language is not set, naming the app created and the command that sets it.
+pub(crate) fn make(
+    context: &mut Context<'_>,
+    mut console: Box<dyn Console>,
+    op: &CreateApp,
+    new: &NewApp<'_>,
+    dry_run: bool,
+) -> Result<Made> {
+    let prepared = op.prepare(&mut *console, new.package)?;
+    for term in &prepared.ticked {
+        context
+            .ui
+            .message(&format!("--accept {}: {}", term.name, term.link));
+    }
+    for name in &prepared.not_asked {
+        context
+            .ui
+            .message(&format!("--accept {name}: not asked by the Console"));
+    }
+    let mut made = Made {
+        package_name: new.package.to_owned(),
+        app_id: None,
+        name: new.name.to_owned(),
+        default_language: new.language.to_owned(),
+        accepted: prepared.ticked.iter().map(|term| term.name).collect(),
+        not_asked: prepared.not_asked,
+        dry_run,
+    };
+    if dry_run {
+        return Ok(made);
+    }
+    let app_id = op.create(&mut *console, new.package, new.name)?;
+    drop(console);
+    set_language(context, new.package, new.language).map_err(|error| {
+        Error::new(
+            error.stage(),
+            format!(
+                "created {} as Console app {app_id}, but its default language was not set: {}",
+                new.package,
+                error.cause()
+            ),
+        )
+        .with_fix(format!(
+            "droidless apps update --app {} --default-language {}",
+            new.package, new.language
+        ))
+    })?;
+    made.app_id = Some(app_id);
+    Ok(made)
+}
+
+/// Sets the app's default language through the API, committing only when it differs.
+fn set_language(context: &Context<'_>, package: &str, language: &str) -> Result<()> {
+    context
+        .play()?
+        .change(package, CommitOptions::default(), |edit| {
+            let current = edit.call(details::get(edit.package(), edit.id())?)?;
+            if current.default_language.as_deref() == Some(language) {
+                return Ok(Change::Discard(()));
+            }
+            let patch = AppDetails {
+                default_language: Some(language.to_owned()),
+                ..AppDetails::default()
+            };
+            edit.call(details::patch(edit.package(), edit.id(), &patch)?)?;
+            Ok(Change::Commit(()))
+        })?;
+    Ok(())
 }
 
 /// One detail `update` changes: its name in Google's `AppDetails`, the option's word for it, what

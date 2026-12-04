@@ -11,6 +11,8 @@ use crate::{Action, FormFactor, StorePlan, form_factor};
 
 const DEFAULT_UPLOAD_KEY: &str = "DROIDLESS_UPLOAD_KEYSTORE";
 const BOOTSTRAP: &str = "droidless cloud bootstrap --project-id <id>";
+/// How the access and app steps are seen done.
+const EDIT_OPENS: &str = "an edit on the package opens";
 const NO_CLOSED_TV: &str =
     "the API creates closed tracks only for the default, wear and automotive form factors";
 
@@ -138,7 +140,7 @@ fn access_and_app(
         });
         return true;
     }
-    let verify = "an edit on the package opens";
+    let verify = EDIT_OPENS;
     out.steps.push(web_step(
         "access",
         "manual",
@@ -160,16 +162,7 @@ fn access_and_app(
         "manual",
         &package(project),
         "droidless cannot create the app",
-        checklist(
-            "Create the app",
-            &[
-                "Open All apps, then Create app",
-                "Enter the app's name, language, app or game, and free or paid",
-                "Accept the declarations",
-            ],
-            console_url(developer, ConsolePage::AppList),
-            Some(verify),
-        ),
+        create_app_checklist(developer),
     ));
     out.blockers.push(Blocker {
         area: "app",
@@ -181,6 +174,21 @@ fn access_and_app(
         ),
     });
     false
+}
+
+/// The checklist of the `app` step: creating the app record in the Play Console by hand.
+#[must_use]
+pub fn create_app_checklist(developer: Option<&str>) -> WebStep {
+    checklist(
+        "Create the app",
+        &[
+            "Open All apps, then Create app",
+            "Enter the app's name, language, app or game, and free or paid",
+            "Accept the declarations",
+        ],
+        console_url(developer, ConsolePage::AppList),
+        Some(EDIT_OPENS),
+    )
 }
 
 fn package(project: Option<&ProjectFile>) -> String {

@@ -850,3 +850,164 @@ fn provision_plan_is_exit_20_when_a_catalog_file_holds_a_base_plan_twice() {
     );
     assert!(home.transport.sent().is_empty());
 }
+
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
+const CREATE_ARGS: &[&str] = &[
+    "--developer",
+    DEV,
+    "--name",
+    "Example",
+    "--language",
+    "en-US",
+    "--accept",
+    "developer-policies,export-laws",
+];
+
+/// The Console's app list once `com.example.app` exists.
+fn listed() -> Value {
+    json!({"1": [{
+        "1": {"1": {"1": DEV}, "2": {"1": CONSOLE_APP}},
+        "2": "Example",
+        "5": "com.example.app",
+    }]})
+}
+
+/// Scripts the answer to a token request, which each new Play client sends.
+fn token(home: &Home) {
+    home.answer(
+        200,
+        json!({"access_token": "ya29.play", "expires_in": 3599}),
+    );
+}
+
+fn apply_with(home: &Home, project: &std::path::Path, before: &[&str], after: &[&str]) -> Ran {
+    let path = project.display().to_string();
+    let mut args: Vec<&str> = before.to_vec();
+    args.extend(["provision", "apply", "--project", &path]);
+    args.extend_from_slice(after);
+    home.run(&args, false)
+}
+
+#[test]
+fn provision_apply_creates_the_app_before_the_api_apply_when_a_session_is_held() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    token(&home);
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.empty(204);
+    token(&home);
+    reading(&home, &[]);
+    home.edit("e2");
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e2"}));
+    let project = home.project(&[("droidless.yml", CLOSED_PROJECT)]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes"], CREATE_ARGS);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        console
+            .actions()
+            .contains(&droidless_console::ConsoleAction::Press(
+                "Create app button"
+            )),
+        "{:?}",
+        console.actions()
+    );
+    assert!(
+        ran.messages.contains(&format!(
+            "Created com.example.app as Console app {CONSOLE_APP}"
+        )),
+        "{}",
+        ran.messages
+    );
+    let calls = home.calls();
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some(APPLY_COMMIT),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&format!("PUT {APPLY_EDIT}/testers/alpha")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn provision_apply_keeps_the_app_step_a_checklist_when_accept_is_not_given() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    let project = home.project(&[("droidless.yml", PROJECT_FILE)]);
+    // Act
+    let ran = apply_with(
+        &home,
+        &project,
+        &["--yes"],
+        &[
+            "--developer",
+            DEV,
+            "--name",
+            "Example",
+            "--language",
+            "en-US",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[account] provision apply cannot start:"),
+        "{}",
+        ran.messages
+    );
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
+}
+
+#[test]
+fn provision_apply_leaves_the_app_to_the_access_step_when_the_console_lists_it() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer("appSummaries", listed());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    let project = home.project(&[("droidless.yml", PROJECT_FILE)]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes"], CREATE_ARGS);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(
+        console.actions(),
+        [droidless_console::ConsoleAction::Read(format!(
+            "v1/developers/{DEV}/appSummaries?pageSize=500"
+        ))]
+    );
+}
+
+#[test]
+fn provision_apply_creates_no_app_when_dry_run_is_set() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    let project = home.project(&[("droidless.yml", PROJECT_FILE)]);
+    // Act
+    let mut after = CREATE_ARGS.to_vec();
+    after.push("--dry-run");
+    let ran = apply_with(&home, &project, &["--yes"], &after);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
+}

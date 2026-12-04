@@ -9,6 +9,7 @@ mod control;
 #[cfg(any(test, feature = "testing"))]
 mod fake;
 mod operation;
+mod ops;
 mod page_console;
 mod rpc;
 mod session;
@@ -20,6 +21,7 @@ pub use control::Control;
 #[cfg(any(test, feature = "testing"))]
 pub use fake::{ConsoleAction, ScriptedConsole};
 pub use operation::{Operation, Probe, probe, write_verified};
+pub use ops::create_app::{CreateApp, Prepared, Term};
 pub use page_console::PageConsole;
 pub use rpc::{Host, Rpc, app_ref};
 pub use session::{DeveloperRef, Session, SessionFile, profile_dir, remove_session, session_file};

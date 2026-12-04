@@ -147,6 +147,17 @@ pub(crate) enum ProvisionCommand {
 /// `droidless provision apply`
 #[derive(Debug, clap::Args)]
 pub(crate) struct ProvisionApplyArgs {
+    /// With a Play Console session: the name of the app to create when the developer has none with
+    /// the package (with --language and --accept)
+    #[arg(long)]
+    pub(crate) name: Option<String>,
+    /// With a Play Console session: the default language of the app to create, such as en-US
+    #[arg(long, value_name = "LOCALE")]
+    pub(crate) language: Option<String>,
+    #[command(flatten)]
+    pub(crate) kind: NewAppKind,
+    #[command(flatten)]
+    pub(crate) accept: AcceptArgs,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]
@@ -437,6 +448,12 @@ pub(crate) enum AppsCommand {
     Show,
     /// Change an app's contact details or default language
     Update(AppsUpdateArgs),
+    /// Create the app record in Play Console
+    ///
+    /// Uses Play Console's undocumented web interface: it needs `droidless auth login` first.
+    /// It ticks a declaration only when --accept names it; --yes ticks none. The default language
+    /// is then set through the Play Developer API.
+    Create(AppsCreateArgs),
 }
 
 /// `droidless apps list`.
@@ -445,6 +462,46 @@ pub(crate) struct AppsListArgs {
     /// List the apps the Play Console shows, with their Console IDs, instead of the API's
     #[arg(long)]
     pub(crate) web: bool,
+}
+
+/// `droidless apps create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsCreateArgs {
+    /// The app's name, as Play Console and the store show it
+    #[arg(long)]
+    pub(crate) name: String,
+    /// The app's package name, such as com.example.app
+    #[arg(long, value_name = "PACKAGE")]
+    pub(crate) package: String,
+    /// The default language, such as en-US
+    #[arg(long, value_name = "LOCALE")]
+    pub(crate) language: String,
+    #[command(flatten)]
+    pub(crate) kind: NewAppKind,
+    #[command(flatten)]
+    pub(crate) accept: AcceptArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// Whether a new app is a game, and whether it is paid.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct NewAppKind {
+    /// Create a game rather than an app
+    #[arg(long)]
+    pub(crate) game: bool,
+    /// Create a paid app rather than a free one (a free app cannot be made paid later)
+    #[arg(long)]
+    pub(crate) paid: bool,
+}
+
+/// The declarations of the create form the user accepts.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct AcceptArgs {
+    /// Accept a declaration of the create form: developer-policies, play-app-signing, export-laws
+    /// (repeat it, or join the names with commas)
+    #[arg(long, value_name = "NAME", value_delimiter = ',')]
+    pub(crate) accept: Vec<String>,
 }
 
 /// `droidless apps update`.

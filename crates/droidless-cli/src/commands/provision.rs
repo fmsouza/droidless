@@ -1,13 +1,15 @@
 //! `droidless provision …`: what the account lacks for a project.
 
+use droidless_console::{CreateApp, Operation};
 use droidless_core::{Error, Result, Stage};
 use droidless_manifest::{Finding, Parts, PlayDir, ProjectFile, errors, load_for};
 use droidless_play::Play;
 use droidless_store::provision::{
     Applied, ApplyOptions, CredentialSeen, Observed, ProvisionPlan, apply as apply_steps,
-    observe_play, plan as plan_provision,
+    create_app_checklist, observe_play, plan as plan_provision,
 };
 
+use super::apps::{NewApp, make};
 use super::store::{findings_of, line};
 use crate::cli::ProvisionApplyArgs;
 use crate::context::Context;
@@ -125,7 +127,10 @@ pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
 /// the `input` stage when the question cannot be asked; and with the stage of the step that
 /// failed, after printing what was done.
 pub(crate) fn apply(context: &mut Context<'_>, args: &ProvisionApplyArgs) -> Result<()> {
-    let found = read(context)?;
+    let mut found = read(context)?;
+    if create_app(context, args, &found)? {
+        found = read(context)?;
+    }
     if let Some(blocker) = found.plan.blockers.first() {
         context.ui.message(&human(&found.plan));
         return Err(Error::new(
@@ -175,6 +180,48 @@ pub(crate) fn apply(context: &mut Context<'_>, args: &ProvisionApplyArgs) -> Res
         Some(failed) => Err(failed.source),
         None => Ok(()),
     }
+}
+
+/// The `app` web step, run before the plan's blockers refuse (pre-flight 15): with a Play Console
+/// session, `--name`, `--language` and `--accept`, and the app step blocking, creates the app
+/// through the Console unless the developer already lists the package (then the access step is
+/// what is missing). Whether it created the app, so the account is read again. Without any of
+/// these, or under `--dry-run`, the step stays a checklist.
+fn create_app(context: &mut Context<'_>, args: &ProvisionApplyArgs, found: &Read) -> Result<bool> {
+    let (Some(name), Some(language)) = (&args.name, &args.language) else {
+        return Ok(false);
+    };
+    let blocked = found
+        .plan
+        .blockers
+        .iter()
+        .any(|blocker| blocker.area == "app");
+    if !blocked
+        || args.accept.accept.is_empty()
+        || args.dry.dry_run
+        || context.console_session()?.is_none()
+    {
+        return Ok(false);
+    }
+    let op = CreateApp::new(args.kind.game, args.kind.paid, &args.accept.accept)?;
+    let step = create_app_checklist(context.developer()?);
+    let mut console = context.console(&step)?;
+    if op.read(&mut *console, &found.app)?.is_some() {
+        return Ok(false);
+    }
+    let new = NewApp {
+        package: &found.app,
+        name,
+        language,
+    };
+    let made = make(context, console, &op, &new, false)?;
+    if let Some(app_id) = &made.app_id {
+        context.ui.message(&format!(
+            "Created {} as Console app {app_id}.",
+            made.package_name
+        ));
+    }
+    Ok(true)
 }
 
 /// What an apply did: the steps done, the failure, and the steps left.

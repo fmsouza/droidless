@@ -12,7 +12,7 @@ use crate::{StorePlan, WebStep};
 
 pub use apply::{Applied, ApplyOptions, Failed, apply};
 pub use observe::observe_play;
-pub use plan::plan;
+pub use plan::{create_app_checklist, plan};
 
 /// The areas of a project's setup, in the order they are done.
 pub const AREAS: [&str; 11] = [

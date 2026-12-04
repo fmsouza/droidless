@@ -1,6 +1,6 @@
 //! `droidless provision …`: what the account lacks for a project.
 
-use droidless_console::{Console, CreateApp, app_summaries};
+use droidless_console::{Console, CreateApp, Invitation, InviteAccount, app_summaries};
 use droidless_core::{Error, Result, Stage};
 use droidless_manifest::{Finding, Parts, PlayDir, ProjectFile, errors, load_for};
 use droidless_play::Play;
@@ -11,7 +11,9 @@ use droidless_store::provision::{
 
 use super::apps::{NewApp, create_op, create_question, prepare_new, set_new_language};
 use super::store::{findings_of, line};
-use super::users::{WebInvite, api_account_email, invite_through_console};
+use super::users::{
+    WebInvite, account_wide_note, api_account_email, invite_through_console, without_the_app,
+};
 use crate::cli::ProvisionApplyArgs;
 use crate::context::Context;
 
@@ -235,12 +237,35 @@ fn note_missing_create_flags(context: &mut Context<'_>, args: &ProvisionApplyArg
 }
 
 /// The `access` and `app` web steps droidless will do once the question is answered: the
-/// Console, the API account's address, and the app to create first when the developer does not
-/// list it.
+/// Console, the API account's address, and what comes first.
 struct PendingWeb {
     console: Box<dyn Console>,
     email: String,
-    create: Option<PendingCreate>,
+    first: WebFirst,
+}
+
+/// What `provision apply` does in Play Console before the API apply.
+enum WebFirst {
+    /// The developer lists the app and the users read does not list the account: invite it.
+    Invite,
+    /// The developer lacks the app: create it, then the access step as the users read found it
+    /// before the question.
+    Create {
+        create: PendingCreate,
+        access: AccessAfterCreate,
+    },
+}
+
+/// The access step once the app is created, from the users read before the question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AccessAfterCreate {
+    /// The account is not listed: invite it.
+    Invite,
+    /// The account is listed with account-wide permissions, taken to cover the new app.
+    AccountWide,
+    /// The account is listed without permissions for the app: the step stays by hand, and
+    /// droidless stops after the create (exit 24).
+    ByHand,
 }
 
 /// What to create.
@@ -251,11 +276,17 @@ struct PendingCreate {
 }
 
 /// The `access` and `app` web steps, when they can run (pre-flight 15): the app step blocks, it
-/// is not a dry run, and a session is held. Opens the Console and reads the developer's apps.
-/// With the package listed, the step is the invitation of the API account, unless the Console
-/// already lists the account for the app; without it, the app is created first when `--name`,
-/// `--language` and `--accept` are given (the create form is checked and the declarations' links
-/// printed), else the steps stay checklists. It changes nothing.
+/// is not a dry run, and a session is held. Opens the Console, reads the developer's apps and
+/// where the API account stands among its users, before any question.
+/// - With the package listed, the step is the invitation of the account, unless the users read
+///   lists it already (for the app, account-wide, or without the app: a note says which, and the
+///   access step stays as the plan shows it).
+/// - Without it, the app is created first when `--name`, `--language` and `--accept` are given
+///   (the create form is checked and the declarations' links printed); an account listed without
+///   the app does not stop the create, since nobody can grant an app that does not exist yet.
+/// - Else the steps stay checklists.
+///
+/// It changes nothing.
 fn pending_web(
     context: &mut Context<'_>,
     args: &ProvisionApplyArgs,
@@ -279,28 +310,42 @@ fn pending_web(
     let email = api_account_email(context)?;
     let step = invite_checklist(context.developer()?);
     let mut console = context.console(&step)?;
+    let developer = console.developer().to_owned();
+    let package = &found.app;
     let listed = app_summaries(&mut *console)?
         .iter()
-        .any(|summary| summary.package == found.app);
+        .any(|summary| summary.package == *package);
     if listed {
-        if invite_through_console(&mut *console, &email, &found.app, true)? == WebInvite::Already {
-            context.ui.message(&format!(
-                "Note: {email} already has access to {} in Play Console; Google says a new grant can take a while to reach the API",
-                found.app
-            ));
-            return Ok(None);
-        }
-        return Ok(Some(PendingWeb {
-            console,
-            email,
-            create: None,
-        }));
+        let note = match invite_through_console(&mut *console, &email, package, true)? {
+            WebInvite::Would | WebInvite::Sent => {
+                return Ok(Some(PendingWeb {
+                    console,
+                    email,
+                    first: WebFirst::Invite,
+                }));
+            }
+            WebInvite::Already => format!(
+                "{email} already has access to {package} in Play Console; Google says a new grant can take a while to reach the API"
+            ),
+            WebInvite::AccountWide => account_wide_note(&email, package),
+            WebInvite::WithoutTheApp => by_hand_note(&developer, &email, package),
+        };
+        context.ui.message(&format!("Note: {note}"));
+        return Ok(None);
     }
     let (Some(op), Some(name), Some(language)) = (op, &args.name, &args.language) else {
+        context.ui.message(&format!(
+            "Note: {package} is not among the developer's apps in Play Console; without --name, --language and --accept the app step stays a checklist"
+        ));
         return Ok(None);
     };
+    let access = match InviteAccount::new(&email, package).read_before_create(&mut *console)? {
+        Invitation::NotListed | Invitation::ListedForTheApp => AccessAfterCreate::Invite,
+        Invitation::ListedAccountWide => AccessAfterCreate::AccountWide,
+        Invitation::ListedWithoutTheApp => AccessAfterCreate::ByHand,
+    };
     let new = NewApp {
-        package: &found.app,
+        package,
         name,
         language,
     };
@@ -308,17 +353,125 @@ fn pending_web(
     Ok(Some(PendingWeb {
         console,
         email,
-        create: Some(PendingCreate {
-            op,
-            name: name.clone(),
-            language: language.clone(),
-        }),
+        first: WebFirst::Create {
+            create: PendingCreate {
+                op,
+                name: name.clone(),
+                language: language.clone(),
+            },
+            access,
+        },
     }))
+}
+
+/// The note, or the cause, for an account listed without permissions for the app: the access
+/// step stays by hand, with its checklist.
+fn by_hand_note(developer: &str, email: &str, package: &str) -> String {
+    let refusal = without_the_app(developer, email, package);
+    format!(
+        "{}; the access step stays by hand: {}",
+        refusal.cause(),
+        refusal.fix().unwrap_or_default()
+    )
+}
+
+/// The line that says what Play Console does first, and the one question that covers it.
+fn first_and_question(
+    first: &WebFirst,
+    email: &str,
+    package: &str,
+    developer: &str,
+) -> (String, String) {
+    let again = "then the plan is made again and applied";
+    match first {
+        WebFirst::Invite => (
+            format!("First: access  invite  {email} [web], through Play Console; {again}"),
+            format!(
+                "Invite {email} to {package} through Play Console, then apply the plan to {package}?"
+            ),
+        ),
+        WebFirst::Create { create, access } => {
+            let new = NewApp {
+                package,
+                name: &create.name,
+                language: &create.language,
+            };
+            let asked = create_question(&new, developer);
+            match access {
+                AccessAfterCreate::Invite => (
+                    format!(
+                        "First: app  create  {package} [web], then access  invite  {email} [web], through Play Console; {again}"
+                    ),
+                    format!(
+                        "{asked} Then invite {email} to it through Play Console and apply the plan to {package}?"
+                    ),
+                ),
+                AccessAfterCreate::AccountWide => (
+                    format!(
+                        "First: app  create  {package} [web], through Play Console ({email} has account-wide permissions); {again}"
+                    ),
+                    format!("{asked} Then apply the plan to {package}?"),
+                ),
+                AccessAfterCreate::ByHand => (
+                    format!(
+                        "First: app  create  {package} [web], through Play Console; then droidless stops, as the access step stays by hand: {}",
+                        by_hand_note(developer, email, package)
+                    ),
+                    asked,
+                ),
+            }
+        }
+    }
+}
+
+/// An error after the app was created: it names the app and how the rest, the default language
+/// included, is finished.
+fn after_create(error: &Error, package: &str, app_id: &str, language: &str) -> Error {
+    let finish = format!(
+        "then run droidless provision apply again, which finishes the rest, the default language included (or droidless apps update --app {package} --default-language {language})"
+    );
+    let fix = match error.fix() {
+        Some(fix) => format!("{fix}; {finish}"),
+        None => finish,
+    };
+    Error::new(
+        error.stage(),
+        format!(
+            "created {package} as Console app {app_id}, but its default language is not set yet: {}",
+            error.cause()
+        ),
+    )
+    .with_fix(fix)
+}
+
+/// Invites the account through `console`, says what was done, and refuses an account listed
+/// without permissions for the app (exit 24).
+fn invite_now(
+    context: &mut Context<'_>,
+    console: &mut dyn Console,
+    email: &str,
+    package: &str,
+) -> Result<()> {
+    let developer = console.developer().to_owned();
+    let said = match invite_through_console(console, email, package, false)? {
+        WebInvite::Sent | WebInvite::Would => {
+            format!("Invited {email} to {package} through Play Console.")
+        }
+        WebInvite::Already => format!(
+            "Note: {email} already has access to {package} in Play Console; nothing was sent."
+        ),
+        WebInvite::AccountWide => format!("Note: {}", account_wide_note(email, package)),
+        WebInvite::WithoutTheApp => return Err(without_the_app(&developer, email, package)),
+    };
+    context.ui.message(&said);
+    Ok(())
 }
 
 /// Asks the one question, which covers creating the app and inviting the API account; then
 /// creates the app, invites the account, sets the new app's language, reads the account again and
-/// applies the rest of the plan without asking again.
+/// applies the rest of the plan without asking again. After a create, an account listed without
+/// the app stops it (exit 24) before the language and the API apply; any error then names the app
+/// created and how to finish.
 fn web_then_apply(
     context: &mut Context<'_>,
     args: &ProvisionApplyArgs,
@@ -328,61 +481,45 @@ fn web_then_apply(
     let PendingWeb {
         mut console,
         email,
-        create,
+        first,
     } = pending;
     let package = found.app.clone();
     let developer = console.developer().to_owned();
-    let mut text = human(&found.plan);
-    let question = match &create {
-        Some(create) => {
-            text.push_str(&format!(
-                "\nFirst: app  create  {package} [web], through Play Console"
-            ));
-            let new = NewApp {
-                package: &package,
-                name: &create.name,
-                language: &create.language,
-            };
-            format!(
-                "{} Then invite {email} to it through Play Console and apply the plan to {package}?",
-                create_question(&new, &developer)
-            )
-        }
-        None => format!(
-            "Invite {email} to {package} through Play Console, then apply the plan to {package}?"
-        ),
-    };
-    text.push_str(&format!(
-        "\nFirst: access  invite  {email} [web], through Play Console; then the plan is made again and applied"
-    ));
-    context.ui.message(&text);
+    let (line, question) = first_and_question(&first, &email, &package, &developer);
+    context
+        .ui
+        .message(&format!("{}\n{line}", human(&found.plan)));
     if !context.confirm(&question)? {
         drop(console);
         let unsent = Applied::unsent(found.plan, false);
         return context.ui.result("Nothing was applied.", &unsent);
     }
-    let created = match &create {
-        Some(create) => {
+    match &first {
+        WebFirst::Invite => invite_now(context, &mut *console, &email, &package)?,
+        WebFirst::Create { create, access } => {
             let app_id = create.op.create(&mut *console, &package, &create.name)?;
             context
                 .ui
                 .message(&format!("Created {package} as Console app {app_id}."));
-            Some(app_id)
+            let invited = match access {
+                AccessAfterCreate::Invite => invite_now(context, &mut *console, &email, &package),
+                AccessAfterCreate::AccountWide => {
+                    context
+                        .ui
+                        .message(&format!("Note: {}", account_wide_note(&email, &package)));
+                    Ok(())
+                }
+                AccessAfterCreate::ByHand => Err(without_the_app(&developer, &email, &package)),
+            };
+            invited.map_err(|error| after_create(&error, &package, &app_id, &create.language))?;
+            drop(console);
+            let new = NewApp {
+                package: &package,
+                name: &create.name,
+                language: &create.language,
+            };
+            set_new_language(context, &new, &app_id)?;
         }
-        None => None,
-    };
-    invite_through_console(&mut *console, &email, &package, false)?;
-    context.ui.message(&format!(
-        "Invited {email} to {package} through Play Console."
-    ));
-    drop(console);
-    if let (Some(create), Some(app_id)) = (&create, &created) {
-        let new = NewApp {
-            package: &package,
-            name: &create.name,
-            language: &create.language,
-        };
-        set_new_language(context, &new, app_id)?;
     }
     let found = read(context)?;
     refuse_blocker(context, &found.plan)?;

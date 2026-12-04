@@ -159,10 +159,16 @@ The rules:
   makes the second `prepare` quick. So when the source starts to commit what was generated (an Expo
   app's `android/`, or `src-tauri/gen/android`), remove `<work>` once: the generated files the sync
   does not replace would stay beside the committed ones.
-- **A tracked symlink or submodule is refused**, because droidless copies files only: `[prepare]
-  <path> in <source> is a symlink (or a submodule); droidless copies files only — replace it with a
-  file, or build in place` (exit 19). The sync never follows a link in the work copy either: it
-  removes the link and copies the file afresh.
+- **A tracked symlink to a file inside the source is copied as a file** holding the target's bytes
+  (every link followed, executable bit from the target), so a repository whose `CLAUDE.md` links to
+  `AGENTS.md` syncs. The copy is recorded in `.droidless/synced` like any file, so it is updated
+  when the target changes and removed when the link is untracked. **A symlink that dangles, leads
+  outside the source or to a directory, and a submodule, are refused**, because droidless copies
+  files only: `[prepare] <path> in <source> is a symlink to a file outside the source; droidless
+  copies files only — replace it with a file, or build in place` (exit 19; the cause reads "a
+  symlink whose target does not exist", "a symlink to a directory, not a file" or "a symlink (or a
+  submodule)" in the other cases). The work copy never holds a link, and the sync never follows
+  one in it: it removes the link and copies the file afresh.
 - **One work copy, one source.** The first sync records the canonical source in
   `<work>/.droidless/source`. Another overlay of the same file name pointing elsewhere is `[prepare]
   the work copy <work> was synced from <a>, not <b> — rename one overlay file, or remove <work>`

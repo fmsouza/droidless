@@ -189,3 +189,4 @@ Task 14: fix round 1/5 (1 addressed, 0 open — category from storesettings firs
 Task 14: complete (commits f7cd387..b2e7dab, review clean)
 Ruling (Task 15, export control): the export control is `button-export-csv` on `app-content/data-privacy-security` (seen, never pressed: a download needs the owner's yes). The pull presses it and waits for the download; if a dialog shows instead, `clear_dialogs`' refusal (exit 25) names it. Carried to acceptance: the first live `store data-safety pull`, on the owner's yes. Cost if wrong: exit 25 until the dialog is recorded.
 Task 15: implementer dispatched (sonnet), BASE this commit.
+Task 15: DONE (ef4ed9f): no-session message now the standard session refusal (still names --from); --dry-run still downloads then writes nothing; a kill mid-download leaves the CSV's temp folder; export unverified live; ScriptedConsole::download_writes added. Review dispatched (sonnet).

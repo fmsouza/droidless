@@ -1908,14 +1908,49 @@ fn push_names_the_changes_that_landed_when_the_second_write_meets_a_challenge() 
     assert_eq!(
         ran.messages.lines().last(),
         Some(
-            "[web] declarations privacyPolicy was saved in the Play Console, but Google asked to \
-             confirm the sign-in, which droidless cannot answer under --no-input — run droidless \
-             auth login, then push again"
+            "[web] declarations privacyPolicy was saved in the Play Console and declarations ads \
+             may have landed, but Google asked to confirm the sign-in, which droidless cannot \
+             answer under --no-input — run droidless auth login, then push again"
         ),
         "{}",
         ran.messages
     );
     assert_eq!(ran.out, "");
+}
+
+#[test]
+fn push_lists_the_features_by_hand_when_the_console_holds_choices_droidless_cannot_name() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations {
+        privacy_policy: Some(PRIVACY.to_owned()),
+        financial_features: Some(vec!["banking".to_owned()]),
+        ..no_ads_held()
+    });
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n  financialFeatures: []\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let lines: Vec<&str> = ran.out.lines().collect();
+    assert_eq!(
+        lines[..3],
+        [
+            "By hand in the Play Console (droidless does not write these):",
+            "  declarations financialFeatures",
+            "    financialFeatures: \"set in the Console (ids 1)\" -> \"none\"",
+        ],
+        "{}",
+        ran.out
+    );
+    assert!(form_steps(&console).is_empty(), "{:?}", console.actions());
 }
 
 #[test]
@@ -2026,6 +2061,30 @@ fn pull_writes_app_yml_when_only_declarations_are_asked() {
         "package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n"
     );
     assert!(home.calls().is_empty());
+}
+
+#[test]
+fn pull_reads_the_declarations_when_a_session_is_held_and_app_yml_declares_none() {
+    // Arrange
+    let console = console_holding(&no_ads_held());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[APP_YML, TITLE]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--developer", DEV, "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["items"],
+        json!([{"path": "play/app.yml", "action": "update", "part": "details", "web": "declarations"}]),
+        "{json}"
+    );
+    assert_eq!(json["notes"], json!([]), "{json}");
 }
 
 #[test]

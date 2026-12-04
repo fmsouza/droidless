@@ -11,12 +11,14 @@ use droidless_manifest::{
     AppAccess as DeclaredAccess, CONTENT_RATING, ContentRating as DeclaredRating, Declarations,
     Login, TargetAudience as DeclaredAudience, WebPart,
 };
-use droidless_store::declarations::{news_checklist, settings_checklist};
-use droidless_store::{ByHand, FieldChange, Sorted, WebChange, WebParts, WebState, WebStep};
+use droidless_store::declarations::{declarations_checklist, news_checklist, settings_checklist};
+use droidless_store::{
+    ByHand, FieldChange, Sorted, Unnamed, WebChange, WebParts, WebState, WebStep, WriteFailed,
+};
 
 use crate::{
     Access, Ads, AppAccess, Audience, Console, ContentRating, Operation, Policy, PolicyAnswer,
-    PolicyId, PrivacyPolicy, TargetAudience, app_id, write_verified,
+    PolicyId, PrivacyPolicy, TargetAudience, app_id, write_and_verify,
 };
 
 /// What `store push` asks of the session beyond the plan.
@@ -35,8 +37,9 @@ pub struct ConsoleWebParts {
     options: WebOptions,
     /// The Console's ID of each app, by package.
     apps: BTreeMap<String, String>,
-    /// What the Console held of each app's declarations when first read, by package.
-    held: BTreeMap<String, Declarations>,
+    /// What the Console held of each app's declarations when first read, and those it holds in
+    /// choices droidless cannot name, by package.
+    held: BTreeMap<String, (Declarations, Unnamed)>,
     /// App access to write, with the password of each login the Console does not hold.
     access: Option<Access>,
 }
@@ -81,6 +84,7 @@ impl ConsoleWebParts {
         };
         let held = self
             .held(package)?
+            .0
             .app_access
             .as_ref()
             .map(Access::declared);
@@ -105,7 +109,7 @@ impl ConsoleWebParts {
     }
 
     /// What the Console holds of `package`'s declarations, read once.
-    fn held(&mut self, package: &str) -> Result<&Declarations> {
+    fn held(&mut self, package: &str) -> Result<&(Declarations, Unnamed)> {
         if !self.held.contains_key(package) {
             let app = self.app(package)?;
             let read = read_declarations(&mut *self.console, &app)?;
@@ -124,7 +128,7 @@ impl ConsoleWebParts {
         let held = self
             .held
             .get(package)
-            .and_then(|held| held.app_access.as_ref())
+            .and_then(|(held, _)| held.app_access.as_ref())
             .map(Access::declared);
         let wanted = Access::declared(want);
         let new = wanted.logins.iter().any(|login| {
@@ -149,8 +153,9 @@ fn bug(what: &str) -> Error {
 
 /// Every declaration the Console gives of `app`, as `play/app.yml` would declare it. The news
 /// answer is not read; a submitted content rating is held with the email it gave, and no
-/// category (the overview gives none). Features droidless cannot name read as no answer.
-fn read_declarations(console: &mut dyn Console, app: &str) -> Result<Declarations> {
+/// category (the overview gives none). A policy answer droidless cannot name reads as no answer,
+/// and is listed with the option ids the Console holds.
+fn read_declarations(console: &mut dyn Console, app: &str) -> Result<(Declarations, Unnamed)> {
     let privacy_policy = PrivacyPolicy.read(console, app)?;
     let ads = Ads.read(console, app)?;
     // In the order of `PolicyId::ALL`: the reads share one path.
@@ -162,7 +167,22 @@ fn read_declarations(console: &mut dyn Console, app: &str) -> Result<Declaration
     let access = AppAccess.read(console, app)?;
     let audience = TargetAudience.read(console, app)?;
     let rating = ContentRating::default().read(console, app)?;
-    Ok(Declarations {
+    let unnamed: Unnamed = [
+        ("advertisingId", &advertising_id),
+        ("governmentApp", &government_app),
+        ("financialFeatures", &financial_features),
+        ("healthFeatures", &health_features),
+    ]
+    .into_iter()
+    .filter_map(|(subject, held)| match held {
+        PolicyAnswer::SetInConsole(ids) => {
+            let ids: Vec<String> = ids.iter().map(u64::to_string).collect();
+            Some((subject.to_owned(), format!("ids {}", ids.join(", "))))
+        }
+        _ => None,
+    })
+    .collect();
+    let declarations = Declarations {
         privacy_policy,
         ads,
         app_access: access.map(|access| DeclaredAccess {
@@ -192,7 +212,8 @@ fn read_declarations(console: &mut dyn Console, app: &str) -> Result<Declaration
             category: String::new(),
             answers: CONTENT_RATING.to_owned(),
         }),
-    })
+    };
+    Ok((declarations, unnamed))
 }
 
 fn answer(held: &PolicyAnswer) -> Option<bool> {
@@ -277,6 +298,21 @@ impl ConsoleWebParts {
         }
     }
 
+    /// The step of `subject`, a value the Console holds in choices droidless cannot name: its
+    /// checklist, after a step saying why.
+    fn unnamed_step(&self, subject: &str) -> WebStep {
+        let developer = Some(self.console.developer());
+        let mut step = policy_of(subject).map_or_else(
+            || declarations_checklist(developer),
+            |policy| policy.checklist(developer),
+        );
+        step.steps.insert(
+            0,
+            format!("The Console holds choices droidless cannot name; set {subject} there"),
+        );
+        step
+    }
+
     /// The steps the options add for values that do not differ: each held login to enter again
     /// (`--resend-logins`), and the questionnaire (`--resend-rating`).
     fn resends(&self, held: &Declarations, want: &Declarations, sorted: &mut Sorted) {
@@ -359,12 +395,14 @@ impl WebParts for ConsoleWebParts {
             )
             .with_fix("report this as a bug"));
         }
-        Ok(WebState::Declarations(self.held(package)?.clone()))
+        let (declarations, unnamed) = self.held(package)?.clone();
+        Ok(WebState::Declarations(declarations, unnamed))
     }
 
     fn sort(&self, held: &WebState, want: &WebState, changes: Vec<WebChange>) -> Sorted {
         let mut sorted = Sorted::default();
-        let (WebState::Declarations(held), WebState::Declarations(want)) = (held, want) else {
+        let (WebState::Declarations(held, unnamed), WebState::Declarations(want, _)) = (held, want)
+        else {
             // The settings are not written yet: each change is the settings' checklist.
             let step = settings_checklist(Some(self.console.developer()));
             sorted.by_hand = changes
@@ -377,6 +415,11 @@ impl WebParts for ConsoleWebParts {
             return sorted;
         };
         for change in changes {
+            if unnamed.contains_key(&change.subject) {
+                let step = self.unnamed_step(&change.subject);
+                sorted.by_hand.push(ByHand { change, step });
+                continue;
+            }
             let (writes, step) = self.writes(&change.subject, held, want);
             if writes {
                 sorted.writes.push(change);
@@ -388,10 +431,28 @@ impl WebParts for ConsoleWebParts {
         sorted
     }
 
-    fn write(&mut self, package: &str, change: &WebChange, want: &WebState) -> Result<()> {
-        let WebState::Declarations(want) = want else {
-            return Err(bug(&format!("the {}", change.part.as_str())));
+    fn write(
+        &mut self,
+        package: &str,
+        change: &WebChange,
+        want: &WebState,
+    ) -> std::result::Result<(), WriteFailed> {
+        let WebState::Declarations(want, _) = want else {
+            return Err(bug(&format!("the {}", change.part.as_str())).into());
         };
+        // The last guard: a value the Console holds in choices droidless cannot name is never
+        // written over; the plan hands it over by hand.
+        if self
+            .held
+            .get(package)
+            .is_some_and(|(_, unnamed)| unnamed.contains_key(&change.subject))
+        {
+            return Err(bug(&format!(
+                "{} over choices the Console holds that it cannot name",
+                change.subject
+            ))
+            .into());
+        }
         let app = self.app(package)?;
         let access = match (change.subject.as_str(), &want.app_access) {
             ("appAccess", Some(declared)) => Some(self.access_to_write(package, declared)?),
@@ -399,16 +460,18 @@ impl WebParts for ConsoleWebParts {
         };
         let console = &mut *self.console;
         match change.subject.as_str() {
-            "privacyPolicy" => write_verified(&PrivacyPolicy, console, &app, &want.privacy_policy),
-            "ads" => write_verified(&Ads, console, &app, &want.ads),
-            "appAccess" => write_verified(&AppAccess, console, &app, &access),
+            "privacyPolicy" => {
+                write_and_verify(&PrivacyPolicy, console, &app, &want.privacy_policy)
+            }
+            "ads" => write_and_verify(&Ads, console, &app, &want.ads),
+            "appAccess" => write_and_verify(&AppAccess, console, &app, &access),
             "targetAudience" => {
                 let audience = want.target_audience.as_ref().map(Audience::declared);
-                write_verified(&TargetAudience, console, &app, &audience)
+                write_and_verify(&TargetAudience, console, &app, &audience)
             }
             subject => {
                 let Some(policy) = policy_of(subject) else {
-                    return Err(bug(&format!("the declaration {subject}")));
+                    return Err(bug(&format!("the declaration {subject}")).into());
                 };
                 let wanted = match policy.id {
                     PolicyId::AdvertisingId => policy_answer(want.advertising_id),
@@ -418,7 +481,7 @@ impl WebParts for ConsoleWebParts {
                     }
                     PolicyId::Health => policy_features(want.health_features.as_ref()),
                 };
-                write_verified(&policy, console, &app, &wanted)
+                write_and_verify(&policy, console, &app, &wanted)
             }
         }
     }

@@ -20,9 +20,9 @@ pub struct WebStep {
 }
 
 impl WebStep {
-    /// The refusal of a command whose work needs a Play Console session (D20): `what`, a singular
-    /// noun phrase, needs the session, and the fix is this checklist. A ` — ` of the step's own
-    /// text is written as `: `, so the error holds one.
+    /// The refusal of a step a Play Console session automates when none is held (D20): `what`, a
+    /// singular noun phrase, needs the session, and the fix is this checklist. A ` — ` of the
+    /// step's own text is written as `: `, so the error holds one.
     #[must_use]
     pub fn refusal(&self, what: &str) -> Error {
         Error::new(
@@ -31,6 +31,19 @@ impl WebStep {
                 "{what} needs a Play Console session; sign in with droidless auth login, or do it by hand"
             )
             .replace(DASH, ": "),
+        )
+        .with_fix(self.instructions())
+    }
+
+    /// The refusal of a command whose step droidless does not take in the Play Console yet (D20):
+    /// `what`, a singular noun phrase, is done by hand, and the fix is this checklist. A session
+    /// would not help, so it names none.
+    #[must_use]
+    pub fn not_automated(&self, what: &str) -> Error {
+        Error::new(
+            Stage::WebSession,
+            format!("droidless does not automate {what} in the Play Console yet; do it by hand")
+                .replace(DASH, ": "),
         )
         .with_fix(self.instructions())
     }

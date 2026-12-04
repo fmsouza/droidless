@@ -19,7 +19,9 @@ use crate::catalog::{current_regions_version, empty_play_dir, plan_catalog_pull,
 use crate::plan::{Action, NotChecked};
 use crate::remote::{Remote, read_remote};
 use crate::swap::{leftovers, partial_path, stopped_half_way, swap_in, write_partial};
-use crate::web_parts::{WebParts, WebState, merge, read_web, web_not_checked};
+use crate::web_parts::{
+    SESSION_PARTS, WebParts, WebState, merge, read_web, unnamed_notes, web_not_checked,
+};
 
 const DATA_SAFETY_REASON: &str = "the Play API cannot read the data safety form";
 const DATA_SAFETY_CONSOLE: &str =
@@ -470,6 +472,9 @@ pub fn pull_plan(
     let (lines, notes) = web_not_checked(old.and_then(|dir| dir.app.as_ref()), parts, web);
     pull.plan.not_checked.extend(lines);
     pull.plan.notes.extend(notes);
+    if let Some(held) = web {
+        pull.plan.notes.extend(unnamed_notes(held));
+    }
     pull.plan.items.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(pull.plan)
 }
@@ -540,11 +545,15 @@ pub fn pull(
     let removed = clear_leftovers(root, options.dry_run)?;
     let old = load_for(root, &options.parts)?;
     let held = match web {
+        // With no part named, a held session reads its parts although `play/app.yml` has no
+        // key of them yet: a pull is how they get there.
         Some(web) => Some(read_web(
             web,
             package,
-            &options.parts,
-            old.as_ref().and_then(|dir| dir.app.as_ref()),
+            &options.parts.web_with(
+                old.as_ref().and_then(|dir| dir.app.as_ref()),
+                &SESSION_PARTS,
+            ),
         )?),
         None => None,
     };

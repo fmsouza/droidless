@@ -23,7 +23,7 @@ pub use console::Console;
 pub use control::Control;
 #[cfg(any(test, feature = "testing"))]
 pub use fake::{ConsoleAction, ScriptedConsole};
-pub use operation::{Operation, Probe, probe, write_verified};
+pub use operation::{Operation, Probe, probe, write_and_verify, write_verified};
 pub use ops::ads::Ads;
 pub use ops::app_access::{Access, AppAccess, ReviewerLogin};
 pub use ops::content_rating::{AuthorityRating, ContentRating, Rating};

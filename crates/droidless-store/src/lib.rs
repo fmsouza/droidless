@@ -44,6 +44,6 @@ pub use upload::{
 };
 pub use web::{ConsolePage, WebStep, console_url};
 pub use web_parts::{
-    ByHand, SESSION_PARTS, Settings, Sorted, WebChange, WebParts, WebRead, WebState, diff,
-    web_checklist,
+    ByHand, SESSION_PARTS, Settings, Sorted, Unnamed, WebChange, WebParts, WebRead, WebState,
+    WriteFailed, diff, web_checklist,
 };

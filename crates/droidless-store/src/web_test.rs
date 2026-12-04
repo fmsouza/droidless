@@ -128,3 +128,27 @@ fn instructions_write_the_step_in_one_line_without_a_dash_when_its_text_has_one(
         "Rename: the app: Open Store settings; Save: done; start at https://play.google.com/console"
     );
 }
+
+#[test]
+fn not_automated_points_to_the_checklist_without_auth_login_when_no_session_helps() {
+    // Arrange
+    let step = WebStep {
+        title: String::from("Create promo codes"),
+        steps: vec![String::from(
+            "Open Play Console › Monetize with Play › Promo codes",
+        )],
+        console: String::from("https://play.google.com/console"),
+        verify: None,
+    };
+    // Act
+    let error = step.not_automated("the promo codes page");
+    // Assert
+    assert_eq!(error.exit_code(), 24);
+    assert_eq!(
+        error.to_string(),
+        "[web] droidless does not automate the promo codes page in the Play Console yet; do it by \
+         hand — Create promo codes: Open Play Console › Monetize with Play › Promo codes; start at \
+         https://play.google.com/console"
+    );
+    assert!(!error.to_string().contains("auth login"));
+}

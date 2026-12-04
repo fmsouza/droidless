@@ -2,7 +2,7 @@ use droidless_manifest::{AgeGroup, AppAccess as DeclaredAccess, Login};
 use droidless_store::declarations::{
     ads_checklist, app_access_checklist, content_rating_checklist,
 };
-use droidless_store::diff;
+use droidless_store::{Unnamed, diff};
 
 use super::*;
 use crate::{ConsoleAction, ScriptedConsole, answers};
@@ -59,7 +59,7 @@ fn session(held: &Declarations, options: WebOptions) -> (ScriptedConsole, Consol
 /// The sorted changes of `want` against what `parts` read.
 fn sorted(parts: &mut ConsoleWebParts, want: &Declarations) -> Sorted {
     let held = parts.read(PACKAGE, WebPart::Declarations).unwrap();
-    let want = WebState::Declarations(want.clone());
+    let want = WebState::declarations(want.clone());
     let changes = diff(&held, &want);
     parts.sort(&held, &want, changes)
 }
@@ -92,7 +92,7 @@ fn read_maps_each_declaration_when_the_console_holds_them() {
         category: String::new(),
         answers: CONTENT_RATING.to_owned(),
     });
-    assert_eq!(state, WebState::Declarations(expected));
+    assert_eq!(state, WebState::declarations(expected));
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn write_writes_only_the_named_declaration_when_one_differs() {
         "privacyPolicy:startupData",
         answers::privacy_policy(Some(POLICY)),
     );
-    let want = WebState::Declarations(held());
+    let want = WebState::declarations(held());
     let held_state = parts.read(PACKAGE, WebPart::Declarations).unwrap();
     let change = diff(&held_state, &want).remove(0);
     let before = console.actions().len();
@@ -318,7 +318,7 @@ fn resolve_logins_looks_up_only_the_new_login_when_one_is_held() {
             declared.app_access.as_ref().unwrap(),
         ))),
     );
-    let want = WebState::Declarations(declared);
+    let want = WebState::declarations(declared);
     let held_state = parts.read(PACKAGE, WebPart::Declarations).unwrap();
     let change = diff(&held_state, &want).remove(0);
     parts.write(PACKAGE, &change, &want).unwrap();
@@ -371,13 +371,14 @@ fn resolve_logins_refuses_with_a_config_error_when_a_new_login_has_no_password()
 fn write_refuses_a_new_login_when_its_password_was_not_looked_up() {
     // Arrange
     let (_console, mut parts) = session(&held(), WebOptions::default());
-    let want = WebState::Declarations(with_new_login());
+    let want = WebState::declarations(with_new_login());
     let held_state = parts.read(PACKAGE, WebPart::Declarations).unwrap();
     let change = diff(&held_state, &want).remove(0);
     // Act
-    let error = parts.write(PACKAGE, &change, &want).unwrap_err();
+    let failed = parts.write(PACKAGE, &change, &want).unwrap_err();
     // Assert
-    assert_eq!(error.stage(), Stage::Run);
+    assert_eq!(failed.error.stage(), Stage::Run);
+    assert!(!failed.saved);
 }
 
 #[test]
@@ -415,5 +416,67 @@ fn sort_adds_the_held_logins_to_the_app_access_step_when_a_login_also_differs() 
             "logins.second@example.com",
             "logins.review@example.com.password"
         ]
+    );
+}
+
+/// What the Console holds when its financial features are ones droidless cannot name.
+fn named_features_held() -> Declarations {
+    Declarations {
+        financial_features: Some(vec!["banking".to_owned()]),
+        ..held()
+    }
+}
+
+#[test]
+fn read_lists_the_features_droidless_cannot_name_when_the_console_holds_them() {
+    // Arrange
+    let (_console, mut parts) = session(&named_features_held(), WebOptions::default());
+    // Act
+    let state = parts.read(PACKAGE, WebPart::Declarations).unwrap();
+    // Assert
+    let WebState::Declarations(read, unnamed) = state else {
+        panic!("expected the declarations");
+    };
+    assert_eq!(read.financial_features, None);
+    assert_eq!(
+        unnamed,
+        Unnamed::from([("financialFeatures".to_owned(), "ids 1".to_owned())])
+    );
+}
+
+#[test]
+fn sort_hands_over_the_features_when_the_console_holds_choices_droidless_cannot_name() {
+    // Arrange
+    let (_console, mut parts) = session(&named_features_held(), WebOptions::default());
+    // Act
+    let sorted = sorted(&mut parts, &held());
+    // Assert
+    assert!(sorted.writes.is_empty(), "{:?}", sorted.writes);
+    assert_eq!(by_hand_subjects(&sorted), ["financialFeatures"]);
+    assert_eq!(
+        sorted.by_hand[0].step.steps[0],
+        "The Console holds choices droidless cannot name; set financialFeatures there"
+    );
+}
+
+#[test]
+fn write_refuses_the_features_when_the_console_holds_choices_droidless_cannot_name() {
+    // Arrange
+    let (console, mut parts) = session(&named_features_held(), WebOptions::default());
+    let want = WebState::declarations(held());
+    let held_state = parts.read(PACKAGE, WebPart::Declarations).unwrap();
+    let change = diff(&held_state, &want).remove(0);
+    // Act
+    let failed = parts.write(PACKAGE, &change, &want).unwrap_err();
+    // Assert
+    assert_eq!(failed.error.stage(), Stage::Run);
+    assert!(!failed.saved);
+    assert!(
+        console
+            .actions()
+            .iter()
+            .all(|action| matches!(action, ConsoleAction::Read(_))),
+        "{:?}",
+        console.actions()
     );
 }

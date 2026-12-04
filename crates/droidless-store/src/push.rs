@@ -19,7 +19,7 @@ use crate::catalog::{
 use crate::plan::{Step, StorePlan};
 use crate::pool::each_group;
 use crate::remote::{Remote, read_remote};
-use crate::web_parts::{WebChange, WebParts, WebRead, WebState, read_web};
+use crate::web_parts::{WebChange, WebParts, WebRead, WebState, WriteFailed, read_web};
 
 /// The media groups a real push sends at once (D9, D11).
 pub const MEDIA_WORKERS: usize = 4;
@@ -499,7 +499,11 @@ pub fn push(
     };
     // The Console is read first: a session that fails stops the push before anything is sent.
     let held: Option<BTreeMap<WebPart, WebState>> = match web.as_deref_mut() {
-        Some(web) => Some(read_web(web, package, &options.parts, local.app.as_ref())?),
+        Some(web) => Some(read_web(
+            web,
+            package,
+            &options.parts.web(local.app.as_ref()),
+        )?),
         None => None,
     };
     let read = match (web.as_deref(), held.as_ref()) {
@@ -621,26 +625,35 @@ fn send_web(
             .and_then(|app| WebState::declared(change.part, app));
         let sent = match want {
             Some(want) => web.write(package, change, &want),
-            None => Err(Error::new(
-                Stage::Run,
-                format!(
-                    "droidless planned a change to {} without its values",
-                    change.part.as_str()
-                ),
-            )
-            .with_fix("report this as a bug")),
+            None => Err(WriteFailed::from(
+                Error::new(
+                    Stage::Run,
+                    format!(
+                        "droidless planned a change to {} without its values",
+                        change.part.as_str()
+                    ),
+                )
+                .with_fix("report this as a bug"),
+            )),
         };
-        if let Err(error) = sent {
-            return Err(web_failed(error, landed, &written));
+        if let Err(failed) = sent {
+            return Err(web_failed(failed, change, landed, &written));
         }
         written.push(change);
     }
     Ok(written.len())
 }
 
-/// `error` with what had landed before it named in its cause: the commit, the form, the catalog
-/// and the web changes already read back. Its stage, fix and status are kept.
-fn web_failed(error: Error, landed: &Landed, written: &[&WebChange]) -> Error {
+/// `failed`'s error with what had landed before it named in its cause: the commit, the form, the
+/// catalog, the web changes already read back, and `change` itself when its form was saved before
+/// it failed. Its stage, fix and status are kept.
+fn web_failed(
+    failed: WriteFailed,
+    change: &WebChange,
+    landed: &Landed,
+    written: &[&WebChange],
+) -> Error {
+    let WriteFailed { error, saved } = failed;
     let mut done: Vec<String> = Vec::new();
     if landed.committed {
         done.push("the listing was committed".to_owned());
@@ -660,6 +673,13 @@ fn web_failed(error: Error, landed: &Landed, written: &[&WebChange]) -> Error {
         done.push(format!(
             "{} {verb} saved in the Play Console",
             and_list(&names)
+        ));
+    }
+    if saved {
+        done.push(format!(
+            "{} {} may have landed",
+            change.part.as_str(),
+            change.subject
         ));
     }
     if done.is_empty() {

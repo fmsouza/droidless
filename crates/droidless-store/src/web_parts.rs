@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use droidless_core::Result;
+use droidless_core::{Error, Result};
 use droidless_manifest::{
     AgeGroup, AppAccess, AppFile, CONTENT_RATING, Declarations, Login, Parts, TargetAudience,
     WebPart,
@@ -31,9 +31,15 @@ const UNREAD_REASON: &str = "droidless does not read it through the Play Console
 /// What the Play Console holds of one web part, or what `play/app.yml` declares of it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum WebState {
-    Declarations(Declarations),
+    /// The declarations, and those the Console holds in choices droidless cannot name.
+    Declarations(Declarations, Unnamed),
     Settings(Settings),
 }
+
+/// The subjects whose value the Console holds in choices droidless cannot name, each with what
+/// it shows of them (`financialFeatures` → `ids 131, 135`). Such a value is never written over:
+/// its change is a step by hand, and a pull keeps `play/app.yml`'s own.
+pub type Unnamed = BTreeMap<String, String>;
 
 /// The store settings droidless compares: the category and the tags.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -54,11 +60,17 @@ impl Settings {
 }
 
 impl WebState {
+    /// `declarations`, all of whose values droidless can name.
+    #[must_use]
+    pub fn declarations(declarations: Declarations) -> Self {
+        Self::Declarations(declarations, Unnamed::new())
+    }
+
     /// What `app` declares of `part`; `None` for a part no session covers.
     #[must_use]
     pub fn declared(part: WebPart, app: &AppFile) -> Option<Self> {
         match part {
-            WebPart::Declarations => Some(Self::Declarations(
+            WebPart::Declarations => Some(Self::declarations(
                 app.declarations.clone().unwrap_or_default(),
             )),
             WebPart::Settings => Some(Self::Settings(Settings::of(app))),
@@ -90,6 +102,24 @@ pub struct Sorted {
     pub by_hand: Vec<ByHand>,
 }
 
+/// A web change's write that failed: why, and whether its form was saved before it did, so the
+/// change may have landed.
+#[derive(Debug)]
+pub struct WriteFailed {
+    pub error: Error,
+    pub saved: bool,
+}
+
+impl From<Error> for WriteFailed {
+    /// A failure before the form was saved.
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            saved: false,
+        }
+    }
+}
+
 /// The web parts as a Play Console session reads and writes them.
 pub trait WebParts {
     /// Whether the session reads and writes `part`.
@@ -112,8 +142,13 @@ pub trait WebParts {
     /// # Errors
     ///
     /// Fails as the Console's steps do, and in the `web` stage (exit 26) when a value reads back
-    /// other than sent.
-    fn write(&mut self, package: &str, change: &WebChange, want: &WebState) -> Result<()>;
+    /// other than sent; `saved` says whether the form was saved first.
+    fn write(
+        &mut self,
+        package: &str,
+        change: &WebChange,
+        want: &WebState,
+    ) -> std::result::Result<(), WriteFailed>;
 }
 
 /// What a session read of the web parts, and the parts that sort their changes.
@@ -145,15 +180,14 @@ pub fn web_checklist(part: WebPart, developer: Option<&str>) -> WebStep {
     }
 }
 
-/// Reads each web part of `parts` that `web` covers, for `app`'s keys.
+/// Reads each web part of `selected` that `web` covers.
 pub(crate) fn read_web(
     web: &mut dyn WebParts,
     package: &str,
-    parts: &Parts,
-    app: Option<&AppFile>,
+    selected: &[WebPart],
 ) -> Result<BTreeMap<WebPart, WebState>> {
     let mut held = BTreeMap::new();
-    for part in parts.web(app) {
+    for part in selected.iter().copied() {
         if SESSION_PARTS.contains(&part) && web.covers(part) {
             held.insert(part, web.read(package, part)?);
         }
@@ -174,7 +208,7 @@ pub(crate) fn web_not_checked(
         let session = SESSION_PARTS.contains(&part);
         let reason = match read {
             None if session => {
-                left_out.push(part.as_str());
+                left_out.push(part);
                 Some(WEB_REASON)
             }
             Some(held) if held.contains_key(&part) => None,
@@ -193,6 +227,12 @@ pub(crate) fn web_not_checked(
             ));
         }
     }
+    // In the order of `SESSION_PARTS`, not of the parts.
+    let left_out: Vec<&str> = SESSION_PARTS
+        .iter()
+        .filter(|part| left_out.contains(*part))
+        .map(|part| part.as_str())
+        .collect();
     let notes = if left_out.is_empty() {
         Vec::new()
     } else {
@@ -255,7 +295,8 @@ pub(crate) fn plan_web(
 pub fn diff(held: &WebState, want: &WebState) -> Vec<WebChange> {
     let mut changes = Changes::default();
     match (held, want) {
-        (WebState::Declarations(held), WebState::Declarations(want)) => {
+        (WebState::Declarations(held, unnamed), WebState::Declarations(want, _)) => {
+            changes.unnamed = unnamed.clone();
             declarations_diff(held, want, &mut changes);
         }
         (WebState::Settings(held), WebState::Settings(want)) => {
@@ -275,6 +316,8 @@ pub fn diff(held: &WebState, want: &WebState) -> Vec<WebChange> {
 /// The changes of one part, built one subject at a time.
 struct Changes {
     part: WebPart,
+    /// What the Console holds in choices droidless cannot name, by subject.
+    unnamed: Unnamed,
     found: Vec<WebChange>,
 }
 
@@ -282,17 +325,24 @@ impl Default for Changes {
     fn default() -> Self {
         Self {
             part: WebPart::Declarations,
+            unnamed: Unnamed::new(),
             found: Vec::new(),
         }
     }
 }
 
 impl Changes {
-    /// A change of `key` when `want` declares a value other than `held`'s.
+    /// A change of `key` when `want` declares a value other than `held`'s; a value held in
+    /// choices droidless cannot name is shown as the Console shows it, and always differs.
     fn value(&mut self, key: &str, held: Option<String>, want: Option<String>) {
         let Some(want) = want else {
             return;
         };
+        let held = held.or_else(|| {
+            self.unnamed
+                .get(key)
+                .map(|shown| format!("set in the Console ({shown})"))
+        });
         if held.as_ref() == Some(&want) {
             return;
         }
@@ -467,8 +517,16 @@ fn access_fields(held: Option<&AppAccess>, want: &AppAccess) -> Vec<FieldChange>
 /// `passwordSecret`, the news answer, the content rating).
 pub(crate) fn merge(app: &mut AppFile, held: &WebState) {
     match held {
-        WebState::Declarations(held) => {
+        WebState::Declarations(held, unnamed) => {
             let local = app.declarations.take().unwrap_or_default();
+            // A value held in choices droidless cannot name keeps the local one.
+            let features = |key: &str, held: &Option<Vec<String>>, local: Option<Vec<String>>| {
+                if unnamed.contains_key(key) {
+                    local
+                } else {
+                    held.clone().or(local)
+                }
+            };
             let merged = Declarations {
                 privacy_policy: held.privacy_policy.clone().or(local.privacy_policy),
                 ads: held.ads.or(local.ads),
@@ -479,8 +537,16 @@ pub(crate) fn merge(app: &mut AppFile, held: &WebState) {
                 target_audience: held.target_audience.clone().or(local.target_audience),
                 advertising_id: held.advertising_id.or(local.advertising_id),
                 government_app: held.government_app.or(local.government_app),
-                financial_features: held.financial_features.clone().or(local.financial_features),
-                health_features: held.health_features.clone().or(local.health_features),
+                financial_features: features(
+                    "financialFeatures",
+                    &held.financial_features,
+                    local.financial_features,
+                ),
+                health_features: features(
+                    "healthFeatures",
+                    &held.health_features,
+                    local.health_features,
+                ),
                 news: local.news,
                 content_rating: local.content_rating,
             };
@@ -495,6 +561,24 @@ pub(crate) fn merge(app: &mut AppFile, held: &WebState) {
             }
         }
     }
+}
+
+/// The notes of a pull over `held`: each value `play/app.yml` keeps because the Console holds it
+/// in choices droidless cannot name.
+pub(crate) fn unnamed_notes(held: &BTreeMap<WebPart, WebState>) -> Vec<String> {
+    held.values()
+        .filter_map(|state| match state {
+            WebState::Declarations(_, unnamed) => Some(unnamed),
+            WebState::Settings(_) => None,
+        })
+        .flatten()
+        .map(|(subject, shown)| {
+            format!(
+                "play/app.yml keeps its {subject}: the Play Console holds choices droidless cannot \
+                 name ({shown})"
+            )
+        })
+        .collect()
 }
 
 /// The Console's app access, each login keeping the `passwordSecret` the local login of the same

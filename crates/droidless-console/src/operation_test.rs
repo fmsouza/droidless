@@ -164,3 +164,61 @@ fn write_verified_keeps_the_error_to_one_dash_when_a_value_holds_one() {
         "{text}"
     );
 }
+
+/// An operation whose form fails before it is saved.
+struct Unsaved;
+
+impl Operation for Unsaved {
+    type Value = String;
+    const ID: &'static str = "web:unsaved";
+
+    fn name(&self) -> &'static str {
+        "the unsaved name"
+    }
+
+    fn page(&self, app: &str) -> String {
+        format!("app/{app}/name")
+    }
+
+    fn read(&self, _console: &mut dyn Console, _app: &str) -> Result<String> {
+        Ok(String::new())
+    }
+
+    fn write(&self, _console: &mut dyn Console, _app: &str, _want: &String) -> Result<()> {
+        Err(Error::new(
+            Stage::ConsoleShape,
+            "the name field did not show",
+        ))
+    }
+
+    fn checklist(&self, _developer: Option<&str>) -> WebStep {
+        Name { shows: "" }.checklist(None)
+    }
+
+    fn controls(&self) -> &'static [Control] {
+        &[FIELD, SAVE]
+    }
+}
+
+#[test]
+fn write_and_verify_says_the_form_was_saved_when_the_read_back_differs() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    let op = Name { shows: "Old" };
+    // Act
+    let failed = write_and_verify(&op, &mut console, APP, &"New".to_owned()).unwrap_err();
+    // Assert
+    assert!(failed.saved);
+    assert_eq!(failed.error.exit_code(), 26);
+}
+
+#[test]
+fn write_and_verify_says_the_form_was_not_saved_when_the_write_fails() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    // Act
+    let failed = write_and_verify(&Unsaved, &mut console, APP, &"New".to_owned()).unwrap_err();
+    // Assert
+    assert!(!failed.saved);
+    assert_eq!(failed.error.cause(), "the name field did not show");
+}

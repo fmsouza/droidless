@@ -120,12 +120,13 @@ droidless inbox list
 droidless inbox show <id>
 ```
 
-Promo codes, the Play Integrity settings and the Console inbox have no API. droidless will reach
-them through a Play Console session in a later milestone. Until then each command prints nothing on
-stdout, and fails with the steps to take in the Console, and where to start (exit 24):
+Promo codes, the Play Integrity settings and the Console inbox have no API, and droidless does not
+automate them in the Play Console yet: a session from `droidless auth login` does not change that.
+Each command prints nothing on stdout, and fails with the steps to take in the Console by hand, and
+where to start (exit 24):
 
 ```text
-[web] the promo codes page needs a Play Console session; sign in with droidless auth login, or do it by hand — Create promo codes: Open the app in Play Console, then Monetize with Play › Promo codes; Create a promotion for a one-time product or a subscription; Download the codes once Play has made them; start at https://play.google.com/console/u/0/developers/5166846112789481355/app-list
+[web] droidless does not automate the promo codes page in the Play Console yet; do it by hand — Create promo codes: Open the app in Play Console, then Monetize with Play › Promo codes; Create a promotion for a one-time product or a subscription; Download the codes once Play has made them; start at https://play.google.com/console/u/0/developers/5166846112789481355/app-list
 ```
 
 | Command | The steps |

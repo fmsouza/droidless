@@ -21,6 +21,8 @@ struct FakeWeb {
     written: Vec<String>,
     /// The subject whose write meets a challenge.
     fails: Option<&'static str>,
+    /// Whether that write saved its form before it failed.
+    saved_then_failed: bool,
 }
 
 impl WebParts for FakeWeb {
@@ -51,13 +53,21 @@ impl WebParts for FakeWeb {
         sorted
     }
 
-    fn write(&mut self, _package: &str, change: &WebChange, _want: &WebState) -> Result<()> {
+    fn write(
+        &mut self,
+        _package: &str,
+        change: &WebChange,
+        _want: &WebState,
+    ) -> std::result::Result<(), WriteFailed> {
         if self.fails == Some(change.subject.as_str()) {
-            return Err(Error::new(
-                Stage::WebSession,
-                "Google asked to confirm the sign-in under --no-input",
-            )
-            .with_fix("run droidless auth login"));
+            return Err(WriteFailed {
+                error: Error::new(
+                    Stage::WebSession,
+                    "Google asked to confirm the sign-in under --no-input",
+                )
+                .with_fix("run droidless auth login"),
+                saved: self.saved_then_failed,
+            });
         }
         self.written.push(change.subject.clone());
         Ok(())
@@ -90,7 +100,7 @@ fn options(only: &[&str]) -> PlanOptions {
 
 fn holding(declarations: Declarations) -> FakeWeb {
     FakeWeb {
-        held: BTreeMap::from([(WebPart::Declarations, WebState::Declarations(declarations))]),
+        held: BTreeMap::from([(WebPart::Declarations, WebState::declarations(declarations))]),
         ..FakeWeb::default()
     }
 }
@@ -98,7 +108,7 @@ fn holding(declarations: Declarations) -> FakeWeb {
 /// The plan of `local` against an empty Play and `web`'s Console.
 fn plan_with(local: &PlayDir, only: &[&str], web: &mut FakeWeb) -> StorePlan {
     let options = options(only);
-    let held = read_web(web, PACKAGE, &options.parts, local.app.as_ref()).unwrap();
+    let held = read_web(web, PACKAGE, &options.parts.web(local.app.as_ref())).unwrap();
     let read = WebRead {
         held: &held,
         parts: &*web,
@@ -255,7 +265,7 @@ fn plan_notes_the_parts_left_out_when_no_session_is_held() {
     );
     assert_eq!(
         plan.notes,
-        ["left out without a Play Console session: settings, declarations — droidless auth login"]
+        ["left out without a Play Console session: declarations, settings — droidless auth login"]
     );
     assert!(plan.web_changes.is_empty());
 }
@@ -325,7 +335,7 @@ fn plan_sends_nothing_when_pull_then_push() {
     let mut web = holding(held_declarations());
     let held = BTreeMap::from([(
         WebPart::Declarations,
-        WebState::Declarations(held_declarations()),
+        WebState::declarations(held_declarations()),
     )]);
     let pulled = pull_plan(
         PACKAGE,
@@ -360,7 +370,7 @@ fn pull_keeps_password_secret_when_writing_declarations() {
     )]);
     let held = BTreeMap::from([(
         WebPart::Declarations,
-        WebState::Declarations(held_declarations()),
+        WebState::declarations(held_declarations()),
     )]);
     // Act
     let pulled = pull_plan(
@@ -535,4 +545,95 @@ fn push_names_the_changes_that_landed_when_the_second_write_fails() {
          confirm the sign-in under --no-input — run droidless auth login"
     );
     assert_eq!(web.written, ["privacyPolicy"]);
+}
+
+#[test]
+fn push_names_the_change_that_may_have_landed_when_its_write_fails_after_the_save() {
+    // Arrange
+    let (_dir, local) = tree(&[(
+        "app.yml",
+        b"declarations:\n  privacyPolicy: https://example.com/new-privacy\n  ads: false\n",
+    )]);
+    let mut web = holding(Declarations::default());
+    web.fails = Some("ads");
+    web.saved_then_failed = true;
+    // Act
+    let error = push_only_declarations(&local, &mut web, false).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 24);
+    assert_eq!(
+        error.to_string(),
+        "[web] declarations privacyPolicy was saved in the Play Console and declarations ads may \
+         have landed, but Google asked to confirm the sign-in under --no-input — run droidless \
+         auth login"
+    );
+}
+
+/// What the Console holds when its financial features are choices droidless cannot name.
+fn unnamed_features() -> WebState {
+    WebState::Declarations(
+        Declarations {
+            privacy_policy: Some(POLICY.to_owned()),
+            ..Declarations::default()
+        },
+        Unnamed::from([("financialFeatures".to_owned(), "ids 131, 135".to_owned())]),
+    )
+}
+
+#[test]
+fn diff_shows_what_the_console_holds_when_it_holds_choices_droidless_cannot_name() {
+    // Arrange
+    let want = WebState::declarations(Declarations {
+        privacy_policy: Some(POLICY.to_owned()),
+        financial_features: Some(Vec::new()),
+        ..Declarations::default()
+    });
+    // Act
+    let changes = diff(&unnamed_features(), &want);
+    // Assert
+    assert_eq!(
+        changes,
+        [declarations_change(
+            "financialFeatures",
+            vec![field(
+                "financialFeatures",
+                Some("set in the Console (ids 131, 135)"),
+                Some("none")
+            )]
+        )]
+    );
+}
+
+#[test]
+fn pull_keeps_local_features_and_notes_them_when_the_console_holds_unnamed_choices() {
+    // Arrange
+    let (_dir, old) = tree(&[(
+        "app.yml",
+        b"package: com.example.app\ndeclarations:\n  financialFeatures: []\n",
+    )]);
+    let held = BTreeMap::from([(WebPart::Declarations, unnamed_features())]);
+    // Act
+    let pulled = pull_plan(
+        PACKAGE,
+        Some(&old),
+        &Remote::default(),
+        &Parts::only(&["declarations".to_owned()]).unwrap(),
+        Some(&held),
+    )
+    .unwrap();
+    // Assert
+    let Some(Content::Bytes(bytes)) = pulled.target.app else {
+        panic!("expected app.yml to be written");
+    };
+    let app = AppFile::parse(std::str::from_utf8(&bytes).unwrap(), "app.yml").unwrap();
+    let declarations = app.declarations.unwrap();
+    assert_eq!(declarations.financial_features, Some(Vec::new()));
+    assert_eq!(declarations.privacy_policy.as_deref(), Some(POLICY));
+    assert_eq!(
+        pulled.notes,
+        [
+            "play/app.yml keeps its financialFeatures: the Play Console holds choices droidless \
+             cannot name (ids 131, 135)"
+        ]
+    );
 }

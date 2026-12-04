@@ -72,9 +72,9 @@ fn load_play(context: &Context<'_>, parts: &Parts) -> Result<PlayDir> {
     })
 }
 
-/// The Play Console session's web parts, when a web part `parts` selects of `app` needs one and a
-/// session is held. Without a session, a part `--only` named (`named`) is refused; one selected
-/// by `app`'s keys alone is left out, and the plan notes it.
+/// The Play Console session's web parts, when a part of `selected` needs one and a session is
+/// held. Without a session, a part `--only` named (`named`) is refused; one selected by
+/// `play/app.yml`'s keys alone is left out, and the plan notes it.
 ///
 /// # Errors
 ///
@@ -83,13 +83,12 @@ fn load_play(context: &Context<'_>, parts: &Parts) -> Result<PlayDir> {
 fn open_web(
     context: &mut Context<'_>,
     named: &[String],
-    parts: &Parts,
-    app: Option<&AppFile>,
+    selected: &[WebPart],
     options: WebOptions,
 ) -> Result<Option<ConsoleWebParts>> {
-    let Some(first) = parts
-        .web(app)
-        .into_iter()
+    let Some(first) = selected
+        .iter()
+        .copied()
         .find(|part| SESSION_PARTS.contains(part))
     else {
         return Ok(None);
@@ -172,8 +171,7 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
     let mut web = open_web(
         context,
         &args.parts.only,
-        &parts,
-        dir.app.as_ref(),
+        &parts.web(dir.app.as_ref()),
         web_options,
     )?;
     if let Some(web) = web.as_mut()
@@ -350,8 +348,7 @@ pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()
     let mut web = open_web(
         context,
         &args.parts.only,
-        &options.parts,
-        local_app.as_ref(),
+        &options.parts.web_with(local_app.as_ref(), &SESSION_PARTS),
         WebOptions::default(),
     )?;
     let play = context.play()?;

@@ -2,7 +2,7 @@
 //! and the checklist a person follows when droidless cannot.
 
 use droidless_core::{Error, Result, Stage};
-use droidless_store::WebStep;
+use droidless_store::{WebStep, WriteFailed};
 
 use crate::{Console, Control};
 
@@ -55,15 +55,33 @@ pub fn write_verified<O: Operation>(
     app: &str,
     want: &O::Value,
 ) -> Result<()> {
+    write_and_verify(op, console, app, want).map_err(|failed| failed.error)
+}
+
+/// `write_verified`, telling whether the form was saved before it failed: once the write has
+/// pressed Save, a failure of the wait or the read-back leaves a value that may have landed.
+///
+/// # Errors
+///
+/// As `write_verified`.
+pub fn write_and_verify<O: Operation>(
+    op: &O,
+    console: &mut dyn Console,
+    app: &str,
+    want: &O::Value,
+) -> std::result::Result<(), WriteFailed> {
     op.write(console, app, want)?;
-    console.wait_saved()?;
-    let got = op.read(console, app)?;
+    let after_save = |error| WriteFailed { error, saved: true };
+    console.wait_saved().map_err(after_save)?;
+    let got = op.read(console, app).map_err(after_save)?;
     if &got == want {
         return Ok(());
     }
     let fix = op.checklist(Some(console.developer())).instructions();
     let cause = format!("{}: sent {want:?}, the Console shows {got:?}", op.name());
-    Err(Error::new(Stage::WebWrite, cause.replace(" — ", ": ")).with_fix(fix))
+    Err(after_save(
+        Error::new(Stage::WebWrite, cause.replace(" — ", ": ")).with_fix(fix),
+    ))
 }
 
 /// What `probe` found of one operation.

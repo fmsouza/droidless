@@ -221,8 +221,13 @@ the type it expects at each field. Decoded this way:
   as in the JSON read below.
 - `PublishingPageStartupDataResponse`: `1.1`, `12.1` varints; `21` a timestamp; `18` an opaque
   token string, which droidless neither reads nor logs.
-- `TestingCredentialsPageStartupData`: not decoded here; it holds the app-access instructions and
-  credentials, which no capture keeps.
+- `TestingCredentialsPageStartupData` (decoded 2026-12-04 with every string redacted before it was
+  printed; nothing kept): `1.1` (varint) 1 when access is restricted; `1.2` (repeated) a login:
+  `2` username, `3` **the password, in plain text**, `4` instructions, `5` name, `6` (varint) 1 for
+  full access; `1.3` (varint) 1, not named (likely the Android testing-consent switch). A reader
+  must skip `1.2.3` or hold it only as a `Secret`, never in a value it compares, prints or logs.
+- `TargetAudienceContentPageStartupData`, on the Portavia app (18+ only): `1.1` = `[6]`, `11` = 1,
+  `14` = 1, `10.1` = 1; the write's `"11": true` matches `11`.
 
 ### JSON reads
 
@@ -389,6 +394,14 @@ the result back from `appSummaries`).
 Only the ratings: `contentRating/filledQuestionnaireOverviews?filter=submitted` answers each
 authority's rating and descriptors, and no read of the filled answers was found
 (`contentRating/1/filledIarcQuestionnaire` and its variants answer nothing droidless can read).
+
+The overview page (`app-content/content-rating-overview`) has `start-new-questionnaire-button`,
+`view-details-button`, `email-address-value`, `iarc-id`, `submitted-date`, `applied-rating`. View
+details opens a read-only summary (`details-view`: `app-category`, `section-summary`,
+`rating-section`, `calculated-rating`, `age-rating`, `descriptors`, `interactive-elements`): the
+category, the yes-answers as short text, and each authority's rating; not the answers by question.
+The questionnaire form itself opens only through `start-new-questionnaire-button` and was not
+opened (the owner allowed no change), so its controls are not recorded.
 
 ### `hl=en` (D7)
 

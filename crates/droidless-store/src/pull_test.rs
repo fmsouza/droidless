@@ -61,7 +61,7 @@ fn pull_plan_creates_every_file_when_there_is_no_play_dir() {
         ],
     );
     // Act
-    let plan = pull_plan(PACKAGE, None, &remote, &Parts::all()).unwrap();
+    let plan = pull_plan(PACKAGE, None, &remote, &Parts::all(), None).unwrap();
     // Assert
     assert_eq!(
         paths(&plan),
@@ -89,7 +89,7 @@ fn pull_plan_leaves_a_group_alone_when_play_gives_no_sha256() {
     )]);
     let remote = remote("Title", vec![phone(vec![image(None, ADDRESS)])]);
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"]), None).unwrap();
     // Assert
     assert!(plan.items.is_empty());
     assert_eq!(plan.not_checked.len(), 1);
@@ -111,7 +111,7 @@ fn pull_plan_carries_a_text_file_whose_value_matches_when_only_its_newline_diffe
     let (_dir, old) = tree(&[("listings/en-US/title.txt", b"\xef\xbb\xbfTitle\r\n\r\n")]);
     let remote = remote("Title\n", Vec::new());
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["text"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["text"]), None).unwrap();
     // Assert
     assert!(plan.items.is_empty());
     assert_eq!(plan.target.texts.len(), 1);
@@ -124,7 +124,7 @@ fn pull_plan_lists_a_changed_local_text_as_lost_when_play_holds_another_value() 
     let (_dir, old) = tree(&[("listings/en-US/title.txt", b"Mine\n")]);
     let remote = remote("Theirs", Vec::new());
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["text"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["text"]), None).unwrap();
     // Assert
     let lost = plan.lost();
     assert_eq!(lost.len(), 1);
@@ -151,7 +151,7 @@ fn pull_plan_carries_an_image_through_the_media_lock_when_play_re_encoded_it() {
     ]);
     let remote = remote("Title", vec![phone(vec![image(Some(&play), ADDRESS)])]);
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"]), None).unwrap();
     // Assert
     assert!(plan.items.is_empty());
     assert_eq!(plan.target.images[0].sha256, play);
@@ -182,7 +182,7 @@ fn pull_plan_renames_screenshots_by_position_when_play_reordered_them() {
         ])],
     );
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"]), None).unwrap();
     // Assert
     let names: Vec<&str> = plan
         .target
@@ -216,7 +216,7 @@ fn pull_plan_touches_only_the_asked_parts_when_only_is_given() {
     ]);
     let remote = remote("New", vec![phone(Vec::new())]);
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["text"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["text"]), None).unwrap();
     // Assert
     assert_eq!(
         paths(&plan),
@@ -235,7 +235,7 @@ fn pull_plan_keeps_app_yml_web_keys_when_the_contact_changed() {
     )]);
     let remote = remote("Title", Vec::new());
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["details"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["details"]), None).unwrap();
     // Assert
     assert_eq!(paths(&plan), vec![("play/app.yml", Action::Update)]);
     let Some(Content::Bytes(bytes)) = &plan.target.app else {
@@ -258,7 +258,7 @@ fn pull_plan_warns_and_downloads_nothing_when_an_address_is_not_googleuserconten
         ])],
     );
     // Act
-    let plan = pull_plan(PACKAGE, None, &remote, &parts(&["media"])).unwrap();
+    let plan = pull_plan(PACKAGE, None, &remote, &parts(&["media"]), None).unwrap();
     // Assert
     assert_eq!(
         plan.warnings,
@@ -277,7 +277,7 @@ fn pull_plan_lists_parts_as_not_checked_when_the_api_cannot_read_them() {
     let (_dir, old) = tree(&[("app.yml", b"package: com.example.app\ncategory: TOOLS\n")]);
     let remote = remote("Title", Vec::new());
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &Parts::all()).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &Parts::all(), None).unwrap();
     // Assert
     let named: Vec<&str> = plan
         .not_checked
@@ -304,7 +304,7 @@ fn pull_plan_leaves_package_out_of_an_old_app_yml_when_it_had_none() {
     )]);
     let remote = remote("Title", Vec::new());
     // Act
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["details"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["details"]), None).unwrap();
     // Assert
     assert!(plan.items.is_empty());
     assert!(matches!(plan.target.app, Some(Content::Carry(_))));
@@ -318,7 +318,7 @@ fn pull_plan_marks_a_group_update_when_every_image_was_skipped_and_none_was_loca
         vec![phone(vec![image(Some("aa"), "https://example.com/a")])],
     );
     // Act
-    let plan = pull_plan(PACKAGE, None, &remote, &parts(&["media"])).unwrap();
+    let plan = pull_plan(PACKAGE, None, &remote, &parts(&["media"]), None).unwrap();
     // Assert
     assert_eq!(plan.warnings.len(), 1);
     assert!(plan.target.images.is_empty());
@@ -501,7 +501,7 @@ fn pull_records_a_lock_entry_when_the_served_bytes_hash_differently() {
             vec![image(Some(&theirs), HOST_ADDRESS)],
         )],
     );
-    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"])).unwrap();
+    let plan = pull_plan(PACKAGE, Some(&old), &remote, &parts(&["media"]), None).unwrap();
     assert!(plan.items.is_empty());
 }
 

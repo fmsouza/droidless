@@ -14,12 +14,12 @@ use serde::Serialize;
 
 use crate::build::{PlanOptions, plan};
 use crate::codes::codes_on_play;
+use crate::declarations::review_send_checklist;
 use crate::notes::release_notes;
 use crate::preflight::{Check, Inputs, checks, failed};
 use crate::release::{Wanted, is_production, new_release, write_release};
 use crate::remote::read_remote;
 use crate::upload::{OnPlay, SentBundle, bundle_on_play, send_bundle};
-use crate::web::{ConsolePage, WebStep, console_url};
 
 /// How much of a track name an error shows.
 const MAX_SHOWN: usize = 40;
@@ -180,6 +180,7 @@ fn in_edit(
                     parts: parts.clone(),
                     prune: false,
                 },
+                None,
             )
         })
         .transpose()?;
@@ -359,20 +360,9 @@ fn is_rewritten(summaries: &[ReleaseSummary], code: u32) -> bool {
     has_state(summaries, code, DRAFT) || has_state(summaries, code, NOT_APPROVED)
 }
 
-/// The error of a release that waits for the Console's "send for review", with its checklist
-/// (M6's `release review send` will do it).
+/// The error of a release that waits for the Console's "send for review", with its checklist;
+/// with a session held, the CLI runs `release review send` on it.
 fn waits(options: &SubmitOptions<'_>, package: &str) -> Error {
-    let step = WebStep {
-        title: String::from("Send the changes for review"),
-        steps: vec![
-            String::from("Open Play Console › Publishing overview"),
-            String::from("Choose \"Send changes for review\""),
-        ],
-        console: console_url(options.developer, ConsolePage::AppList),
-        verify: Some(String::from(
-            "droidless release status shows the release in review",
-        )),
-    };
     Error::new(
         Stage::WebSession,
         format!(
@@ -381,12 +371,7 @@ fn waits(options: &SubmitOptions<'_>, package: &str) -> Error {
             quoted(options.track, MAX_SHOWN)
         ),
     )
-    .with_fix(format!(
-        "{}: {}; start at {}",
-        step.title,
-        step.steps.join("; "),
-        step.console
-    ))
+    .with_fix(review_send_checklist(options.developer).instructions())
 }
 
 #[cfg(test)]

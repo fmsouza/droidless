@@ -368,3 +368,31 @@ fn work_is_an_error_with_a_fix_when_a_testing_step_names_no_group_and_track() {
         "[run] the testing step \"just-a-name\" names no group and track — report this as a bug"
     );
 }
+
+#[test]
+fn apply_leaves_a_web_step_to_the_console_when_it_sends() {
+    // Arrange
+    let transport = Arc::new(ScriptedTransport::new());
+    let play = play_over(&transport);
+    let (_dir, local) = tree(&[]);
+    let web = Step {
+        web: true,
+        ..step("declarations", "send", "app content declarations")
+    };
+    let plan = plan_of(vec![web.clone()]);
+    // Act
+    let applied = apply(
+        &play,
+        PACKAGE,
+        Some(&local),
+        None,
+        plan,
+        &options(),
+        &SequenceRandom::new(),
+    );
+    // Assert
+    assert!(applied.failed.is_none(), "{:?}", applied.failed);
+    assert!(applied.done.is_empty());
+    assert_eq!(applied.left, [web]);
+    assert!(sent(&transport).is_empty());
+}

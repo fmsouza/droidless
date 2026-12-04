@@ -1,8 +1,11 @@
+use droidless_console::ScriptedConsole;
 use droidless_http::{Body, Method};
 use serde_json::{Value, json};
 
 use crate::home::{Home, PASS, Ran};
 
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
 const SEARCH: &str = "/v1beta1/apps:search?pageSize=1000";
@@ -448,4 +451,319 @@ fn apps_commands_are_exit_23_and_send_nothing_when_the_vault_is_locked_under_no_
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn apps_list_shows_console_ids_when_web_is_given() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    let answer = json!({"1": [
+        {"1": {"1": {"1": DEV}, "2": {"1": "3333333333333333333"}}, "2": "B", "5": "com.example.b"},
+        {"1": {"1": {"1": DEV}, "2": {"1": CONSOLE_APP}}, "2": "A", "5": "com.example.a"},
+    ]});
+    console.answer("appSummaries", answer.clone());
+    console.answer("appSummaries", answer);
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = run(&home, &["apps", "list", "--web", "--developer", DEV]);
+    let json = run(
+        &home,
+        &["apps", "list", "--web", "--developer", DEV, "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        format!("com.example.a  {CONSOLE_APP}  A\ncom.example.b  3333333333333333333  B\n")
+    );
+    assert_eq!(json.code, 0, "{}", json.messages);
+    assert_eq!(
+        json.json()["apps"][0],
+        json!({"packageName": "com.example.a", "appId": CONSOLE_APP, "name": "A"})
+    );
+}
+
+/// The Console's app summary of the new app, `A`.
+fn created() -> Value {
+    json!({"1": [
+        {"1": {"1": {"1": DEV}, "2": {"1": CONSOLE_APP}}, "2": "A", "5": APP, "16": "en-US"},
+    ]})
+}
+
+/// `apps create` for `A` with every declaration accepted, and `extra` after it.
+fn create(home: &Home, extra: &[&str]) -> Ran {
+    let mut args = vec![
+        "apps",
+        "create",
+        "--developer",
+        DEV,
+        "--name",
+        "A",
+        "--package",
+        APP,
+        "--language",
+        "pt-BR",
+        "--accept",
+        "developer-policies,play-app-signing,export-laws",
+    ];
+    args.extend_from_slice(extra);
+    run(home, &args)
+}
+
+/// `create`'s arguments, without `--yes`, at a terminal where the user types `typed`.
+fn create_typing(home: &Home, extra: &[&str], typed: &str) -> Ran {
+    let mut args = vec![
+        "apps",
+        "create",
+        "--developer",
+        DEV,
+        "--name",
+        "A",
+        "--package",
+        APP,
+        "--language",
+        "pt-BR",
+        "--accept",
+        "developer-policies",
+        "--accept",
+        "export-laws",
+    ];
+    args.extend_from_slice(extra);
+    home.run_typing(&args, true, typed)
+}
+
+/// Whether the Console was asked to press the Create app button.
+fn pressed_create(console: &ScriptedConsole) -> bool {
+    console
+        .actions()
+        .contains(&droidless_console::ConsoleAction::Press(
+            "Create app button",
+        ))
+}
+
+#[test]
+fn create_sets_the_language_through_the_api_when_the_form_cannot() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", created());
+    console.answer("appSummaries", created());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.answer(200, json!({"defaultLanguage": "pt-BR"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = create(&home, &["--yes", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        console
+            .actions()
+            .iter()
+            .all(|action| !format!("{action:?}").contains("language")),
+        "{:?}",
+        console.actions()
+    );
+    assert_eq!(
+        home.calls(),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDITS}/e1/details"),
+            format!("PATCH {EDITS}/e1/details"),
+            format!("POST {EDITS}/e1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW"),
+        ]
+    );
+    assert_eq!(patched(&home), [json!({"defaultLanguage": "pt-BR"})]);
+    let document = ran.json();
+    assert_eq!(document["appId"], CONSOLE_APP);
+    assert_eq!(document["packageName"], APP);
+    assert_eq!(document["defaultLanguage"], "pt-BR");
+    assert_eq!(document["notAsked"], json!(["play-app-signing"]));
+    assert_eq!(document["dryRun"], false);
+}
+
+#[test]
+fn apps_create_prints_the_console_app_id_when_the_app_is_created() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", created());
+    console.answer("appSummaries", created());
+    let home = Home::new(&[]).with_play().with_console(console);
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "pt-BR"}));
+    home.empty(204);
+    // Act
+    let ran = create(&home, &["--yes"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out
+            .contains(&format!("Created {APP} as Console app {CONSOLE_APP}")),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.messages
+            .contains("--accept play-app-signing: not asked by the Console"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages
+            .contains("https://play.google/developer-content-policy/"),
+        "{}",
+        ran.messages
+    );
+    assert!(!home.calls().iter().any(|call| call.starts_with("PATCH ")));
+}
+
+#[test]
+fn write_does_nothing_when_dry_run() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    // Act
+    let ran = create(&home, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        console.actions().iter().all(|action| matches!(
+            action,
+            droidless_console::ConsoleAction::Read(_) | droidless_console::ConsoleAction::Open(_)
+        )),
+        "{:?}",
+        console.actions()
+    );
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+    assert_eq!(ran.json()["dryRun"], true);
+}
+
+#[test]
+fn apps_create_names_the_new_app_when_the_language_cannot_be_set() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", created());
+    console.answer("appSummaries", created());
+    let home = Home::new(&[]).with_play().with_console(console);
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    // Act
+    let ran = create(&home, &["--yes"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "created {APP} as Console app {CONSOLE_APP}, but its default language was not set"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages.contains(&format!(
+            "droidless apps update --app {APP} --default-language pt-BR"
+        )),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn apps_create_is_exit_24_with_the_checklist_when_no_session_is_held() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    // Act
+    let ran = create(&home, &["--yes"]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(ran.messages.contains("Create the app"), "{}", ran.messages);
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn apps_create_is_a_usage_error_when_the_package_is_not_one() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "apps",
+            "create",
+            "--developer",
+            DEV,
+            "--name",
+            "A",
+            "--package",
+            "app",
+            "--language",
+            "en-US",
+            "--accept",
+            "developer-policies,export-laws",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(console.actions().is_empty());
+}
+
+#[test]
+fn apps_create_asks_and_creates_when_the_answer_is_yes() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", created());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "pt-BR"}));
+    home.empty(204);
+    // Act
+    let ran = create_typing(&home, &[], "y\n");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "Create app A ({APP}) on developer {DEV}? Play Console apps cannot be deleted."
+        )),
+        "{}",
+        ran.messages
+    );
+    let link = ran
+        .messages
+        .find("https://play.google/developer-content-policy/")
+        .unwrap();
+    let question = ran.messages.find("Create app A").unwrap();
+    assert!(link < question, "{}", ran.messages);
+    assert!(pressed_create(&console));
+}
+
+#[test]
+fn apps_create_creates_nothing_when_the_answer_is_no() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    // Act
+    let ran = create_typing(&home, &[], "n\n");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(ran.out.contains("Nothing was created."), "{}", ran.out);
+    assert!(!pressed_create(&console), "{:?}", console.actions());
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+}
+
+#[test]
+fn apps_create_is_a_usage_error_when_no_input_is_set_without_yes() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    // Act
+    let ran = create_typing(&home, &["--no-input"], "");
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(ran.messages.contains("--yes"), "{}", ran.messages);
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
 }

@@ -123,10 +123,19 @@ pub(crate) enum Commands {
     Signing(SigningArgs),
     /// Read from a real account and name what Google answers that droidless does not know
     #[command(name = "live-check", hide = true)]
-    LiveCheck,
+    LiveCheck(LiveCheckArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
+}
+
+/// `droidless live-check`
+#[derive(Debug, clap::Args)]
+pub(crate) struct LiveCheckArgs {
+    /// Probe the Play Console's pages for drift instead of the API's answers, through Play
+    /// Console's undocumented web interface; needs `--app`
+    #[arg(long)]
+    pub(crate) web: bool,
 }
 
 /// `droidless provision …`
@@ -147,6 +156,17 @@ pub(crate) enum ProvisionCommand {
 /// `droidless provision apply`
 #[derive(Debug, clap::Args)]
 pub(crate) struct ProvisionApplyArgs {
+    /// With a Play Console session: the name of the app to create when the developer has none with
+    /// the package (with --language and --accept)
+    #[arg(long)]
+    pub(crate) name: Option<String>,
+    /// With a Play Console session: the default language of the app to create, such as en-US
+    #[arg(long, value_name = "LOCALE")]
+    pub(crate) language: Option<String>,
+    #[command(flatten)]
+    pub(crate) kind: NewAppKind,
+    #[command(flatten)]
+    pub(crate) accept: AcceptArgs,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]
@@ -165,8 +185,17 @@ pub(crate) enum ListingCommand {
     /// Check play/ against Play's limits, sending nothing
     Validate(StoreValidateArgs),
     /// Send play/ to Play, showing the diff first
+    ///
+    /// With a Play Console session (droidless auth login), the declarations are compared and
+    /// written too, through Play Console's undocumented web interface, each read back; a value
+    /// droidless does not write is listed as a step to take by hand. Without a session they are
+    /// left out, with a note, unless --only names them.
     Push(StorePushArgs),
     /// Write Play's listing into play/, asking before it replaces local files
+    ///
+    /// With a Play Console session (droidless auth login), the declarations are read into
+    /// play/app.yml too, through Play Console's undocumented web interface. Without a session they
+    /// are left out, with a note, unless --only names them.
     Pull(StorePullArgs),
     /// The data safety form, kept as the CSV Play Console exports
     #[command(name = "data-safety", subcommand)]
@@ -175,7 +204,10 @@ pub(crate) enum ListingCommand {
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum DataSafetyCommand {
-    /// Copy a CSV exported from Play Console into play/data-safety.csv
+    /// Copy the CSV Play Console exports into play/data-safety.csv
+    ///
+    /// Without --from, the Play Console session (droidless auth login) exports it, through Play
+    /// Console's undocumented web interface.
     Pull(DataSafetyPullArgs),
     /// Send play/data-safety.csv to Play
     Push(DryRun),
@@ -184,7 +216,7 @@ pub(crate) enum DataSafetyCommand {
 /// `droidless store data-safety pull`
 #[derive(Debug, clap::Args)]
 pub(crate) struct DataSafetyPullArgs {
-    /// A CSV exported from Play Console
+    /// A CSV exported from Play Console, in place of the session's export
     #[arg(long, value_name = "PATH")]
     pub(crate) from: Option<PathBuf>,
     #[command(flatten)]
@@ -217,6 +249,13 @@ pub(crate) struct StorePushArgs {
     /// Delete what exists only on Play
     #[arg(long)]
     pub(crate) prune: bool,
+    /// List each reviewer login the Play Console already holds as a step by hand, to enter its
+    /// password again
+    #[arg(long)]
+    pub(crate) resend_logins: bool,
+    /// List the content-rating questionnaire as a step by hand although a rating is submitted
+    #[arg(long)]
+    pub(crate) resend_rating: bool,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]
@@ -279,8 +318,23 @@ pub(crate) enum AuthCommand {
     /// The service accounts kept for the developer accounts
     #[command(name = "service-account", subcommand)]
     ServiceAccount(ServiceAccountCommand),
-    /// Which credential the API calls would use
-    Status,
+    /// Sign in to Play Console in a browser droidless opens, for the steps only its pages offer
+    ///
+    /// The session it keeps is how droidless uses Play Console's undocumented web interface.
+    Login,
+    /// Remove the Play Console session droidless keeps
+    Logout,
+    /// Which credential the API calls would use, and the Play Console session
+    Status(StatusArgs),
+}
+
+/// `droidless auth status`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct StatusArgs {
+    /// Also start the browser, headless, to see whether the Play Console session still works,
+    /// through Play Console's undocumented web interface
+    #[arg(long)]
+    pub(crate) check: bool,
 }
 
 #[derive(Debug, clap::Subcommand)]
@@ -420,11 +474,67 @@ pub(crate) struct AppsArgs {
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum AppsCommand {
     /// The apps the account can see
-    List,
+    List(AppsListArgs),
     /// An app's contact details and default language
     Show,
     /// Change an app's contact details or default language
     Update(AppsUpdateArgs),
+    /// Create the app record in Play Console
+    ///
+    /// Uses Play Console's undocumented web interface: it needs `droidless auth login` first.
+    /// It checks that the package is free among your apps, ticks a declaration only when --accept
+    /// names it (--yes ticks none), and asks before creating, since a Console app cannot be
+    /// deleted. The default language is then set through the Play Developer API.
+    Create(AppsCreateArgs),
+}
+
+/// `droidless apps list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsListArgs {
+    /// List the apps the Play Console shows, with their Console IDs, instead of the API's,
+    /// through Play Console's undocumented web interface
+    #[arg(long)]
+    pub(crate) web: bool,
+}
+
+/// `droidless apps create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsCreateArgs {
+    /// The app's name, as Play Console and the store show it
+    #[arg(long)]
+    pub(crate) name: String,
+    /// The app's package name, such as com.example.app
+    #[arg(long, value_name = "PACKAGE")]
+    pub(crate) package: String,
+    /// The default language, such as en-US
+    #[arg(long, value_name = "LOCALE")]
+    pub(crate) language: String,
+    #[command(flatten)]
+    pub(crate) kind: NewAppKind,
+    #[command(flatten)]
+    pub(crate) accept: AcceptArgs,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// Whether a new app is a game, and whether it is paid.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct NewAppKind {
+    /// Create a game rather than an app
+    #[arg(long)]
+    pub(crate) game: bool,
+    /// Create a paid app rather than a free one (a free app cannot be made paid later)
+    #[arg(long)]
+    pub(crate) paid: bool,
+}
+
+/// The declarations of the create form the user accepts.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct AcceptArgs {
+    /// Accept a declaration of the create form: developer-policies, play-app-signing, export-laws
+    /// (repeat it, or join the names with commas)
+    #[arg(long, value_name = "NAME", value_delimiter = ',')]
+    pub(crate) accept: Vec<String>,
 }
 
 /// `droidless apps update`.
@@ -463,6 +573,45 @@ pub(crate) enum TracksCommand {
     Show(TrackName),
     /// Create a closed testing track
     Create(TracksCreateArgs),
+    /// The countries of a testing track, through Play Console's undocumented web interface
+    Countries(TracksCountriesArgs),
+}
+
+/// `droidless tracks countries …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TracksCountriesArgs {
+    #[command(subcommand)]
+    pub(crate) command: TracksCountriesCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TracksCountriesCommand {
+    /// The countries of a track, and whether they follow production, through Play Console's
+    /// undocumented web interface
+    Show(TestersTrack),
+    /// List the countries to add and remove so a track has these, to do by hand
+    ///
+    /// Reads the track's countries through Play Console's undocumented web interface.
+    Set(CountriesSet),
+}
+
+/// `droidless tracks countries set`: the codes, or `--sync-production`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CountriesSet {
+    #[command(flatten)]
+    pub(crate) track: TestersTrack,
+    /// The countries the track should have, as two-letter codes such as BR or US
+    #[arg(
+        value_name = "CODE",
+        required_unless_present = "sync_production",
+        conflicts_with = "sync_production"
+    )]
+    pub(crate) codes: Vec<String>,
+    /// Make the track take its countries from production
+    #[arg(long)]
+    pub(crate) sync_production: bool,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The track a command names.
@@ -496,10 +645,69 @@ pub(crate) struct TestersArgs {
 pub(crate) enum TestersCommand {
     /// The Google Groups that test a track
     List(TestersTrack),
-    /// Add Google Groups to the testers of a track
+    /// Add Google Groups or email lists to the testers of a track
     Add(TestersChange),
-    /// Remove Google Groups from the testers of a track
+    /// Remove Google Groups or email lists from the testers of a track
     Remove(TestersChange),
+    /// The developer's email lists of testers; list and create use Play Console's undocumented web
+    /// interface
+    Lists(TestersListsArgs),
+}
+
+/// `droidless testers lists …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct TestersListsArgs {
+    #[command(subcommand)]
+    pub(crate) command: TestersListsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum TestersListsCommand {
+    /// Every email list of the developer and its addresses, through Play Console's undocumented web
+    /// interface
+    List,
+    /// Create an email list, through Play Console's undocumented web interface
+    Create(ListsCreate),
+    /// Add and remove addresses of an email list, to do by hand
+    Update(ListsUpdate),
+}
+
+/// `droidless testers lists create`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ListsCreate {
+    /// The list's name
+    #[arg(value_name = "NAME")]
+    pub(crate) name: String,
+    /// The testers' email addresses
+    #[arg(value_name = "ADDRESS", required = true)]
+    pub(crate) addresses: Vec<String>,
+    /// The closed track of --app whose Testers tab holds the create-list dialog
+    #[arg(long, value_name = "TRACK", default_value = "alpha")]
+    pub(crate) track: String,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
+}
+
+/// `droidless testers lists update`: at least one of `--add` and `--remove`.
+#[derive(Debug, clap::Args)]
+#[command(group(
+    clap::ArgGroup::new("changes")
+        .required(true)
+        .multiple(true)
+        .args(["add", "remove"])
+))]
+pub(crate) struct ListsUpdate {
+    /// The list's name
+    #[arg(value_name = "NAME")]
+    pub(crate) name: String,
+    /// An address to add
+    #[arg(long, value_name = "ADDRESS")]
+    pub(crate) add: Vec<String>,
+    /// An address to remove
+    #[arg(long, value_name = "ADDRESS")]
+    pub(crate) remove: Vec<String>,
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// The track whose testers a command reads.
@@ -516,8 +724,12 @@ pub(crate) struct TestersChange {
     #[command(flatten)]
     pub(crate) track: TestersTrack,
     /// The Google Groups, by their email addresses
-    #[arg(value_name = "GROUP", required = true)]
+    #[arg(value_name = "GROUP", required_unless_present = "list")]
     pub(crate) groups: Vec<String>,
+    /// An email list, by its name; lists go through Play Console's undocumented web interface,
+    /// groups through the API
+    #[arg(long = "list", id = "list", value_name = "NAME")]
+    pub(crate) lists: Vec<String>,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]
@@ -622,8 +834,17 @@ pub(crate) struct UserEmail {
 #[derive(Debug, clap::Args)]
 pub(crate) struct UsersInviteArgs {
     /// The user's email address
-    #[arg(value_name = "EMAIL")]
-    pub(crate) email: String,
+    #[arg(
+        value_name = "EMAIL",
+        required_unless_present = "service_account",
+        conflicts_with = "service_account"
+    )]
+    pub(crate) email: Option<String>,
+    /// Invite the API account (its address is read from the API credential) to the app of the
+    /// global --app, through Play Console's undocumented web interface, with the permissions
+    /// droidless's commands need
+    #[arg(long, conflicts_with_all = ["permissions", "expires"])]
+    pub(crate) service_account: bool,
     /// A permission for the whole account; repeat it for several
     #[arg(long = "permission", value_name = "PERMISSION")]
     pub(crate) permissions: Vec<String>,
@@ -773,6 +994,33 @@ pub(crate) enum ReleaseCommand {
     Rollout(RolloutArgs),
     /// Check a release and send it to review on the production track
     Submit(ReleaseSubmitArgs),
+    /// The changes waiting in Play Console's Publishing overview, and sending them for review
+    ///
+    /// Uses Play Console's undocumented web interface.
+    Review(ReleaseReviewArgs),
+}
+
+/// `droidless release review …`
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseReviewArgs {
+    #[command(subcommand)]
+    pub(crate) command: ReleaseReviewCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ReleaseReviewCommand {
+    /// Whether changes wait in the Publishing overview, through Play Console's undocumented web
+    /// interface
+    Status,
+    /// Send the waiting changes for review, through Play Console's undocumented web interface
+    Send(ReleaseReviewSendArgs),
+}
+
+/// `droidless release review send`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReleaseReviewSendArgs {
+    #[command(flatten)]
+    pub(crate) dry: DryRun,
 }
 
 /// `droidless release submit`.

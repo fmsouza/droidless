@@ -19,6 +19,7 @@ fn exit_code_matches_the_spec_table_when_asked_for_every_stage() {
         (Stage::Input, 23, "input"),
         (Stage::WebSession, 24, "web"),
         (Stage::ConsoleShape, 25, "web"),
+        (Stage::WebWrite, 26, "web"),
         (Stage::Usage, 64, "usage"),
     ];
     // Act

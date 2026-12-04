@@ -24,7 +24,7 @@ pub fn invitation(developer: &str, email: &str) -> Step {
     manual(
         format!("invite {email} to Play"),
         format!(
-            "Open https://play.google.com/console/u/0/developers/{developer}/users-and-permissions, choose \"Invite new users\", enter {email}, and give it the permissions your commands need (docs/cloud.md lists them). droidless cannot check this yet; \"droidless api POST /androidpublisher/v3/applications/<package>/edits\" answers 200 once it works."
+            "Open https://play.google.com/console/u/0/developers/{developer}/users-and-permissions, choose \"Invite new users\", enter {email}, and give it the permissions your commands need (docs/cloud.md lists them); or, with a Play Console session (droidless auth login), run droidless users invite --service-account --app <package>. \"droidless api POST /androidpublisher/v3/applications/<package>/edits\" answers 200 once it works."
         ),
     )
 }

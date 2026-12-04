@@ -95,7 +95,7 @@ fn parts_web_lists_what_app_yml_holds_when_no_part_is_asked() {
     // Arrange
     let app = AppFile {
         category: Some("TOOLS".into()),
-        declarations: Some(std::collections::BTreeMap::new()),
+        declarations: Some(crate::Declarations::default()),
         ..AppFile::default()
     };
     // Act
@@ -148,4 +148,28 @@ fn part_is_catalog_when_it_is_products_or_subscriptions() {
         .collect();
     // Assert
     assert_eq!(catalog, [Part::Products, Part::Subscriptions]);
+}
+
+#[test]
+fn parts_web_with_adds_the_session_parts_when_no_part_is_named() {
+    // Arrange
+    let parts = Parts::only(&[]).unwrap();
+    let app = AppFile {
+        category: Some("GAME".to_owned()),
+        ..AppFile::default()
+    };
+    // Act
+    let web = parts.web_with(Some(&app), &[WebPart::Declarations, WebPart::Settings]);
+    // Assert
+    assert_eq!(web, [WebPart::Settings, WebPart::Declarations]);
+}
+
+#[test]
+fn parts_web_with_keeps_the_named_parts_when_only_names_some() {
+    // Arrange
+    let parts = Parts::only(&names(&["text"])).unwrap();
+    // Act
+    let web = parts.web_with(None, &[WebPart::Declarations]);
+    // Assert
+    assert!(web.is_empty());
 }

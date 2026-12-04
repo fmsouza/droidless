@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use droidless_console::{ConsoleAction, ScriptedConsole, answers};
 use droidless_http::Body;
 use droidless_testkit::{BundleFixture, ManifestFixture, fake_certificate, sha256_hex};
 use serde_json::{Value, json};
@@ -7,6 +8,7 @@ use serde_json::{Value, json};
 use crate::home::{Home, PASS, Ran};
 
 const APP: &str = "com.example.app";
+const CONSOLE_DEV: &str = "1111111111111111111";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
 const COMMIT: &str = "e1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW";
 
@@ -2225,5 +2227,144 @@ fn release_create_ignores_a_broken_catalog_file_when_it_runs() {
     assert_eq!(
         put(&home)["releases"][0]["releaseNotes"][0]["text"],
         "Fixes"
+    );
+}
+
+/// A Console holding the app, whose Publishing overview has changes waiting when `pending`.
+fn publishing_console(pending: bool) -> ScriptedConsole {
+    publishing_console_managed(1, pending)
+}
+
+/// As [`publishing_console`], with managed publishing's value `managed` (1 is off).
+fn publishing_console_managed(managed: u64, pending: bool) -> ScriptedConsole {
+    let console = ScriptedConsole::new(CONSOLE_DEV);
+    console.answer(
+        "appSummaries",
+        answers::apps(CONSOLE_DEV, &[("2222222222222222222", APP)]),
+    );
+    console.answer(
+        "publishing:startupData",
+        answers::publishing_managed(managed, pending),
+    );
+    console
+}
+
+#[test]
+fn submit_runs_review_send_when_a_session_is_held() {
+    // Arrange
+    let console = publishing_console(true);
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], "NOT_SENT_FOR_REVIEW")],
+        bundles: vec![json!({"versionCode": 42, "sha256": "cc"})],
+        releases: vec![staged("completed", &["42"], None)],
+        with_bundle: false,
+        ..Held::new()
+    }
+    .script(&home);
+    script_failure(&home);
+    // Act
+    let ran = submit(
+        &home,
+        &project,
+        &["--yes", "--developer", CONSOLE_DEV],
+        &["--version-code", "42"],
+    );
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[web] changes wait in the Publishing overview")
+            && ran
+                .messages
+                .contains("Send the changes for review: Open the app, then Publishing overview"),
+        "{}",
+        ran.messages
+    );
+    let actions = console.actions();
+    assert!(
+        actions.contains(&ConsoleAction::Read(
+            "v1/developers/apps/publishing:startupData".to_owned()
+        )),
+        "{actions:?}"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|action| matches!(action, ConsoleAction::Open(_) | ConsoleAction::Press(_))),
+        "{actions:?}"
+    );
+    assert!(!home.calls().iter().any(|call| call.contains("commit")));
+}
+
+#[test]
+fn submit_keeps_the_release_s_checklist_when_the_overview_shows_nothing_waiting() {
+    // Arrange
+    let console = publishing_console(false);
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], "NOT_SENT_FOR_REVIEW")],
+        bundles: vec![json!({"versionCode": 42, "sha256": "cc"})],
+        releases: vec![staged("completed", &["42"], None)],
+        with_bundle: false,
+        ..Held::new()
+    }
+    .script(&home);
+    script_failure(&home);
+    // Act
+    let ran = submit(
+        &home,
+        &project,
+        &["--yes", "--developer", CONSOLE_DEV],
+        &["--version-code", "42"],
+    );
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[web] version 42 of com.example.app waits on production"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        console.actions().contains(&ConsoleAction::Read(
+            "v1/developers/apps/publishing:startupData".to_owned()
+        )),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn submit_ends_24_with_the_checklist_when_managed_publishing_is_on_and_changes_wait() {
+    // Arrange
+    let console = publishing_console_managed(2, true);
+    let home = Home::new(&[]).with_play().with_console(console);
+    let project = passing_project(&home);
+    Held {
+        summaries: vec![summary(&[42], "NOT_SENT_FOR_REVIEW")],
+        bundles: vec![json!({"versionCode": 42, "sha256": "cc"})],
+        releases: vec![staged("completed", &["42"], None)],
+        with_bundle: false,
+        ..Held::new()
+    }
+    .script(&home);
+    script_failure(&home);
+    // Act
+    let ran = submit(
+        &home,
+        &project,
+        &["--yes", "--developer", CONSOLE_DEV],
+        &["--version-code", "42"],
+    );
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("Send the changes for review: Open the app, then Publishing overview"),
+        "{}",
+        ran.messages
     );
 }

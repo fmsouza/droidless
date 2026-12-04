@@ -506,6 +506,53 @@ that, in every build:
   stored, so a leaked log or a copied repository gives nothing to reuse. What it trusts is
   [the repository's name and its numeric ID](cloud.md#what-the-github-trust-follows).
 
+## The Play Console session
+
+The [Play Console steps](console.md) are unofficial use of a private interface, under your own
+Google account. Google does not document or support it, may change it at any time, and may treat
+it as automation. **The risk is your developer account.** Whether it breaks Google's terms is not
+settled ([what the terms say](research/console-session.md#terms)), and Google can close an account
+for good, with its apps. The risk comes with every command that opens the session, `auth status
+--check` and `live-check --web` included.
+
+- **Reads** are droidless's own calls. It injects a script into the signed-in Console page; the
+  script reads the `SAPISID` cookie inside the page, computes the `SAPISIDHASH` Authorization
+  header from it, with the API key and session ID from the page's startup data, and calls the
+  Console's own private endpoints from the page. Those calls are of the kind the page makes, under
+  your account, but droidless decides when they are sent.
+- **Writes** fill the Console's own forms and press its own buttons, so the page sends the same
+  requests it sends for a click, under your account, at the same limits Google sets for it.
+  droidless never makes, reads or replays Google's anti-abuse token, never answers a challenge,
+  never signs in for you, writes one change at a time and reads each back, and never loops over
+  apps.
+
+Only `droidless auth login` makes a session; without one, nothing touches the Console and every
+step is a checklist.
+
+- **What the session is.** A browser profile of droidless's own, `console-profile` in droidless's
+  data directory (`~/.local/share/droidless/console-profile` unless `XDG_DATA_HOME` moves it),
+  made private to you (0700 on Linux and macOS). The sign-in lives in it as the browser's own
+  cookies, stored encrypted the way the browser stores them (on macOS with its "Safe Storage" key
+  in the Keychain). Beside it, `console-session.json` holds only the developer accounts the sign-in
+  reaches and two times.
+- **The cookie and the header stay in the browser.** The read script uses the `SAPISID` cookie and
+  the header made from it inside the page, in the requests to the Console's endpoints only. They
+  never leave the browser: droidless's program never receives them, no answer or error carries
+  them, and they are never written to a file or a log.
+- **Who can use it.** Whoever can run a program as you can start a browser on that profile, as they
+  could with your everyday browser. It is as safe as your user account.
+- **What droidless never sees.** Your password, 2FA code or passkey: you type them in a browser
+  window droidless does not drive.
+- **A reviewer's password.** The password droidless enters for a reviewer login comes from the
+  store. The Console keeps it in plain text, and every read of the app's declarations fetches the
+  app-access page data, which holds it: so it reaches droidless's process inside that answer, as
+  part of the encoded page data. droidless never decodes it as a field, never compares it, never
+  stores it and never prints it; the memory of that answer is not wiped when it is freed.
+- **Ending it.** `droidless auth logout` deletes the profile and the file. Google still counts the
+  sign-in until it ends; to end it now, sign the browser out in your Google account's
+  [device activity](https://myaccount.google.com/device-activity).
+- **Not in CI.** The session cannot be exported and has no `_FILE` form.
+
 ## Process hardening
 
 Every droidless process starts by making itself hard to read from outside, as far as the system

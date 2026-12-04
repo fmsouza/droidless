@@ -1139,3 +1139,69 @@ fn check_version_code_passes_when_no_bundle_file_is_given_and_production_is_belo
     assert_eq!(pick(&all, "bundle-version-code").ok, Some(true));
     assert!(!failed(&all));
 }
+
+#[test]
+fn checks_keep_each_checklist_json_when_its_text_is_a_function() {
+    // Arrange
+    let world = World::new();
+    let app_list = "https://play.google.com/console/u/0/developers/123/app-list";
+    let certificate = world
+        .bundle
+        .signer
+        .as_ref()
+        .map(|signer| signer.certificate_sha256.clone())
+        .unwrap();
+    // Act
+    let all = world.checks();
+    // Assert
+    let checklist_json =
+        |id: &str| serde_json::to_value(pick(&all, id).checklist.unwrap()).unwrap();
+    assert_eq!(
+        checklist_json("declarations"),
+        serde_json::json!({
+            "title": "Declarations",
+            "steps": [
+                "Open Play Console › Policy and programs › App content",
+                "Complete every declaration listed there, until each shows as done",
+            ],
+            "console": app_list,
+        })
+    );
+    assert_eq!(
+        checklist_json("upload-key"),
+        serde_json::json!({
+            "title": "Upload key",
+            "steps": [
+                "Open Play Console › Test and release › App integrity › Play app signing",
+                format!(
+                    "Compare the upload key certificate's SHA-256 shown there with the bundle's: {certificate}"
+                ),
+            ],
+            "console": app_list,
+        })
+    );
+    assert_eq!(
+        checklist_json("production-access"),
+        serde_json::json!({
+            "title": "Production access",
+            "steps": [
+                "Open Play Console › Test and release › Production",
+                "Choose \"Apply for production\" and answer its questions; a new personal account must first run a closed test with 12 testers for 14 days",
+            ],
+            "console": app_list,
+        })
+    );
+    let developer = Some("123");
+    assert_eq!(
+        pick(&all, "declarations").checklist,
+        Some(declarations_done_checklist(developer))
+    );
+    assert_eq!(
+        pick(&all, "upload-key").checklist,
+        Some(upload_key_checklist(developer, Some(&certificate)))
+    );
+    assert_eq!(
+        pick(&all, "production-access").checklist,
+        Some(production_access_checklist(developer))
+    );
+}

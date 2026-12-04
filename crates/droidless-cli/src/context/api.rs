@@ -221,13 +221,7 @@ impl Context<'_> {
                 None => return Ok(None),
             },
         };
-        if !is_package(&found) {
-            return Err(Error::new(
-                Stage::Usage,
-                format!("{} is not a package name", quoted(&found, MAX_SHOWN)),
-            )
-            .with_fix("pass the package name, such as com.example.app"));
-        }
+        refuse_non_package(&found)?;
         Ok(Some(found))
     }
 
@@ -278,6 +272,22 @@ impl Context<'_> {
             Ok(base)
         }
     }
+}
+
+/// Refuses `name` unless it is a package name.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage when `name` is not a package name.
+pub(crate) fn refuse_non_package(name: &str) -> Result<()> {
+    if is_package(name) {
+        return Ok(());
+    }
+    Err(Error::new(
+        Stage::Usage,
+        format!("{} is not a package name", quoted(name, MAX_SHOWN)),
+    )
+    .with_fix("pass the package name, such as com.example.app"))
 }
 
 /// Whether `name` is a package name: two or more parts joined by dots, each a letter followed by

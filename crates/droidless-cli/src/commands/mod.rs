@@ -5,7 +5,7 @@ use std::path::Path;
 
 use droidless_build::{FileRecord, Partial, StageName, StageRecord, WorkCopyLock, lock_work_copy};
 use droidless_core::{Error, Result, Stage, fs, rfc3339};
-use droidless_store::Rollout;
+use droidless_store::{Rollout, WebStep};
 use droidless_sys::cleanup::{FileGuard, remove_on_signal};
 
 use crate::cli::{
@@ -13,10 +13,10 @@ use crate::cli::{
     Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
     GrantsCommand, InboxCommand, IntegrityCommand, ListingCommand, NotificationsCommand,
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
-    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand,
-    VoidedCommand,
+    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReleaseReviewCommand, ReportsCommand,
+    ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand,
+    SubscriptionsCommand, TestersCommand, TestersListsCommand, TestingCommand, TracksCommand,
+    TracksCountriesCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 use crate::context::Context;
 
@@ -30,8 +30,10 @@ mod catalog;
 mod check;
 mod clean;
 mod cloud;
+mod countries;
 mod developer;
 mod device_tiers;
+mod email_lists;
 mod errors;
 mod inbox;
 mod inspect;
@@ -49,6 +51,7 @@ mod provision;
 mod purchases;
 mod recovery;
 mod release;
+mod release_review;
 mod reports;
 mod reviews;
 mod run;
@@ -158,6 +161,19 @@ impl HeldLock {
             _guard: guard,
         })
     }
+}
+
+/// A checklist step as lines for a person: `  {title}, starting at {console}:`, its numbered
+/// steps, and how droidless sees it done.
+pub(super) fn checklist_lines(step: &WebStep) -> String {
+    let mut text = format!("  {}, starting at {}:", step.title, step.console);
+    for (number, line) in step.steps.iter().enumerate() {
+        text.push_str(&format!("\n    {}. {line}", number + 1));
+    }
+    if let Some(verify) = &step.verify {
+        text.push_str(&format!("\n  Done when {verify}."));
+    }
+    text
 }
 
 /// `text` when it is one email address: one `@`, no whitespace, no `/`; otherwise the caller's
@@ -302,7 +318,9 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
                 ServiceAccountCommand::Create(args) => auth::create(context, args),
                 ServiceAccountCommand::Revoke(args) => auth::revoke(context, args),
             },
-            AuthCommand::Status => auth::status(context),
+            AuthCommand::Login => auth::login(context),
+            AuthCommand::Logout => auth::logout(context),
+            AuthCommand::Status(args) => auth::status(context, args),
         },
         Commands::Developer(developer) => match &developer.command {
             DeveloperCommand::Use(args) => developer::use_developer(context, args),
@@ -312,19 +330,29 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         },
         Commands::Api(args) => api::api(context, args),
         Commands::Apps(apps) => match &apps.command {
-            AppsCommand::List => apps::list(context),
+            AppsCommand::List(args) => apps::list(context, args),
             AppsCommand::Show => apps::show(context),
             AppsCommand::Update(args) => apps::update(context, args),
+            AppsCommand::Create(args) => apps::create(context, args),
         },
         Commands::Tracks(tracks) => match &tracks.command {
             TracksCommand::List => tracks::list(context),
             TracksCommand::Show(args) => tracks::show(context, args),
             TracksCommand::Create(args) => tracks::create(context, args),
+            TracksCommand::Countries(countries) => match &countries.command {
+                TracksCountriesCommand::Show(args) => countries::show(context, args),
+                TracksCountriesCommand::Set(args) => countries::set(context, args),
+            },
         },
         Commands::Testers(testers) => match &testers.command {
             TestersCommand::List(args) => testers::list(context, args),
             TestersCommand::Add(args) => testers::add(context, args),
             TestersCommand::Remove(args) => testers::remove(context, args),
+            TestersCommand::Lists(lists) => match &lists.command {
+                TestersListsCommand::List => email_lists::list(context),
+                TestersListsCommand::Create(args) => email_lists::create(context, args),
+                TestersListsCommand::Update(args) => email_lists::update(context, args),
+            },
         },
         Commands::Users(users) => match &users.command {
             UsersCommand::List => users::list(context),
@@ -463,6 +491,10 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             ReleaseCommand::Notes(args) => release::notes(context, args),
             ReleaseCommand::Status(args) => release::status(context, args),
             ReleaseCommand::Submit(args) => release::submit(context, args),
+            ReleaseCommand::Review(review) => match &review.command {
+                ReleaseReviewCommand::Status => release_review::status(context),
+                ReleaseReviewCommand::Send(args) => release_review::send(context, args),
+            },
             ReleaseCommand::Rollout(rollout) => match &rollout.command {
                 RolloutCommand::Set(args) => release::rollout_set(context, args),
                 RolloutCommand::Halt(target) => release::rollout(context, target, Rollout::Halt),
@@ -486,7 +518,7 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             SigningCommand::Enroll(args) => signing::enroll(context, args),
             SigningCommand::Rotate(args) => signing::rotate(context, args),
         },
-        Commands::LiveCheck => live_check::live_check(context),
+        Commands::LiveCheck(args) => live_check::live_check(context, args),
         Commands::Agent(args) => agent(args),
     }
 }

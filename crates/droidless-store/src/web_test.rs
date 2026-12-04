@@ -100,10 +100,55 @@ fn web_step_refusal_joins_the_steps_when_there_are_two() {
     assert_eq!(error.exit_code(), 24);
     assert_eq!(
         error.to_string(),
-        "[web] the promo codes page needs a Play Console session, which droidless does not have \
-         yet — Create promo codes: Open Play Console › Monetize with Play › Promo codes; Choose \
+        "[web] the promo codes page needs a Play Console session; sign in with droidless auth \
+         login, or do it by hand — Create promo codes: Open Play Console › Monetize with Play › Promo codes; Choose \
          Create promotion: one-time product or subscription; start at \
          https://play.google.com/console"
     );
     assert_eq!(error.to_string().matches(" — ").count(), 1);
+}
+
+#[test]
+fn instructions_write_the_step_in_one_line_without_a_dash_when_its_text_has_one() {
+    // Arrange
+    let step = WebStep {
+        title: String::from("Rename — the app"),
+        steps: vec![
+            String::from("Open Store settings"),
+            String::from("Save — done"),
+        ],
+        console: String::from("https://play.google.com/console"),
+        verify: None,
+    };
+    // Act
+    let text = step.instructions();
+    // Assert
+    assert_eq!(
+        text,
+        "Rename: the app: Open Store settings; Save: done; start at https://play.google.com/console"
+    );
+}
+
+#[test]
+fn not_automated_points_to_the_checklist_without_auth_login_when_no_session_helps() {
+    // Arrange
+    let step = WebStep {
+        title: String::from("Create promo codes"),
+        steps: vec![String::from(
+            "Open Play Console › Monetize with Play › Promo codes",
+        )],
+        console: String::from("https://play.google.com/console"),
+        verify: None,
+    };
+    // Act
+    let error = step.not_automated("the promo codes page");
+    // Assert
+    assert_eq!(error.exit_code(), 24);
+    assert_eq!(
+        error.to_string(),
+        "[web] droidless does not automate the promo codes page in the Play Console yet; do it by \
+         hand — Create promo codes: Open Play Console › Monetize with Play › Promo codes; start at \
+         https://play.google.com/console"
+    );
+    assert!(!error.to_string().contains("auth login"));
 }

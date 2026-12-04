@@ -6,10 +6,10 @@ use crate::cli::{
     Commands, DataSafetyCommand, DeveloperCommand, DeviceTiersCommand, ErrorsCommand,
     GrantsCommand, InboxCommand, IntegrityCommand, ListingCommand, NotificationsCommand,
     OffersCommand, OrdersCommand, PricingCommand, ProductsCommand, ProvisionCommand, PurchaseKind,
-    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReportsCommand, ReviewsCommand,
-    RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand, SubscriptionsCommand,
-    TestersCommand, TestingCommand, TracksCommand, UploadKeyCommand, UsersCommand, VitalsCommand,
-    VoidedCommand,
+    PurchasesCommand, RecoveryCommand, ReleaseCommand, ReleaseReviewCommand, ReportsCommand,
+    ReviewsCommand, RolloutCommand, SecretsCommand, ServiceAccountCommand, SigningCommand,
+    SubscriptionsCommand, TestersCommand, TestersListsCommand, TestingCommand, TracksCommand,
+    TracksCountriesCommand, UploadKeyCommand, UsersCommand, VitalsCommand, VoidedCommand,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("auth service-account list", Prompts::Never),
     ("auth service-account create", Prompts::MayAsk),
     ("auth service-account revoke", Prompts::MayAsk),
+    ("auth login", Prompts::MayAsk),
+    ("auth logout", Prompts::Never),
     ("auth status", Prompts::Never),
     ("developer use", Prompts::Never),
     ("cloud bootstrap", Prompts::MayAsk),
@@ -45,12 +47,18 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("apps list", Prompts::MayAsk),
     ("apps show", Prompts::MayAsk),
     ("apps update", Prompts::MayAsk),
+    ("apps create", Prompts::MayAsk),
     ("tracks list", Prompts::MayAsk),
     ("tracks show", Prompts::MayAsk),
     ("tracks create", Prompts::MayAsk),
+    ("tracks countries show", Prompts::MayAsk),
+    ("tracks countries set", Prompts::MayAsk),
     ("testers list", Prompts::MayAsk),
     ("testers add", Prompts::MayAsk),
     ("testers remove", Prompts::MayAsk),
+    ("testers lists list", Prompts::Never),
+    ("testers lists create", Prompts::MayAsk),
+    ("testers lists update", Prompts::MayAsk),
     ("users list", Prompts::MayAsk),
     ("users show", Prompts::MayAsk),
     ("users invite", Prompts::MayAsk),
@@ -133,6 +141,8 @@ pub(crate) const REGISTRY: &[(&str, Prompts)] = &[
     ("release notes", Prompts::MayAsk),
     ("release status", Prompts::MayAsk),
     ("release submit", Prompts::MayAsk),
+    ("release review status", Prompts::Never),
+    ("release review send", Prompts::MayAsk),
     ("release rollout set", Prompts::MayAsk),
     ("release rollout halt", Prompts::MayAsk),
     ("release rollout resume", Prompts::MayAsk),
@@ -172,7 +182,9 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
                 ServiceAccountCommand::Create(_) => "auth service-account create",
                 ServiceAccountCommand::Revoke(_) => "auth service-account revoke",
             },
-            AuthCommand::Status => "auth status",
+            AuthCommand::Login => "auth login",
+            AuthCommand::Logout => "auth logout",
+            AuthCommand::Status(_) => "auth status",
         },
         Commands::Developer(developer) => match developer.command {
             DeveloperCommand::Use(_) => "developer use",
@@ -182,19 +194,29 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         },
         Commands::Api(_) => "api",
         Commands::Apps(apps) => match apps.command {
-            AppsCommand::List => "apps list",
+            AppsCommand::List(_) => "apps list",
             AppsCommand::Show => "apps show",
             AppsCommand::Update(_) => "apps update",
+            AppsCommand::Create(_) => "apps create",
         },
-        Commands::Tracks(tracks) => match tracks.command {
+        Commands::Tracks(tracks) => match &tracks.command {
             TracksCommand::List => "tracks list",
             TracksCommand::Show(_) => "tracks show",
             TracksCommand::Create(_) => "tracks create",
+            TracksCommand::Countries(countries) => match &countries.command {
+                TracksCountriesCommand::Show(_) => "tracks countries show",
+                TracksCountriesCommand::Set(_) => "tracks countries set",
+            },
         },
-        Commands::Testers(testers) => match testers.command {
+        Commands::Testers(testers) => match &testers.command {
             TestersCommand::List(_) => "testers list",
             TestersCommand::Add(_) => "testers add",
             TestersCommand::Remove(_) => "testers remove",
+            TestersCommand::Lists(lists) => match &lists.command {
+                TestersListsCommand::List => "testers lists list",
+                TestersListsCommand::Create(_) => "testers lists create",
+                TestersListsCommand::Update(_) => "testers lists update",
+            },
         },
         Commands::Users(users) => match &users.command {
             UsersCommand::List => "users list",
@@ -331,6 +353,10 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             ReleaseCommand::Notes(_) => "release notes",
             ReleaseCommand::Status(_) => "release status",
             ReleaseCommand::Submit(_) => "release submit",
+            ReleaseCommand::Review(ref review) => match review.command {
+                ReleaseReviewCommand::Status => "release review status",
+                ReleaseReviewCommand::Send(_) => "release review send",
+            },
             ReleaseCommand::Rollout(ref rollout) => match rollout.command {
                 RolloutCommand::Set(_) => "release rollout set",
                 RolloutCommand::Halt(_) => "release rollout halt",
@@ -350,7 +376,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             SigningCommand::Enroll(_) => "signing enroll",
             SigningCommand::Rotate(_) => "signing rotate",
         },
-        Commands::LiveCheck => "live-check",
+        Commands::LiveCheck(_) => "live-check",
         Commands::Agent(_) => "__agent",
     }
 }

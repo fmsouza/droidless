@@ -235,6 +235,36 @@ fn login_refuses_when_the_headless_start_lands_on_sign_in() {
     assert_eq!(SessionFile::read(data.path()).unwrap(), None);
 }
 
+#[cfg(unix)]
+#[test]
+fn login_tightens_the_profile_to_0700_when_it_already_exists_open_to_others() {
+    // Arrange
+    use std::os::unix::fs::PermissionsExt;
+    let data = TempDir::new().unwrap();
+    let profile = profile_dir(data.path());
+    std::fs::create_dir(&profile).unwrap();
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let page = ScriptedPage::new();
+    page.at(SIGN_IN);
+    let starts = Starts::of(&[&page]);
+    let (messages, _said) = Messages::capture();
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Act
+    let _refused = Session::login_with(
+        &mut |url| starts.headless(url),
+        &mut |url| starts.window(url),
+        data.path(),
+        &OsRandom,
+        &messages,
+        clock,
+        sleeper,
+    );
+    // Assert
+    let mode = fs::owner_and_mode(&profile).unwrap().map(|(_, mode)| mode);
+    assert_eq!(mode, Some(0o700));
+}
+
 #[test]
 fn login_leaves_the_devtools_pipe_out_when_it_starts_the_window() {
     // Arrange: the window exits at once, as when a browser is already open on the profile.

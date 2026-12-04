@@ -219,7 +219,7 @@ impl Session {
         sleeper: Arc<dyn Sleeper>,
     ) -> Result<Session> {
         let profile = profile_dir(data);
-        fs::create_private_dir(&profile)?;
+        fs::ensure_private_dir(&profile)?;
         let mut launch = launcher(
             runner,
             path,
@@ -378,7 +378,7 @@ impl Session {
         clock: Arc<dyn Clock>,
         sleeper: Arc<dyn Sleeper>,
     ) -> Result<SessionFile> {
-        fs::create_private_dir(&profile_dir(data))?;
+        fs::ensure_private_dir(&profile_dir(data))?;
         messages.line(SIGN_IN_LINE);
         window(CONSOLE)?;
         let page = launch(CONSOLE)?;

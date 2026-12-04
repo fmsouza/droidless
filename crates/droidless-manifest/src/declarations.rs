@@ -8,15 +8,56 @@ use serde::{Deserialize, Serialize};
 /// The store entry or variable a reviewer login's password is in when the login names none.
 pub const DEMO_PASSWORD_ENTRY: &str = "DROIDLESS_DEMO_PASSWORD";
 
-/// The financial features `financialFeatures` may name: the Console's choices, each the end of its
-/// `debug-id` after `POLICY_RESPONSE_CHOICE_ID_FINANCE_`, in lower case. Only these are recorded
-/// (the research document's "Forms" and the M6 ledger); `[]` is none.
-pub const FINANCIAL_FEATURES: &[&str] = &["banking", "other"];
+/// The financial features `financialFeatures` may name, in the form's order: each choice's
+/// `debug-id` without `POLICY_RESPONSE_CHOICE_ID_FINANCE_`, in lower case (the research
+/// document's "Forms → Policy choices"). The form's None is not a name: `[]` is none.
+pub const FINANCIAL_FEATURES: &[&str] = &[
+    "personal_loan_direct_lender",
+    "loan_facilitator",
+    "payday_loans",
+    "banking",
+    "line_of_credit",
+    "earned_waged_advances",
+    "microfinance_banks",
+    "mobile_payments",
+    "money_transfer",
+    "rewards",
+    "buy_now_pay_later",
+    "crypto_wallet",
+    "crypto_exchange",
+    "nft_trading",
+    "stock_trading",
+    "crowdfunding",
+    "prediction_markets",
+    "credit_report",
+    "advice",
+    "insurance",
+    "other",
+];
 
-/// The health features `healthFeatures` may name: the Console's choices, each the end of its
-/// `debug-id` after `POLICY_RESPONSE_CHOICE_ID_`, in lower case. Only these are recorded; `[]` is
-/// none.
-pub const HEALTH_FEATURES: &[&str] = &["activity_tracking", "health_other"];
+/// The health features `healthFeatures` may name, in the form's order: each choice's `debug-id`
+/// without `POLICY_RESPONSE_CHOICE_ID_`, then without a leading `HEALTH_`, in lower case. The
+/// form's "not a health app" is not a name: `[]` is none.
+pub const HEALTH_FEATURES: &[&str] = &[
+    "activity_tracking",
+    "nutrition_weight_management",
+    "cycle_tracking",
+    "sleep_tracking",
+    "stress_management",
+    "diseases_conditions_management",
+    "clinical_decision_support",
+    "disease_prevention_public_health",
+    "first_aid_emergency",
+    "healthcare_services_management",
+    "medical_device",
+    "mental_health",
+    "medical_reference_education",
+    "medication_management",
+    "physical_therapy_rehabilitation",
+    "reproductive_health",
+    "research",
+    "other",
+];
 
 /// The app-content declarations. A key left out is not managed by droidless.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

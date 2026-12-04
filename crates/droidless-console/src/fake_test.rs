@@ -142,6 +142,29 @@ fn present_gives_what_was_set_when_the_control_is_named() {
 }
 
 #[test]
+fn wait_for_records_the_wait_and_answers_from_present_when_scripted() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console
+        .present("privacy policy field", Some(1))
+        .present("Save button", None);
+    let mut driven = console.clone();
+    // Act
+    let field = driven.wait_for(&FIELD);
+    let save = driven.wait_for(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(field.unwrap(), 1);
+    assert_eq!(save.exit_code(), 25);
+    assert_eq!(
+        console.actions(),
+        [
+            ConsoleAction::WaitFor("privacy policy field"),
+            ConsoleAction::WaitFor("Save button"),
+        ]
+    );
+}
+
+#[test]
 fn press_refuses_like_the_page_console_when_the_control_is_absent() {
     // Arrange
     let console = ScriptedConsole::new("1111111111111111111");

@@ -36,6 +36,11 @@ pub(crate) const SIGN_IN_HOST: &str = "accounts.google.com";
 const CHECK_WAIT: Duration = Duration::from_secs(5);
 const CHECK_POLL: Duration = Duration::from_millis(100);
 
+/// How long a form's control has to show once its page has loaded, and how often droidless looks
+/// ("Ruling (Task 11, I3, form wait)").
+const FORM_WAIT: Duration = Duration::from_secs(20);
+const FORM_POLL: Duration = Duration::from_millis(250);
+
 /// How long a closed tour has to go away.
 const TOUR_WAIT: Duration = Duration::from_secs(5);
 
@@ -115,6 +120,8 @@ pub struct PageConsole<P: Page> {
     pages: String,
     /// What replaces a read's host, for the real-browser test.
     rpc_origin: Option<String>,
+    /// The path `open` was last given, for messages.
+    opened: Option<String>,
 }
 
 /// A control's element, as the locate script found it.
@@ -152,6 +159,7 @@ impl<P: Page> PageConsole<P> {
             sleeper,
             pages,
             rpc_origin: None,
+            opened: None,
         }
     }
 
@@ -320,6 +328,7 @@ impl<P: Page> Console for PageConsole<P> {
     /// The navigation may land on Google's sign-in, so the page is checked after it.
     fn open(&mut self, path: &str) -> Result<()> {
         let path = path.trim_start_matches('/');
+        self.opened = Some(path.to_owned());
         let (path, fragment) = match path.split_once('#') {
             Some((path, fragment)) => (path, format!("#{fragment}")),
             None => (path, String::new()),
@@ -388,6 +397,33 @@ impl<P: Page> Console for PageConsole<P> {
     fn present(&mut self, control: &Control) -> Result<Option<usize>> {
         self.guard()?;
         Ok(self.locate(control, false)?.map(|found| found.index))
+    }
+
+    /// Looks for the control every 250 ms through the console's clock and sleeper, for up to
+    /// 20 s.
+    fn wait_for(&mut self, control: &Control) -> Result<usize> {
+        let start = self.clock.monotonic();
+        loop {
+            if let Some(index) = self.present(control)? {
+                return Ok(index);
+            }
+            if self.clock.monotonic().saturating_sub(start) >= FORM_WAIT {
+                let page = self
+                    .opened
+                    .as_deref()
+                    .map_or_else(String::new, |path| format!(" {path}"));
+                return Err(Error::new(
+                    Stage::ConsoleShape,
+                    format!(
+                        "the Console page{page} showed no {} within {} s",
+                        control.name,
+                        FORM_WAIT.as_secs()
+                    ),
+                )
+                .with_fix(CONSOLE_FIX));
+            }
+            self.sleeper.sleep(FORM_POLL);
+        }
     }
 
     /// Waits up to 30 s for a saved notice that was not showing when the last `press` clicked,

@@ -80,8 +80,8 @@ pub struct Probe {
     pub message: Option<String>,
 }
 
-/// Reads the operation, opens its page and looks for each of its controls. It presses and fills
-/// nothing, so it changes nothing in the Console.
+/// Reads the operation, opens its page, waits for its first control to show and looks for each
+/// of its controls. It presses and fills nothing, so it changes nothing in the Console.
 pub fn probe<O: Operation>(op: &O, console: &mut dyn Console, app: &str) -> Probe {
     let mut found = Probe {
         id: O::ID,
@@ -98,6 +98,11 @@ pub fn probe<O: Operation>(op: &O, console: &mut dyn Console, app: &str) -> Prob
         found.message.get_or_insert_with(|| error.to_string());
         found.controls_missing = op.controls().iter().map(|control| control.name).collect();
         return found;
+    }
+    if let Some(first) = op.controls().first()
+        && let Err(error) = console.wait_for(first)
+    {
+        found.message.get_or_insert_with(|| error.to_string());
     }
     for control in op.controls() {
         match console.present(control) {

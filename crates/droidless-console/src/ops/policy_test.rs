@@ -213,6 +213,7 @@ fn write_answers_the_recorded_question_when_advertising_id_is_false() {
         console.actions(),
         [
             ConsoleAction::Open(format!("app/{APP}/app-content/ad-id-declaration")),
+            ConsoleAction::WaitFor("No radio"),
             ConsoleAction::Check("No radio", true),
             ConsoleAction::Press("Save button"),
             ConsoleAction::WaitSaved,
@@ -236,6 +237,7 @@ fn write_fills_the_no_radio_and_saves_when_government_app_changes_to_false() {
         console.actions(),
         [
             ConsoleAction::Open(format!("app/{APP}/app-content/government-apps")),
+            ConsoleAction::WaitFor("No radio"),
             ConsoleAction::Check("No radio", true),
             ConsoleAction::Press("Save button"),
         ]
@@ -244,7 +246,7 @@ fn write_fills_the_no_radio_and_saves_when_government_app_changes_to_false() {
 
 #[test]
 fn write_runs_validate_questions_first_when_the_declaration_has_steps() {
-    // Arrange: the stepper's Next validates the questions before the save.
+    // Arrange: on the stepper's last step, Next checks the questions and saves.
     let mut console = ScriptedConsole::new(DEV);
     let none = options(185, &[330]);
     console.answer(READ, answer(&page_data(26, Some(&none), &[])));
@@ -259,9 +261,9 @@ fn write_runs_validate_questions_first_when_the_declaration_has_steps() {
         console.actions(),
         [
             ConsoleAction::Open(format!("app/{APP}/app-content/health")),
+            ConsoleAction::WaitFor("not a health app checkbox"),
             ConsoleAction::Check("not a health app checkbox", true),
             ConsoleAction::Press("Next button"),
-            ConsoleAction::Press("Save button"),
             ConsoleAction::WaitSaved,
             ConsoleAction::Read(READ_PATH.to_owned()),
         ]
@@ -283,9 +285,9 @@ fn write_ticks_none_when_financial_features_change_to_none() {
         console.actions(),
         [
             ConsoleAction::Open(format!("app/{APP}/app-content/finance")),
+            ConsoleAction::WaitFor("no financial features checkbox"),
             ConsoleAction::Check("no financial features checkbox", true),
             ConsoleAction::Press("Next button"),
-            ConsoleAction::Press("Save button"),
         ]
     );
 }
@@ -352,4 +354,29 @@ fn writes_is_true_only_for_no_and_none_when_asked() {
     ];
     // Assert
     assert_eq!(answers, [true, false, false, true, false, false]);
+}
+
+#[test]
+fn controls_hold_no_save_button_when_the_declaration_has_steps() {
+    // Arrange
+    let ids = [PolicyId::FinancialFeatures, PolicyId::Health];
+    // Act
+    let names: Vec<Vec<&str>> = ids
+        .iter()
+        .map(|id| {
+            Policy { id: *id }
+                .controls()
+                .iter()
+                .map(|c| c.name)
+                .collect()
+        })
+        .collect();
+    // Assert
+    assert_eq!(
+        names,
+        [
+            vec!["no financial features checkbox", "Next button"],
+            vec!["not a health app checkbox", "Next button"],
+        ]
+    );
 }

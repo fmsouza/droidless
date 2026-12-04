@@ -29,7 +29,8 @@ const NO: Control = Control {
     name: "No radio",
     selectors: &[r#"[debug-id="no-radio"]"#],
 };
-/// The stepper's Next, which checks the questions answered so far before the next step.
+/// The stepper's Next, which checks the questions answered so far; on the last step it saves
+/// ("Ruling (Task 11, stepper save)").
 const NEXT: Control = Control {
     name: "Next button",
     selectors: &[r#"[debug-id="next-button"]"#],
@@ -246,11 +247,12 @@ impl Operation for Policy {
             _ => return Err(unwritable(&format!("{} as {want:?}", self.name()))),
         };
         console.open(&self.page(app))?;
+        console.wait_for(&control)?;
         console.set_checked(&control, true)?;
-        if self.id.none().is_some() {
-            console.press(&NEXT)?;
-        }
-        console.press(&SAVE)
+        // A stepper saves with Next on its last step, as target audience does; the others have
+        // a Save button.
+        let save = if self.id.none().is_some() { NEXT } else { SAVE };
+        console.press(&save)
     }
 
     fn checklist(&self, developer: Option<&str>) -> WebStep {
@@ -265,8 +267,8 @@ impl Operation for Policy {
     fn controls(&self) -> &'static [Control] {
         match self.id {
             PolicyId::AdvertisingId | PolicyId::GovernmentApps => &[NO, SAVE],
-            PolicyId::FinancialFeatures => &[NO_FINANCE, NEXT, SAVE],
-            PolicyId::Health => &[NOT_HEALTH, NEXT, SAVE],
+            PolicyId::FinancialFeatures => &[NO_FINANCE, NEXT],
+            PolicyId::Health => &[NOT_HEALTH, NEXT],
         }
     }
 }

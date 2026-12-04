@@ -204,3 +204,61 @@ fn validate_finds_nothing_when_the_lists_are_empty_or_name_known_choices() {
     // Assert
     assert!(problems.is_empty(), "{problems:?}");
 }
+
+#[test]
+fn validate_takes_other_and_refuses_health_other_when_health_features_name_them() {
+    // Arrange
+    let accepted = Declarations {
+        health_features: Some(vec!["other".into()]),
+        financial_features: Some(vec!["other".into()]),
+        ..Declarations::default()
+    };
+    let refused = Declarations {
+        health_features: Some(vec!["health_other".into()]),
+        ..Declarations::default()
+    };
+    // Act
+    let none = accepted.validate();
+    let one = refused.validate();
+    // Assert
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert!(
+        one[0].starts_with("declarations.healthFeatures names health_other"),
+        "{}",
+        one[0]
+    );
+}
+
+#[test]
+fn feature_names_follow_the_forms_order_when_the_choices_are_recorded() {
+    // Arrange
+    let lists = (FINANCIAL_FEATURES, HEALTH_FEATURES);
+    // Act
+    let (finance, health) = lists;
+    // Assert
+    assert_eq!(finance.len(), 21);
+    assert_eq!(health.len(), 18);
+    assert_eq!(finance[0], "personal_loan_direct_lender");
+    assert_eq!(finance[20], "other");
+    assert_eq!(
+        &health[..6],
+        [
+            "activity_tracking",
+            "nutrition_weight_management",
+            "cycle_tracking",
+            "sleep_tracking",
+            "stress_management",
+            "diseases_conditions_management",
+        ]
+    );
+    assert!(health.contains(&"healthcare_services_management"));
+    assert!(health.contains(&"medical_device"));
+    assert_eq!(health[17], "other");
+    for name in finance.iter().chain(health) {
+        assert!(
+            !name.contains("none") && !name.contains("not_health"),
+            "{name}"
+        );
+    }
+}

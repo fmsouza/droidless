@@ -80,6 +80,7 @@ impl Operation for Ads {
             None => return Err(unwritable("an unanswered ads declaration")),
         }
         console.open(&self.page(app))?;
+        console.wait_for(&NO)?;
         console.set_checked(&NO, true)?;
         console.press(&SAVE)
     }

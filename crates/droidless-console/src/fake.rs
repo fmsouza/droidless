@@ -24,6 +24,8 @@ pub enum ConsoleAction {
     /// A checkbox set, by the control's name, to the state.
     Check(&'static str, bool),
     Press(&'static str),
+    /// A wait for a control to show, by its name.
+    WaitFor(&'static str),
     WaitSaved,
     Download(&'static str),
 }
@@ -34,7 +36,7 @@ pub enum ConsoleAction {
 /// another.
 ///
 /// A control is present by its first selector unless [`present`](Self::present) said otherwise;
-/// filling, setting, pressing or downloading a control said absent is the page console's
+/// waiting for, filling, setting, pressing or downloading a control said absent is the page console's
 /// refusal, and is not recorded. A read with nothing queued for it, or a download with no file
 /// queued, is an error naming it.
 #[derive(Debug, Clone)]
@@ -182,6 +184,17 @@ impl Console for ScriptedConsole {
 
     fn present(&mut self, control: &Control) -> Result<Option<usize>> {
         Ok(self.index(control))
+    }
+
+    fn wait_for(&mut self, control: &Control) -> Result<usize> {
+        self.record(ConsoleAction::WaitFor(control.name));
+        self.index(control).ok_or_else(|| {
+            Error::new(
+                Stage::ConsoleShape,
+                format!("the Console page showed no {}", control.name),
+            )
+            .with_fix("set it present with ScriptedConsole::present")
+        })
     }
 
     fn wait_saved(&mut self) -> Result<()> {

@@ -102,6 +102,7 @@ fn write_fills_the_url_field_and_saves_when_the_url_changes() {
         console.actions(),
         [
             ConsoleAction::Open(format!("app/{APP}/app-content/privacy-policy")),
+            ConsoleAction::WaitFor("privacy policy field"),
             ConsoleAction::Fill("privacy policy field", "https://example.com/new".to_owned()),
             ConsoleAction::Press("Save button"),
             ConsoleAction::WaitSaved,

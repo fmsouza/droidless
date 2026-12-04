@@ -82,6 +82,7 @@ fn write_ticks_no_ads_and_saves_when_ads_change_to_no() {
         console.actions(),
         [
             ConsoleAction::Open(format!("app/{APP}/app-content/ads-declaration")),
+            ConsoleAction::WaitFor("no ads radio"),
             ConsoleAction::Check("no ads radio", true),
             ConsoleAction::Press("Save button"),
             ConsoleAction::WaitSaved,

@@ -107,7 +107,30 @@ fn probe_lists_missing_controls_when_it_probes_without_pressing_anything() {
     assert!(probe.fallbacks.is_empty());
     assert_eq!(
         console.actions(),
-        [ConsoleAction::Open(format!("app/{APP}/name"))]
+        [
+            ConsoleAction::Open(format!("app/{APP}/name")),
+            ConsoleAction::WaitFor("name field"),
+        ]
+    );
+}
+
+#[test]
+fn probe_lists_the_first_control_missing_when_the_form_never_shows() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    console.present("name field", None);
+    let op = Name { shows: "x" };
+    // Act
+    let probe = probe(&op, &mut console, APP);
+    // Assert
+    assert_eq!(probe.controls_missing, ["name field"]);
+    assert!(
+        probe
+            .message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("name field"),
+        "{probe:?}"
     );
 }
 

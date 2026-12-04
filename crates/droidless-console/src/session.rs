@@ -488,6 +488,10 @@ impl Console for Session {
         self.console()?.present(control)
     }
 
+    fn wait_for(&mut self, control: &Control) -> Result<usize> {
+        self.console()?.wait_for(control)
+    }
+
     fn wait_saved(&mut self) -> Result<()> {
         self.console()?.wait_saved()
     }

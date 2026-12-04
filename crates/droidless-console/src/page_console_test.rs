@@ -376,6 +376,56 @@ fn present_returns_the_selector_index_when_a_fallback_matches() {
 }
 
 #[test]
+fn wait_for_finds_the_control_when_it_shows_after_the_page_loads() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, Value::Null)
+        .on(LOCATE, Value::Null)
+        .on(LOCATE, found(1, 1.0, 2.0, Value::Null));
+    let mut console = console(&page);
+    // Act
+    let index = console.wait_for(&SAVE);
+    // Assert
+    assert_eq!(index.unwrap(), 1);
+    assert_eq!(
+        page.scripts()
+            .iter()
+            .filter(|script| script.contains(LOCATE))
+            .count(),
+        3
+    );
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn wait_for_refuses_with_25_naming_the_control_and_page_when_it_never_shows() {
+    // Arrange
+    let page = ScriptedPage::new();
+    for _ in 0..200 {
+        page.on(LOCATE, Value::Null);
+    }
+    let mut console = console(&page);
+    console
+        .open("app/2222222222222222222/app-content/health")
+        .unwrap();
+    // Act
+    let refused = console.wait_for(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.exit_code(), 25);
+    assert_eq!(
+        refused.cause(),
+        "the Console page app/2222222222222222222/app-content/health showed no Save button within 20 s"
+    );
+    let looks = page
+        .scripts()
+        .iter()
+        .filter(|script| script.contains(LOCATE))
+        .count();
+    assert!((80..=82).contains(&looks), "{looks}");
+}
+
+#[test]
 fn press_refuses_when_an_unexpected_dialog_is_open() {
     // Arrange
     let page = ScriptedPage::new();

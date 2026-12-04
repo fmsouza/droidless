@@ -51,6 +51,7 @@ impl Operation for PrivacyPolicy {
             return Err(unwritable("an empty privacy policy"));
         };
         console.open(&self.page(app))?;
+        console.wait_for(&URL)?;
         console.fill(&URL, url)?;
         console.press(&SAVE)
     }

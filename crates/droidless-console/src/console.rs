@@ -28,6 +28,14 @@ pub trait Console {
     /// The index of the control's first selector that matches a visible element, or `None` when
     /// none does.
     fn present(&mut self, control: &Control) -> Result<Option<usize>>;
+    /// Waits for the control to show, as a form's controls do some time after its page loads,
+    /// and returns the index of its first selector that matches.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `web` stage (exit 25) naming the control and the page when it has not shown
+    /// by the end of the form wait.
+    fn wait_for(&mut self, control: &Control) -> Result<usize>;
     /// Waits for the page to confirm its save.
     fn wait_saved(&mut self) -> Result<()>;
     /// Clicks the control, and returns the file it downloads into `dir`.

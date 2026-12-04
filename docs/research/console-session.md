@@ -235,7 +235,7 @@ the type it expects at each field. Decoded this way:
 
 | Path (`/v1/developers/{dev}/…`) | Answer |
 |---|---|
-| `apps/{app}/storesettings` | `{"1": …, "2": …, "3": …, "4": …, "5": …}` (about 100 KB; category and tags to be pinned in Task 14) |
+| `apps/{app}/storesettings` | about 100 KB. `"2"."2"` every tag (about 330, games included): `"1"."1"` its id (16 hex digits), `"2"` its English name, `"3"` a description, `"4"` `[{"1": "{category name}", "2": {"1": "{tag id}"}}]` its categories, `"6"` or `"7"` 1 (not named); `"2"."3"` the app's tags `[{"1": "{tag id}"}]`; `"2"."5"` the same ids again; `"3"."1"` the category as a number (`33` shows as "Travel & Local"); `"4"` the contact details (`"1"` email, `"3"` website); `"5"` 1 |
 | `apps/{app}/tracks` | `{"1": [track…]}`; a track: `"1": {"1": {dev}, "2": {app}, "3": {"1": "{track}"}}` (numeric track id), `"3"` its name (`production`, `beta`, `alpha`, …), `"4"` its kind, `"5"."3"."1"` its email lists (`[{"1": {dev}, "3": {"1": "{list}"}}]`), `"8"."1"."2"` its countries (`[{"1": "AE"}, {"1": "US", "3": ["PR", "GU"]}, …]`) |
 | `apps/{app}/tracks/{track}` | the track id must be numeric: a name answers 400 `Invalid value at 'track_reference.track_id.value' (TYPE_INT64)` |
 | `apps/{app}/tracks/{track}/releases:listSummaries?view=RELEASE_SUMMARY_VIEW_BASIC` | the track's releases |
@@ -339,6 +339,14 @@ name below; captured 2026-12-03 in English):
 
 - Finance (`FINANCE_` and): `PERSONAL_LOAN_DIRECT_LENDER`, `LOAN_FACILITATOR`, `PAYDAY_LOANS`, `BANKING`, `LINE_OF_CREDIT`, `EARNED_WAGED_ADVANCES`, `MICROFINANCE_BANKS`, `MOBILE_PAYMENTS`, `MONEY_TRANSFER`, `REWARDS`, `BUY_NOW_PAY_LATER`, `CRYPTO_WALLET`, `CRYPTO_EXCHANGE`, `NFT_TRADING`, `STOCK_TRADING`, `CROWDFUNDING`, `PREDICTION_MARKETS`, `CREDIT_REPORT`, `ADVICE`, `INSURANCE`, `OTHER`; then `FINANCE_NONE`.
 - Health: `HEALTH_ACTIVITY_TRACKING`, `HEALTH_NUTRITION_WEIGHT_MANAGEMENT`, `HEALTH_CYCLE_TRACKING`, `HEALTH_SLEEP_TRACKING`, `HEALTH_STRESS_MANAGEMENT`, `DISEASES_CONDITIONS_MANAGEMENT`, `HEALTH_CLINICAL_DECISION_SUPPORT`, `DISEASE_PREVENTION_PUBLIC_HEALTH`, `HEALTH_FIRST_AID_EMERGENCY`, `HEALTHCARE_SERVICES_MANAGEMENT`, `MEDICAL_DEVICE`, `HEALTH_MENTAL_HEALTH`, `HEALTH_MEDICAL_REFERENCE_EDUCATION`, `HEALTH_MEDICATION_MANAGEMENT`, `HEALTH_PHYSICAL_THERAPY_REHABILITATION`, `HEALTH_REPRODUCTIVE_HEALTH`, `HEALTH_RESEARCH`, `HEALTH_OTHER`; then `NOT_HEALTH_APP`.
+
+**Store settings: what has no id** (checked 2026-12-04, read only, nothing saved). The category
+overlay opens (`edit-app-category-overlay`: `type-dropdown`, `category-dropdown`, a
+`material-dropdown-select` whose `dropdown-button` opens a list), but its options did not render
+in the headless runs, so no option id is known. The tags dialog (`mega-overlay-header-text`
+"Manage tags", a search box in `wrapper-div`, an "All tags" filter, Cancel and Apply) is a grid of
+`ess-cell` rows with no `debug-id` per row: a row is known only by its text. The read-outs
+`category-value` and `associated-tags` show the English names.
 
 Every app page has `fallback-error-panel` (shown when a save fails) and `publishing-bottom-bar`.
 

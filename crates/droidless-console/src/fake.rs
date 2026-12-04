@@ -151,9 +151,10 @@ impl ScriptedConsole {
     }
 
     /// Queues what the Console answers when the store settings of the app `app_id`, with
-    /// `package`, hold `category` (its English name, as the page's read-out shows it) and the
-    /// tags `app` (ids) of the list `all` (`(id, English name)`): the app list, then the tag read;
-    /// the category read-out shows `category`.
+    /// `package`, hold `category` (its English name, as the page's read-out shows it; empty for
+    /// none, so the answer holds no `3.1`) and the tags `app` (ids) of the list `all`
+    /// (`(id, English name)`): the app list, then the store settings read; the category read-out
+    /// shows `category`.
     pub fn holds_settings(
         &self,
         app_id: &str,
@@ -166,7 +167,10 @@ impl ScriptedConsole {
             "appSummaries",
             answers::apps(&self.developer, &[(app_id, package)]),
         );
-        self.answer("storesettings", answers::store_settings(all, app));
+        self.answer(
+            "storesettings",
+            answers::store_settings(all, app, !category.is_empty()),
+        );
         self.shows_text("category read-out", category)
     }
 

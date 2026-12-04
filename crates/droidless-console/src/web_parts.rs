@@ -24,7 +24,7 @@ use droidless_store::{
 use crate::{
     Access, Ads, AppAccess, Audience, Category, Console, ContentRating, Operation, Policy,
     PolicyAnswer, PolicyId, PrivacyPolicy, Tag, Tags, TargetAudience, app_id, category_name,
-    write_and_verify, write_tag_cache,
+    read_store_settings, write_and_verify, write_tag_cache,
 };
 
 /// What `store push` asks of the session beyond the plan.
@@ -143,14 +143,15 @@ impl ConsoleWebParts {
             .ok_or_else(|| bug("declarations it did not keep"))
     }
 
-    /// What the Console holds of `package`'s settings, read once: the tags, whose list goes into
-    /// the tag cache, then the category from its page.
+    /// What the Console holds of `package`'s settings, read once: the store settings, whose tag
+    /// list goes into the tag cache, then, when they hold a category, its name from the page.
     fn held_settings(&mut self, package: &str) -> Result<Settings> {
         if let Some(settings) = self.settings.get(package) {
             return Ok(settings.clone());
         }
         let app = self.app(package)?;
-        let list = Tags.read_list(&mut *self.console, &app)?;
+        let read = read_store_settings(&mut *self.console, &app)?;
+        let list = read.tags;
         if let Some((cache, random)) = &self.tag_cache {
             write_tag_cache(cache, &list.all, &**random)?;
         }
@@ -162,7 +163,12 @@ impl ConsoleWebParts {
         let mut tags: Vec<String> = list.app.iter().map(Tag::slug).collect();
         tags.sort();
         tags.dedup();
-        let category = Category.read(&mut *self.console, &app)?;
+        // The page is opened only when the read says the app holds a category.
+        let category = if read.has_category {
+            Some(Category.read_shown(&mut *self.console, &app)?)
+        } else {
+            None
+        };
         let settings = Settings {
             category,
             tags: Some(tags),

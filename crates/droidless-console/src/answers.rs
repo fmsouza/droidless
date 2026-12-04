@@ -71,10 +71,11 @@ pub fn apps(developer: &str, apps: &[(&str, &str)]) -> Value {
     json!({ "1": list })
 }
 
-/// The store settings' answer: every tag of `all`, `(id, English name)`, and the app's tags by
-/// id. The contact details are example.com's.
+/// The store settings' answer: every tag of `all`, `(id, English name)`, the app's tags by id,
+/// and, when `category`, a category (`3.1` 33, Travel & Local). The contact details are
+/// example.com's.
 #[must_use]
-pub fn store_settings(all: &[(&str, &str)], app: &[&str]) -> Value {
+pub fn store_settings(all: &[(&str, &str)], app: &[&str], category: bool) -> Value {
     let all: Vec<Value> = all
         .iter()
         .map(|(id, name)| json!({"1": {"1": id}, "2": name, "3": "", "6": 1}))
@@ -85,7 +86,12 @@ pub fn store_settings(all: &[(&str, &str)], app: &[&str]) -> Value {
         let app: Vec<Value> = app.iter().map(|id| json!({"1": id})).collect();
         json!({ "2": all, "3": app, "5": app })
     };
-    json!({"2": tags, "3": {"1": 33}, "4": {"1": "contact@example.com", "3": "https://example.com"}, "5": 1})
+    let mut answer =
+        json!({"2": tags, "4": {"1": "contact@example.com", "3": "https://example.com"}, "5": 1});
+    if category && let Some(fields) = answer.as_object_mut() {
+        fields.insert("3".to_owned(), json!({"1": 33}));
+    }
+    answer
 }
 
 /// The privacy policy's page data: its address, or none.

@@ -3,9 +3,9 @@
 //! category or tag set is a step by hand that names the English names to pick.
 //!
 //! The tags come from the store settings' JSON read, every tag with its English name and the
-//! app's tag ids; `play/app.yml` names a tag by `tag_slug` of its English name. The category comes
-//! from the page's read-out, in English, made into the Console's ID ("Travel & Local" is
-//! `TRAVEL_AND_LOCAL`).
+//! app's tag ids; `play/app.yml` names a tag by `tag_slug` of its English name. The same read says
+//! whether the app holds a category (`3.1`); only then is the store settings page opened and its
+//! read-out, in English, made into the Console's ID ("Travel & Local" is `TRAVEL_AND_LOCAL`).
 
 use std::path::{Path, PathBuf};
 
@@ -124,6 +124,21 @@ impl Category {
     pub fn writes(&self) -> bool {
         false
     }
+
+    /// The ID of the category the store settings page names in its read-out, in English, for an
+    /// app the store settings' read says holds one.
+    ///
+    /// # Errors
+    ///
+    /// Fails as the page's steps do, and in the `web` stage (exit 25) when the read-out does not
+    /// show, or shows nothing an ID can be made of.
+    pub fn read_shown(&self, console: &mut dyn Console, app: &str) -> Result<String> {
+        console.open(&self.page(app))?;
+        console.wait_for(&CATEGORY_VALUE)?;
+        category_id(&console.text(&CATEGORY_VALUE)?).ok_or_else(|| {
+            shape("the Console holds a category, but its read-out on the store settings page is empty")
+        })
+    }
 }
 
 impl Tags {
@@ -138,47 +153,74 @@ impl Tags {
     ///
     /// # Errors
     ///
-    /// Fails as the Console's read does, and in the `web` stage (exit 25) when the answer lacks
-    /// the tag list, a tag its id or name, or names an app tag the list does not hold.
+    /// As [`read_store_settings`].
     pub fn read_list(&self, console: &mut dyn Console, app: &str) -> Result<TagList> {
-        let rpc = Rpc {
-            host: Host::Apps,
-            method: "GET",
-            path: format!(
-                "v1/developers/{}/apps/{app}/storesettings",
-                console.developer()
-            ),
-            body: None,
-        };
-        let answer = console.read(&rpc)?;
-        let Some(Value::Array(listed)) = answer.get("2").and_then(|tags| tags.get("2")) else {
-            return Err(shape("the store settings answer holds no tag list"));
-        };
-        let all = listed
-            .iter()
-            .map(listed_tag)
-            .collect::<Result<Vec<Tag>>>()?;
-        let held = match answer.get("2").and_then(|tags| tags.get("3")) {
-            None => &Vec::new(),
-            Some(Value::Array(held)) => held,
-            Some(_) => return Err(shape("the app's tags are not a list")),
-        };
-        let app = held
-            .iter()
-            .map(|held| {
-                let id = held
-                    .get("1")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| shape("an app tag of the store settings lacks its id"))?;
-                all.iter().find(|tag| tag.id == id).cloned().ok_or_else(|| {
-                    shape(&format!(
-                        "the app's tag {id} is not in the Console's tag list"
-                    ))
-                })
-            })
-            .collect::<Result<Vec<Tag>>>()?;
-        Ok(TagList { all, app })
+        Ok(read_store_settings(console, app)?.tags)
     }
+}
+
+/// What the store settings' read gives: the tags, and whether the app holds a category.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoreSettings {
+    pub tags: TagList,
+    /// Whether the answer holds the category's number (`3.1`). The number is not mapped to an ID
+    /// (only one is known); it says whether there is a category for the page's read-out to name.
+    pub has_category: bool,
+}
+
+/// Reads the app's store settings: `GET …/apps/{app}/storesettings`.
+///
+/// # Errors
+///
+/// Fails as the Console's read does, and in the `web` stage (exit 25) when the answer lacks the
+/// tag list, a tag its id or name, names an app tag the list does not hold, or its category part
+/// (`3`) is not an object.
+pub fn read_store_settings(console: &mut dyn Console, app: &str) -> Result<StoreSettings> {
+    let rpc = Rpc {
+        host: Host::Apps,
+        method: "GET",
+        path: format!(
+            "v1/developers/{}/apps/{app}/storesettings",
+            console.developer()
+        ),
+        body: None,
+    };
+    let answer = console.read(&rpc)?;
+    let Some(Value::Array(listed)) = answer.get("2").and_then(|tags| tags.get("2")) else {
+        return Err(shape("the store settings answer holds no tag list"));
+    };
+    let all = listed
+        .iter()
+        .map(listed_tag)
+        .collect::<Result<Vec<Tag>>>()?;
+    let held = match answer.get("2").and_then(|tags| tags.get("3")) {
+        None => &Vec::new(),
+        Some(Value::Array(held)) => held,
+        Some(_) => return Err(shape("the app's tags are not a list")),
+    };
+    let app = held
+        .iter()
+        .map(|held| {
+            let id = held
+                .get("1")
+                .and_then(Value::as_str)
+                .ok_or_else(|| shape("an app tag of the store settings lacks its id"))?;
+            all.iter().find(|tag| tag.id == id).cloned().ok_or_else(|| {
+                shape(&format!(
+                    "the app's tag {id} is not in the Console's tag list"
+                ))
+            })
+        })
+        .collect::<Result<Vec<Tag>>>()?;
+    let has_category = match answer.get("3") {
+        None => false,
+        Some(Value::Object(category)) => category.get("1").is_some_and(|id| !id.is_null()),
+        Some(_) => return Err(shape("the store settings' category is not an object")),
+    };
+    Ok(StoreSettings {
+        tags: TagList { all, app },
+        has_category,
+    })
 }
 
 /// One tag of the list: `1.1` its id, `2` its English name.
@@ -216,11 +258,12 @@ impl Operation for Category {
         app_page(app, PAGE)
     }
 
-    /// Opens the store settings page and reads its category read-out, in English.
+    /// Reads the store settings; only when they hold a category is its read-out read.
     fn read(&self, console: &mut dyn Console, app: &str) -> Result<Option<String>> {
-        console.open(&self.page(app))?;
-        console.wait_for(&CATEGORY_VALUE)?;
-        Ok(category_id(&console.text(&CATEGORY_VALUE)?))
+        if !read_store_settings(console, app)?.has_category {
+            return Ok(None);
+        }
+        self.read_shown(console, app).map(Some)
     }
 
     /// Hands the category over: no option of its list carries an id.

@@ -28,10 +28,20 @@ fn read_list(body: Value) -> droidless_core::Result<TagList> {
     Tags.read_list(&mut console, APP)
 }
 
-/// A console whose store settings page shows `category` in its read-out.
+/// A console whose store settings answer the recorded shape, which holds a category (`3.1`), and
+/// whose page shows `category` in its read-out.
 fn showing(category: &str) -> ScriptedConsole {
     let console = ScriptedConsole::new(DEV);
+    console.answer(READ, recorded());
     console.shows_text("category read-out", category);
+    console
+}
+
+/// A console whose store settings answer `body` and whose page would show Travel & Local.
+fn answering(body: Value) -> ScriptedConsole {
+    let console = ScriptedConsole::new(DEV);
+    console.answer(READ, body);
+    console.shows_text("category read-out", "Travel & Local");
     console
 }
 
@@ -147,6 +157,7 @@ fn read_parses_the_category_when_the_page_shows_its_english_name() {
     assert_eq!(
         console.actions(),
         [
+            ConsoleAction::Read(format!("v1/developers/{DEV}/apps/{APP}/storesettings")),
             ConsoleAction::Open(format!("app/{APP}/store-settings")),
             ConsoleAction::WaitFor("category read-out"),
             ConsoleAction::Text("category read-out"),
@@ -155,13 +166,43 @@ fn read_parses_the_category_when_the_page_shows_its_english_name() {
 }
 
 #[test]
-fn read_gives_no_category_when_the_read_out_is_empty() {
+fn read_gives_no_category_and_opens_no_page_when_the_answer_holds_no_category() {
+    // Arrange
+    let mut without_field = recorded();
+    without_field["3"].as_object_mut().unwrap().remove("1");
+    let mut without_message = recorded();
+    without_message.as_object_mut().unwrap().remove("3");
+    let mut consoles = [answering(without_field), answering(without_message)];
+    // Act
+    let categories: Vec<Option<String>> = consoles
+        .iter_mut()
+        .map(|console| Category.read(console, APP).unwrap())
+        .collect();
+    // Assert
+    assert_eq!(categories, [None, None]);
+    for console in &consoles {
+        assert_eq!(
+            console.actions(),
+            [ConsoleAction::Read(format!(
+                "v1/developers/{DEV}/apps/{APP}/storesettings"
+            ))]
+        );
+    }
+}
+
+#[test]
+fn read_refuses_with_25_when_a_category_is_held_and_the_read_out_is_empty() {
     // Arrange
     let mut console = showing("");
     // Act
-    let category = Category.read(&mut console, APP).unwrap();
+    let refused = Category.read(&mut console, APP).unwrap_err();
     // Assert
-    assert_eq!(category, None);
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.exit_code(), 25);
+    assert_eq!(
+        refused.cause(),
+        "the Console holds a category, but its read-out on the store settings page is empty"
+    );
 }
 
 #[test]

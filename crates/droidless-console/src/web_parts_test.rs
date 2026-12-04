@@ -634,3 +634,29 @@ fn write_refuses_the_settings_with_24_and_presses_nothing_when_reached() {
     );
     assert_eq!(console.actions().len(), before, "{:?}", console.actions());
 }
+
+#[test]
+fn read_opens_no_page_when_the_console_holds_no_category() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.holds_settings(APP, PACKAGE, "", &TAGS, &["0000000000000003"]);
+    let mut parts = ConsoleWebParts::new(Box::new(console.clone()), WebOptions::default());
+    // Act
+    let state = parts.read(PACKAGE, WebPart::Settings).unwrap();
+    // Assert
+    assert_eq!(
+        state,
+        WebState::Settings(Settings {
+            category: None,
+            tags: Some(vec!["weather".to_owned()]),
+        })
+    );
+    assert!(
+        console
+            .actions()
+            .iter()
+            .all(|action| matches!(action, ConsoleAction::Read(_))),
+        "{:?}",
+        console.actions()
+    );
+}

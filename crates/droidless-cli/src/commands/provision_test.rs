@@ -875,6 +875,14 @@ fn listed() -> Value {
     }]})
 }
 
+/// The Play API's account, as `with_play`'s key names it.
+const API_ACCOUNT: &str = "bot@p1.iam.gserviceaccount.com";
+
+/// The Console's users once the API account holds permissions for the app.
+fn listed_users() -> Value {
+    json!({"1": [{"1": API_ACCOUNT, "6": [{"1": {"1": CONSOLE_APP}, "2": [4]}]}]})
+}
+
 /// Scripts the answer to a token request, which each new Play client sends.
 fn token(home: &Home) {
     home.answer(
@@ -899,6 +907,9 @@ fn provision_apply_creates_the_app_before_the_api_apply_when_a_session_is_held()
     console.answer("appSummaries", json!({}));
     console.answer("appSummaries", listed());
     console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    console.answer("/users", json!({}));
+    console.answer("/users", listed_users());
     let home = Home::new(&[]).with_play().with_console(console.clone());
     home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
     home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
@@ -934,6 +945,14 @@ fn provision_apply_creates_the_app_before_the_api_apply_when_a_session_is_held()
         "{}",
         ran.messages
     );
+    let actions = console.actions();
+    let created = actions
+        .iter()
+        .position(|action| *action == droidless_console::ConsoleAction::Press("Create app button"));
+    let invited = actions
+        .iter()
+        .position(|action| *action == droidless_console::ConsoleAction::Press("Invite button"));
+    assert!(created < invited && created.is_some(), "{actions:?}");
     let calls = home.calls();
     assert_eq!(
         calls.last().map(String::as_str),
@@ -950,6 +969,7 @@ fn provision_apply_creates_the_app_before_the_api_apply_when_a_session_is_held()
 fn provision_apply_keeps_the_app_step_a_checklist_when_accept_is_not_given() {
     // Arrange
     let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
     let home = Home::new(&[]).with_play().with_console(console.clone());
     home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
     let project = home.project(&[("droidless.yml", PROJECT_FILE)]);
@@ -980,14 +1000,80 @@ fn provision_apply_keeps_the_app_step_a_checklist_when_accept_is_not_given() {
         "{}",
         ran.messages
     );
-    assert!(console.actions().is_empty(), "{:?}", console.actions());
+    assert_eq!(
+        console.actions(),
+        [droidless_console::ConsoleAction::Read(format!(
+            "v1/developers/{DEV}/appSummaries?pageSize=500"
+        ))],
+        "only the app list is read"
+    );
 }
 
 #[test]
-fn provision_apply_leaves_the_app_to_the_access_step_when_the_console_lists_it() {
+fn provision_apply_invites_the_api_account_before_the_api_apply_when_the_console_lists_it() {
     // Arrange
     let console = droidless_console::ScriptedConsole::new(DEV);
     console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    console.answer("/users", json!({}));
+    console.answer("/users", json!({}));
+    console.answer("/users", listed_users());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    token(&home);
+    reading(&home, &[]);
+    home.edit("e2");
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e2"}));
+    let project = home.project(&[("droidless.yml", CLOSED_PROJECT)]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        console
+            .actions()
+            .contains(&droidless_console::ConsoleAction::Enter(
+                "invite email field",
+                API_ACCOUNT.to_owned()
+            )),
+        "{:?}",
+        console.actions()
+    );
+    assert!(
+        ran.messages.contains(&format!(
+            "First: access  invite  {API_ACCOUNT} [web], through Play Console"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages.contains(&format!(
+            "Invited {API_ACCOUNT} to com.example.app through Play Console."
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(!pressed_create(&console), "{:?}", console.actions());
+    let calls = home.calls();
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some(APPLY_COMMIT),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn provision_apply_leaves_the_access_step_to_google_when_the_console_lists_the_account() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    console.answer("/users", listed_users());
     let home = Home::new(&[]).with_play().with_console(console.clone());
     home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
     let project = home.project(&[("droidless.yml", PROJECT_FILE)]);
@@ -995,11 +1081,46 @@ fn provision_apply_leaves_the_app_to_the_access_step_when_the_console_lists_it()
     let ran = apply_with(&home, &project, &["--yes"], CREATE_ARGS);
     // Assert
     assert_eq!(ran.code, 20, "{}", ran.messages);
-    assert_eq!(
-        console.actions(),
-        [droidless_console::ConsoleAction::Read(format!(
-            "v1/developers/{DEV}/appSummaries?pageSize=500"
-        ))]
+    assert!(
+        ran.messages
+            .contains("already has access to com.example.app"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn provision_apply_invites_nothing_when_the_answer_is_no() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    console.answer("/users", json!({}));
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    let project = home.project(&[("droidless.yml", PROJECT_FILE)]);
+    // Act
+    let path = project.display().to_string();
+    let args = ["provision", "apply", "--project", &path, "--developer", DEV];
+    let ran = home.run_typing(&args, true, "n\n");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(ran.out.contains("Nothing was applied."), "{}", ran.out);
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
     );
 }
 

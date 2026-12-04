@@ -815,8 +815,16 @@ pub(crate) struct UserEmail {
 #[derive(Debug, clap::Args)]
 pub(crate) struct UsersInviteArgs {
     /// The user's email address
-    #[arg(value_name = "EMAIL")]
-    pub(crate) email: String,
+    #[arg(
+        value_name = "EMAIL",
+        required_unless_present = "service_account",
+        conflicts_with = "service_account"
+    )]
+    pub(crate) email: Option<String>,
+    /// Invite the API account (its address is read from the API credential) to the app of the
+    /// global --app, through Play Console, with the permissions droidless's commands need
+    #[arg(long, conflicts_with_all = ["permissions", "expires"])]
+    pub(crate) service_account: bool,
     /// A permission for the whole account; repeat it for several
     #[arg(long = "permission", value_name = "PERMISSION")]
     pub(crate) permissions: Vec<String>,

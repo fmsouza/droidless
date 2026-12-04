@@ -889,3 +889,67 @@ fn set_checked_labelled_refuses_naming_the_label_when_no_row_has_it() {
     );
     assert!(page.clicks().is_empty());
 }
+
+const APP_OPTION: Control = Control {
+    name: "app option",
+    selectors: &["[role=option]"],
+};
+
+#[test]
+fn pick_clicks_the_option_whose_label_ends_with_the_text_when_it_shows() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(LOCATE, found(0, 30.0, 40.0, Value::Null));
+    let mut console = console(&page);
+    // Act
+    console.pick(&APP_OPTION, ", com.example.app").unwrap();
+    // Assert
+    assert_eq!(page.clicks(), [(30.0, 40.0)]);
+    let selector = Value::from(r#"[role=option][aria-label$=", com.example.app"]"#).to_string();
+    let scripts = page.scripts();
+    let locate = scripts
+        .iter()
+        .find(|script| script.contains(LOCATE))
+        .unwrap();
+    assert!(locate.contains(&selector), "{locate}");
+    let dialog = scripts
+        .iter()
+        .find(|script| script.contains(DIALOG))
+        .unwrap();
+    assert!(dialog.contains(&selector), "{dialog}");
+}
+
+#[test]
+fn pick_refuses_naming_the_label_when_no_option_has_it() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog()).on(LOCATE, Value::Null);
+    let mut console = console(&page);
+    // Act
+    let refused = console.pick(&APP_OPTION, ", com.example.app").unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console page has no app option labelled \u{2026}\", com.example.app\""
+    );
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn pick_refuses_without_a_click_when_an_unexpected_dialog_is_open() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, json!({"state": "dialog"}))
+        .on(LOCATE, found(0, 1.0, 2.0, Value::Null));
+    let mut console = console(&page);
+    // Act
+    let refused = console.pick(&APP_OPTION, ", com.example.app").unwrap_err();
+    // Assert
+    assert_eq!(
+        refused.cause(),
+        "the Console showed a dialog droidless does not expect"
+    );
+    assert!(page.clicks().is_empty());
+}

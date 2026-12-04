@@ -488,6 +488,10 @@ impl Console for Session {
         self.console()?.set_checked_labelled(control, label, on)
     }
 
+    fn pick(&mut self, control: &Control, label_end: &str) -> Result<()> {
+        self.console()?.pick(control, label_end)
+    }
+
     fn press(&mut self, control: &Control) -> Result<()> {
         self.console()?.press(control)
     }

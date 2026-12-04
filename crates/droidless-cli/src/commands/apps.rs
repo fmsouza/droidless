@@ -260,6 +260,21 @@ pub(crate) fn create_new(
 ) -> Result<String> {
     let app_id = op.create(&mut *console, new.package, new.name)?;
     drop(console);
+    set_new_language(context, new, &app_id)?;
+    Ok(app_id)
+}
+
+/// Sets the default language of `new`, just created as the Console app `app_id`, through the API.
+///
+/// # Errors
+///
+/// With the API's stage when the language is not set, naming the app created and the command
+/// that sets it.
+pub(crate) fn set_new_language(
+    context: &Context<'_>,
+    new: &NewApp<'_>,
+    app_id: &str,
+) -> Result<()> {
     set_language(context, new.package, new.language).map_err(|error| {
         Error::new(
             error.stage(),
@@ -273,8 +288,7 @@ pub(crate) fn create_new(
             "droidless apps update --app {} --default-language {}",
             new.package, new.language
         ))
-    })?;
-    Ok(app_id)
+    })
 }
 
 /// Sets the app's default language through the API, committing only when it differs.

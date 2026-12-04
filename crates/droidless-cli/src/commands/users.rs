@@ -2,6 +2,9 @@
 
 use std::time::SystemTime;
 
+use droidless_console::{
+    APP_PERMISSIONS, Console, Invitation, InviteAccount, Operation, app_id, write_verified,
+};
 use droidless_core::{Error, Result, Stage, parse_date, parse_rfc3339, quoted, rfc3339};
 use droidless_play::generated::grants;
 use droidless_play::generated::users;
@@ -10,6 +13,7 @@ use droidless_play::types::{
     Grant, GrantAppLevelPermissions, User, UserDeveloperAccountPermissions,
 };
 use droidless_play::{PAGE_LIMIT, Play};
+use droidless_store::provision::invite_checklist;
 use serde_json::json;
 
 use super::address;
@@ -242,16 +246,21 @@ pub(crate) fn show(context: &mut Context<'_>, args: &UserEmail) -> Result<()> {
 }
 
 /// `droidless users invite`: gives the address access, with the permissions and the expiry given;
-/// under `--dry-run` it prints what it would send.
+/// under `--dry-run` it prints what it would send. With `--service-account`, it invites the API
+/// account through Play Console instead (see [`invite_api_account`]).
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage without a valid developer, with something other than an address,
 /// with a permission Google does not know or a date that is not `YYYY-MM-DD`, and in the
-/// `account` stage when Google refuses the invitation.
+/// `account` stage when Google refuses the invitation; with `--service-account`, as
+/// [`invite_api_account`] does.
 pub(crate) fn invite(context: &mut Context<'_>, args: &UsersInviteArgs) -> Result<()> {
+    let Some(typed) = &args.email else {
+        return invite_api_account(context, args.dry.dry_run);
+    };
     let developer = developer_id(context)?.to_owned();
-    let address = email(&args.email)?;
+    let address = email(typed)?;
     let wanted = known(&args.permissions)?;
     let body = User {
         email: Some(address.to_owned()),
@@ -287,6 +296,119 @@ pub(crate) fn invite(context: &mut Context<'_>, args: &UsersInviteArgs) -> Resul
         &format!("Invited {address} to developer {developer}."),
         true,
         &invited,
+    )
+}
+
+/// What [`invite_through_console`] found or did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WebInvite {
+    /// The users read already lists the account for the app: nothing was sent.
+    Already,
+    /// A dry run: the account is not listed for the app, and nothing was sent.
+    Would,
+    /// The invitation was sent and read back.
+    Sent,
+}
+
+/// The address of the API credential's service account: the key's `client_email`, or the
+/// account a workload identity acts as. Never from argv (golden rule 6).
+///
+/// # Errors
+///
+/// Fails as the credential does, and in the `account` stage when the credential acts as no
+/// service account (a workload identity file without impersonation).
+pub(crate) fn api_account_email(context: &Context<'_>) -> Result<String> {
+    let identity = context.api()?.identity();
+    address(&identity.identity, || {
+        Error::new(
+            Stage::Account,
+            "the API credential acts as no service account, so there is no address to invite",
+        )
+        .with_fix(
+            "import a service account key with droidless auth service-account import, or use a \
+             workload identity file that impersonates a service account",
+        )
+    })?;
+    Ok(identity.identity)
+}
+
+/// Invites `email` to the app `package` through `console`'s invite form, with the app-level
+/// permissions of [`APP_PERMISSIONS`], and reads it back; nothing is sent when the Console's users
+/// read already lists the account for the app, or under `dry_run`.
+///
+/// # Errors
+///
+/// Fails in the `account` stage when the developer has no app `package`; in the `web` stage when
+/// the account is already a user without the app (the form only invites new users; exit 24), on
+/// a control or dialog droidless does not know (exit 25) and when the read-back does not list the
+/// account for the app (exit 26).
+pub(crate) fn invite_through_console(
+    console: &mut dyn Console,
+    email: &str,
+    package: &str,
+    dry_run: bool,
+) -> Result<WebInvite> {
+    let app = app_id(console, package)?;
+    let op = InviteAccount::new(email, package);
+    match op.read(console, &app)? {
+        Invitation::ListedForTheApp => return Ok(WebInvite::Already),
+        Invitation::ListedWithoutTheApp => {
+            return Err(Error::new(
+                Stage::WebSession,
+                format!(
+                    "{email} is already a user of developer {} without access to {package}, and droidless only invites new users",
+                    console.developer()
+                ),
+            )
+            .with_fix(format!(
+                "in Play Console's Users and permissions, open {email}, add {package} and give it the permissions docs/cloud.md lists"
+            )));
+        }
+        Invitation::NotListed => {}
+    }
+    if dry_run {
+        return Ok(WebInvite::Would);
+    }
+    write_verified(&op, console, &app, &Invitation::ListedForTheApp)?;
+    Ok(WebInvite::Sent)
+}
+
+/// `droidless users invite --service-account`: invites the API account, its address read from
+/// the credential, to the app of `--app` through Play Console, with [`APP_PERMISSIONS`]. Nothing
+/// is sent when the account is already listed for the app; `--dry-run` reads only.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage without a valid developer or app; as [`api_account_email`] does;
+/// in the `web` stage with the step's checklist without a session (exit 24); and as
+/// [`invite_through_console`] does.
+fn invite_api_account(context: &mut Context<'_>, dry_run: bool) -> Result<()> {
+    let developer = developer_id(context)?.to_owned();
+    let package = context.require_app()?.to_owned();
+    let address = api_account_email(context)?;
+    let step = invite_checklist(Some(&developer));
+    let mut console = context.console(&step)?;
+    let found = invite_through_console(&mut *console, &address, &package, dry_run)?;
+    let human = match found {
+        WebInvite::Already => {
+            format!("{address} already has access to {package} in Play Console; nothing was sent.")
+        }
+        WebInvite::Would => format!(
+            "Would invite {address} to {package} through Play Console, with: {}.",
+            APP_PERMISSIONS.join(", ")
+        ),
+        WebInvite::Sent => format!("Invited {address} to {package} through Play Console."),
+    };
+    context.ui.result(
+        &human,
+        &json!({
+            "developer": developer,
+            "email": address,
+            "packageName": package,
+            "permissions": APP_PERMISSIONS,
+            "changed": found == WebInvite::Sent,
+            "dryRun": dry_run,
+        }),
     )
 }
 

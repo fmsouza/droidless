@@ -140,22 +140,12 @@ fn access_and_app(
         });
         return true;
     }
-    let verify = EDIT_OPENS;
     out.steps.push(web_step(
         "access",
         "manual",
         "invite the API account to Play",
         "droidless cannot invite an account",
-        checklist(
-            "Invite the API account",
-            &[
-                "Open Users and permissions",
-                "Choose \"Invite new users\", enter the service account's email",
-                "Give it the permissions your commands need (docs/cloud.md lists them)",
-            ],
-            console_url(developer, ConsolePage::UsersAndPermissions),
-            Some(verify),
-        ),
+        invite_checklist(developer),
     ));
     out.steps.push(web_step(
         "app",
@@ -174,6 +164,21 @@ fn access_and_app(
         ),
     });
     false
+}
+
+/// The checklist of the `access` step: inviting the API account to the Play Console by hand.
+#[must_use]
+pub fn invite_checklist(developer: Option<&str>) -> WebStep {
+    checklist(
+        "Invite the API account",
+        &[
+            "Open Users and permissions",
+            "Choose \"Invite new users\", enter the service account's email",
+            "Give it the permissions your commands need (docs/cloud.md lists them)",
+        ],
+        console_url(developer, ConsolePage::UsersAndPermissions),
+        Some(EDIT_OPENS),
+    )
 }
 
 /// The checklist of the `app` step: creating the app record in the Play Console by hand.

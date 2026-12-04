@@ -32,6 +32,9 @@ pub enum ConsoleAction {
     /// A checkbox of the control set by its label, by the control's name, to the state.
     CheckLabelled(&'static str, String, bool),
     Press(&'static str),
+    /// An element of the control clicked by the end of its label, by the control's name, with
+    /// that end.
+    Pick(&'static str, String),
     /// A control's text read, by the control's name.
     Text(&'static str),
     /// A wait for a control to show, by its name.
@@ -331,6 +334,13 @@ impl Console for ScriptedConsole {
 
     fn press(&mut self, control: &Control) -> Result<()> {
         self.act(control, ConsoleAction::Press(control.name))
+    }
+
+    fn pick(&mut self, control: &Control, label_end: &str) -> Result<()> {
+        self.act(
+            control,
+            ConsoleAction::Pick(control.name, label_end.to_owned()),
+        )
     }
 
     fn present(&mut self, control: &Control) -> Result<Option<usize>> {

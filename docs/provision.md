@@ -30,7 +30,7 @@ The areas are in this order, except that `upload-key` is left out when the secre
 | Area | What it checks | Does `apply` make it? |
 |---|---|---|
 | `cloud` | The API credential gives a token. | No. Without a token it is a blocker, with the fix `droidless cloud bootstrap --project-id <id>`: the bootstrap needs a person's sign-in and a project ID that `droidless.yml` does not hold. |
-| `access` | An edit on the package opens, so the API account has access. | No. A manual step, `[web]`: invite the account in the Console. |
+| `access` | An edit on the package opens, so the API account has access. | With a [Play Console session](credentials.md#the-play-console-session), yes, first: when the developer lists the app, `apply` invites the API account to it [through Play Console](cloud.md#inviting-it-through-play-console) (the one question covers it), then reads the account again. Without one, a manual step, `[web]`: invite the account in the Console. |
 | `upload-key` | The secret store lists an entry named `signing.uploadKey` of `droidless.yml` (default `DROIDLESS_UPLOAD_KEYSTORE`), with or without `@<developer>`. | No. Manual: `droidless secrets import`. Only the list of names is read, never a value. |
 | `app` | An edit on the package opens, so the app exists. | No. A manual step, `[web]`: create the app in the Console. |
 | `signing` | Play lists a bundle, so Play App Signing is on. `[web]`. | No. |

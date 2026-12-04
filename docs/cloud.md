@@ -14,8 +14,10 @@ a change of mind.
 | A key, stored | Only when [the store](secrets.md) holds no service account for the developer yet. It is kept as `DROIDLESS_SERVICE_ACCOUNT@<developer ID>`. |
 | Or, with `--github OWNER/REPO` and `--github-repository-id ID` | A workload identity pool `droidless`, a provider `github`, and the right for that repository to act as the service account. No key is made. |
 
-It cannot invite the service account to your Play Console: [that is yours to do](#the-play-invitation),
-and the command ends by saying so.
+With a [Play Console session](credentials.md#the-play-console-session) (`droidless auth login`) and an app (`--app`), it ends
+by [inviting the service account](#inviting-it-through-play-console) to that app through Play
+Console. Otherwise [the invitation is yours to do](#the-play-invitation), and the command ends by
+saying so.
 
 ```bash
 droidless cloud bootstrap --project-id my-project --developer 5166846112789481355
@@ -40,7 +42,7 @@ The plan for the Google Cloud project my-project:
   + create service account droidless@my-project.iam.gserviceaccount.com
   + create key (a JSON key file)
   ! invite droidless@my-project.iam.gserviceaccount.com to Play [web, by hand]
-      Open https://play.google.com/console/u/0/developers/5166846112789481355/users-and-permissions, choose "Invite new users", enter droidless@my-project.iam.gserviceaccount.com, and give it the permissions your commands need (docs/cloud.md lists them). droidless cannot check this yet; "droidless api POST /androidpublisher/v3/applications/<package>/edits" answers 200 once it works.
+      Open https://play.google.com/console/u/0/developers/5166846112789481355/users-and-permissions, choose "Invite new users", enter droidless@my-project.iam.gserviceaccount.com, and give it the permissions your commands need (docs/cloud.md lists them); or, with a Play Console session (droidless auth login), run droidless users invite --service-account --app <package>. "droidless api POST /androidpublisher/v3/applications/<package>/edits" answers 200 once it works.
 A new key will be made and stored as DROIDLESS_SERVICE_ACCOUNT@5166846112789481355.
 ```
 
@@ -111,6 +113,14 @@ anything, `--dry-run` included, unless `--github` is given (which stores nothing
 (exit 20). Google makes no key that would then have nowhere to
 go. The key goes straight into the store. If the store then refuses it, the key is saved to a
 private file and the error names it ([the rescue file](secrets.md#the-rescue-file)).
+
+With a Play Console session and `--app`, the plan says
+`With the Play Console session, droidless sends the invitation for <package> through Play Console.`
+and, once the Cloud steps are made, droidless invites the service account
+([as `users invite --service-account` does](#inviting-it-through-play-console)): `done` then ends
+with `+ invite <account> to <package> (through Play Console)`, and the `!` step is no longer left.
+`--dry-run` opens no Play Console. With a session but no app known, a note says the invitation
+stays by hand. If the invitation fails, droidless prints what it made, then the error.
 
 If Google refuses a step, droidless prints what is `Done` and what is `Left`, then the error. Run
 the command again: it picks up from there. IAM may take a few seconds to see what was just made;
@@ -207,8 +217,9 @@ These are the steps that command prints without a login. For the project `my-pro
 
 ## The Play invitation
 
-Only you can do this one: Google offers no API for it. droidless prints it as the last step of
-every plan.
+Google offers no API for it: a service account cannot invite itself. With a Play Console session,
+droidless [fills the Console's own invite form](#inviting-it-through-play-console); without one,
+droidless prints it as the last step of every plan, and it is yours to do:
 
 - [ ] Open Users and permissions:
   `https://play.google.com/console/u/0/developers/<developer ID>/users-and-permissions`.
@@ -234,6 +245,52 @@ them now and then, so match them by meaning:
 Most of these commands come in later milestones. Invite the account once, with what you expect to
 need, rather than one permission at a time. Google says a new grant can take a while to reach the
 API.
+
+### Inviting it through Play Console
+
+With a [Play Console session](credentials.md#the-play-console-session):
+
+```bash
+droidless users invite --service-account --app com.example.app
+```
+
+The address is read from the API credential (the key's `client_email`, or the account a workload
+identity file impersonates), never typed. droidless reads the developer's users first: an account
+already listed for the app is left as it is (`nothing was sent`), and an account that is a user
+without the app is exit 24, since the invite form only invites new users; give it the app in the
+Console. Otherwise it opens Users and permissions → Invite new users, enters the address, adds the
+app, ticks the app permissions below, presses Invite, and reads the users again: the account must
+be listed with permissions for the app, else exit 26. `--dry-run` reads and sends nothing.
+`cloud bootstrap` and `provision apply` do the same when a session is held.
+
+The app permissions it ticks, by the Console's own names for their checkboxes
+(`app-permission-can-…`):
+
+- `view-non-financial-data`
+- `view-app-quality`
+- `manage-draft-apps`
+- `manage-orders`
+- `manage-public-apks`
+- `manage-track-apks`
+- `manage-track-users`
+- `manage-public-listing`
+- `reply-to-reviews`
+- `manage-app-content`
+
+Not the permission to manage permissions, financial data or deep links. The read-back checks that
+the account has the app, not each permission: the users read numbers them, and which number is
+which is not known.
+
+```json
+{
+  "developer": "5166846112789481355",
+  "email": "droidless@my-project.iam.gserviceaccount.com",
+  "packageName": "com.example.app",
+  "permissions": ["view-non-financial-data", "…"],
+  "changed": true,
+  "dryRun": false
+}
+```
 
 ### Checking the invitation
 

@@ -2,13 +2,17 @@
 
 use std::sync::Arc;
 
-use droidless_cloud::{Bootstrap, Cloud, Federation, NewKey, Plan, Step, Wanted, by_hand};
+use droidless_cloud::{
+    Bootstrap, Cloud, Federation, NewKey, Plan, Step, Wanted, by_hand, invitation,
+};
 use droidless_core::{Error, Result, Stage};
 use droidless_google_auth::{SERVICE_ACCOUNT, ServiceAccountKey};
 use droidless_secrets::{Adapter, Entry, EntryName, SecretStore, store_or_rescue};
+use droidless_store::provision::invite_checklist;
 use serde_json::json;
 
 use super::auth::{self, Account};
+use super::users::{WebInvite, invite_through_console};
 use crate::cli::BootstrapArgs;
 use crate::context::Context;
 
@@ -80,7 +84,13 @@ pub(crate) fn run_bootstrap(
     };
     let cloud = Cloud::new(client, Arc::clone(&context.seams.sleeper));
     let plan = cloud.plan(&request)?;
-    let described = describe(&plan, &request.wanted, &name, replaced_text.as_deref());
+    let invite_to = console_invitation(context)?;
+    let mut described = describe(&plan, &request.wanted, &name, replaced_text.as_deref());
+    if let Some(package) = &invite_to {
+        described.push_str(&format!(
+            "\nWith the Play Console session, droidless sends the invitation for {package} through Play Console."
+        ));
+    }
     if dry_run {
         return context.ui.result(
             &described,
@@ -130,10 +140,31 @@ pub(crate) fn run_bootstrap(
         }
         (None, _) => None,
     };
+    let mut done = applied.done.clone();
+    let mut left = applied.left.clone();
+    if let Some(package) = &invite_to {
+        match invite(context, &plan, package) {
+            Ok(step) => {
+                let by_hand = invitation(&plan.developer, &plan.service_account);
+                left.retain(|step| *step != by_hand);
+                done.push(step);
+            }
+            Err(error) => {
+                context.ui.message(&finished(
+                    &plan,
+                    &done,
+                    &left,
+                    applied.federation.as_ref(),
+                    stored.map(|name| (name, replaced_text.as_deref())),
+                ));
+                return Err(error);
+            }
+        }
+    }
     let human = finished(
         &plan,
-        &applied.done,
-        &applied.left,
+        &done,
+        &left,
         applied.federation.as_ref(),
         stored.map(|name| (name, replaced_text.as_deref())),
     );
@@ -141,14 +172,59 @@ pub(crate) fn run_bootstrap(
         &human,
         &document(
             &plan,
-            &applied.done,
-            &applied.left,
+            &done,
+            &left,
             applied.federation.as_ref(),
             stored,
             replaces,
             false,
         ),
     )
+}
+
+/// The app the Play invitation is sent for through Play Console: the command's app, when a Play
+/// Console session is held. With a session but no app, a note says the invitation stays by hand.
+///
+/// # Errors
+///
+/// Fails when the session file cannot be read, or the app found is not a package name.
+fn console_invitation(context: &mut Context<'_>) -> Result<Option<String>> {
+    if context.console_session()?.is_none() {
+        return Ok(None);
+    }
+    if let Some(app) = context.known_app()? {
+        return Ok(Some(app.to_owned()));
+    }
+    context.ui.message(
+        "Note: no app is known, so the Play invitation stays by hand; give --app <package> to \
+         send it through Play Console",
+    );
+    Ok(None)
+}
+
+/// Invites the plan's service account to `package` through Play Console (pre-flight 15), and the
+/// step that says so.
+///
+/// # Errors
+///
+/// As [`invite_through_console`], and as the session does when it opens.
+fn invite(context: &mut Context<'_>, plan: &Plan, package: &str) -> Result<Step> {
+    let step = invite_checklist(Some(&plan.developer));
+    let mut console = context.console(&step)?;
+    let email = &plan.service_account;
+    let found = invite_through_console(&mut *console, email, package, false)?;
+    let (action, subject) = match found {
+        WebInvite::Already => ("none", format!("invitation of {email} to {package}")),
+        WebInvite::Sent | WebInvite::Would => ("invite", format!("{email} to {package}")),
+    };
+    Ok(Step {
+        area: "cloud",
+        action,
+        subject,
+        details: String::from("through Play Console"),
+        web: true,
+        checked: true,
+    })
 }
 
 /// The developer's service account entry, from the entries' metadata alone.

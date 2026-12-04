@@ -40,6 +40,15 @@ pub trait Console {
     /// Fails in the `web` stage (exit 25) naming the control and the label when no checkbox has
     /// it, and as `set_checked` does.
     fn set_checked_labelled(&mut self, control: &Control, label: &str, on: bool) -> Result<()>;
+    /// Clicks the one element of `control` whose `aria-label` ends with `label_end`: an option of
+    /// a picker named by the user's own data, such as an app's `{name}, {package}`, which is the
+    /// same in every language. The text is quoted for CSS.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `web` stage (exit 25) naming the control and the text when no element has
+    /// such a label, and as [`press`](Self::press) does on a dialog in the way.
+    fn pick(&mut self, control: &Control, label_end: &str) -> Result<()>;
     /// Clicks the control.
     fn press(&mut self, control: &Control) -> Result<()>;
     /// The index of the control's first selector that matches a visible element, or `None` when

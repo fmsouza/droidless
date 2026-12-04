@@ -12,6 +12,7 @@ pub(crate) mod countries;
 pub(crate) mod create_app;
 pub(crate) mod data_safety;
 pub(crate) mod email_lists;
+pub(crate) mod invite;
 pub(crate) mod policy;
 pub(crate) mod privacy_policy;
 pub(crate) mod publishing;

@@ -255,10 +255,10 @@ impl<P: Page> PageConsole<P> {
         self.locate(selectors, scroll)?.ok_or_else(|| missing(name))
     }
 
-    /// The first visible dialog that does not hold `expected`: the tour only when it holds both a
-    /// next control and the tour's pagination circles.
-    fn dialog(&mut self, expected: &Control) -> Result<Dialog> {
-        let expected = selectors(expected.selectors);
+    /// The first visible dialog that holds none of `expected` (a JavaScript array literal of
+    /// selectors): the tour only when it holds both a next control and the tour's pagination
+    /// circles.
+    fn dialog(&mut self, expected: &Value) -> Result<Dialog> {
         let tour = selectors(TOUR_CLOSE);
         let circles = selectors(TOUR_MARK);
         let script = format!(
@@ -281,9 +281,10 @@ impl<P: Page> PageConsole<P> {
         }
     }
 
-    /// Presses a tour's next control in the way of `expected`, page after page, until the tour
-    /// goes; refuses any other dialog, and a tour still there after `TOUR_PRESSES` presses.
-    fn clear_dialogs(&mut self, expected: &Control) -> Result<()> {
+    /// Presses a tour's next control in the way of `expected` (selectors, as `dialog` takes them),
+    /// page after page, until the tour goes; refuses any other dialog, and a tour still there
+    /// after `TOUR_PRESSES` presses.
+    fn clear_dialogs(&mut self, expected: &Value) -> Result<()> {
         let mut presses = 0;
         loop {
             match self.dialog(expected)? {
@@ -432,21 +433,32 @@ impl<P: Page> Console for PageConsole<P> {
 
     /// Each of the control's selectors, narrowed to the element whose `aria-label` is `label`.
     fn set_checked_labelled(&mut self, control: &Control, label: &str, on: bool) -> Result<()> {
-        let label_selector = format!("[aria-label={}]", css_string(label));
-        let narrowed: Vec<String> = control
-            .selectors
-            .iter()
-            .map(|selector| format!("{selector}{label_selector}"))
-            .collect();
+        let narrowed = narrowed(control, &format!("[aria-label={}]", css_string(label)));
         let name = format!("{} labelled {}", control.name, css_string(label));
-        self.check(&name, &Value::from(narrowed), on)
+        self.check(&name, &narrowed, on)
+    }
+
+    /// Each of the control's selectors, narrowed to the elements whose `aria-label` ends with
+    /// `label_end`; a dialog that holds one is the picker's own, not one in the way.
+    fn pick(&mut self, control: &Control, label_end: &str) -> Result<()> {
+        self.guard()?;
+        let narrowed = narrowed(control, &format!("[aria-label$={}]", css_string(label_end)));
+        self.clear_dialogs(&narrowed)?;
+        let name = format!(
+            "{} labelled \u{2026}{}",
+            control.name,
+            css_string(label_end)
+        );
+        let found = self.require(&name, &narrowed, true)?;
+        self.page.click_at(found.x, found.y)
     }
 
     /// The saved notices already showing are marked just before the click (see `wait_saved`).
     fn press(&mut self, control: &Control) -> Result<()> {
         self.guard()?;
-        self.clear_dialogs(control)?;
-        let found = self.require(control.name, &selectors(control.selectors), true)?;
+        let wanted = selectors(control.selectors);
+        self.clear_dialogs(&wanted)?;
+        let found = self.require(control.name, &wanted, true)?;
         self.mark_notices()?;
         self.page.click_at(found.x, found.y)
     }
@@ -519,8 +531,8 @@ impl<P: Page> Console for PageConsole<P> {
         self.guard()?;
         let saved = self.saved;
         let start = self.clock.monotonic();
-        self.clear_dialogs(&saved)?;
         let notice = selectors(saved.selectors);
+        self.clear_dialogs(&notice)?;
         let tour = selectors(TOUR_CLOSE);
         let circles = selectors(TOUR_MARK);
         let script = format!(
@@ -533,10 +545,10 @@ impl<P: Page> Console for PageConsole<P> {
             if let Err(e) = self.page.wait_until(&what, &script, left) {
                 return Err(self.waited(e));
             }
-            match self.dialog(&saved)? {
+            match self.dialog(&notice)? {
                 Dialog::None => return Ok(()),
                 Dialog::Unexpected => return Err(unexpected_dialog()),
-                Dialog::Tour(..) => self.clear_dialogs(&saved)?,
+                Dialog::Tour(..) => self.clear_dialogs(&notice)?,
             }
         }
     }
@@ -555,6 +567,17 @@ impl<P: Page> Console for PageConsole<P> {
 /// The selectors as a JavaScript array literal.
 fn selectors(selectors: &[&str]) -> Value {
     Value::from(selectors.to_vec())
+}
+
+/// Each of the control's selectors with `attribute` (an attribute selector) added, as a
+/// JavaScript array literal.
+fn narrowed(control: &Control, attribute: &str) -> Value {
+    let narrowed: Vec<String> = control
+        .selectors
+        .iter()
+        .map(|selector| format!("{selector}{attribute}"))
+        .collect();
+    Value::from(narrowed)
 }
 
 /// `text` as a CSS string: in double quotes, with `"` and `\` escaped, and each control character

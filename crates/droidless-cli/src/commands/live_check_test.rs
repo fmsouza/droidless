@@ -802,3 +802,46 @@ fn web_check_says_there_is_nothing_to_probe_for_countries_when_no_track_is_close
     assert_eq!(countries["ok"], json!(true));
     assert!(row(&json, "web:track-lists")["message"].as_str().is_some());
 }
+
+#[test]
+fn web_check_probes_countries_on_alpha_when_alpha_beta_and_internal_are_read() {
+    // Arrange
+    let console = web_console(&[("5", "internal"), ("7", "beta"), ("6", "alpha")]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    run_web(&home);
+    // Assert
+    let opened: Vec<String> = console
+        .actions()
+        .into_iter()
+        .filter_map(|action| match action {
+            ConsoleAction::Open(path) => Some(path),
+            _ => None,
+        })
+        .filter(|path| path.contains("tab=countryAvailability"))
+        .collect();
+    assert!(!opened.is_empty());
+    assert!(
+        opened.iter().all(|path| path.contains("tracks/6?")),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn web_check_says_there_is_nothing_to_probe_for_countries_when_only_beta_is_closed() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal"), ("7", "beta")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let countries = row(&json, "web:track-countries");
+    assert_eq!(countries["ok"], json!(true), "{countries}");
+    assert!(
+        countries["message"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to probe"),
+        "{countries}"
+    );
+}

@@ -190,12 +190,18 @@ fn probe_row(id: &'static str, found: Probe, behind: &[&str]) -> Check {
     }
 }
 
-/// The first track that is neither internal nor production: the one whose countries tab is
-/// probed, since the internal track has none and production's is not a testing track's.
+/// The track whose countries tab is probed: `alpha`, else the first track that is not internal,
+/// production or beta. The internal track has no countries tab, and an open-testing track nobody
+/// set up shows an empty state in its place.
 fn first_closed_track(tracks: &[ConsoleTrack]) -> Option<&ConsoleTrack> {
     tracks
         .iter()
-        .find(|track| track.name != "internal" && track.name != "production")
+        .find(|track| track.name == "alpha")
+        .or_else(|| {
+            tracks
+                .iter()
+                .find(|track| !["internal", "production", "beta"].contains(&track.name.as_str()))
+        })
 }
 
 /// The track an operation that needs one is probed with: the internal track, else the first.
@@ -274,11 +280,16 @@ fn web_check(context: &mut Context<'_>) -> Result<()> {
     match track {
         Ok((Some(track), closed)) => {
             checks.push(match &closed {
-                Some(closed) => web_row(Countries::ID, &Countries::new(closed.clone()), console, &app),
+                Some(closed) => web_row(
+                    Countries::ID,
+                    &Countries::new(closed.clone()),
+                    console,
+                    &app,
+                ),
                 None => Check::new(
                     Countries::ID,
                     true,
-                    "nothing to probe: the app has no closed track, and the internal track has no countries",
+                    "nothing to probe: the app has no closed track with a countries tab",
                 ),
             });
             checks.push(match email_lists(console) {

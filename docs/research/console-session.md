@@ -247,6 +247,55 @@ On `playconsoleplatform-pa`:
 A `GET` on a path the Console does not serve fails as a CORS error ("Failed to fetch"), not as a
 404 droidless can read.
 
+### Known from the Portavia run (writes, as the Console sent them)
+
+From the earlier run's notes (2026-12-03, before M6 Task 8), with placeholders. droidless sends
+none of these itself (writes go through the forms); they say what each form saves and so what its
+read-back must show.
+
+| Form | Call | Body |
+|---|---|---|
+| Privacy policy | `PATCH /v1/developers/{dev}/apps/{app}/privacyPolicy` | `{"1": "{url}"}` |
+| Ads | `PATCH …/apps/{app}/adsDeclaration` | `{"1": 1}` — **1 = no ads** |
+| App access | `PATCH …/apps/{app}/testingCredentials` | `{"1": true (restricted), "2": [{"2": "{username}", "3": "{password, plain}", "4": "{instructions ≤ 500}", "5": "{name ≤ 60}", "6": true (full access)}]}` |
+| Target audience | `PATCH …/apps/{app}/targetAudienceContent` | `{"1": [6] (18+), "11": true, "12": 0}` |
+| A policy declaration | `PATCH …/apps/{app}/declarations/POLICY_DECLARATION_ID_{NAME}` | `{"1": {"1": {ids}, "2": {type}}, "2": [{"1": {question}, "9": {"1": bool}` or `"6": {"1": [{option}…]}}], "5": false}`; a multi-step one first `POST …/declarations/{NAME}:validateQuestions {"1": {…, "2": {type}}}` |
+| Content rating | `PATCH …/apps/{app}/contentRating/1/filledIarcQuestionnaire`, then `POST …/contentRating/1:calculate`, `POST …/contentRating/1:applyRating {"1": {…}, "2": "3", "3": false}` | `{"1": {ids, "3": {"1": "1"}}, "2": "10.0" (questionnaire version), "3": "{email}", "4": {"1": [{"1": {question}, "2": [{answer}]}…]}}`; the IARC terms are a checkbox on step 1 |
+| Email list | `POST /v1/developers/{dev}/emaillists` | `{"1": {"1": {"1": "{dev}"}}, "2": "{name}", "4": [{"1": "{email}"}…]}` → the list id at `["1"]["3"]["1"]`; a confirm dialog first |
+| Track testers | `PATCH …/apps/{app}/tracks/{track}` | the track as read, with `"5"."3"."1"` holding the lists and `"5"."10": true` |
+| Track countries | `PATCH …/apps/{app}/tracks/{track}` | `"8": {"1": {"1": false, "2": [{"1": "{code}"}…]}}`; `"8"."1"."1": true` means "synced with production"; the dialog warns that adding countries unsyncs it |
+| Invite a user | `POST /v1/developers/{dev}/users` | `{"1": "{email}", "3": 1, "6": [{"1": {"1": "{app}"}, "2": [6, 7, 8, 9, 11, 12, 13]}], "11": false}` |
+
+Every save the Console made was preceded by a `leafblower` call of its own. The pages: the track's
+tabs are `tracks/{track}?tab=testers` and `?tab=countryAvailability`; the email-list dialog and the
+"send for review" confirm dialog are on `tracks/{track}?tab=testers` and `publishing`. Saved
+App-content changes wait in the publishing overview until sent for review. The publishing page shows
+a first-visit tour carousel over its button (seen in the Portavia run; its controls,
+`desktop-navigation-next-button`, `next-button`, `pagination-circle`, are in "Forms").
+
+### Policy declarations (read)
+
+`POST /v1/developers/apps/appContent/policyDeclarations:startupData`, body
+`{"13": {"1": {"1": {"1": "{dev}"}, "2": {"1": "{app}"}}, "2": {type}}}` → an `Any` of
+`play.console.apps.api.appcontent.PolicyDeclarationPagesStartupData` (binary). Checked live for
+types 3, 6, 10, 20 and 26. Decoded:
+
+- `1`: this type's own answer: `1` the question id, `2` a timestamp, then the answer by kind:
+  `9` a bool (`{}` = false, `{"1": 1}` = true), `6.1` packed option ids, `4` a string.
+- `3` (repeated): every answer the app has given, in the same shape.
+- `6`: the questionnaire: `1` the type, `2` (repeated) its questions, each `1` the question id and
+  its options (`… 5: {1: question, 2: option id}`), with the conditions that show it. Option
+  **labels are not in the payload** (only ids).
+
+| Declaration | Type | Question | Answer |
+|---|---|---|---|
+| Advertising ID | 6 | 66 | bool |
+| Government apps | 10 | 78 | bool |
+| Financial features | 20 | 87 | option ids; `130` = none |
+| Health | 26 | 185 | option ids; `330` = none |
+| Data safety | 3 | many | the data-safety form |
+| News | — | — | not seen: the Portavia app was not asked; its type is unknown |
+
 ## Forms
 
 The Console's forms that droidless fills: the controls it finds, and how each save is confirmed.
@@ -264,7 +313,7 @@ is AngularDart: its controls are `material-*` elements.
 | `app/{app}/app-content/target-audience-content` | a stepper (`stepper`, `target-age-step`): `age-band-checkboxes` (one `material-checkbox` per band, by position), `adults-only-checkbox` | `next-button`, `back-button`; the last step saves |
 | `app/{app}/store-settings` | `edit-app-category-section-button` opens `edit-app-category-overlay` with `type-dropdown`, `category-dropdown`; `manage-tags-button` opens the tags dialog; `edit-store-listing-section-button` opens `edit-store-listing-overlay` with `email-input`, `phone-input`, `website-input`; read-outs `category-value`, `associated-tags`, `email-value`, `phone-value`, `website-value` | `main-button` in `app-category-publishing-bottom-bar` / `store-listing-publishing-bottom-bar` |
 | `app/{app}/tracks/{track}?tab=testers` | `email-list-radio`, `closed-configuration-email-list-picker` with `email-list-table` (one `mat-checkbox` per list, `aria-checked`), `create-list-button`, `google-group-radio`, `feedback-mechanism-input` | `main-button` |
-| `app/{app}/tracks/{track}` | `countries-field` (read-out), `manage-release-button`, `stop-track-button`; the countries tab's address is not `?tab=countries` (left to Task 16) | — |
+| `app/{app}/tracks/{track}` | `countries-field` (read-out), `manage-release-button`, `stop-track-button`; the countries tab is `?tab=countryAvailability` (its controls not recorded) | — |
 | `app/{app}/publishing` | `managed-publishing-dropdown`, `latest-published-time`, `submission-activity-link` | — |
 | `users-and-permissions` | `users-button`, `groups-button`, `email-recipients-button`, `users-table`, `export-users-button`; the invite page itself not opened | — |
 | `create-new-app` | `app-name-input`, `app-package-name-input`, `check-package-name-availability-button`, `language-dropdown`, `app-type-radio` (`app-radio`, `game-radio`), `paid-type-radio` (`free-radio`, `paid-radio`), `guidelines-checkbox`, `export-laws-checkbox` | `create-app-button`; `cancel-button` |
@@ -276,7 +325,7 @@ Every app page has `fallback-error-panel` (shown when a save fails) and `publish
 change), so droidless waits for a new panel to show after the press, and the read-back after the
 save decides whether the write took (exit 26 if not).
 
-**No tour** showed on any page in these runs; nothing to close was found.
+**The tour.** None showed in these headless runs; the Portavia run met a first-visit carousel on `publishing`, whose controls are `desktop-navigation-next-button` and `next-button` (with `pagination-circle`): pressing next until it closes dismisses it.
 
 ## Settled
 

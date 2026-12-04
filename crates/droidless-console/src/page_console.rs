@@ -181,8 +181,9 @@ impl<P: Page> PageConsole<P> {
         Box::new(self.page).close()
     }
 
-    /// Opens pages below `pages` and sends reads to `rpc_origin`: the fixture Console.
-    #[cfg(test)]
+    /// Opens pages below `pages` and sends reads to `rpc_origin`: the fixture Console, used by
+    /// the browser tests, which run on Unix only.
+    #[cfg(all(test, unix))]
     pub(crate) fn at_fixtures(mut self, pages: String, rpc_origin: String) -> Self {
         self.pages = pages;
         self.rpc_origin = Some(rpc_origin);

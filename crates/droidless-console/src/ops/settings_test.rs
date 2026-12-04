@@ -239,6 +239,28 @@ fn category_id_spells_ampersand_as_and_when_the_name_has_one() {
 }
 
 #[test]
+fn read_refuses_with_25_when_the_category_read_out_is_not_in_english() {
+    // Arrange
+    let mut console = showing("Educação");
+    // Act
+    let refused = Category.read(&mut console, APP).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.exit_code(), 25);
+    assert!(refused.cause().contains("Educação"), "{}", refused.cause());
+}
+
+#[test]
+fn category_id_is_none_when_the_name_holds_anything_but_a_to_z_words() {
+    // Arrange
+    let names = ["Educação", "旅行", "Tools 2", "Art & Design!"];
+    // Act
+    let ids: Vec<Option<String>> = names.iter().map(|name| category_id(name)).collect();
+    // Assert
+    assert_eq!(ids, [None, None, None, None]);
+}
+
+#[test]
 fn category_name_spells_and_as_ampersand_when_the_id_has_one() {
     // Arrange
     let ids = ["TRAVEL_AND_LOCAL", "TOOLS", "VIDEO_PLAYERS_AND_EDITORS"];

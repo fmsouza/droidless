@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use droidless_core::{Error, Random, Result, Stage, fs};
+use droidless_core::{Error, Random, Result, Stage, fs, quoted};
 use droidless_manifest::tag_slug;
 use droidless_store::WebStep;
 use droidless_store::declarations::settings_checklist;
@@ -48,10 +48,17 @@ const MANAGE_TAGS: Control = Control {
 };
 
 /// The Console's ID of the category whose English name is `english`: `&` spelled `AND`,
-/// uppercased, each run of anything not `[A-Z0-9]` one `_`, with none at either end; `None` when
-/// nothing is left.
+/// uppercased, each run of spaces one `_`, with none at either end. `None` when nothing is left,
+/// or when the name holds anything but A–Z words, spaces and `&`: a read-out in another language
+/// ("Educação") or with other marks is no English category name.
 #[must_use]
 pub fn category_id(english: &str) -> Option<String> {
+    if !english
+        .chars()
+        .all(|c| c.is_ascii_alphabetic() || c.is_whitespace() || c == '&')
+    {
+        return None;
+    }
     let spelled = english.replace('&', " AND ").to_uppercase();
     let mut id = String::with_capacity(spelled.len());
     for c in spelled.chars() {
@@ -131,12 +138,22 @@ impl Category {
     /// # Errors
     ///
     /// Fails as the page's steps do, and in the `web` stage (exit 25) when the read-out does not
-    /// show, or shows nothing an ID can be made of.
+    /// show, shows nothing, or shows anything but A–Z words (a page not in English).
     pub fn read_shown(&self, console: &mut dyn Console, app: &str) -> Result<String> {
         console.open(&self.page(app))?;
         console.wait_for(&CATEGORY_VALUE)?;
-        category_id(&console.text(&CATEGORY_VALUE)?).ok_or_else(|| {
-            shape("the Console holds a category, but its read-out on the store settings page is empty")
+        let shown = console.text(&CATEGORY_VALUE)?;
+        if shown.trim().is_empty() {
+            return Err(shape(
+                "the Console holds a category, but its read-out on the store settings page is empty",
+            ));
+        }
+        category_id(&shown).ok_or_else(|| {
+            shape(&format!(
+                "the category read-out on the store settings page is not a category name in \
+                 English: {}",
+                quoted(&shown, 80)
+            ))
         })
     }
 }

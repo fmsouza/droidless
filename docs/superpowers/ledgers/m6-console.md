@@ -141,3 +141,5 @@ Ruling (Task 11, by-hand answers): an answer droidless does not write is refused
 Task 11: minor (deferred): `by_hand` rewrites " — " in its cause silently (Minor 4); empty packed option list reads as `SetInConsole([])` (Minor 6); test encoders duplicated in three test files — a shared test-only encoder would serve Tasks 12–19 (Minor 7); store checklist tests never seen failing (Minor 8); `CreateApp` could use `Console::wait_for`.
 Carried to Task 20: the four policy probes share `web:policy`; live-check needs a per-declaration label (e.g. from `name()`). Carried to acceptance: the ads "no" radio by position (`material-radio:nth-of-type(2)`) and which radio is Yes.
 Task 11: fix round 1/5 dispatched (resume implementer): I1, I2, I3 with the rulings above.
+Task 11: fix round 1/5 (3 addressed, 0 open — stepper save, choice names, form wait; commits 49af968..b3a1932). Re-review: clean.
+Task 11: complete (commits 7daa450..b3a1932, review clean)

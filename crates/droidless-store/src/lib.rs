@@ -3,6 +3,7 @@
 mod build;
 mod catalog;
 mod codes;
+pub mod declarations;
 mod notes;
 mod plan;
 mod pool;

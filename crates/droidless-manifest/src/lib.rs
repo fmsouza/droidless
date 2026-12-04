@@ -4,6 +4,7 @@
 mod app;
 mod catalog;
 mod csv;
+mod declarations;
 mod image;
 mod layout;
 mod lock;
@@ -22,6 +23,10 @@ pub use catalog::{
     CatalogFile, MAX_CATALOG_BYTES, PRODUCTS_DIR, SUBSCRIPTIONS_DIR, is_catalog_id, is_item_id,
 };
 pub use csv::{CsvProblem, csv_rows};
+pub use declarations::{
+    AgeGroup, AppAccess, ContentRating, DEMO_PASSWORD_ENTRY, Declarations, FINANCIAL_FEATURES,
+    HEALTH_FEATURES, Login, TargetAudience,
+};
 pub use image::{ImageFile, ImageFormat, ImageInfo, ImageKind, image_info, sha256_hex};
 pub use layout::{DATA_SAFETY, PLAY_DIR, image_name, owner};
 pub use lock::{

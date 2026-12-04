@@ -406,6 +406,31 @@ fn validate_warns_when_the_default_language_has_no_listing_directory() {
 }
 
 #[test]
+fn validate_is_an_error_when_app_yml_declares_an_unknown_health_feature() {
+    // Arrange
+    let (_dir, root) = tree();
+    put(
+        &root,
+        "app.yml",
+        b"defaultLanguage: en-US\ndeclarations:\n  healthFeatures: [sleep]\n",
+    );
+    // Act
+    let findings = check(&root);
+    // Assert
+    let finding = one(&findings);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.part, None);
+    assert_eq!(finding.path, "play/app.yml");
+    assert!(
+        finding
+            .message
+            .starts_with("declarations.healthFeatures names sleep"),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
 fn validate_warns_when_a_file_in_a_locale_is_not_read() {
     // Arrange
     let (_dir, root) = tree();

@@ -12,6 +12,7 @@ use droidless_core::{Clock, Error, Result, Sleeper, Stage};
 use droidless_store::WebStep;
 use droidless_store::provision::create_app_checklist;
 
+use super::names;
 use crate::{Console, Control, Operation, app_summaries};
 
 /// The developer's page with the create form, as `Console::open` takes it.
@@ -394,16 +395,6 @@ impl Operation for CreateApp {
 /// How many looks a wait of `wait` makes, one every `poll`.
 fn polls(wait: Duration, poll: Duration) -> u128 {
     wait.as_millis() / poll.as_millis().max(1)
-}
-
-/// `a`, `a and b`, `a, b and c`.
-fn names<'a>(names: impl Iterator<Item = &'a str>) -> String {
-    let names: Vec<&str> = names.collect();
-    match names.split_last() {
-        None => String::new(),
-        Some((last, [])) => (*last).to_owned(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 #[cfg(test)]

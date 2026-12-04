@@ -8,7 +8,7 @@ use crate::app::{APP_FILE, package_conflict};
 use crate::catalog::catalog_findings;
 use crate::csv::{CsvProblem, csv_rows};
 use crate::image::{ImageFile, ImageFormat, ImageKind};
-use crate::parts::{Part, Parts};
+use crate::parts::{Part, Parts, WebPart};
 use crate::project::ProjectFile;
 use crate::text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count};
 use crate::tree::PlayDir;
@@ -105,6 +105,13 @@ pub fn validate(dir: &PlayDir, project: Option<&ProjectFile>, parts: &Parts) -> 
             &format!("play/{APP_FILE}"),
             format!("defaultLanguage is {language}, but play/listings/{language} does not exist"),
         );
+    }
+    if let Some(declarations) = dir.app.as_ref().and_then(|app| app.declarations.as_ref())
+        && parts.web(dir.app.as_ref()).contains(&WebPart::Declarations)
+    {
+        for problem in declarations.validate() {
+            found.error(None, &format!("play/{APP_FILE}"), problem);
+        }
     }
     for locale in dir.listings.values() {
         locale_findings(dir, locale, &mut found);

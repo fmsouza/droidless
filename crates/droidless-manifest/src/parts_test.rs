@@ -95,7 +95,7 @@ fn parts_web_lists_what_app_yml_holds_when_no_part_is_asked() {
     // Arrange
     let app = AppFile {
         category: Some("TOOLS".into()),
-        declarations: Some(std::collections::BTreeMap::new()),
+        declarations: Some(crate::Declarations::default()),
         ..AppFile::default()
     };
     // Act

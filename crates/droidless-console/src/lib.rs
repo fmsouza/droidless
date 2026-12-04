@@ -21,7 +21,10 @@ pub use control::Control;
 #[cfg(any(test, feature = "testing"))]
 pub use fake::{ConsoleAction, ScriptedConsole};
 pub use operation::{Operation, Probe, probe, write_verified};
+pub use ops::ads::Ads;
 pub use ops::create_app::{CreateApp, Prepared, Term};
+pub use ops::policy::{Policy, PolicyAnswer, PolicyId};
+pub use ops::privacy_policy::PrivacyPolicy;
 pub use page_console::PageConsole;
 pub use rpc::{Host, Rpc, app_ref};
 pub use session::{DeveloperRef, Session, SessionFile, profile_dir, remove_session, session_file};

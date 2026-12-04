@@ -201,6 +201,7 @@ fn write_fills_the_password_as_a_secret_when_a_login_is_new() {
             ConsoleAction::Open(format!("app/{APP}/app-content/testing-credentials")),
             ConsoleAction::WaitFor("restricted access radio"),
             ConsoleAction::Check("restricted access radio", true),
+            ConsoleAction::WaitFor("add login button"),
             ConsoleAction::Press("add login button"),
             ConsoleAction::WaitFor("login name field"),
             ConsoleAction::Fill("login name field", "Tester".into()),
@@ -208,6 +209,52 @@ fn write_fills_the_password_as_a_secret_when_a_login_is_new() {
             ConsoleAction::FillHidden("login password field"),
             ConsoleAction::Fill("login instructions field", "Use the demo account.".into()),
             ConsoleAction::Press("login apply button"),
+            ConsoleAction::WaitGone("login name field"),
+            ConsoleAction::Press("Save button"),
+        ]
+    );
+}
+
+#[test]
+fn write_waits_for_add_and_for_the_overlay_to_go_when_two_logins_are_new() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    let second = ReviewerLogin {
+        password: Some(Secret::from(String::from("placeholder-other-password"))),
+        ..login("Other", "other@example.com", "Use the second account.")
+    };
+    let want = Some(Access {
+        restricted: true,
+        logins: vec![new_tester(), second],
+    });
+    // Act
+    AppAccess.write(&mut console, APP, &want).unwrap();
+    // Assert
+    let waits: Vec<ConsoleAction> = console
+        .actions()
+        .into_iter()
+        .filter(|action| {
+            matches!(
+                action,
+                ConsoleAction::WaitFor("add login button")
+                    | ConsoleAction::Press(
+                        "add login button" | "login apply button" | "Save button"
+                    )
+                    | ConsoleAction::WaitGone(_)
+            )
+        })
+        .collect();
+    assert_eq!(
+        waits,
+        [
+            ConsoleAction::WaitFor("add login button"),
+            ConsoleAction::Press("add login button"),
+            ConsoleAction::Press("login apply button"),
+            ConsoleAction::WaitGone("login name field"),
+            ConsoleAction::WaitFor("add login button"),
+            ConsoleAction::Press("add login button"),
+            ConsoleAction::Press("login apply button"),
+            ConsoleAction::WaitGone("login name field"),
             ConsoleAction::Press("Save button"),
         ]
     );

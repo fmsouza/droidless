@@ -165,6 +165,35 @@ fn wait_for_records_the_wait_and_answers_from_present_when_scripted() {
 }
 
 #[test]
+fn wait_gone_records_the_wait_and_refuses_only_when_scripted_present() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console
+        .present("privacy policy field", Some(0))
+        .present("Save button", None);
+    let mut driven = console.clone();
+    // Act
+    let field = driven.wait_gone(&FIELD).unwrap_err();
+    let save = driven.wait_gone(&SAVE);
+    let unscripted = driven.wait_gone(&Control {
+        name: "overlay field",
+        selectors: &["[debug-id=\"name-input\"]"],
+    });
+    // Assert
+    assert_eq!(field.exit_code(), 25);
+    save.unwrap();
+    unscripted.unwrap();
+    assert_eq!(
+        console.actions(),
+        [
+            ConsoleAction::WaitGone("privacy policy field"),
+            ConsoleAction::WaitGone("Save button"),
+            ConsoleAction::WaitGone("overlay field"),
+        ]
+    );
+}
+
+#[test]
 fn press_refuses_like_the_page_console_when_the_control_is_absent() {
     // Arrange
     let console = ScriptedConsole::new("1111111111111111111");

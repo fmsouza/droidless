@@ -36,6 +36,14 @@ pub trait Console {
     /// Fails in the `web` stage (exit 25) naming the control and the page when it has not shown
     /// by the end of the form wait.
     fn wait_for(&mut self, control: &Control) -> Result<usize>;
+    /// Waits for the control to go, as an overlay's do some time after it is applied: the mirror
+    /// of [`wait_for`](Self::wait_for).
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `web` stage (exit 25) naming the control and the page when it still shows at
+    /// the end of the form wait.
+    fn wait_gone(&mut self, control: &Control) -> Result<()>;
     /// Waits for the page to confirm its save.
     fn wait_saved(&mut self) -> Result<()>;
     /// Clicks the control, and returns the file it downloads into `dir`.

@@ -26,6 +26,8 @@ pub enum ConsoleAction {
     Press(&'static str),
     /// A wait for a control to show, by its name.
     WaitFor(&'static str),
+    /// A wait for a control to go, by its name.
+    WaitGone(&'static str),
     WaitSaved,
     Download(&'static str),
 }
@@ -35,7 +37,8 @@ pub enum ConsoleAction {
 /// [`ConsoleAction`]. Clones share it, so a test keeps one while the code under test drives
 /// another.
 ///
-/// A control is present by its first selector unless [`present`](Self::present) said otherwise;
+/// A control is present by its first selector unless [`present`](Self::present) said otherwise,
+/// except to `wait_gone`, which finds it gone unless `present` set it present;
 /// waiting for, filling, setting, pressing or downloading a control said absent is the page console's
 /// refusal, and is not recorded. A read with nothing queued for it, or a download with no file
 /// queued, is an error naming it.
@@ -195,6 +198,24 @@ impl Console for ScriptedConsole {
             )
             .with_fix("set it present with ScriptedConsole::present")
         })
+    }
+
+    fn wait_gone(&mut self, control: &Control) -> Result<()> {
+        self.record(ConsoleAction::WaitGone(control.name));
+        let scripted = self
+            .lock()
+            .present
+            .iter()
+            .find(|(name, _)| *name == control.name)
+            .and_then(|(_, index)| *index);
+        match scripted {
+            None => Ok(()),
+            Some(_) => Err(Error::new(
+                Stage::ConsoleShape,
+                format!("the Console page still showed the {}", control.name),
+            )
+            .with_fix("set it absent with ScriptedConsole::present")),
+        }
     }
 
     fn wait_saved(&mut self) -> Result<()> {

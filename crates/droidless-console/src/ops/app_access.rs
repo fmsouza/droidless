@@ -194,8 +194,10 @@ impl AppAccess {
         Ok(want)
     }
 
-    /// Adds `login` through the form's overlay.
+    /// Adds `login` through the form's overlay: Add shows once restricted is picked, and the
+    /// overlay goes once applied.
     fn add(console: &mut dyn Console, login: &ReviewerLogin, password: &Secret) -> Result<()> {
+        console.wait_for(&ADD)?;
         console.press(&ADD)?;
         console.wait_for(&NAME)?;
         console.fill(&NAME, &login.name)?;
@@ -206,7 +208,9 @@ impl AppAccess {
         } else {
             console.fill(&INSTRUCTIONS, &login.instructions)?;
         }
-        console.press(&APPLY)
+        console.press(&APPLY)?;
+        // The overlay closes some time after Apply; the next press would meet it as a dialog.
+        console.wait_gone(&NAME)
     }
 }
 

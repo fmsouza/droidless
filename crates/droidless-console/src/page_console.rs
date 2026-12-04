@@ -303,6 +303,19 @@ impl<P: Page> PageConsole<P> {
         }
     }
 
+    /// The refusal at the end of a form wait: the page, as opened, `what` (exit 25).
+    fn form_wait_over(&self, what: &str) -> Error {
+        let page = self
+            .opened
+            .as_deref()
+            .map_or_else(String::new, |path| format!(" {path}"));
+        Error::new(
+            Stage::ConsoleShape,
+            format!("the Console page{page} {what}"),
+        )
+        .with_fix(CONSOLE_FIX)
+    }
+
     /// Fills the control through `fill(field, value)`'s answer: the selector's index, or null.
     fn filled(control: &Control, answer: &Value) -> Result<()> {
         match answer {
@@ -408,19 +421,30 @@ impl<P: Page> Console for PageConsole<P> {
                 return Ok(index);
             }
             if self.clock.monotonic().saturating_sub(start) >= FORM_WAIT {
-                let page = self
-                    .opened
-                    .as_deref()
-                    .map_or_else(String::new, |path| format!(" {path}"));
-                return Err(Error::new(
-                    Stage::ConsoleShape,
-                    format!(
-                        "the Console page{page} showed no {} within {} s",
-                        control.name,
-                        FORM_WAIT.as_secs()
-                    ),
-                )
-                .with_fix(CONSOLE_FIX));
+                return Err(self.form_wait_over(&format!(
+                    "showed no {} within {} s",
+                    control.name,
+                    FORM_WAIT.as_secs()
+                )));
+            }
+            self.sleeper.sleep(FORM_POLL);
+        }
+    }
+
+    /// Looks for the control every 250 ms through the console's clock and sleeper until it is
+    /// gone, for up to 20 s.
+    fn wait_gone(&mut self, control: &Control) -> Result<()> {
+        let start = self.clock.monotonic();
+        loop {
+            if self.present(control)?.is_none() {
+                return Ok(());
+            }
+            if self.clock.monotonic().saturating_sub(start) >= FORM_WAIT {
+                return Err(self.form_wait_over(&format!(
+                    "still showed the {} after {} s",
+                    control.name,
+                    FORM_WAIT.as_secs()
+                )));
             }
             self.sleeper.sleep(FORM_POLL);
         }

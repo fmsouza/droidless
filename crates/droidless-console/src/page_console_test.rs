@@ -426,6 +426,56 @@ fn wait_for_refuses_with_25_naming_the_control_and_page_when_it_never_shows() {
 }
 
 #[test]
+fn wait_gone_returns_when_the_control_goes() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(LOCATE, found(0, 1.0, 2.0, Value::Null))
+        .on(LOCATE, found(0, 1.0, 2.0, Value::Null))
+        .on(LOCATE, Value::Null);
+    let mut console = console(&page);
+    // Act
+    let gone = console.wait_gone(&SAVE);
+    // Assert
+    gone.unwrap();
+    assert_eq!(
+        page.scripts()
+            .iter()
+            .filter(|script| script.contains(LOCATE))
+            .count(),
+        3
+    );
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn wait_gone_refuses_with_25_naming_the_control_and_page_when_it_stays() {
+    // Arrange
+    let page = ScriptedPage::new();
+    for _ in 0..200 {
+        page.on(LOCATE, found(0, 1.0, 2.0, Value::Null));
+    }
+    let mut console = console(&page);
+    console
+        .open("app/2222222222222222222/app-content/testing-credentials")
+        .unwrap();
+    // Act
+    let refused = console.wait_gone(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(refused.exit_code(), 25);
+    assert_eq!(
+        refused.cause(),
+        "the Console page app/2222222222222222222/app-content/testing-credentials still showed the Save button after 20 s"
+    );
+    let looks = page
+        .scripts()
+        .iter()
+        .filter(|script| script.contains(LOCATE))
+        .count();
+    assert!((80..=82).contains(&looks), "{looks}");
+}
+
+#[test]
 fn press_refuses_when_an_unexpected_dialog_is_open() {
     // Arrange
     let page = ScriptedPage::new();

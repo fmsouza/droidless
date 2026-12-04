@@ -1,17 +1,33 @@
 //! `apps create`: the app record, made through the Console's create form.
 //!
-//! The create call itself was not captured ("Settled → Item 5"), so the result is read back from
-//! the developer's app list. The form's language list was not observed either, so the form's
-//! default language is left as it is; the command sets the language through the official API.
+//! The create call itself was not captured ("Settled → Item 5"), nor what the Console shows once
+//! it is done, so the result is judged only by the developer's app list: droidless reads it until
+//! the package appears. The form's language list was not observed either, so the form's default
+//! language is left as it is; the command sets the language through the official API.
 
-use droidless_core::{Error, Result, Stage};
+use std::sync::Arc;
+use std::time::Duration;
+
+use droidless_core::{Clock, Error, Result, Sleeper, Stage};
 use droidless_store::WebStep;
 use droidless_store::provision::create_app_checklist;
 
-use crate::{Console, Control, Operation, app_id, app_summaries, write_verified};
+use crate::{Console, Control, Operation, app_summaries};
 
 /// The developer's page with the create form, as `Console::open` takes it.
 const PAGE: &str = "create-new-app";
+
+/// How long the form has to show its name field and Create button once the page is open, and how
+/// often droidless looks.
+const FORM_WAIT: Duration = Duration::from_secs(10);
+const FORM_POLL: Duration = Duration::from_millis(250);
+/// How long the new app has to appear in the developer's app list after Create is pressed, and how
+/// often droidless reads the list.
+const CREATED_WAIT: Duration = Duration::from_secs(60);
+const CREATED_POLL: Duration = Duration::from_secs(2);
+
+/// What a person runs to see whether an earlier create made the app.
+const CHECK_LISTED: &str = "droidless apps list --web";
 
 const NAME: Control = Control {
     name: "app name field",
@@ -94,21 +110,31 @@ pub struct Prepared {
 /// Creates the app record through the Console's create form. Its value is the title the
 /// developer's app list shows for a package, `None` while there is no such app; `read` and `write`
 /// take the package where other operations take the Console app ID, which a new app lacks.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct CreateApp {
     game: bool,
     paid: bool,
     /// The `--accept` names, each a name of [`TERMS`].
     accepted: Vec<&'static str>,
+    /// What the waits for the form and for the new app measure and sleep with.
+    clock: Arc<dyn Clock>,
+    sleeper: Arc<dyn Sleeper>,
 }
 
 impl CreateApp {
-    /// The operation for an app (or a game), free (or paid), whose declarations `accept` names.
+    /// The operation for an app (or a game), free (or paid), whose declarations `accept` names;
+    /// its waits go through `clock` and `sleeper`.
     ///
     /// # Errors
     ///
     /// Fails in the `usage` stage when a name of `accept` is not a declaration of the form.
-    pub fn new(game: bool, paid: bool, accept: &[String]) -> Result<Self> {
+    pub fn new(
+        game: bool,
+        paid: bool,
+        accept: &[String],
+        clock: Arc<dyn Clock>,
+        sleeper: Arc<dyn Sleeper>,
+    ) -> Result<Self> {
         let mut accepted = Vec::new();
         for given in accept {
             let Some((term, _)) = TERMS.iter().find(|(term, _)| term.name == given) else {
@@ -126,17 +152,21 @@ impl CreateApp {
             game,
             paid,
             accepted,
+            clock,
+            sleeper,
         })
     }
 
-    /// Checks, changing nothing, that the developer has no app with `package`, opens the create
-    /// form, and finds which declarations it shows: each must be named by `--accept`.
+    /// Checks, changing nothing, that the package is free among the developer's own apps (a
+    /// package another developer holds is not seen), opens the create form, and finds which
+    /// declarations it shows: each must be named by `--accept`.
     ///
     /// # Errors
     ///
-    /// Fails in the `account` stage when the package is already one of the developer's apps, in
-    /// the `usage` stage when the form shows a declaration `--accept` does not name, and as the
-    /// Console's steps do.
+    /// Fails in the `account` stage when the package is already one of the developer's apps,
+    /// saying an earlier create may have made it; in the `usage` stage when the form shows a
+    /// declaration `--accept` does not name; in the `web` stage (exit 25) when the form or all of
+    /// its declarations do not show; and as the Console's steps do.
     pub fn prepare(&self, console: &mut dyn Console, package: &str) -> Result<Prepared> {
         if app_summaries(console)?
             .iter()
@@ -145,41 +175,121 @@ impl CreateApp {
             return Err(Error::new(
                 Stage::Account,
                 format!(
-                    "{package} is already an app of developer {}",
+                    "{package} is already an app of developer {}, perhaps made by an earlier apps create",
                     console.developer()
                 ),
             )
             .with_fix(format!(
-                "use it with --app {package}, or choose another package"
+                "{CHECK_LISTED} shows it; if apps create made it, set its language with droidless apps update --app {package} --default-language <locale>; otherwise choose another package"
             )));
         }
         console.open(PAGE)?;
         self.shown(console)
     }
 
-    /// Fills the create form, saves it and reads the app back: the Console app ID of the new
-    /// app. Run [`prepare`](Self::prepare) first, which checks the package is free.
+    /// Fills the create form, presses Create, and reads the developer's app list until the
+    /// package appears: the Console app ID of the new app. The saved notice is not waited for,
+    /// since none was observed on this form. Run [`prepare`](Self::prepare) first, which checks
+    /// the package is free.
     ///
     /// # Errors
     ///
-    /// Fails as [`write_verified`] does, and as [`app_id`] does.
+    /// Fails as [`Operation::write`] does; and in the `web` stage (exit 26) when the package does
+    /// not appear in time, or with the read's stage when the session is lost, saying the app may
+    /// have been created and how to check.
     pub fn create(&self, console: &mut dyn Console, package: &str, name: &str) -> Result<String> {
-        write_verified(self, console, package, &Some(name.to_owned()))?;
-        app_id(console, package)
+        self.write(console, package, &Some(name.to_owned()))?;
+        let start = self.clock.monotonic();
+        let mut last = None;
+        for _ in 0..polls(CREATED_WAIT, CREATED_POLL) {
+            self.sleeper.sleep(CREATED_POLL);
+            match app_summaries(console) {
+                Ok(apps) => {
+                    if let Some(app) = apps.into_iter().find(|app| app.package == package) {
+                        return Ok(app.app_id);
+                    }
+                }
+                Err(error) if error.stage() == Stage::WebSession => {
+                    return Err(self.maybe_created(console, package, error.stage(), error.cause()));
+                }
+                Err(error) => last = Some(error),
+            }
+            if self.clock.monotonic().saturating_sub(start) >= CREATED_WAIT {
+                break;
+            }
+        }
+        let mut cause = format!(
+            "{package} did not appear among developer {}'s apps within {} s of pressing Create app",
+            console.developer(),
+            CREATED_WAIT.as_secs()
+        );
+        if let Some(error) = last {
+            cause.push_str(&format!(" (the last read: {})", error.cause()));
+        }
+        Err(self.maybe_created(console, package, Stage::WebWrite, &cause))
+    }
+
+    /// The error of a create whose outcome is not known: `cause`, that the app may have been
+    /// created, and how to check before trying again.
+    fn maybe_created(
+        &self,
+        console: &dyn Console,
+        package: &str,
+        stage: Stage,
+        cause: &str,
+    ) -> Error {
+        let checklist = self.checklist(Some(console.developer())).instructions();
+        Error::new(
+            stage,
+            format!("{cause}; the app may have been created").replace(" — ", ": "),
+        )
+        .with_fix(format!(
+            "run {CHECK_LISTED}: if {package} is listed, the app was created, so set its language with droidless apps update --app {package} --default-language <locale>; if not, {checklist}"
+        ))
+    }
+
+    /// Waits for the form's name field and Create button, which every create form shows.
+    fn wait_for_form(&self, console: &mut dyn Console) -> Result<()> {
+        let start = self.clock.monotonic();
+        let mut gone = NAME;
+        for _ in 0..=polls(FORM_WAIT, FORM_POLL) {
+            match (console.present(&NAME)?, console.present(&CREATE)?) {
+                (Some(_), Some(_)) => return Ok(()),
+                (None, _) => gone = NAME,
+                (_, None) => gone = CREATE,
+            }
+            if self.clock.monotonic().saturating_sub(start) >= FORM_WAIT {
+                break;
+            }
+            self.sleeper.sleep(FORM_POLL);
+        }
+        Err(self.shape(
+            console,
+            &format!("the Console's create form shows no {}", gone.name),
+        ))
+    }
+
+    /// A form droidless does not know: exit 25, with the checklist as the fix.
+    fn shape(&self, console: &dyn Console, cause: &str) -> Error {
+        Error::new(Stage::ConsoleShape, cause)
+            .with_fix(self.checklist(Some(console.developer())).instructions())
     }
 
     /// The declarations the open form shows, refused unless `--accept` names each.
     fn shown(&self, console: &mut dyn Console) -> Result<Prepared> {
+        self.wait_for_form(console)?;
         let mut prepared = Prepared {
             ticked: Vec::new(),
             not_asked: Vec::new(),
         };
         let mut missing = Vec::new();
+        let mut any_shown = false;
         for (term, control) in &TERMS {
             let shown = match control {
                 Some(control) => console.present(control)?.is_some(),
                 None => false,
             };
+            any_shown |= shown;
             let named = self.accepted.contains(&term.name);
             match (shown, named) {
                 (true, true) => prepared.ticked.push(*term),
@@ -187,6 +297,12 @@ impl CreateApp {
                 (false, true) => prepared.not_asked.push(term.name),
                 (false, false) => {}
             }
+        }
+        if !any_shown {
+            return Err(self.shape(
+                console,
+                "the Console's create form shows none of the declarations droidless knows",
+            ));
         }
         if missing.is_empty() {
             return Ok(prepared);
@@ -273,6 +389,11 @@ impl Operation for CreateApp {
             CREATE,
         ]
     }
+}
+
+/// How many looks a wait of `wait` makes, one every `poll`.
+fn polls(wait: Duration, poll: Duration) -> u128 {
+    wait.as_millis() / poll.as_millis().max(1)
 }
 
 /// `a`, `a and b`, `a, b and c`.

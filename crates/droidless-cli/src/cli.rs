@@ -451,8 +451,9 @@ pub(crate) enum AppsCommand {
     /// Create the app record in Play Console
     ///
     /// Uses Play Console's undocumented web interface: it needs `droidless auth login` first.
-    /// It ticks a declaration only when --accept names it; --yes ticks none. The default language
-    /// is then set through the Play Developer API.
+    /// It checks that the package is free among your apps, ticks a declaration only when --accept
+    /// names it (--yes ticks none), and asks before creating, since a Console app cannot be
+    /// deleted. The default language is then set through the Play Developer API.
     Create(AppsCreateArgs),
 }
 

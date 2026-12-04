@@ -1,4 +1,8 @@
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
 use droidless_core::Stage;
+use droidless_testkit::{AdvancingSleeper, FakeClock};
 use serde_json::{Value, json};
 
 use super::*;
@@ -23,8 +27,13 @@ fn accepting(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
+/// The operation, on a clock its sleeper moves on, so each wait runs out at once.
 fn op(game: bool, paid: bool, names: &[&str]) -> CreateApp {
-    CreateApp::new(game, paid, &accepting(names)).unwrap()
+    let clock = Arc::new(FakeClock::at(
+        UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+    ));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    CreateApp::new(game, paid, &accepting(names), clock, sleeper).unwrap()
 }
 
 /// The steps that change the form: every action but reads and page loads.
@@ -173,6 +182,8 @@ fn create_refuses_when_the_package_is_taken() {
         text.contains(&format!("{PACKAGE} is already an app of developer {DEV}")),
         "{text}"
     );
+    assert!(text.contains("an earlier apps create"), "{text}");
+    assert!(text.contains("droidless apps list --web"), "{text}");
     assert_eq!(
         console.actions(),
         [ConsoleAction::Read(format!(
@@ -226,44 +237,109 @@ fn new_refuses_when_an_accept_name_is_unknown() {
     // Arrange
     let names = accepting(&["developer-policies", "all-of-them"]);
     // Act
-    let error = CreateApp::new(false, false, &names).unwrap_err();
+    let clock = Arc::new(FakeClock::at(UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let error = CreateApp::new(false, false, &names, clock, sleeper).unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::Usage);
     assert!(error.to_string().contains("all-of-them"), "{error}");
 }
 
 #[test]
-fn create_reads_back_the_app_and_gives_its_console_id_when_the_form_saves() {
+fn create_gives_the_console_id_when_the_app_appears_without_a_saved_notice() {
     // Arrange
     let mut console = ScriptedConsole::new(DEV);
-    let listed = json!({"1": [summary(APP, "Example", PACKAGE)]});
-    console.answer(SUMMARIES, listed.clone());
-    console.answer(SUMMARIES, listed);
+    console.answer(SUMMARIES, json!({}));
+    console.answer(SUMMARIES, json!({"1": [summary(APP, "Example", PACKAGE)]}));
     // Act
     let app_id = op(false, false, ALL).create(&mut console, PACKAGE, "Example");
     // Assert
     assert_eq!(app_id.unwrap(), APP);
     let actions = console.actions();
+    assert!(!actions.contains(&ConsoleAction::WaitSaved), "{actions:?}");
     let pressed = actions
         .iter()
         .position(|action| *action == ConsoleAction::Press("Create app button"))
         .unwrap();
-    assert_eq!(actions[pressed + 1], ConsoleAction::WaitSaved);
-    assert!(matches!(actions[pressed + 2], ConsoleAction::Read(_)));
+    assert_eq!(actions[pressed + 1..].len(), 2, "{actions:?}");
+    assert!(
+        actions[pressed + 1..]
+            .iter()
+            .all(|action| matches!(action, ConsoleAction::Read(_))),
+        "{actions:?}"
+    );
 }
 
 #[test]
-fn create_refuses_with_26_when_the_app_does_not_read_back() {
+fn create_keeps_reading_when_a_read_fails_while_the_console_moves_on() {
     // Arrange
     let mut console = ScriptedConsole::new(DEV);
-    console.answer(SUMMARIES, json!({}));
+    console.fail(
+        SUMMARIES,
+        droidless_core::Error::new(Stage::ConsoleShape, "the page went away").with_fix("retry"),
+    );
+    console.answer(SUMMARIES, json!({"1": [summary(APP, "Example", PACKAGE)]}));
+    // Act
+    let app_id = op(false, false, ALL).create(&mut console, PACKAGE, "Example");
+    // Assert
+    assert_eq!(app_id.unwrap(), APP);
+}
+
+#[test]
+fn create_says_the_app_may_have_been_created_when_it_never_appears() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    for _ in 0..40 {
+        console.answer(SUMMARIES, json!({}));
+    }
     // Act
     let error = op(false, false, ALL)
         .create(&mut console, PACKAGE, "Example")
         .unwrap_err();
     // Assert
     assert_eq!(error.stage(), Stage::WebWrite);
-    assert!(error.to_string().contains("Create the app"), "{error}");
+    let text = error.to_string();
+    assert!(text.contains("may have been created"), "{text}");
+    assert!(text.contains("droidless apps list --web"), "{text}");
+    assert!(text.contains("Create the app"), "{text}");
+    let reads = console
+        .actions()
+        .iter()
+        .filter(|action| matches!(action, ConsoleAction::Read(_)))
+        .count();
+    assert_eq!(reads, 30);
+}
+
+#[test]
+fn prepare_refuses_with_25_when_the_form_does_not_show() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(SUMMARIES, json!({}));
+    console.present("app name field", None);
+    // Act
+    let error = op(false, false, ALL)
+        .prepare(&mut console, PACKAGE)
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::ConsoleShape);
+    assert!(error.to_string().contains("app name field"), "{error}");
+    assert_eq!(changes(&console), []);
+}
+
+#[test]
+fn prepare_refuses_with_25_when_the_form_shows_no_declaration() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(SUMMARIES, json!({}));
+    console.present("developer policies checkbox", None);
+    console.present("export laws checkbox", None);
+    // Act
+    let error = op(false, false, ALL)
+        .prepare(&mut console, PACKAGE)
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::ConsoleShape);
+    assert!(error.to_string().contains("declarations"), "{error}");
 }
 
 #[test]

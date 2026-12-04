@@ -1,6 +1,6 @@
 //! `droidless provision …`: what the account lacks for a project.
 
-use droidless_console::{CreateApp, Operation};
+use droidless_console::{Console, CreateApp, Operation};
 use droidless_core::{Error, Result, Stage};
 use droidless_manifest::{Finding, Parts, PlayDir, ProjectFile, errors, load_for};
 use droidless_play::Play;
@@ -9,7 +9,7 @@ use droidless_store::provision::{
     create_app_checklist, observe_play, plan as plan_provision,
 };
 
-use super::apps::{NewApp, make};
+use super::apps::{NewApp, create_new, create_op, create_question, prepare_new};
 use super::store::{findings_of, line};
 use crate::cli::ProvisionApplyArgs;
 use crate::context::Context;
@@ -119,26 +119,32 @@ pub(crate) fn plan(context: &mut Context<'_>) -> Result<()> {
 /// question, does the `listing`, `data-safety`, `testing` and `products` steps droidless can do
 /// itself and stops at the first failure. Manual and `[web]` steps stay listed; nothing is
 /// deleted or deactivated on Play.
+///
+/// With a Play Console session, `--name`, `--language` and `--accept`, an app the account lacks is
+/// one more step (pre-flight 15): the one question covers it, then droidless creates the app,
+/// reads the account again and does the rest without asking twice.
 /// `--dry-run` asks nothing and sends nothing.
 ///
 /// # Errors
 ///
-/// Fails as `provision plan` does; in the `account` stage when a blocker stands, naming it; in
-/// the `input` stage when the question cannot be asked; and with the stage of the step that
+/// Fails as `provision plan` does; in the `usage` stage when an `--accept` name is not a
+/// declaration; in the `account` stage when a blocker stands, naming it; in the `input` stage
+/// when the question cannot be asked; as `apps create` does; and with the stage of the step that
 /// failed, after printing what was done.
 pub(crate) fn apply(context: &mut Context<'_>, args: &ProvisionApplyArgs) -> Result<()> {
-    let mut found = read(context)?;
-    if create_app(context, args, &found)? {
-        found = read(context)?;
+    let op = if args.accept.accept.is_empty() {
+        None
+    } else {
+        Some(create_op(context, &args.kind, &args.accept)?)
+    };
+    note_missing_create_flags(context, args);
+    let found = read(context)?;
+    if let Some(op) = op
+        && let Some(pending) = pending_create(context, args, op, &found)?
+    {
+        return create_then_apply(context, args, found, pending);
     }
-    if let Some(blocker) = found.plan.blockers.first() {
-        context.ui.message(&human(&found.plan));
-        return Err(Error::new(
-            Stage::Account,
-            format!("provision apply cannot start: {}", blocker.cause),
-        )
-        .with_fix(blocker.fix.clone()));
-    }
+    refuse_blocker(context, &found.plan)?;
     let count = found.plan.to_do().len();
     if count == 0 || args.dry.dry_run {
         let mut text = human(&found.plan);
@@ -155,6 +161,24 @@ pub(crate) fn apply(context: &mut Context<'_>, args: &ProvisionApplyArgs) -> Res
         let unsent = Applied::unsent(found.plan, false);
         return context.ui.result("Nothing was applied.", &unsent);
     }
+    run_steps(context, args, found)
+}
+
+/// Refuses on the plan's first blocker, after printing the plan.
+fn refuse_blocker(context: &mut Context<'_>, plan: &ProvisionPlan) -> Result<()> {
+    let Some(blocker) = plan.blockers.first() else {
+        return Ok(());
+    };
+    context.ui.message(&human(plan));
+    Err(Error::new(
+        Stage::Account,
+        format!("provision apply cannot start: {}", blocker.cause),
+    )
+    .with_fix(blocker.fix.clone()))
+}
+
+/// Does the plan's steps, prints what was done and fails with the step that failed.
+fn run_steps(context: &mut Context<'_>, args: &ProvisionApplyArgs, found: Read) -> Result<()> {
     let options = ApplyOptions {
         commit: args.commit.options(),
         workers: context.seams.media_workers,
@@ -182,46 +206,136 @@ pub(crate) fn apply(context: &mut Context<'_>, args: &ProvisionApplyArgs) -> Res
     }
 }
 
-/// The `app` web step, run before the plan's blockers refuse (pre-flight 15): with a Play Console
-/// session, `--name`, `--language` and `--accept`, and the app step blocking, creates the app
-/// through the Console unless the developer already lists the package (then the access step is
-/// what is missing). Whether it created the app, so the account is read again. Without any of
-/// these, or under `--dry-run`, the step stays a checklist.
-fn create_app(context: &mut Context<'_>, args: &ProvisionApplyArgs, found: &Read) -> Result<bool> {
+/// The flags that create the app, when some but not all are given: a note naming the missing
+/// ones, since the app step then stays a checklist.
+fn note_missing_create_flags(context: &mut Context<'_>, args: &ProvisionApplyArgs) {
+    let flags = [
+        ("--name", args.name.is_some()),
+        ("--language", args.language.is_some()),
+        ("--accept", !args.accept.accept.is_empty()),
+    ];
+    let given: Vec<&str> = flags
+        .iter()
+        .filter(|(_, on)| *on)
+        .map(|(f, _)| *f)
+        .collect();
+    let missing: Vec<&str> = flags
+        .iter()
+        .filter(|(_, on)| !*on)
+        .map(|(f, _)| *f)
+        .collect();
+    if given.is_empty() || missing.is_empty() {
+        return;
+    }
+    context.ui.message(&format!(
+        "Note: {} given without {}: droidless creates the app only with all three, so the app step stays a checklist",
+        given.join(", "),
+        missing.join(", ")
+    ));
+}
+
+/// The app step droidless will do once the question is answered: the Console, open on the create
+/// form, and what to create.
+struct PendingCreate {
+    console: Box<dyn Console>,
+    op: CreateApp,
+    name: String,
+    language: String,
+}
+
+/// The `app` web step, when it can run (pre-flight 15): the app step blocks, `--name`,
+/// `--language` and `--accept` are given, it is not a dry run, and a session is held. Opens the
+/// Console, leaves the step to the access step when the developer already lists the package, and
+/// otherwise checks the create form and prints the declarations' links. It changes nothing.
+fn pending_create(
+    context: &mut Context<'_>,
+    args: &ProvisionApplyArgs,
+    op: CreateApp,
+    found: &Read,
+) -> Result<Option<PendingCreate>> {
     let (Some(name), Some(language)) = (&args.name, &args.language) else {
-        return Ok(false);
+        return Ok(None);
     };
     let blocked = found
         .plan
         .blockers
         .iter()
         .any(|blocker| blocker.area == "app");
-    if !blocked
-        || args.accept.accept.is_empty()
-        || args.dry.dry_run
-        || context.console_session()?.is_none()
-    {
-        return Ok(false);
+    if !blocked || args.dry.dry_run {
+        return Ok(None);
     }
-    let op = CreateApp::new(args.kind.game, args.kind.paid, &args.accept.accept)?;
+    if context.console_session()?.is_none() {
+        context.ui.message(
+            "Note: no Play Console session, so the app step stays a checklist; run droidless auth login",
+        );
+        return Ok(None);
+    }
     let step = create_app_checklist(context.developer()?);
     let mut console = context.console(&step)?;
     if op.read(&mut *console, &found.app)?.is_some() {
-        return Ok(false);
+        context.ui.message(&format!(
+            "Note: {} is among the developer's apps in Play Console, so the access step is what is missing",
+            found.app
+        ));
+        return Ok(None);
     }
     let new = NewApp {
         package: &found.app,
         name,
         language,
     };
-    let made = make(context, console, &op, &new, false)?;
-    if let Some(app_id) = &made.app_id {
-        context.ui.message(&format!(
-            "Created {} as Console app {app_id}.",
-            made.package_name
-        ));
+    prepare_new(context, &mut *console, &op, &new)?;
+    Ok(Some(PendingCreate {
+        console,
+        op,
+        name: name.clone(),
+        language: language.clone(),
+    }))
+}
+
+/// Asks the one question, which covers creating the app; then creates it, reads the account again
+/// and applies the rest of the plan without asking again.
+fn create_then_apply(
+    context: &mut Context<'_>,
+    args: &ProvisionApplyArgs,
+    found: Read,
+    pending: PendingCreate,
+) -> Result<()> {
+    let new = NewApp {
+        package: &found.app,
+        name: &pending.name,
+        language: &pending.language,
+    };
+    let mut text = human(&found.plan);
+    text.push_str(&format!(
+        "\nFirst: app  create  {} [web], through Play Console; then the plan is made again and applied",
+        found.app
+    ));
+    context.ui.message(&text);
+    let developer = pending.console.developer().to_owned();
+    let question = format!(
+        "{} Then apply the plan to {}?",
+        create_question(&new, &developer),
+        found.app
+    );
+    if !context.confirm(&question)? {
+        drop(pending.console);
+        let unsent = Applied::unsent(found.plan, false);
+        return context.ui.result("Nothing was applied.", &unsent);
     }
-    Ok(true)
+    let app_id = create_new(context, pending.console, &pending.op, &new)?;
+    context
+        .ui
+        .message(&format!("Created {} as Console app {app_id}.", found.app));
+    let found = read(context)?;
+    refuse_blocker(context, &found.plan)?;
+    if found.plan.to_do().is_empty() {
+        let text = human(&found.plan);
+        let unsent = Applied::unsent(found.plan, false);
+        return context.ui.result(&text, &unsent);
+    }
+    context.ui.message(&human(&found.plan));
+    run_steps(context, args, found)
 }
 
 /// What an apply did: the steps done, the failure, and the steps left.

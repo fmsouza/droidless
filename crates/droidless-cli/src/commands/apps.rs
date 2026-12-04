@@ -1,6 +1,8 @@
 //! `droidless apps …`: the apps the account can see, and an app's contact details.
 
-use droidless_console::{Console, CreateApp};
+use std::sync::Arc;
+
+use droidless_console::{Console, CreateApp, Prepared};
 use droidless_core::{Error, Result, Stage};
 use droidless_play::generated::edits::details;
 use droidless_play::types::AppDetails;
@@ -11,7 +13,7 @@ use serde_json::json;
 use droidless_store::provision::create_app_checklist;
 use droidless_store::{ConsolePage, WebStep, console_url};
 
-use crate::cli::{AppsCreateArgs, AppsListArgs, AppsUpdateArgs};
+use crate::cli::{AcceptArgs, AppsCreateArgs, AppsListArgs, AppsUpdateArgs, NewAppKind};
 use crate::context::{Context, refuse_non_package};
 
 /// What `show` prints for a detail the app does not have.
@@ -100,91 +102,41 @@ pub(crate) fn show(context: &mut Context<'_>) -> Result<()> {
     )
 }
 
-/// `droidless apps create`: checks that the developer has no app with the package, fills Play
-/// Console's create form, ticking only the declarations `--accept` names, reads the app back and
-/// prints its Console ID; then sets the default language through the Play Developer API, since the
-/// form's language list is not one droidless can choose from. `--dry-run` checks the package and
-/// the declarations and changes nothing.
+/// `droidless apps create`: checks that the developer has no app with the package, opens Play
+/// Console's create form and prints the link of each declaration it will tick (only those
+/// `--accept` names), then asks before creating, since a Console app cannot be deleted. It fills
+/// the form, waits for the app to appear in the developer's list and prints its Console ID; then
+/// sets the default language through the Play Developer API, since the form's language list is not
+/// one droidless can choose from. `--dry-run` checks the package and the declarations, asks
+/// nothing and changes nothing.
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage when the package is not a package name or a declaration the form
-/// shows is not named, in the `account` stage when the package is already an app of the
-/// developer, as the Console session and its write do, and as the API does when the language is
-/// not set, naming the app that was created.
+/// Fails in the `usage` stage when the package is not a package name, a declaration the form
+/// shows is not named, or `--no-input` is given without `--yes`; in the `account` stage when the
+/// package is already an app of the developer; in the `input` stage when the question cannot be
+/// asked; as the Console session and its write do; and as the API does when the language is not
+/// set, naming the app that was created.
 pub(crate) fn create(context: &mut Context<'_>, args: &AppsCreateArgs) -> Result<()> {
     refuse_non_package(&args.package)?;
-    let op = CreateApp::new(args.kind.game, args.kind.paid, &args.accept.accept)?;
+    let op = create_op(context, &args.kind, &args.accept)?;
+    let dry_run = args.dry.dry_run;
+    let interaction = context.settings.interaction;
+    if !dry_run && interaction.no_input && !interaction.yes {
+        return Err(Error::new(
+            Stage::Usage,
+            "apps create asks before it creates an app, and --no-input forbids asking",
+        )
+        .with_fix("add --yes to create the app without being asked"));
+    }
     let step = create_app_checklist(context.developer()?);
-    let console = context.console(&step)?;
+    let mut console = context.console(&step)?;
     let new = NewApp {
         package: &args.package,
         name: &args.name,
         language: &args.language,
     };
-    let made = make(context, console, &op, &new, args.dry.dry_run)?;
-    let human = match &made.app_id {
-        Some(app_id) => format!(
-            "Created {} as Console app {app_id}.\nDefault language: {}",
-            made.package_name, made.default_language
-        ),
-        None => format!(
-            "Would create {} ({}); nothing was sent.",
-            made.package_name, made.name
-        ),
-    };
-    context.ui.result(&human, &made)
-}
-
-/// The app record `make` creates.
-pub(crate) struct NewApp<'a> {
-    pub(crate) package: &'a str,
-    pub(crate) name: &'a str,
-    pub(crate) language: &'a str,
-}
-
-/// What `make` did, as `apps create` reports it.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Made {
-    pub(crate) package_name: String,
-    /// The Console's ID of the new app; `None` under `--dry-run`.
-    pub(crate) app_id: Option<String>,
-    pub(crate) name: String,
-    pub(crate) default_language: String,
-    /// The declarations ticked.
-    pub(crate) accepted: Vec<&'static str>,
-    /// The `--accept` names the form did not ask for, which ticked nothing.
-    pub(crate) not_asked: Vec<&'static str>,
-    pub(crate) dry_run: bool,
-}
-
-/// Creates `new` through `console`'s create form, naming the link of each declaration it ticks
-/// and each `--accept` name the form does not ask for, then closes the Console and sets the default
-/// language through the API. Under `dry_run` it stops before the form is filled.
-///
-/// # Errors
-///
-/// As [`CreateApp::prepare`] and [`CreateApp::create`]; and with the API's stage when the
-/// language is not set, naming the app created and the command that sets it.
-pub(crate) fn make(
-    context: &mut Context<'_>,
-    mut console: Box<dyn Console>,
-    op: &CreateApp,
-    new: &NewApp<'_>,
-    dry_run: bool,
-) -> Result<Made> {
-    let prepared = op.prepare(&mut *console, new.package)?;
-    for term in &prepared.ticked {
-        context
-            .ui
-            .message(&format!("--accept {}: {}", term.name, term.link));
-    }
-    for name in &prepared.not_asked {
-        context
-            .ui
-            .message(&format!("--accept {name}: not asked by the Console"));
-    }
+    let prepared = prepare_new(context, &mut *console, &op, &new)?;
     let mut made = Made {
         package_name: new.package.to_owned(),
         app_id: None,
@@ -195,8 +147,117 @@ pub(crate) fn make(
         dry_run,
     };
     if dry_run {
-        return Ok(made);
+        let human = format!(
+            "Would create {} ({}); nothing was sent.",
+            made.package_name, made.name
+        );
+        return context.ui.result(&human, &made);
     }
+    let developer = console.developer().to_owned();
+    if !context.confirm(&create_question(&new, &developer))? {
+        drop(console);
+        return context.ui.result("Nothing was created.", &made);
+    }
+    let app_id = create_new(context, console, &op, &new)?;
+    let human = format!(
+        "Created {} as Console app {app_id}.\nDefault language: {}",
+        made.package_name, made.default_language
+    );
+    made.app_id = Some(app_id);
+    context.ui.result(&human, &made)
+}
+
+/// The operation that creates an app of `kind` with the declarations `accept` names, waiting
+/// through the command's clock and sleeper.
+///
+/// # Errors
+///
+/// Fails in the `usage` stage when a name of `accept` is not a declaration of the create form.
+pub(crate) fn create_op(
+    context: &Context<'_>,
+    kind: &NewAppKind,
+    accept: &AcceptArgs,
+) -> Result<CreateApp> {
+    CreateApp::new(
+        kind.game,
+        kind.paid,
+        &accept.accept,
+        Arc::clone(&context.seams.clock),
+        Arc::clone(&context.seams.sleeper),
+    )
+}
+
+/// The one question before an app is created.
+pub(crate) fn create_question(new: &NewApp<'_>, developer: &str) -> String {
+    format!(
+        "Create app {} ({}) on developer {developer}? Play Console apps cannot be deleted.",
+        new.name, new.package
+    )
+}
+
+/// The app record `create_new` creates.
+pub(crate) struct NewApp<'a> {
+    pub(crate) package: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) language: &'a str,
+}
+
+/// What `apps create` did.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Made {
+    package_name: String,
+    /// The Console's ID of the new app; `None` when nothing was created.
+    app_id: Option<String>,
+    name: String,
+    default_language: String,
+    /// The declarations ticked, or to be ticked.
+    accepted: Vec<&'static str>,
+    /// The `--accept` names the form did not ask for, which tick nothing.
+    not_asked: Vec<&'static str>,
+    dry_run: bool,
+}
+
+/// Checks `new` against the developer's apps and the create form ([`CreateApp::prepare`]), and
+/// prints the link of each declaration to be ticked and each `--accept` name the form does not ask
+/// for. It changes nothing.
+///
+/// # Errors
+///
+/// As [`CreateApp::prepare`].
+pub(crate) fn prepare_new(
+    context: &mut Context<'_>,
+    console: &mut dyn Console,
+    op: &CreateApp,
+    new: &NewApp<'_>,
+) -> Result<Prepared> {
+    let prepared = op.prepare(console, new.package)?;
+    for term in &prepared.ticked {
+        context
+            .ui
+            .message(&format!("--accept {}: {}", term.name, term.link));
+    }
+    for name in &prepared.not_asked {
+        context
+            .ui
+            .message(&format!("--accept {name}: not asked by the Console"));
+    }
+    Ok(prepared)
+}
+
+/// Creates `new` through `console`'s create form, closes the Console, and sets the default
+/// language through the API: the Console ID of the new app.
+///
+/// # Errors
+///
+/// As [`CreateApp::create`]; and with the API's stage when the language is not set, naming the
+/// app created and the command that sets it.
+pub(crate) fn create_new(
+    context: &Context<'_>,
+    mut console: Box<dyn Console>,
+    op: &CreateApp,
+    new: &NewApp<'_>,
+) -> Result<String> {
     let app_id = op.create(&mut *console, new.package, new.name)?;
     drop(console);
     set_language(context, new.package, new.language).map_err(|error| {
@@ -213,8 +274,7 @@ pub(crate) fn make(
             new.package, new.language
         ))
     })?;
-    made.app_id = Some(app_id);
-    Ok(made)
+    Ok(app_id)
 }
 
 /// Sets the app's default language through the API, committing only when it differs.

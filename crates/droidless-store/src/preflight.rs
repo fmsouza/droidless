@@ -274,20 +274,25 @@ fn data_safety(inputs: &Inputs<'_>) -> Check {
     }
 }
 
-fn declarations(inputs: &Inputs<'_>) -> Check {
-    let step = WebStep {
+/// The checklist of the `declarations` check: every declaration of App content done.
+#[must_use]
+pub fn declarations_done_checklist(developer: Option<&str>) -> WebStep {
+    WebStep {
         title: String::from("Declarations"),
         steps: vec![
             format!("Open {}", WebPart::Declarations.console()),
             String::from("Complete every declaration listed there, until each shows as done"),
         ],
-        console: console_url(inputs.developer, ConsolePage::AppList),
+        console: console_url(developer, ConsolePage::AppList),
         verify: None,
-    };
+    }
+}
+
+fn declarations(inputs: &Inputs<'_>) -> Check {
     Check::web(
         "declarations",
         "an app's declarations are only in the Play Console; droidless cannot check them",
-        step,
+        declarations_done_checklist(inputs.developer),
     )
 }
 
@@ -545,27 +550,36 @@ fn bundle_signed(_: &Inputs<'_>, bundle: &BundleInfo) -> Check {
     }
 }
 
-fn upload_key(inputs: &Inputs<'_>) -> Check {
-    let compare = match inputs.bundle.and_then(|bundle| bundle.signer.as_ref()) {
-        Some(signer) => format!(
-            "Compare the upload key certificate's SHA-256 shown there with the bundle's: {}",
-            signer.certificate_sha256
+/// The checklist of the `upload-key` check: the registered upload key compared with the one the
+/// bundle is signed with, whose certificate's SHA-256 is `certificate` when known.
+#[must_use]
+pub fn upload_key_checklist(developer: Option<&str>, certificate: Option<&str>) -> WebStep {
+    let compare = match certificate {
+        Some(sha256) => format!(
+            "Compare the upload key certificate's SHA-256 shown there with the bundle's: {sha256}"
         ),
         None => String::from(
             "Compare the upload key certificate's SHA-256 shown there with the one the \
              bundle is signed with",
         ),
     };
-    let step = WebStep {
+    WebStep {
         title: String::from("Upload key"),
         steps: vec![format!("Open {APP_INTEGRITY}"), compare],
-        console: console_url(inputs.developer, ConsolePage::AppList),
+        console: console_url(developer, ConsolePage::AppList),
         verify: None,
-    };
+    }
+}
+
+fn upload_key(inputs: &Inputs<'_>) -> Check {
+    let certificate = inputs
+        .bundle
+        .and_then(|bundle| bundle.signer.as_ref())
+        .map(|signer| signer.certificate_sha256.as_str());
     Check::web(
         "upload-key",
         "the registered upload key is only in the Play Console; droidless cannot check it",
-        step,
+        upload_key_checklist(inputs.developer, certificate),
     )
 }
 
@@ -604,8 +618,10 @@ fn release_notes_check(inputs: &Inputs<'_>) -> Check {
     )
 }
 
-fn production_access(inputs: &Inputs<'_>) -> Check {
-    let step = WebStep {
+/// The checklist of the `production-access` check: applying for production.
+#[must_use]
+pub fn production_access_checklist(developer: Option<&str>) -> WebStep {
+    WebStep {
         title: String::from("Production access"),
         steps: vec![
             String::from("Open Play Console › Test and release › Production"),
@@ -614,13 +630,16 @@ fn production_access(inputs: &Inputs<'_>) -> Check {
                  account must first run a closed test with 12 testers for 14 days",
             ),
         ],
-        console: console_url(inputs.developer, ConsolePage::AppList),
+        console: console_url(developer, ConsolePage::AppList),
         verify: None,
-    };
+    }
+}
+
+fn production_access(inputs: &Inputs<'_>) -> Check {
     Check::web(
         "production-access",
         "access to production is only in the Play Console; droidless cannot check it",
-        step,
+        production_access_checklist(inputs.developer),
     )
 }
 

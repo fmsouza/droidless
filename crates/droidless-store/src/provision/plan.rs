@@ -3,9 +3,10 @@
 use droidless_manifest::{ClosedTrack, Part, ProjectFile};
 
 use super::{
-    Blocker, CatalogSeen, CredentialSeen, DataSafetySeen, Drift, Observed, PlaySeen, ProvisionPlan,
-    Step,
+    Blocker, CatalogSeen, ConsoleSeen, CredentialSeen, DataSafetySeen, DeclarationsSeen, Drift,
+    Observed, PlaySeen, ProvisionPlan, Step, TestersSeen,
 };
+use crate::declarations::email_list_update_checklist;
 use crate::web::{ConsolePage, WebStep, console_url};
 use crate::{Action, FormFactor, StorePlan, form_factor};
 
@@ -252,8 +253,6 @@ fn play_areas(
 ) {
     let _ = project;
     let uploaded = play.bundles > 0;
-    let console = console_url(developer, ConsolePage::AppList);
-    let verify = Some("Play lists a bundle");
     out.steps.push(Step {
         checked: uploaded,
         ..web_step(
@@ -265,15 +264,7 @@ fn play_areas(
             } else {
                 "turned on with the first bundle"
             },
-            checklist(
-                "Use Play App Signing",
-                &[
-                    "Open the app, then Test and release, App signing",
-                    "Accept Play App Signing when the first bundle asks",
-                ],
-                console.clone(),
-                verify,
-            ),
+            app_signing_checklist(developer),
         )
     });
     out.steps.push(Step {
@@ -287,15 +278,7 @@ fn play_areas(
             } else {
                 "Play lists no bundle"
             },
-            checklist(
-                "Upload the first bundle",
-                &[
-                    "Open the app, then Test and release, Testing, Internal testing",
-                    "Create a release and upload the bundle",
-                ],
-                console,
-                verify,
-            ),
+            first_bundle_checklist(developer),
         )
     });
     listing(out, play.store_plan.as_ref());
@@ -434,22 +417,168 @@ fn data_safety(seen: DataSafetySeen) -> Step {
     }
 }
 
+/// How the signing and first-upload steps are seen done.
+const BUNDLE_LISTED: &str = "Play lists a bundle";
+
+/// The checklist of the `signing` step: Play App Signing, turned on with the first bundle (M6b).
+#[must_use]
+pub fn app_signing_checklist(developer: Option<&str>) -> WebStep {
+    checklist(
+        "Use Play App Signing",
+        &[
+            "Open the app, then Test and release, App signing",
+            "Accept Play App Signing when the first bundle asks",
+        ],
+        console_url(developer, ConsolePage::AppList),
+        Some(BUNDLE_LISTED),
+    )
+}
+
+/// The checklist of the `first-upload` step: the first bundle, uploaded by hand (M6b).
+#[must_use]
+pub fn first_bundle_checklist(developer: Option<&str>) -> WebStep {
+    checklist(
+        "Upload the first bundle",
+        &[
+            "Open the app, then Test and release, Testing, Internal testing",
+            "Create a release and upload the bundle",
+        ],
+        console_url(developer, ConsolePage::AppList),
+        Some(BUNDLE_LISTED),
+    )
+}
+
+/// The checklist of the `declarations` step: every declaration App content lists.
+#[must_use]
+pub fn app_content_checklist(developer: Option<&str>) -> WebStep {
+    checklist(
+        "Fill in the declarations",
+        &[
+            "Open the app, then Policy and programs, App content",
+            "Answer each declaration the page lists",
+        ],
+        console_url(developer, ConsolePage::AppList),
+        None,
+    )
+}
+
+/// The checklist of the `testing` step of the internal testers: the email list on the internal
+/// track. It starts at the Console itself, as it always has.
+#[must_use]
+pub fn internal_testers_checklist() -> WebStep {
+    checklist(
+        "Set the internal testers",
+        &[
+            "Open the app, then Test and release, Testing, Internal testing",
+            "Open the Testers tab and add the email list",
+        ],
+        console_url(None, ConsolePage::AppList),
+        None,
+    )
+}
+
+/// The name of the email list `provision apply` makes for the internal testers of `package`.
+#[must_use]
+pub fn testers_list_name(package: &str) -> String {
+    format!("{package} internal testers")
+}
+
 fn declarations(developer: Option<&str>) -> Step {
     web_step(
         "declarations",
         "manual",
         "app content declarations",
         "only the Play Console holds them",
-        checklist(
-            "Fill in the declarations",
-            &[
-                "Open the app, then Policy and programs, App content",
-                "Answer each declaration the page lists",
-            ],
-            console_url(developer, ConsolePage::AppList),
-            None,
-        ),
+        app_content_checklist(developer),
     )
+}
+
+/// The subject of the internal testers' step.
+const INTERNAL_TESTERS: &str = "internal testers";
+
+/// Turns the plan's `declarations` and internal testers' steps into what a Play Console session
+/// read for them (pre-flight 15): each read step is checked, and is a step `provision apply`
+/// carries out through the Console when it creates, adds or sends. A declaration droidless does
+/// not write is a note with its step; a list whose addresses differ is the list's step by hand.
+/// A step `seen` did not read stays the plan's checklist.
+pub fn with_console(plan: &mut ProvisionPlan, developer: Option<&str>, seen: &ConsoleSeen) {
+    for step in &mut plan.steps {
+        match (step.area, step.subject.as_str()) {
+            ("declarations", _) => {
+                if let Some(read) = &seen.declarations {
+                    declarations_read(step, read);
+                }
+            }
+            ("testing", INTERNAL_TESTERS) => {
+                if let Some(read) = &seen.internal_testers {
+                    testers_read(step, developer, read);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(read) = &seen.declarations {
+        plan.notes.extend(read.by_hand.iter().map(|item| {
+            format!(
+                "declarations {}: by hand: {}",
+                item.change.subject,
+                item.step.instructions()
+            )
+        }));
+    }
+}
+
+fn declarations_read(step: &mut Step, read: &DeclarationsSeen) {
+    let hand = read.by_hand.len();
+    let (action, details) = match (read.writes, hand) {
+        (0, 0) => (
+            "none",
+            String::from("Play Console holds what play/app.yml declares"),
+        ),
+        (0, hand) => (
+            "manual",
+            format!("{hand} change(s) by hand in Play Console"),
+        ),
+        (writes, 0) => (
+            "send",
+            format!("{writes} change(s) to save in Play Console"),
+        ),
+        (writes, hand) => (
+            "send",
+            format!("{writes} change(s) to save in Play Console; {hand} by hand"),
+        ),
+    };
+    step.action = action;
+    step.details = details;
+    step.checked = true;
+}
+
+fn testers_read(step: &mut Step, developer: Option<&str>, read: &TestersSeen) {
+    let (action, details) = match read {
+        TestersSeen::Held => (
+            "none",
+            String::from("the email lists on internal hold every tester"),
+        ),
+        TestersSeen::Put(name) => ("add", format!("put the email list {name} on internal")),
+        TestersSeen::Create { name, count } => (
+            "create",
+            format!(
+                "create the email list {name} with {count} address(es), then put it on internal"
+            ),
+        ),
+        TestersSeen::ByHand(name) => {
+            step.checklist = Some(email_list_update_checklist(developer, name));
+            (
+                "manual",
+                format!(
+                    "the email list {name} holds other addresses, which droidless cannot change"
+                ),
+            )
+        }
+    };
+    step.action = action;
+    step.details = details;
+    step.checked = true;
 }
 
 fn testing(out: &mut ProvisionPlan, project: Option<&ProjectFile>, play: &PlaySeen) {
@@ -460,17 +589,9 @@ fn testing(out: &mut ProvisionPlan, project: Option<&ProjectFile>, play: &PlaySe
                 out.steps.push(web_step(
                     "testing",
                     "manual",
-                    "internal testers",
+                    INTERNAL_TESTERS,
                     &format!("email lists have no API: {}", emails.join(", ")),
-                    checklist(
-                        "Set the internal testers",
-                        &[
-                            "Open the app, then Test and release, Testing, Internal testing",
-                            "Open the Testers tab and add the email list",
-                        ],
-                        console_url(None, ConsolePage::AppList),
-                        None,
-                    ),
+                    internal_testers_checklist(),
                 ));
             }
             groups(

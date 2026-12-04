@@ -28,7 +28,10 @@ pub use catalog::{Catalog, catalog_findings, read_catalog};
 pub use codes::{codes_on_play, next_code};
 pub use notes::release_notes;
 pub use plan::{Action, FieldChange, NotChecked, RemoteOnly, StoreChange, StorePlan};
-pub use preflight::{Check, Inputs, Severity, checks, failed};
+pub use preflight::{
+    Check, Inputs, Severity, checks, declarations_done_checklist, failed,
+    production_access_checklist, upload_key_checklist,
+};
 pub use pull::{PullItem, PullOptions, PullPlan, Pulled, pull, pull_plan};
 pub use push::{MEDIA_WORKERS, PushOptions, Pushed, push, send_data_safety};
 pub use release::{

@@ -1315,3 +1315,349 @@ fn provision_apply_names_create_and_invite_in_one_first_line_when_the_app_is_new
         ran.messages
     );
 }
+
+const PRIVACY: &str = "https://example.com/privacy";
+/// The Console's ID of the internal track.
+const INTERNAL: &str = "4700000000000000001";
+/// The Console's ID of the email list `provision apply` creates.
+const LIST: &str = "4444444444444444444";
+const LIST_NAME: &str = "com.example.app internal testers";
+/// `play/app.yml` declaring a privacy policy and no ads.
+const DECLARING: (&str, &[u8]) = (
+    "play/app.yml",
+    b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n",
+);
+/// `droidless.yml` naming one internal tester.
+const INTERNAL_TESTERS: &[u8] =
+    b"package: com.example.app\ntesting:\n  internal:\n    testers: [a@example.com]\n";
+
+/// Queues what the Console answers when the app holds no ads and nothing else, its privacy policy
+/// reads back once saved, and the internal track holds no list until the created one is put on it.
+fn console_without_declarations_or_lists() -> droidless_console::ScriptedConsole {
+    use droidless_console::answers;
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    let held = droidless_manifest::Declarations {
+        ads: Some(false),
+        ..droidless_manifest::Declarations::default()
+    };
+    console.holds(CONSOLE_APP, "com.example.app", &held);
+    console.answer(
+        "privacyPolicy:startupData",
+        answers::privacy_policy(Some(PRIVACY)),
+    );
+    console.answer(
+        "appSummaries",
+        answers::apps(DEV, &[(CONSOLE_APP, "com.example.app")]),
+    );
+    for lists in [&[][..], &[LIST][..]] {
+        console.answer(
+            "/tracks",
+            answers::tracks(&[answers::track(INTERNAL, "internal", lists, &[], false)]),
+        );
+    }
+    console.answer("emaillists", answers::email_lists(DEV, &[]));
+    for _ in 0..2 {
+        console.answer(
+            "emaillists",
+            answers::email_lists(DEV, &[(LIST, LIST_NAME, &["a@example.com"])]),
+        );
+    }
+    console
+}
+
+/// The steps of `document`'s array `key` as `(area, subject)`.
+fn steps_of(document: &Value, key: &str) -> Vec<(String, String)> {
+    document[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            (
+                step["area"].as_str().unwrap().to_owned(),
+                step["subject"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn position(
+    console: &droidless_console::ScriptedConsole,
+    wanted: &droidless_console::ConsoleAction,
+) -> Option<usize> {
+    console.actions().iter().position(|action| action == wanted)
+}
+
+#[test]
+fn apply_runs_web_steps_when_a_session_is_held() {
+    // Arrange
+    use droidless_console::ConsoleAction;
+    let console = console_without_declarations_or_lists();
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    holding_a_bundle(&home, json!([]));
+    let project = home.project(&[("droidless.yml", INTERNAL_TESTERS), DECLARING]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes", "--json"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let fill = ConsoleAction::Fill("privacy policy field", PRIVACY.to_owned());
+    let create = ConsoleAction::Press("Create button");
+    let tick = ConsoleAction::CheckLabelled("email list checkbox", LIST_NAME.to_owned(), true);
+    let (filled, created, ticked) = (
+        position(&console, &fill),
+        position(&console, &create),
+        position(&console, &tick),
+    );
+    assert!(
+        filled.is_some() && filled < created && created < ticked,
+        "{:?}",
+        console.actions()
+    );
+    assert!(
+        console.actions().contains(&ConsoleAction::Enter(
+            "email addresses field",
+            "a@example.com".to_owned()
+        )),
+        "{:?}",
+        console.actions()
+    );
+    let document = ran.json();
+    assert_eq!(document["failed"], Value::Null);
+    assert_eq!(
+        steps_of(&document, "done"),
+        [
+            (
+                "declarations".to_owned(),
+                "app content declarations".to_owned()
+            ),
+            ("testing".to_owned(), "internal testers".to_owned()),
+        ]
+    );
+    assert_eq!(document["left"], json!([]));
+    assert!(
+        home.calls().iter().all(|call| !call.starts_with("PUT ")),
+        "no API change: {:?}",
+        home.calls()
+    );
+}
+
+#[test]
+fn apply_runs_the_app_and_access_steps_before_the_api_apply_when_a_session_is_held() {
+    // Arrange
+    use droidless_console::{ConsoleAction, answers};
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", json!({}));
+    console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    console.answer("appSummaries", listed());
+    console.answer("/users", json!({}));
+    console.answer("/users", json!({}));
+    console.answer("/users", listed_users());
+    console.holds(
+        CONSOLE_APP,
+        "com.example.app",
+        &droidless_manifest::Declarations {
+            ads: Some(false),
+            ..droidless_manifest::Declarations::default()
+        },
+    );
+    console.answer(
+        "privacyPolicy:startupData",
+        answers::privacy_policy(Some(PRIVACY)),
+    );
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    home.answer(404, json!({"error": {"code": 404, "message": "not found"}}));
+    token(&home);
+    home.edit("e1");
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.empty(204);
+    token(&home);
+    home.edit("e1");
+    home.answer(200, json!({"bundles": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({"defaultLanguage": "en-US"}));
+    home.answer(200, json!({"listings": []}));
+    home.empty(204);
+    home.edit("e2");
+    home.answer(200, json!({"tracks": []}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({}));
+    home.answer(200, json!({"id": "e2"}));
+    let project = home.project(&[("droidless.yml", CLOSED_PROJECT), DECLARING]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes", "--json"], CREATE_ARGS);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let created = position(&console, &ConsoleAction::Press("Create app button"));
+    let invited = position(&console, &ConsoleAction::Press("Invite button"));
+    let declared = position(
+        &console,
+        &ConsoleAction::Fill("privacy policy field", PRIVACY.to_owned()),
+    );
+    assert!(
+        created.is_some() && created < invited && invited < declared,
+        "{:?}",
+        console.actions()
+    );
+    let calls = home.calls();
+    assert!(calls.contains(&APPLY_COMMIT.to_owned()), "{calls:?}");
+    let document = ran.json();
+    assert_eq!(
+        steps_of(&document, "done"),
+        [
+            ("testing".to_owned(), "alpha".to_owned()),
+            ("testing".to_owned(), "qa@example.com to alpha".to_owned()),
+            (
+                "declarations".to_owned(),
+                "app content declarations".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn apply_prints_checklists_when_no_session_is_held() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    holding_a_bundle(&home, json!([]));
+    let project = home.project(&[("droidless.yml", INTERNAL_TESTERS), DECLARING]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes", "--json"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "Note: no Play Console session, so the declarations and the internal testers stay checklists; run droidless auth login"
+        ),
+        "{}",
+        ran.messages
+    );
+    let document = ran.json();
+    let app_list = format!("https://play.google.com/console/u/0/developers/{DEV}/app-list");
+    assert_eq!(
+        document["left"],
+        json!([
+            {
+                "area": "declarations",
+                "action": "manual",
+                "subject": "app content declarations",
+                "details": "only the Play Console holds them",
+                "web": true,
+                "checked": false,
+                "checklist": {
+                    "title": "Fill in the declarations",
+                    "steps": [
+                        "Open the app, then Policy and programs, App content",
+                        "Answer each declaration the page lists",
+                    ],
+                    "console": app_list,
+                },
+            },
+            {
+                "area": "testing",
+                "action": "manual",
+                "subject": "internal testers",
+                "details": "email lists have no API: a@example.com",
+                "web": true,
+                "checked": false,
+                "checklist": {
+                    "title": "Set the internal testers",
+                    "steps": [
+                        "Open the app, then Test and release, Testing, Internal testing",
+                        "Open the Testers tab and add the email list",
+                    ],
+                    "console": "https://play.google.com/console",
+                },
+            },
+        ])
+    );
+    assert_eq!(document["done"], json!([]));
+}
+
+#[test]
+fn apply_notes_the_console_steps_and_goes_on_when_the_session_is_gone() {
+    // Arrange
+    let home = Home::new(&[]).with_play().with_console_opening(DEV, || {
+        Err(droidless_core::Error::new(
+            droidless_core::Stage::WebSession,
+            "the Play Console session has ended: Google shows its sign-in page",
+        )
+        .with_fix("run droidless auth login"))
+    });
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    holding_a_bundle(&home, json!([]));
+    let project = home.project(&[("droidless.yml", INTERNAL_TESTERS), DECLARING]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes", "--json"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(
+            "Note: the Play Console session has ended: Google shows its sign-in page, so the declarations and the internal testers stay checklists; run droidless auth login"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(
+        steps_of(&ran.json(), "left"),
+        [
+            (
+                "declarations".to_owned(),
+                "app content declarations".to_owned()
+            ),
+            ("testing".to_owned(), "internal testers".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn apply_puts_the_list_that_holds_the_testers_on_internal_when_one_exists() {
+    // Arrange
+    use droidless_console::{ConsoleAction, answers};
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer(
+        "appSummaries",
+        answers::apps(DEV, &[(CONSOLE_APP, "com.example.app")]),
+    );
+    for lists in [&[][..], &[LIST][..]] {
+        console.answer(
+            "/tracks",
+            answers::tracks(&[answers::track(INTERNAL, "internal", lists, &[], false)]),
+        );
+    }
+    console.answer(
+        "emaillists",
+        answers::email_lists(DEV, &[(LIST, "QA team", &["A@example.com"])]),
+    );
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    home.system_with(&["DROIDLESS_UPLOAD_KEYSTORE"]);
+    holding_a_bundle(&home, json!([]));
+    let project = home.project(&[("droidless.yml", INTERNAL_TESTERS)]);
+    // Act
+    let ran = apply_with(&home, &project, &["--yes", "--json"], &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let actions = console.actions();
+    assert!(
+        actions.contains(&ConsoleAction::CheckLabelled(
+            "email list checkbox",
+            "QA team".to_owned(),
+            true
+        )),
+        "{actions:?}"
+    );
+    assert!(
+        !actions.contains(&ConsoleAction::Press("Create button")),
+        "{actions:?}"
+    );
+    let document = ran.json();
+    assert_eq!(document["done"][0]["action"], "add");
+    assert_eq!(
+        document["done"][0]["details"],
+        "put the email list QA team on internal"
+    );
+}

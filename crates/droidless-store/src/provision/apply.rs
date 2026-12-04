@@ -73,7 +73,8 @@ impl Applied {
 /// create, add or send, in the plan's order (the testing steps together, in one edit; then the
 /// products steps together, with the push's catalog code, D22), and stops at the first failure.
 /// Every step reads Play again before it writes; nothing is deleted or deactivated on Play. The
-/// steps that are manual, `[web]` or not reached are `left`.
+/// steps that are manual, `[web]` (the Play Console's, which the CLI carries out) or not reached
+/// are `left`.
 #[must_use]
 pub fn apply(
     play: &Play,
@@ -89,7 +90,7 @@ pub fn apply(
         .steps
         .iter()
         .enumerate()
-        .filter(|(_, step)| matches!(step.action, "create" | "add" | "send"))
+        .filter(|(_, step)| !step.web && matches!(step.action, "create" | "add" | "send"))
         .collect();
     let mut done: Vec<usize> = Vec::new();
     let mut failed: Option<(usize, Error)> = None;

@@ -133,7 +133,7 @@ fn open_web(
 ///
 /// Fails in the `config` stage when a login to add has no password, and as the Console's reads
 /// and the secret store do.
-fn resolve_logins(
+pub(super) fn resolve_logins(
     context: &Context<'_>,
     web: &mut ConsoleWebParts,
     package: &str,

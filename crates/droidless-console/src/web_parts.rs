@@ -80,6 +80,12 @@ impl ConsoleWebParts {
         }
     }
 
+    /// The Console the parts read and write through, for a command's other Console steps in the
+    /// same browser (D8).
+    pub fn console(&mut self) -> &mut dyn Console {
+        &mut *self.console
+    }
+
     /// The same parts, writing the tag list into the tag cache below `cache` after every read of
     /// it.
     #[must_use]

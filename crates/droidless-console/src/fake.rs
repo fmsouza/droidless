@@ -83,6 +83,8 @@ struct State {
     dialog_after_save: bool,
     /// Whether the next `wait_saved` sees no saved notice within its wait.
     no_notice: bool,
+    /// A press of the named control that fails once it has been pressed this many times.
+    press_failure: Option<(&'static str, usize, Error)>,
     actions: Vec<ConsoleAction>,
 }
 
@@ -242,6 +244,14 @@ impl ScriptedConsole {
         self
     }
 
+    /// Makes the press of the control called `name` that follows its first `after` presses fail
+    /// with `error`, as a page that changes under a stepper does. The failed press is not
+    /// recorded.
+    pub fn press_fails(&self, name: &'static str, after: usize, error: Error) -> &Self {
+        self.lock().press_failure = Some((name, after, error));
+        self
+    }
+
     /// Every step taken, in order.
     #[must_use]
     pub fn actions(&self) -> Vec<ConsoleAction> {
@@ -342,6 +352,21 @@ impl Console for ScriptedConsole {
     }
 
     fn press(&mut self, control: &Control) -> Result<()> {
+        let mut state = self.lock();
+        let pressed = state
+            .actions
+            .iter()
+            .filter(|action| **action == ConsoleAction::Press(control.name))
+            .count();
+        if state
+            .press_failure
+            .as_ref()
+            .is_some_and(|(name, after, _)| *name == control.name && pressed >= *after)
+            && let Some((_, _, error)) = state.press_failure.take()
+        {
+            return Err(error);
+        }
+        drop(state);
         self.act(control, ConsoleAction::Press(control.name))
     }
 

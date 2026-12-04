@@ -13,8 +13,8 @@
 
 use droidless_core::{Error, Result, Stage};
 use droidless_manifest::AgeGroup;
-use droidless_store::WebStep;
 use droidless_store::declarations::target_audience_checklist;
+use droidless_store::{WebStep, WriteFailed};
 
 use super::{app_page, by_hand, names, unwritable};
 use crate::rpc::CONSOLE_FIX;
@@ -181,8 +181,20 @@ impl Operation for TargetAudience {
 
     /// Ticks 18+ alone, then presses Next while the stepper shows it, at most `STEPS` times.
     fn write(&self, console: &mut dyn Console, app: &str, want: &Option<Audience>) -> Result<()> {
+        self.write_saving(console, app, want)
+            .map_err(|failed| failed.error)
+    }
+
+    /// `write`, saved once the first Next was pressed: the stepper saves the ages it checked on a
+    /// later Next, so a failure after the first may leave them landed.
+    fn write_saving(
+        &self,
+        console: &mut dyn Console,
+        app: &str,
+        want: &Option<Audience>,
+    ) -> std::result::Result<(), WriteFailed> {
         let Some(want) = want else {
-            return Err(unwritable("an unanswered target audience"));
+            return Err(unwritable("an unanswered target audience").into());
         };
         if !self.writes(want) {
             let ages = names(want.ages.iter().map(|age| label(*age)));
@@ -196,7 +208,8 @@ impl Operation for TargetAudience {
                     "droidless sets the target audience only as 18+ that does not appeal to children; set {ages}{appeal} in the Play Console"
                 ),
                 &self.checklist(Some(console.developer())),
-            ));
+            )
+            .into());
         }
         console.open(&self.page(app))?;
         console.wait_for(&BANDS[5])?;
@@ -204,11 +217,12 @@ impl Operation for TargetAudience {
             console.set_checked(control, want.ages.contains(&age))?;
         }
         console.press(&NEXT)?;
+        let after_next = |error| WriteFailed { error, saved: true };
         for _ in 1..STEPS {
-            if console.present(&NEXT)?.is_none() {
+            if console.present(&NEXT).map_err(after_next)?.is_none() {
                 break;
             }
-            console.press(&NEXT)?;
+            console.press(&NEXT).map_err(after_next)?;
         }
         Ok(())
     }

@@ -35,6 +35,22 @@ pub trait Operation {
     /// Fails as the Console's steps do.
     fn write(&self, console: &mut dyn Console, app: &str, want: &Self::Value) -> Result<()>;
 
+    /// `write`, telling whether the form had saved part of `want` when it failed: a form that
+    /// saves as it goes (a stepper) overrides it. By default nothing is saved before `write`
+    /// returns.
+    ///
+    /// # Errors
+    ///
+    /// As `write`.
+    fn write_saving(
+        &self,
+        console: &mut dyn Console,
+        app: &str,
+        want: &Self::Value,
+    ) -> std::result::Result<(), WriteFailed> {
+        self.write(console, app, want).map_err(WriteFailed::from)
+    }
+
     /// What a person does by hand instead: the step of the store's checklist for this operation.
     fn checklist(&self, developer: Option<&str>) -> WebStep;
 
@@ -77,7 +93,7 @@ pub fn write_and_verify<O: Operation>(
     app: &str,
     want: &O::Value,
 ) -> std::result::Result<(), WriteFailed> {
-    op.write(console, app, want)?;
+    op.write_saving(console, app, want)?;
     let after_save = |error| WriteFailed { error, saved: true };
     let _notice_shown = console.wait_saved().map_err(after_save)?;
     let got = op.read(console, app).map_err(after_save)?;

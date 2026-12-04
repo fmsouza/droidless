@@ -3,7 +3,7 @@ use droidless_manifest::AgeGroup;
 
 use super::*;
 use crate::ops::encode::{answer, bytes, number, packed, text};
-use crate::{ConsoleAction, ScriptedConsole, write_verified};
+use crate::{ConsoleAction, ScriptedConsole, write_and_verify, write_verified};
 
 const DEV: &str = "1111111111111111111";
 const APP: &str = "2222222222222222222";
@@ -147,6 +147,38 @@ fn write_refuses_with_25_when_the_stepper_shows_no_next_button() {
     // Assert
     assert_eq!(error.exit_code(), 25);
     assert!(error.cause().contains("Next button"), "{}", error.cause());
+}
+
+/// The error a press gives when the session ends under it.
+fn signed_out() -> droidless_core::Error {
+    droidless_core::Error::new(Stage::WebSession, "Google asked to sign in again")
+}
+
+#[test]
+fn write_and_verify_reports_saved_when_a_press_after_the_first_next_fails() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.press_fails("Next button", 1, signed_out());
+    // Act
+    let failed = write_and_verify(&TargetAudience, &mut console, APP, &Some(adults())).unwrap_err();
+    // Assert
+    assert!(
+        failed.saved,
+        "a later Next saves what the first one checked"
+    );
+    assert_eq!(failed.error.exit_code(), 24);
+}
+
+#[test]
+fn write_and_verify_reports_not_saved_when_the_first_next_fails() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.press_fails("Next button", 0, signed_out());
+    // Act
+    let failed = write_and_verify(&TargetAudience, &mut console, APP, &Some(adults())).unwrap_err();
+    // Assert
+    assert!(!failed.saved);
+    assert_eq!(failed.error.exit_code(), 24);
 }
 
 #[test]

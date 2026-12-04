@@ -106,6 +106,31 @@ pub fn target_audience_checklist(developer: Option<&str>) -> WebStep {
     )
 }
 
+/// Answering every app-content declaration `play/app.yml` lists: what `--only declarations` hands
+/// over without a session.
+#[must_use]
+pub fn declarations_checklist(developer: Option<&str>) -> WebStep {
+    declaration(
+        "Answer the app-content declarations",
+        "Answer each declaration play/app.yml lists, as it lists it, and save each page",
+        developer,
+    )
+}
+
+/// Choosing the store category and tags.
+#[must_use]
+pub fn settings_checklist(developer: Option<&str>) -> WebStep {
+    WebStep {
+        title: "Set the category and tags".to_owned(),
+        steps: vec![
+            "Open the app, then Grow users, Store presence, Store settings".to_owned(),
+            "Choose the category and the tags play/app.yml lists, and save".to_owned(),
+        ],
+        console: console_url(developer, ConsolePage::AppList),
+        verify: None,
+    }
+}
+
 /// Filling the IARC questionnaire and applying the rating it gives.
 #[must_use]
 pub fn content_rating_checklist(developer: Option<&str>) -> WebStep {

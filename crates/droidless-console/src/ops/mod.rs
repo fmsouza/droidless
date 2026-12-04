@@ -15,8 +15,7 @@ pub(crate) mod target_audience;
 
 /// Binary protobuf for the operations' tests: the page data a `:startupData` read answers.
 #[cfg(test)]
-#[path = "encode_test.rs"]
-pub(crate) mod encode;
+pub(crate) use crate::answers as encode;
 
 /// The Save button of an app page's publishing bar ("Forms").
 pub(crate) const SAVE: Control = Control {

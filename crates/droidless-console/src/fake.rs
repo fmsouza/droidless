@@ -6,9 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use droidless_core::{Error, Result, Secret, Stage};
+use droidless_manifest::Declarations;
 use serde_json::Value;
 
-use crate::{Console, Control, Rpc};
+use crate::{
+    Access, Audience, AuthorityRating, Console, Control, PolicyAnswer, PolicyId, Rating, Rpc,
+    answers,
+};
 
 /// One step a [`ScriptedConsole`] was asked to take. A secret's value is never kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +79,70 @@ impl ScriptedConsole {
     /// Queues `error` for the first read whose path contains `fragment`.
     pub fn fail(&self, fragment: &str, error: Error) -> &Self {
         self.queue(fragment, Err(error))
+    }
+
+    /// Queues what the Console answers when the declarations of the app `app_id`, with
+    /// `package`, hold `held`: the app list, then each declaration's read, in the order the
+    /// declarations are read. The news answer has no read. A content rating declared is held as
+    /// a submitted questionnaire rated PEGI 3.
+    pub fn holds(&self, app_id: &str, package: &str, held: &Declarations) -> &Self {
+        let answer_of =
+            |answer: Option<bool>| answer.map_or(PolicyAnswer::Unanswered, PolicyAnswer::Answer);
+        let features_of = |features: &Option<Vec<String>>| {
+            features
+                .clone()
+                .map_or(PolicyAnswer::Unanswered, PolicyAnswer::Features)
+        };
+        let rating = held.content_rating.as_ref().map(|rating| Rating {
+            email: Some(rating.email.clone()),
+            ratings: vec![AuthorityRating {
+                authority: 1,
+                region: Some("EU".to_owned()),
+                rating: "PEGI 3".to_owned(),
+                descriptors: Vec::new(),
+            }],
+        });
+        self.answer(
+            "appSummaries",
+            answers::apps(&self.developer, &[(app_id, package)]),
+        );
+        self.answer(
+            "privacyPolicy:startupData",
+            answers::privacy_policy(held.privacy_policy.as_deref()),
+        );
+        self.answer("adsDeclaration:startupData", answers::ads(held.ads));
+        for (id, answer) in [
+            (PolicyId::AdvertisingId, answer_of(held.advertising_id)),
+            (PolicyId::GovernmentApps, answer_of(held.government_app)),
+            (
+                PolicyId::FinancialFeatures,
+                features_of(&held.financial_features),
+            ),
+            (PolicyId::Health, features_of(&held.health_features)),
+        ] {
+            self.answer(
+                "policyDeclarations:startupData",
+                answers::policy(id, &answer),
+            );
+        }
+        self.answer(
+            "testingCredentials:startupData",
+            answers::app_access(held.app_access.as_ref().map(Access::declared).as_ref()),
+        );
+        self.answer(
+            "targetAudienceContent:startupData",
+            answers::target_audience(
+                held.target_audience
+                    .as_ref()
+                    .map(Audience::declared)
+                    .as_ref(),
+            ),
+        );
+        self.answer(
+            "filledQuestionnaireOverviews",
+            answers::content_rating(rating.as_ref()),
+        );
+        self
     }
 
     /// Sets what `present` gives for the control called `name`. The `Console` method of the

@@ -1,10 +1,10 @@
 //! Sending a plan: the steps inside one edit, the commit, the data safety form and the locks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use droidless_core::{Error, Random, Result, Stage, fs};
 use droidless_manifest::{
-    DATA_SAFETY, DATA_SAFETY_LOCK, ImageFile, ImageKind, MEDIA_LOCK, Part, Parts, PlayDir,
+    DATA_SAFETY, DATA_SAFETY_LOCK, ImageFile, ImageKind, MEDIA_LOCK, Part, Parts, PlayDir, WebPart,
     render_data_safety_lock,
 };
 use droidless_play::generated::applications;
@@ -19,6 +19,7 @@ use crate::catalog::{
 use crate::plan::{Step, StorePlan};
 use crate::pool::each_group;
 use crate::remote::{Remote, read_remote};
+use crate::web_parts::{WebChange, WebParts, WebRead, WebState, read_web};
 
 /// The media groups a real push sends at once (D9, D11).
 pub const MEDIA_WORKERS: usize = 4;
@@ -46,6 +47,8 @@ pub struct Pushed {
     pub data_safety_sent: bool,
     /// Requests sent for the one-time products and subscriptions (D7).
     pub catalog_sent: usize,
+    /// Changes the Play Console session wrote and read back.
+    pub web_sent: usize,
     pub warnings: Vec<String>,
 }
 
@@ -213,6 +216,7 @@ fn in_edit(
     options: &PushOptions,
     plan_options: &PlanOptions,
     catalog: &Catalog,
+    web: Option<&WebRead<'_>>,
     approve: &mut dyn FnMut(&StorePlan) -> Result<bool>,
 ) -> Result<Change<Outcome>> {
     // The plan compares the images of the languages `play/` has; a language only Play has is
@@ -221,7 +225,7 @@ fn in_edit(
     let image_languages = (!options.prune).then_some(&local_languages);
     let mut remote = read_remote(edit, &options.parts, image_languages, options.workers)?;
     remote.catalog = catalog.clone();
-    let plan = crate::build::plan(edit.package(), local, &remote, plan_options)?;
+    let plan = crate::build::plan(edit.package(), local, &remote, plan_options, web)?;
     let mut outcome = Outcome {
         plan,
         sends: Sends::default(),
@@ -465,19 +469,21 @@ fn media_lock_failed(error: &Error, form_waiting: bool, catalog_due: bool) -> Er
     .with_fix("make play/ writable, then run droidless store push again")
 }
 
-/// Reads Play's catalog when a catalog part is read; plans inside an edit, asks `approve` (never
+/// Reads what `web` (the Play Console session, when one is held) covers of the web parts asked,
+/// and Play's catalog when a catalog part is read; plans inside an edit, asks `approve` (never
 /// under dry run, never for an empty plan), sends and commits; then writes `play/media.lock`;
-/// then sends the data safety form and writes its lock; then sends the catalog (D7). With only
-/// catalog parts no edit opens. A failure of the media lock after the commit skips the form, and
-/// says so.
+/// then sends the data safety form and writes its lock; then sends the catalog (D7); then writes
+/// the web changes one at a time, each read back. With only catalog or web parts no edit opens. A
+/// failure of the media lock after the commit skips the form, and says so.
 ///
 /// # Errors
 ///
-/// Fails when reading Play, planning or a request fails (the edit is then deleted and no lock is
-/// written), in the `listing` stage before any edit when a catalog body does not fit Google's
-/// schema, when `approve` fails, in the `config` stage when `play/media.lock` cannot be written
-/// after the commit, and in the `account` stage when the data safety form or the catalog is
-/// refused after the commit, saying so.
+/// Fails when reading the Console or Play, planning or a request fails (the edit is then deleted
+/// and no lock is written), in the `listing` stage before any edit when a catalog body does not
+/// fit Google's schema, when `approve` fails, in the `config` stage when `play/media.lock` cannot
+/// be written after the commit, in the `account` stage when the data safety form or the catalog
+/// is refused after the commit, saying so, and as the web write does when one fails, naming what
+/// already landed (D10).
 pub fn push(
     play: &Play,
     package: &str,
@@ -485,10 +491,20 @@ pub fn push(
     options: &PushOptions,
     approve: &mut dyn FnMut(&StorePlan) -> Result<bool>,
     random: &dyn Random,
+    mut web: Option<&mut dyn WebParts>,
 ) -> Result<Pushed> {
     let plan_options = PlanOptions {
         parts: options.parts.clone(),
         prune: options.prune,
+    };
+    // The Console is read first: a session that fails stops the push before anything is sent.
+    let held: Option<BTreeMap<WebPart, WebState>> = match web.as_deref_mut() {
+        Some(web) => Some(read_web(web, package, &options.parts, local.app.as_ref())?),
+        None => None,
+    };
+    let read = match (web.as_deref(), held.as_ref()) {
+        (Some(parts), Some(held)) => Some(WebRead { held, parts }),
+        _ => None,
     };
     // Never send a catalog step Play's catalog was not read for: the patch would hold the file
     // alone.
@@ -496,7 +512,15 @@ pub fn push(
     let mut committed = false;
     let outcome = if options.parts.edit() {
         let changed = play.change(package, options.commit, |edit| {
-            in_edit(edit, local, options, &plan_options, &catalog, approve)
+            in_edit(
+                edit,
+                local,
+                options,
+                &plan_options,
+                &catalog,
+                read.as_ref(),
+                approve,
+            )
         })?;
         committed = changed.committed.is_some();
         changed.value
@@ -505,7 +529,7 @@ pub fn push(
             catalog,
             ..Remote::default()
         };
-        let plan = crate::build::plan(package, local, &remote, &plan_options)?;
+        let plan = crate::build::plan(package, local, &remote, &plan_options, read.as_ref())?;
         let declined = declined(&plan, options.dry_run, approve)?;
         Outcome {
             plan,
@@ -549,6 +573,18 @@ pub fn push(
             }
         })?;
     }
+    let mut web_sent = 0;
+    if let Some(web) = web
+        && !outcome.declined
+        && !options.dry_run
+    {
+        let landed = Landed {
+            committed,
+            data_safety_sent,
+            catalog_sent,
+        };
+        web_sent = send_web(web, package, local, &outcome.plan.web_changes, &landed)?;
+    }
     Ok(Pushed {
         plan: outcome.plan,
         uploaded: outcome.sends.uploaded,
@@ -556,8 +592,99 @@ pub fn push(
         declined: outcome.declined,
         data_safety_sent,
         catalog_sent,
+        web_sent,
         warnings: outcome.sends.warnings,
     })
+}
+
+/// What a push sent before its web changes.
+struct Landed {
+    committed: bool,
+    data_safety_sent: bool,
+    catalog_sent: usize,
+}
+
+/// Writes `changes` one at a time, as `play/app.yml` declares them; returns how many were written.
+/// A failure keeps its stage and fix, and its cause names what already landed (D10).
+fn send_web(
+    web: &mut dyn WebParts,
+    package: &str,
+    local: &PlayDir,
+    changes: &[WebChange],
+    landed: &Landed,
+) -> Result<usize> {
+    let mut written: Vec<&WebChange> = Vec::new();
+    for change in changes {
+        let want = local
+            .app
+            .as_ref()
+            .and_then(|app| WebState::declared(change.part, app));
+        let sent = match want {
+            Some(want) => web.write(package, change, &want),
+            None => Err(Error::new(
+                Stage::Run,
+                format!(
+                    "droidless planned a change to {} without its values",
+                    change.part.as_str()
+                ),
+            )
+            .with_fix("report this as a bug")),
+        };
+        if let Err(error) = sent {
+            return Err(web_failed(error, landed, &written));
+        }
+        written.push(change);
+    }
+    Ok(written.len())
+}
+
+/// `error` with what had landed before it named in its cause: the commit, the form, the catalog
+/// and the web changes already read back. Its stage, fix and status are kept.
+fn web_failed(error: Error, landed: &Landed, written: &[&WebChange]) -> Error {
+    let mut done: Vec<String> = Vec::new();
+    if landed.committed {
+        done.push("the listing was committed".to_owned());
+    }
+    if landed.data_safety_sent {
+        done.push("the data safety form was sent".to_owned());
+    }
+    if landed.catalog_sent > 0 {
+        done.push("products and subscriptions were sent".to_owned());
+    }
+    if !written.is_empty() {
+        let names: Vec<String> = written
+            .iter()
+            .map(|change| format!("{} {}", change.part.as_str(), change.subject))
+            .collect();
+        let verb = if names.len() == 1 { "was" } else { "were" };
+        done.push(format!(
+            "{} {verb} saved in the Play Console",
+            and_list(&names)
+        ));
+    }
+    if done.is_empty() {
+        return error;
+    }
+    let mut told = Error::new(
+        error.stage(),
+        format!("{}, but {}", and_list(&done), error.cause()),
+    );
+    if let Some(fix) = error.fix() {
+        told = told.with_fix(fix);
+    }
+    match error.status() {
+        Some(status) => told.with_status(status),
+        None => told,
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(names: &[String]) -> String {
+    match names.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 #[cfg(test)]

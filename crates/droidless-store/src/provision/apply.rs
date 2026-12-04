@@ -213,7 +213,15 @@ fn listing(
         drops = plan.deletions() > 0;
         Ok(!drops)
     };
-    let pushed = push(play, package, local, &push_options, &mut approve, random)?;
+    let pushed = push(
+        play,
+        package,
+        local,
+        &push_options,
+        &mut approve,
+        random,
+        None,
+    )?;
     if drops {
         return Err(
             Error::new(Stage::Listing, "the listing now drops images on Play")
@@ -257,7 +265,15 @@ fn catalog(
         deactivations = plan.deactivations();
         Ok(deactivations == 0)
     };
-    push(play, package, local, &push_options, &mut approve, random)?;
+    push(
+        play,
+        package,
+        local,
+        &push_options,
+        &mut approve,
+        random,
+        None,
+    )?;
     if deactivations > 0 {
         return Err(Error::new(
             Stage::Listing,

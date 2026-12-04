@@ -125,7 +125,7 @@ them through a Play Console session in a later milestone. Until then each comman
 stdout, and fails with the steps to take in the Console, and where to start (exit 24):
 
 ```text
-[web] the promo codes page needs a Play Console session, which droidless does not have yet — Create promo codes: Open the app in Play Console, then Monetize with Play › Promo codes; Create a promotion for a one-time product or a subscription; Download the codes once Play has made them; start at https://play.google.com/console/u/0/developers/5166846112789481355/app-list
+[web] the promo codes page needs a Play Console session; sign in with droidless auth login, or do it by hand — Create promo codes: Open the app in Play Console, then Monetize with Play › Promo codes; Create a promotion for a one-time product or a subscription; Download the codes once Play has made them; start at https://play.google.com/console/u/0/developers/5166846112789481355/app-list
 ```
 
 | Command | The steps |

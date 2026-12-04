@@ -100,8 +100,8 @@ fn web_step_refusal_joins_the_steps_when_there_are_two() {
     assert_eq!(error.exit_code(), 24);
     assert_eq!(
         error.to_string(),
-        "[web] the promo codes page needs a Play Console session, which droidless does not have \
-         yet — Create promo codes: Open Play Console › Monetize with Play › Promo codes; Choose \
+        "[web] the promo codes page needs a Play Console session; sign in with droidless auth \
+         login, or do it by hand — Create promo codes: Open Play Console › Monetize with Play › Promo codes; Choose \
          Create promotion: one-time product or subscription; start at \
          https://play.google.com/console"
     );

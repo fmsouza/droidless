@@ -261,6 +261,7 @@ fn plan_catalog_part(
                 Action::Create
             },
             part,
+            web: None,
         });
         plan.target.texts.push(TargetText {
             path: relative,
@@ -274,6 +275,7 @@ fn plan_catalog_part(
                 path: project_path(&relative),
                 action: Action::Delete,
                 part,
+                web: None,
             });
         } else if skipped.contains(id.as_str()) {
             // Not pulled, so not lost.

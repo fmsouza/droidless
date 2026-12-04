@@ -180,6 +180,7 @@ fn in_edit(
                     parts: parts.clone(),
                     prune: false,
                 },
+                None,
             )
         })
         .transpose()?;

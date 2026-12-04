@@ -3,6 +3,7 @@
 use droidless_manifest::Part;
 
 use crate::plan::{Action, FieldChange, StoreChange, StorePlan};
+use crate::web_parts::{ByHand, WebChange};
 
 /// How the plan will be used, for its last line.
 #[derive(Debug, Clone, Copy, Default)]
@@ -21,16 +22,25 @@ const COLLAPSED: &str = "  …";
 /// The plan as lines of text, without a final newline.
 #[must_use]
 pub fn render(plan: &StorePlan, options: RenderOptions) -> String {
-    if plan.changes.is_empty() && plan.remote_only.is_empty() && plan.not_checked.is_empty() {
+    if plan.is_empty()
+        && plan.by_hand.is_empty()
+        && plan.remote_only.is_empty()
+        && plan.not_checked.is_empty()
+    {
         return NOTHING.to_string();
     }
     let mut lines: Vec<String> = Vec::new();
-    if !plan.changes.is_empty() {
+    if !plan.is_empty() {
         lines.push(format!("Changes to {}:", plan.package_name));
         for change in &plan.changes {
             change_lines(change, &mut lines);
         }
+        // The Console's changes are written after the API's (D4).
+        for change in &plan.web_changes {
+            web_change_lines(change, "~ ", &mut lines);
+        }
     }
+    lines.extend(by_hand_lines(&plan.by_hand));
     if !plan.remote_only.is_empty() {
         lines.push("On Play only (kept; --prune deletes them):".to_string());
         for item in &plan.remote_only {
@@ -49,7 +59,7 @@ pub fn render(plan: &StorePlan, options: RenderOptions) -> String {
     for note in &plan.notes {
         lines.push(format!("Note: {note}"));
     }
-    if !plan.changes.is_empty() {
+    if !plan.is_empty() {
         if options.dry_run {
             lines.push("Dry run: nothing was sent.".to_string());
         } else if plan.in_edit() > 0 {
@@ -64,6 +74,30 @@ pub fn render(plan: &StorePlan, options: RenderOptions) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// The values a person sets by hand in the Play Console, each with the step of its checklist; no
+/// line when there is none.
+#[must_use]
+pub fn by_hand_lines(by_hand: &[ByHand]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if by_hand.is_empty() {
+        return lines;
+    }
+    lines.push("By hand in the Play Console (droidless does not write these):".to_string());
+    for item in by_hand {
+        web_change_lines(&item.change, "  ", &mut lines);
+        lines.push(format!("    {}", item.step.instructions()));
+    }
+    lines
+}
+
+/// A change to a web part: `{lead}{part} {subject}`, then its fields.
+fn web_change_lines(change: &WebChange, lead: &str, lines: &mut Vec<String>) {
+    lines.push(format!("{lead}{} {}", change.part.as_str(), change.subject));
+    for field in &change.fields {
+        field_lines(Part::Details, field, lines);
+    }
 }
 
 fn change_lines(change: &StoreChange, lines: &mut Vec<String>) {

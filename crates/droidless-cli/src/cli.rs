@@ -176,8 +176,17 @@ pub(crate) enum ListingCommand {
     /// Check play/ against Play's limits, sending nothing
     Validate(StoreValidateArgs),
     /// Send play/ to Play, showing the diff first
+    ///
+    /// With a Play Console session (droidless auth login), the declarations are compared and
+    /// written too, through Play Console's undocumented web interface, each read back; a value
+    /// droidless does not write is listed as a step to take by hand. Without a session they are
+    /// left out, with a note, unless --only names them.
     Push(StorePushArgs),
     /// Write Play's listing into play/, asking before it replaces local files
+    ///
+    /// With a Play Console session (droidless auth login), the declarations are read into
+    /// play/app.yml too, through Play Console's undocumented web interface. Without a session they
+    /// are left out, with a note, unless --only names them.
     Pull(StorePullArgs),
     /// The data safety form, kept as the CSV Play Console exports
     #[command(name = "data-safety", subcommand)]
@@ -228,6 +237,13 @@ pub(crate) struct StorePushArgs {
     /// Delete what exists only on Play
     #[arg(long)]
     pub(crate) prune: bool,
+    /// List each reviewer login the Play Console already holds as a step by hand, to enter its
+    /// password again
+    #[arg(long)]
+    pub(crate) resend_logins: bool,
+    /// List the content-rating questionnaire as a step by hand although a rating is submitted
+    #[arg(long)]
+    pub(crate) resend_rating: bool,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
     #[command(flatten)]

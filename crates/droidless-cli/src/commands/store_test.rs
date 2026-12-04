@@ -1747,3 +1747,299 @@ fn pull_then_push_sends_nothing_when_the_catalog_was_just_pulled() {
         "{calls:?}"
     );
 }
+
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
+const PRIVACY: &str = "https://example.com/privacy";
+const PRIVACY_READ: &str = "privacyPolicy:startupData";
+const ADS_READ: &str = "adsDeclaration:startupData";
+/// What the Console holds in these tests: no ads, and nothing else.
+const NO_ADS: (&str, &[u8]) = (
+    "play/app.yml",
+    b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n",
+);
+
+/// A Console of developer `DEV` whose app `com.example.app` holds `held`.
+fn console_holding(held: &droidless_manifest::Declarations) -> droidless_console::ScriptedConsole {
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.holds(CONSOLE_APP, APP, held);
+    console
+}
+
+fn no_ads_held() -> droidless_manifest::Declarations {
+    droidless_manifest::Declarations {
+        ads: Some(false),
+        ..droidless_manifest::Declarations::default()
+    }
+}
+
+/// The form steps of the Console, without its reads and waits.
+fn form_steps(
+    console: &droidless_console::ScriptedConsole,
+) -> Vec<droidless_console::ConsoleAction> {
+    use droidless_console::ConsoleAction;
+    console
+        .actions()
+        .into_iter()
+        .filter(|action| {
+            matches!(
+                action,
+                ConsoleAction::Open(_)
+                    | ConsoleAction::Fill(..)
+                    | ConsoleAction::FillHidden(_)
+                    | ConsoleAction::Check(..)
+                    | ConsoleAction::Press(_)
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn push_sends_api_parts_and_notes_web_parts_when_no_session_is_held() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Old"}]}),
+    );
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["committed"], true);
+    assert_eq!(
+        json["notes"],
+        json!(["left out without a Play Console session: declarations — droidless auth login"])
+    );
+    assert_eq!(json["notChecked"][0]["part"], "declarations");
+    assert_eq!(json["webChanges"], json!([]));
+    assert!(home.calls().contains(&format!("PUT {EDIT}/listings/en-US")));
+}
+
+#[test]
+fn push_refuses_with_24_when_only_declarations_and_no_session() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(&home, &project, &["--only", "declarations"]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages.starts_with(
+            "[web] the declarations part needs a Play Console session; sign in with droidless \
+             auth login, or do it by hand — Answer the app-content declarations: "
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+    assert_eq!(ran.out, "");
+}
+
+#[test]
+fn push_sends_web_changes_when_only_declarations_differ() {
+    // Arrange
+    let console = console_holding(&no_ads_held());
+    console.answer(
+        PRIVACY_READ,
+        droidless_console::answers::privacy_policy(Some(PRIVACY)),
+    );
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV, "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["webSent"], 1);
+    assert_eq!(json["webChanges"][0]["subject"], "privacyPolicy");
+    assert_eq!(json["webChanges"].as_array().map(Vec::len), Some(1));
+    assert!(home.calls().is_empty());
+    assert_eq!(
+        form_steps(&console),
+        [
+            droidless_console::ConsoleAction::Open(format!(
+                "app/{CONSOLE_APP}/app-content/privacy-policy"
+            )),
+            droidless_console::ConsoleAction::Fill("privacy policy field", PRIVACY.to_owned()),
+            droidless_console::ConsoleAction::Press("Save button"),
+        ]
+    );
+}
+
+#[test]
+fn push_names_the_changes_that_landed_when_the_second_write_meets_a_challenge() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations::default());
+    console.answer(
+        PRIVACY_READ,
+        droidless_console::answers::privacy_policy(Some(PRIVACY)),
+    );
+    console.fail(
+        ADS_READ,
+        droidless_core::Error::new(
+            droidless_core::Stage::WebSession,
+            "Google asked to confirm the sign-in, which droidless cannot answer under --no-input",
+        )
+        .with_fix("run droidless auth login, then push again"),
+    );
+    let home = Home::new(&[]).with_play().with_console(console);
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.lines().last(),
+        Some(
+            "[web] declarations privacyPolicy was saved in the Play Console, but Google asked to \
+             confirm the sign-in, which droidless cannot answer under --no-input — run droidless \
+             auth login, then push again"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(ran.out, "");
+}
+
+#[test]
+fn push_lists_the_steps_by_hand_after_the_writes_when_a_value_is_not_written() {
+    // Arrange
+    let console = console_holding(&no_ads_held());
+    console.answer(
+        PRIVACY_READ,
+        droidless_console::answers::privacy_policy(Some(PRIVACY)),
+    );
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: true\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let lines: Vec<&str> = ran.out.lines().collect();
+    assert_eq!(
+        lines[..4],
+        [
+            "Saved 1 change(s) in the Play Console.",
+            "By hand in the Play Console (droidless does not write these):",
+            "  declarations ads",
+            "    ads: \"false\" -> \"true\"",
+        ],
+        "{}",
+        ran.out
+    );
+    assert!(lines[4].starts_with("    Declare ads: "), "{}", ran.out);
+    assert!(
+        form_steps(&console)
+            .iter()
+            .all(|step| !format!("{step:?}").contains("ads")),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn push_writes_nothing_when_a_new_login_has_no_password() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations::default());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    script_text(&home, old_listing());
+    let project = home.project(&[
+        (
+            "play/app.yml",
+            b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  appAccess:\n    restricted: true\n    logins:\n      - name: Reviewer\n        username: review@example.com\n        passwordSecret: REVIEW_PASSWORD\n        instructions: Sign in with these details.\n",
+        ),
+        DESCRIPTION,
+    ]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "text,declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("the reviewer login Reviewer has no password"),
+        "{}",
+        ran.messages
+    );
+    assert!(form_steps(&console).is_empty(), "{:?}", console.actions());
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+}
+
+#[test]
+fn pull_writes_app_yml_when_only_declarations_are_asked() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations {
+        privacy_policy: Some(PRIVACY.to_owned()),
+        ..no_ads_held()
+    });
+    let home = Home::new(&[]).with_play().with_console(console);
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &[
+            "--only",
+            "declarations",
+            "--developer",
+            DEV,
+            "--yes",
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["items"],
+        json!([{"path": "play/app.yml", "action": "update", "part": "details", "web": "declarations"}])
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("play/app.yml")).unwrap(),
+        "package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n"
+    );
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn pull_notes_the_declarations_left_out_when_no_session_is_held() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = pull(&home, &project, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["notes"],
+        json!(["left out without a Play Console session: declarations — droidless auth login"])
+    );
+}

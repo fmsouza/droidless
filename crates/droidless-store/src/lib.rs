@@ -18,6 +18,7 @@ mod submit;
 mod swap;
 mod upload;
 mod web;
+mod web_parts;
 
 #[cfg(test)]
 mod fixture_test;
@@ -35,10 +36,14 @@ pub use release::{
     parse_status, refuse_production, rolled_out, write_release,
 };
 pub use remote::{Remote, read_remote};
-pub use render::{RenderOptions, line_diff, render};
+pub use render::{RenderOptions, by_hand_lines, line_diff, render};
 pub use submit::{Outcome, SubmitOptions, Submitted, refuse_unreviewed_release, submit};
 pub use upload::{
     Expect, OnPlay, SentBundle, bundle_on_play, check_bundle, refuse_other_app, send_bundle,
     version_code, would_send,
 };
 pub use web::{ConsolePage, WebStep, console_url};
+pub use web_parts::{
+    ByHand, SESSION_PARTS, Settings, Sorted, WebChange, WebParts, WebRead, WebState, diff,
+    web_checklist,
+};

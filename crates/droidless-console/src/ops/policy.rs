@@ -68,7 +68,7 @@ impl PolicyId {
     ];
 
     /// The declaration's type in the policy read.
-    fn kind(self) -> u64 {
+    pub(crate) fn kind(self) -> u64 {
         match self {
             Self::AdvertisingId => 6,
             Self::GovernmentApps => 10,
@@ -78,7 +78,7 @@ impl PolicyId {
     }
 
     /// The id of the question droidless reads.
-    fn question(self) -> u64 {
+    pub(crate) fn question(self) -> u64 {
         match self {
             Self::AdvertisingId => 66,
             Self::GovernmentApps => 78,
@@ -89,7 +89,7 @@ impl PolicyId {
 
     /// For a feature declaration, the option id of its "none" answer and the form's control
     /// for it; `None` for a yes-or-no one.
-    fn none(self) -> Option<(u64, Control)> {
+    pub(crate) fn none(self) -> Option<(u64, Control)> {
         match self {
             Self::AdvertisingId | Self::GovernmentApps => None,
             Self::FinancialFeatures => Some((130, NO_FINANCE)),

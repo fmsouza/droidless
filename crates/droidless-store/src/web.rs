@@ -27,8 +27,10 @@ impl WebStep {
     pub fn refusal(&self, what: &str) -> Error {
         Error::new(
             Stage::WebSession,
-            format!("{what} needs a Play Console session, which droidless does not have yet")
-                .replace(DASH, ": "),
+            format!(
+                "{what} needs a Play Console session; sign in with droidless auth login, or do it by hand"
+            )
+            .replace(DASH, ": "),
         )
         .with_fix(self.instructions())
     }

@@ -3,6 +3,8 @@
 //! `testing`, the `ScriptedConsole` the commands' tests drive; and the `Session`, the browser
 //! profile a person signed in on, that the commands drive.
 
+#[cfg(any(test, feature = "testing"))]
+pub mod answers;
 mod apps;
 mod console;
 mod control;
@@ -13,6 +15,7 @@ mod ops;
 mod page_console;
 mod rpc;
 mod session;
+mod web_parts;
 mod wire;
 
 pub use apps::{AppSummary, app_id, app_summaries};
@@ -31,4 +34,5 @@ pub use ops::target_audience::{Audience, TargetAudience};
 pub use page_console::PageConsole;
 pub use rpc::{Host, Rpc, app_ref};
 pub use session::{DeveloperRef, Session, SessionFile, profile_dir, remove_session, session_file};
+pub use web_parts::{ConsoleWebParts, WebOptions};
 pub use wire::{Any, Message};

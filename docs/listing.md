@@ -340,7 +340,8 @@ Changes to com.example.app:
 On Play only (kept; --prune deletes them):
   text listings/ja-JP
 Not checked:
-  settings: needs a Play Console session, which droidless does not have yet (Play Console › Grow users › Store presence › Store settings, and Publishing overview)
+  settings: needs a Play Console session (droidless auth login) (Play Console › Grow users › Store presence › Store settings, and Publishing overview)
+Note: left out without a Play Console session: settings — droidless auth login
 Dry run: nothing was sent.
 ```
 
@@ -453,7 +454,7 @@ make `play/` writable and run `droidless store push` again.
   "notChecked": [
     {
       "part": "settings",
-      "reason": "needs a Play Console session, which droidless does not have yet",
+      "reason": "needs a Play Console session (droidless auth login)",
       "console": "Play Console › Grow users › Store presence › Store settings, and Publishing overview"
     }
   ],
@@ -465,7 +466,10 @@ make `play/` writable and run `droidless store push` again.
   "sentForReview": true,
   "dataSafetySent": false,
   "catalogSent": 0,
-  "notes": []
+  "webChanges": [],
+  "webSent": 0,
+  "byHand": [],
+  "notes": ["left out without a Play Console session: settings — droidless auth login"]
 }
 ```
 
@@ -476,8 +480,10 @@ nothing in an edit, and when you said no. `sentForReview` is `true` when it comm
 `--hold-review`. `findings` lists what the validation of `play/` found, as `store validate --json`
 does (a push with an error finding stops before it prints, so here they are warnings). `warnings`
 holds the validation warnings first, as `warning  <path>  <message>` lines, then what the uploads
-noticed. `catalogSent` counts the product and subscription requests sent, and `notes` holds the
-plan's notes ([monetization](monetization.md#the-json)). `--dry-run` prints the same document,
+noticed. `catalogSent` counts the product and subscription requests sent. With a Play Console
+session, `webChanges` lists the Console's changes (`part`, `subject`, `fields`), `webSent` counts
+those written and read back, and `byHand` lists the values droidless does not write, each with the
+checklist `step` to follow in the Console. `notes` holds the plan's notes ([monetization](monetization.md#the-json)). `--dry-run` prints the same document,
 with `dryRun` true and nothing sent.
 
 ## The `[web]` parts

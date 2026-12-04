@@ -274,6 +274,15 @@ The steps that need the session start the same browser on that profile, headless
 to sign in again, the browser opens visibly for you, as `auth login` does: sign in, quit it, and the
 step goes on headless. Under `--no-input` that is exit 24 instead. `auth status --check` is such a step: it never opens a window.
 
+One Google sign-in can reach several developer accounts; `auth login` keeps them all. A step acts
+on the developer account chosen as for every command (`--developer`, then `droidless.yml`, then
+`developer use`), and one the sign-in does not reach is exit 24, naming the ones it does. What the
+steps are, what they never do and the risk to your account are in [the Play Console
+steps](console.md). The browser is found among Chrome, Chromium, Edge and Brave, in that order;
+`DROIDLESS_BROWSER` names another ([config](config.md#environment-variables)). On Windows the
+session is not available yet (milestone 6b): droidless cannot start the headless browser there, so
+`auth login` and every step that needs the session end in exit 24, and the steps stay checklists.
+
 ```bash
 droidless auth logout
 ```

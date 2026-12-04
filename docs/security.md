@@ -506,6 +506,34 @@ that, in every build:
   stored, so a leaked log or a copied repository gives nothing to reuse. What it trusts is
   [the repository's name and its numeric ID](cloud.md#what-the-github-trust-follows).
 
+## The Play Console session
+
+The [Play Console steps](console.md) use the Console's own web pages, which Google does not
+document or support. **The risk is your developer account.** Whether driving those pages from a
+program breaks Google's terms is not settled ([what the terms say](research/console-session.md#terms)),
+and Google can close an account for good, with its apps. droidless keeps to what a person could do
+by hand: it never makes or replays Google's anti-abuse token, never answers a challenge, never
+signs in for you, writes one change at a time and reads each back, and never loops over apps. Only
+`droidless auth login` makes a session; without one, nothing touches the Console and every step is
+a checklist.
+
+- **What the session is.** A browser profile of droidless's own, `console-profile` in droidless's
+  data directory (`~/.local/share/droidless/console-profile` unless `XDG_DATA_HOME` moves it),
+  made private to you (0700 on Linux and macOS). The sign-in lives in it as the browser's own
+  cookies, encrypted the way the browser encrypts them (on macOS with its "Safe Storage" key in the
+  Keychain). droidless never reads the cookies. Beside it, `console-session.json` holds only the
+  developer accounts the sign-in reaches and two times.
+- **Who can use it.** Whoever can run a program as you can start a browser on that profile, as they
+  could with your everyday browser. It is as safe as your user account.
+- **What droidless never sees.** Your password, 2FA code or passkey: you type them in a browser
+  window droidless does not drive. The page's request headers are built inside the page; droidless
+  reads none of their values. A reviewer's password droidless enters comes from the store, is
+  never read back, and never appears in output.
+- **Ending it.** `droidless auth logout` deletes the profile and the file. Google still counts the
+  sign-in until it ends; to end it now, sign the browser out in your Google account's
+  [device activity](https://myaccount.google.com/device-activity).
+- **Not in CI.** The session cannot be exported and has no `_FILE` form.
+
 ## Process hardening
 
 Every droidless process starts by making itself hard to read from outside, as far as the system

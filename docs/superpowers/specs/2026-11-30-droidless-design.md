@@ -218,7 +218,9 @@ Shared options: `--developer <ID>`, `--app <package>`, `--json`, `--yes`, `--no-
 (`DROIDLESS_NO_INPUT=1`), `--verbose`, `--dry-run` (on every command that changes something),
 `--project <dir>`, `--config <overlay>`.
 
-`[web]` marks a command, or a part of one, that needs the Console session.
+`[web]` marks a command, or a part of one, that needs the Console session. The `[web]` rows below
+say what M6 does; those marked M6b keep their checklists until milestone 6b, as does every `[web]`
+step on Windows. The user's view is `docs/console.md` **(amended by M6.)**
 
 **Build and pipeline**
 
@@ -238,8 +240,8 @@ Shared options: `--developer <ID>`, `--app <package>`, `--json`, `--yes`, `--no-
 | `unlock`, `lock`, `session -- <script>` | One unlock of the vault, and with `--sign-in` one Console session, for a terminal or a script |
 | `secrets status \| list \| import \| export \| rm \| migrate` | The secret store, whichever adapter holds it |
 | `secrets init \| passwd` | The vault: creates it, changes its passphrase |
-| `auth login [--keep [duration]]` `[web]` | Opens the browser; the user signs in; the session is kept |
-| `auth logout \| status` | Drops it; says what is held |
+| `auth login` `[web]` | Opens the browser; the user signs in; the session is kept, with the developer accounts it reaches. No `--keep`: the session lasts as long as Google keeps the sign-in **(amended by M6)** |
+| `auth logout \| status [--check]` | Drops it; says what is held; `--check` starts the browser headless to see whether it works |
 | `auth service-account create \| import \| list \| revoke` | The API credential. `create` runs the Cloud bootstrap. |
 | `developer list \| use` | The developer accounts the credentials reach; the default one |
 
@@ -249,23 +251,24 @@ Shared options: `--developer <ID>`, `--app <package>`, `--json`, `--yes`, `--no-
 |---|---|
 | `cloud bootstrap` | Project, enabled APIs, service account, key or workload identity pool. `--github <OWNER/REPO>` takes the repository's numeric ID too (`--github-repository-id`), and the trust pins both, so a repository recreated under the same name is refused **(amended by M10.)**. Invites it to Play `[web]`. |
 | `users list \| show \| invite \| update \| remove`, `users grants set \| remove` | People and their permissions |
-| `apps list \| show \| update` | App records and contact details |
-| `apps create` `[web]` | Creates the app record |
-| `apps unpublish \| delete \| transfer` `[web]` | |
-| `signing show` `[web]` | Play App Signing state and certificate fingerprints |
+| `users invite --service-account` `[web]` | Invites the API account to the app (`--app`), with the app permissions droidless's commands call (M6) |
+| `apps list \| show \| update` | App records and contact details; `apps list --web` `[web]` lists the Console's apps with their Console IDs (M6) |
+| `apps create --name --package --language [--game] [--paid] --accept <names>` `[web]` | Creates the app record (M6) |
+| `apps unpublish \| delete \| transfer` `[web]` | M6b |
+| `signing show` `[web]` | Play App Signing state and certificate fingerprints (M6b) |
 | `signing upload-key create \| import \| show \| export` | The upload key, kept in the store |
-| `signing upload-key reset` `[web]` | Requests a reset with a new certificate |
+| `signing upload-key reset` `[web]` | Requests a reset with a new certificate (M6b) |
 | `signing enroll`, `signing rotate` | For keys held in Cloud KMS (official API) |
-| `provision plan \| apply` | What the account lacks for a project; makes it |
+| `provision plan \| apply` | What the account lacks for a project; makes it. With a session `apply` also creates the app, invites the API account, saves the declarations and puts the internal testers' email list on the internal track (M6) |
 
 **Listing**
 
 | Command | Purpose |
 |---|---|
-| `store pull \| validate \| push` | `play/` against Play. `--only <part>` picks parts; `--prune` deletes what is remote only. |
-| `store data-safety pull \| push` | The data safety form as Google's CSV |
-| `store declarations pull \| push \| status` `[web]` | App content declarations |
-| `store listings custom …`, `store experiments …`, `store pre-registration …` `[web]` | |
+| `store pull \| validate \| push` | `play/` against Play. `--only <part>` picks parts; `--prune` deletes what is remote only. With a session, the `declarations` and `settings` parts `[web]` too (M6) |
+| `store data-safety pull \| push` | The data safety form as Google's CSV; `pull` without `--from` exports it through the session `[web]` (M6) |
+| `store declarations pull \| push \| status` `[web]` | Not made: the declarations are the `declarations` part of `store pull \| push` **(amended by M6)** |
+| `store listings custom …`, `store experiments …`, `store pre-registration …` `[web]` | M6b |
 
 **Testing and release**
 
@@ -273,14 +276,16 @@ Shared options: `--developer <ID>`, `--app <package>`, `--json`, `--yes`, `--no-
 |---|---|
 | `builds list \| show \| wait \| download \| symbols upload` | Bundles on Play, generated APKs, deobfuscation files |
 | `tracks list \| show \| create` | Including form-factor tracks (`wear:`, `tv:`, `automotive:`, `android_xr:`) |
-| `testers list \| add \| remove --track <t>` | Email lists and Google Groups |
+| `tracks countries show \| set --track <t>` `[web]` | A testing track's countries; `set` prints the change to make by hand (M6) |
+| `testers list \| add \| remove --track <t>` | Google Groups; with `--list <name>` `[web]`, an email list (M6) |
+| `testers lists list \| create \| update` `[web]` | The developer's email lists of testers; `update` prints the change to make by hand (M6) |
 | `testing share <file>` | Internal app sharing; prints the link |
-| `testing production-access status \| apply` `[web]` | The 12-tester, 14-day requirement and the application |
+| `testing production-access status \| apply` `[web]` | The 12-tester, 14-day requirement and the application (M6b) |
 | `release create \| promote \| notes \| status` | A release on a track; moving it to another |
 | `release rollout set <fraction> \| halt \| resume \| complete` | Staged rollout |
 | `release submit` | Pre-flight, then the production release and the review |
-| `release publish` `[web]` | Publishes approved changes under managed publishing |
-| `release review status \| send` `[web]` | Review state and rejection reasons; sends held changes |
+| `release publish` `[web]` | Publishes approved changes under managed publishing (M6b) |
+| `release review status \| send` `[web]` | Whether changes wait in the Publishing overview; `send` sends them. In M6 `send` presses nothing while changes wait (exit 24, with the checklist), and the review state and rejection reasons are not read yet |
 | `recovery list \| create \| deploy \| cancel` | App recovery actions |
 | `device-tiers list \| show \| create` | Device tier configs |
 
@@ -290,20 +295,26 @@ Shared options: `--developer <ID>`, `--app <package>`, `--json`, `--yes`, `--no-
 |---|---|
 | `products list \| show \| …`, `subscriptions …`, `offers …`, `pricing convert` | Managed through `play/` by `store push`; these read and act on single items |
 | `orders show \| refund`, `purchases show \| acknowledge \| consume \| revoke \| defer`, `voided list` | |
-| `promo-codes …` `[web]` | |
+| `promo-codes …` `[web]` | M6b |
 | `reviews list \| show \| reply` | |
 | `vitals …`, `errors issues \| reports` | Reporting API |
 | `reports list \| download` | Installs, crashes, ratings, sales, earnings, from the buckets |
-| `notifications setup` | Pub/Sub topic and grant; turns the notifications on `[web]` |
-| `integrity show \| link` `[web]` | Play Integrity settings |
-| `inbox list \| show` `[web]` | Messages and policy notices |
+| `notifications setup` | Pub/Sub topic and grant; turns the notifications on `[web]` (a checklist until M6b) |
+| `integrity show \| link` `[web]` | Play Integrity settings (M6b) |
+| `inbox list \| show` `[web]` | Messages and policy notices (M6b) |
 
 **Escape hatches**
 
 | Command | Purpose |
 |---|---|
 | `api GET\|POST\|PUT\|PATCH\|DELETE <path>` | Raw official API, `--paginate`, `--input`. Only Google's API hosts are accepted. |
-| `live-check` (hidden) | Read-only contract check against a real account, for the maintainer |
+| `live-check` (hidden) | Read-only contract check against a real account, for the maintainer; `--web --app <package>` runs every Console read and finds every form's controls, pressing nothing (M6) |
+
+**Milestone 6b** (amended by M6): `apps unpublish | delete | transfer`; custom store listings,
+experiments and pre-registration; `testing production-access`; `release publish`; `signing show`
+and `signing upload-key reset`; Play App Signing and the first bundle upload; `promo-codes`,
+`integrity`, `inbox` and the Console step of `notifications setup`; the Console session on Windows.
+Until then each keeps its checklist.
 
 ### Output, errors, exit codes
 

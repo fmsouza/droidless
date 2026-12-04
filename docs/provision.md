@@ -32,12 +32,12 @@ The areas are in this order, except that `upload-key` is left out when the secre
 | `cloud` | The API credential gives a token. | No. Without a token it is a blocker, with the fix `droidless cloud bootstrap --project-id <id>`: the bootstrap needs a person's sign-in and a project ID that `droidless.yml` does not hold. |
 | `access` | An edit on the package opens, so the API account has access. | With a [Play Console session](credentials.md#the-play-console-session), yes, first: when the developer lists the app, `apply` invites the API account to it [through Play Console](cloud.md#inviting-it-through-play-console) (the one question covers it), then reads the account again. The users are read before the question: an account listed without permissions for the app leaves the step by hand, with its checklist. When the app is created first and the account is listed without it, the app is still created (nobody can give an account an app that does not exist), then `apply` stops with exit 24 and the checklist; run it again once that is done, and it finishes the rest, the default language included. Without one, a manual step, `[web]`: invite the account in the Console. |
 | `upload-key` | The secret store lists an entry named `signing.uploadKey` of `droidless.yml` (default `DROIDLESS_UPLOAD_KEYSTORE`), with or without `@<developer>`. | No. Manual: `droidless secrets import`. Only the list of names is read, never a value. |
-| `app` | An edit on the package opens, so the app exists. | No. A manual step, `[web]`: create the app in the Console. |
+| `app` | An edit on the package opens, so the app exists. | With a Play Console session and `--name`, `--language` and `--accept` ([as `apps create`](apps.md#apps-create-web)), yes, first: the one question covers it. Otherwise a manual step, `[web]`: create the app in the Console. Some but not all of those flags is a note naming the missing ones. |
 | `signing` | Play lists a bundle, so Play App Signing is on. `[web]`. | No. |
 | `first-upload` | Play lists a bundle. `[web]`. | No. A first bundle goes up with [`upload`](release.md#upload) or in the Console. |
 | `listing` | A push of the text, media and details would change nothing. | Yes: `send`, as [`store push`](listing.md#store-push) does. |
 | `data-safety` | `play/data-safety.lock` matches `play/data-safety.csv`. Play's form cannot be read, so `checked` is `false` for this reason. | Yes: `send`, as `store data-safety push`. |
-| `declarations` | Only the Console holds them. `[web]`. | No. Manual, with a checklist. |
+| `declarations` | Only the Console holds them. `[web]`. | With a Play Console session, yes, after the API's steps: what `play/app.yml` declares is saved as [`store push --only declarations`](listing.md#declarations) does, each read back; a value droidless does not write is a note with its step by hand. Without one, manual, with a checklist. |
 | `testing` | The testing tracks and groups of `droidless.yml`. | Yes: `create` a closed track, `add` a group to a track. |
 | `products` | Each file of `play/products/` and `play/subscriptions/` against Play's item. | Yes: `create` or `send`, as [`store push --only products,subscriptions`](monetization.md#how-push-compares-and-sends) does, without `--prune`. |
 
@@ -76,7 +76,13 @@ testing:
   default, wear and automotive form factors: a `tv:` or `android_xr:` track is a `manual` step, to
   be made in the Console.
 - A group the track lacks is an `add` step (`droidless testers add` does the same by hand).
-- Email lists of the internal track have no API: they are a `manual` `[web]` step.
+- Email lists of the internal track have no API: without a Play Console session they are a
+  `manual` `[web]` step. With one, the internal testers go on the internal track, after the
+  declarations, through an email list named `<package> internal testers`: a list that holds
+  exactly those addresses is put on the track (`add`); else that list is created and put on it
+  (`create`). A list of that name that holds other addresses is `manual`: droidless does not change
+  a list's addresses. When the app has no internal track yet, the step stays its checklist, with a
+  note, and the rest goes on.
 - A group that is on the track and not in the file is drift, never removed.
 - When `droidless.yml` names nothing that Play lacks, the area still shows one `none` step.
 
@@ -211,6 +217,15 @@ stops it, and the steps after it are left. The command takes `--hold-review` and
 A failure prints this document first, then exits with the code of the failed step's own stage. A
 failure in the testing steps discards their edit, so none of them is `done`.
 
+### With a Play Console session
+
+With a [Play Console session](console.md#provision-apply-with-a-session), `apply` does the
+Console's steps too, in this order: the `access` and `app` steps first (create the app, invite the
+API account), then the API's steps above, then the declarations, then the internal testers. The one
+question covers all of them. A Console step that fails after the API's steps prints what was done,
+as any failure does. `--dry-run` reads the Console as `store push --dry-run` does, and counts the
+steps the session would do. Without a session those steps stay manual, with their checklists.
+
 ## Drift
 
 Drift is something Google holds that your files do not name. `provision` shows it with the command
@@ -233,5 +248,6 @@ A second `plan` after `apply` shows nothing to do for the steps `apply` made.
 | 10 | `config`: `droidless.yml` or `play/` cannot be read. |
 | 20 | `account`: Google refused a read, or `apply` found a blocker. `listing`: a catalog file in `play/products/` or `play/subscriptions/` has an error finding (as `store validate`), or the products steps would now deactivate something. |
 | 23 | `input`: `plan` or `apply` needs the vault's passphrase, or `apply` must ask, and cannot. |
-| 64 | `usage`: no `--app`, or `--config` with `--project`. |
+| 24 | `web`: with a session, the app was created and the API account is listed without it: give it the app in the Console (the checklist), then run `apply` again. |
+| 64 | `usage`: no `--app`, `--config` with `--project`, or an `--accept` name that is not a declaration. |
 | the failed step's | `apply` stopped on a step; the code is that of its error. |

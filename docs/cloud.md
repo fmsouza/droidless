@@ -249,8 +249,7 @@ them now and then, so match them by meaning:
 | Reports and statistics | View app quality information (read-only); and, for sales reports, View financial data, orders, and cancellation survey responses |
 | `users` | The account permission to manage users and permissions |
 
-Most of these commands come in later milestones. Invite the account once, with what you expect to
-need, rather than one permission at a time. Google says a new grant can take a while to reach the
+Invite the account once, with what you expect to need, rather than one permission at a time. Google says a new grant can take a while to reach the
 API.
 
 ### Inviting it through Play Console
@@ -287,7 +286,8 @@ The app permissions it ticks, by the Console's own names for their checkboxes
 - `reply-to-reviews`
 - `manage-app-content`
 
-Not the permission to manage permissions, financial data or deep links. The read-back checks that
+These are what droidless's commands call. Not the permission to manage permissions, financial
+data or deep links. The read-back checks that
 the account has the app, not each permission: the users read numbers them, and which number is
 which is not known.
 

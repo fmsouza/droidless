@@ -67,7 +67,7 @@ GitHub's Windows runner after that.
 | M8, other project types | `m8/project-types` | [plan](plans/2026-12-02-m8-project-types.md) | [ledger](ledgers/m8-project-types.md) | merged into `main` ([#8](https://github.com/fmsouza/droidless/pull/8)): overlays, React Native/Expo, Tauri, the Cargo shell, kit images, every type in Docker (the user docs are [overlays](../overlays.md), [react-native](../react-native.md), [tauri](../tauri.md) and [cargo](../cargo.md)); the [acceptance run](../acceptance-m8.md) waits on the owner |
 | M9, monetization and operations | `m9/monetization` | [plan](plans/2026-12-02-m9-monetization.md) | [ledger](ledgers/m9-monetization.md) | merged into `main` ([#9](https://github.com/fmsouza/droidless/pull/9)): products, subscriptions, orders, vitals, reports, recovery, device tiers, notifications (the user docs are [monetization](../monetization.md), [orders](../orders.md), [vitals](../vitals.md), [reports](../reports.md), [recovery](../recovery.md) and [notifications](../notifications.md)); the [acceptance run](../acceptance-m9.md) waits on the owner |
 | M10, distribution | `m10/distribution` | [plan](plans/2026-12-02-m10-distribution.md) | [ledger](ledgers/m10-distribution.md) | merged into `main` ([#10](https://github.com/fmsouza/droidless/pull/10)): release archives for five systems, `install.sh` and `install.ps1`, the package and nightly workflows, attestation (the user docs are [get-started](../get-started.md), [install](../install.md), [uninstall](../uninstall.md), [ci](../ci.md) and [maintainers](../maintainers.md)); the [acceptance run](../acceptance-m10.md) and the first release wait on the owner |
-| M6, the Play Console steps | `m6/console` (worktree `.worktrees/m6`) | [design](specs/2026-12-03-m6-console-automation-design.md), [plan](plans/2026-12-03-m6-console.md) | [ledger](ledgers/m6-console.md) | in progress; the owner's Hybrid choice (2026-12-03) is M0's go |
+| M6, the Play Console steps | `m6/console` (worktree `.worktrees/m6`) | [design](specs/2026-12-03-m6-console-automation-design.md), [plan](plans/2026-12-03-m6-console.md) | [ledger](ledgers/m6-console.md) | in progress: Tasks 1–20 and 22 done, Task 21 skipped (the Console session on Windows moves to M6b); `live-check --web` passed on 2026-12-04 (19 rows, exit 0); the whole-branch review next; its [acceptance run](../acceptance-m6.md) waits on the owner. The owner's Hybrid choice (2026-12-03) is M0's go |
 
 The milestone in progress is the last row whose state is not "complete". Its ledger's last lines
 say what was dispatched last: a `dispatched` line with no `complete` line after it is the task to
@@ -80,7 +80,8 @@ The whole-branch reviews and their re-reviews: M2a [review](ledgers/m2a-secrets-
 The pre-flight scans:
 [M2a](ledgers/m2a-secrets-preflight.md), [M2b](ledgers/m2b-credentials-preflight.md),
 [M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md), [M5](ledgers/m5-release-preflight.md),
-[M7a](ledgers/m7a-build-sign-preflight.md), [M7b](ledgers/m7b-docker-preflight.md).
+[M7a](ledgers/m7a-build-sign-preflight.md), [M7b](ledgers/m7b-docker-preflight.md),
+[M6](ledgers/m6-console-preflight.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md). Every ruling made on the owner's behalf, gathered from the log
 and every ledger into one page, is in [rulings](rulings.md).
@@ -390,6 +391,15 @@ Collected here and sent as one message at the very end:
   --github-repository-id … --dry-run` and, with the owner's yes, one workload identity run (M2's
   STS question). The commands are in [install](../install.md), [uninstall](../uninstall.md),
   [security](../security.md) and [maintainers](../maintainers.md).
+- The milestone 6 acceptance run (M6 plan, Task 22), recorded in
+  [`docs/acceptance-m6.md`](../acceptance-m6.md), on the app Task 8 named: `auth status`; a pull of
+  the declarations and settings, then a push that sends nothing; on the owner's yes, the privacy
+  policy changed and back, one tag off and on (by hand: tags are read only), an email list on the
+  internal track and off; `release review status`. `live-check --web` passed on 2026-12-04.
+  `apps create` and `release review send` run only on the owner's yes. Its "Open items" list what
+  the first live writes must record; Task 8's 24-hour and 7-day session readings are pending too.
+- Whether and when to plan milestone 6b: the `[web]` commands M6 left as checklists, and the
+  Console session on Windows ([the list](specs/2026-11-30-droidless-design.md#commands)).
 - Done 2026-12-02: the first release, [v0.1.0](https://github.com/fmsouza/droidless/releases/tag/v0.1.0)
   (M10 I5), dispatched on the owner's yes; from now on the schedule releases whenever a version is due.
 - The samples' Dependabot alerts (M10 D16): the alerts on the npm packages of

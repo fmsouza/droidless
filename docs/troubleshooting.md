@@ -104,9 +104,25 @@ with no terminal (a script, CI, a pipe).
 
 ## Exit code 24: a `[web]` step
 
-The step needs the Play Console's web pages, and droidless has no Console session: that comes with
-the web-session milestone, which has not landed. The error ends with the checklist and the page to
-start at. Do those steps by hand in the Play Console, then run the command again.
+The step needs the Play Console's web pages. The error ends with the checklist and the page to
+start at. Either do those steps by hand in the Play Console and run the command again, or sign in
+with `droidless auth login` ([the Play Console steps](console.md)) and run it again.
+
+- **No session, or Google asks to sign in again** under `--no-input`: run `droidless auth login` at
+  a terminal. `droidless auth status --check` says whether the session works.
+- **`the Google account signed in does not reach developer …`**: pass `--developer` with one of
+  the accounts it names, or sign in with the Google account that reaches it.
+- **A step droidless leaves to you** (changes waiting for review, an account listed without the
+  app): do the checklist; a session does not help there yet.
+- **Windows**: the session is not available there yet; do the checklist.
+
+## Exit code 25 or 26: the Play Console changed
+
+25 means the Console answered, or showed a form, in a shape droidless does not know: Google
+changed a page, or a dialog droidless does not expect showed. 26 means a write was saved but did
+not read back as sent. Either way, look at the step in the Console (the error names it, and its
+fix is the checklist), finish it by hand if needed, and report it with the output of
+`droidless live-check --web --app <package>` ([what it checks](console.md#live-check---web)).
 
 ## The secret store is closed
 

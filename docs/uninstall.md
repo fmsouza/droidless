@@ -12,6 +12,7 @@ Do the second step first if you want it: it needs the program.
 |---|---|---|
 | Secrets in the system store | Keychain, Credential Manager or Secret Service | `droidless secrets list`, then `droidless secrets rm <name>` for each |
 | The vault | `~/.local/share/droidless/vault/`; `%LOCALAPPDATA%\droidless\vault\` on Windows | `droidless secrets list --store vault`, then `secrets rm <name> --store vault`; or delete the directory. See [the vault file](secrets.md#the-vault-file). |
+| The Play Console session | `~/.local/share/droidless/console-profile/` and `console-session.json` beside it | `droidless auth logout`. See [the Play Console session](security.md#the-play-console-session). |
 | A downloaded SDK | `~/.local/share/droidless/sdk` unless you gave `--sdk` | Delete it |
 | The config | `~/.config/droidless`; `%APPDATA%\droidless` on Windows | Delete it |
 | The state | `~/.local/state/droidless`; `%LOCALAPPDATA%\droidless` on Windows | Delete it. On Windows that directory also holds the vault, a downloaded SDK and the cache: deleting it deletes them too. |

@@ -144,8 +144,9 @@ from Play's. A key you leave out is not managed. A `defaultLanguage` with no `li
 directory is a warning.
 
 `type`, `category`, `tags`, `managedPublishing`, `pricing`, `availability` and `declarations` are
-the keys the Play Console holds alone ([the `[web]` parts](#the-web-parts)). The file may hold
-them; droidless does not send them.
+the keys the Play Console holds alone ([the `[web]` parts](#the-web-parts)). With a
+[Play Console session](console.md), `category`, `tags` and `declarations` are read, and the
+declarations written; droidless does not manage the others yet.
 
 ```yaml
 category: TRAVEL_AND_LOCAL   # the Console's category ID
@@ -161,6 +162,53 @@ checks `tags` against that list: a tag not on it is an error that names the thre
 any session has read the list, it warns `tags not checked: no tag list read yet`. droidless does
 not set the category or the tags: push lists a change as a step by hand that names the English
 names to pick.
+
+### `declarations`
+
+The App content declarations, in droidless's own names. A key you leave out is not managed.
+
+```yaml
+declarations:
+  privacyPolicy: https://example.com/privacy
+  ads: false
+  appAccess:
+    restricted: true
+    logins:
+      - name: Reviewer
+        username: review@example.com
+        passwordSecret: DROIDLESS_DEMO_PASSWORD   # a store entry or variable; never the value
+        instructions: Sign in with these details.
+  targetAudience:
+    ages: [18+]            # 5-, 6-8, 9-12, 13-15, 16-17, 18+
+    appealsToChildren: false
+  advertisingId: false
+  governmentApp: false
+  financialFeatures: []    # [] is none
+  healthFeatures: []
+  news: false
+  contentRating:
+    email: rating@example.com
+    category: utility      # the IARC category
+    answers: content-rating.yml
+```
+
+| Key | What push does with a session |
+|---|---|
+| `privacyPolicy` | Writes it. |
+| `ads`, `advertisingId`, `governmentApp` | Writes `false`. `true` is a step by hand. |
+| `financialFeatures`, `healthFeatures` | Writes `[]` (none). A named feature is a step by hand. The names are the Console's choices in lower case, such as `banking`, `money_transfer`, `activity_tracking` or `other`; `store validate` names them all. |
+| `targetAudience` | Writes `ages: [18+]` with `appealsToChildren: false`. Other ages are a step by hand. |
+| `appAccess` | Writes whether access is restricted, and adds a new login, with its password from the store entry or variable `passwordSecret` names (default `DROIDLESS_DEMO_PASSWORD`, or its `_FILE` form), looked up before anything is sent: a missing one stops the push (exit 10). Changing or removing a login the Console holds is a step by hand. |
+| `news` | A step by hand. |
+| `contentRating` | Read only: the rating is compared, and the questionnaire is a step by hand when the Console holds no submitted rating. `answers` is always `content-rating.yml`, a file beside `app.yml` with the answers. |
+
+Every value written is read back. The Console never shows a reviewer's password again, so
+`store pull` leaves `passwordSecret` as it is in the file, and the read-back checks every field of
+a login but the password. `--resend-logins` lists each login the Console holds as a step by hand,
+to enter its password again; `--resend-rating` lists the questionnaire although a rating is
+submitted. A choice the Console holds that droidless cannot name is never overwritten: push lists
+it as a step by hand, and pull leaves the key as written, with a note. [What is never
+automated](console.md#what-is-never-automated) has the whole list.
 
 Pull writes `package` on its first pull, and `defaultLanguage` and `contact` from Play. It
 rewrites `app.yml` only when one of those values changed; otherwise the file's bytes stay. A
@@ -506,9 +554,28 @@ with `dryRun` true and nothing sent.
 The Play Console holds some of a listing that the Play API does not offer: the store settings
 (type, category, tags, managed publishing), the countries, the price, the declarations of App
 content, and custom store listings. droidless knows them as `settings`, `availability`, `pricing`,
-`declarations` and `custom-listings`, and the keys of `app.yml` that belong to them. It does not
-send or read them yet. When `app.yml` holds one of their keys, or you name the part with
-`--only`, push and pull list it under `Not checked`, with the Console page that has it.
+`declarations` and `custom-listings`, and the keys of `app.yml` that belong to them.
+
+With a [Play Console session](console.md) (`droidless auth login`), two of them are worked on
+through the Console's own pages:
+
+- **`declarations`**: pull reads every declaration into `app.yml`, and push writes what differs, one
+  form at a time, each read back ([`declarations`](#declarations)). A value droidless does not write
+  goes into the plan as a step by hand, with its checklist, under `By hand in the Play Console
+  (droidless does not write these):` (`byHand` in `--json`); push neither sends it nor fails on it.
+- **`settings`**: pull reads `category` and `tags`; push lists a change of either as a step by hand.
+  `type` and `managedPublishing` are `Not checked` (`droidless does not manage type yet (M6b)`).
+
+Without `--only`, both are included when a session is held. With none, or one that Google signed
+out, or one that meets a challenge under `--no-input`, they are left out: the API's parts go on, the command ends with the note
+`left out without a Play Console session: declarations, settings — droidless auth login`, and the
+exit code stays 0. With `--only declarations` or `--only settings` and no session, it is exit 24
+with the checklist. A pull followed by a push sends nothing for them; the reviewer's password is
+the one value pull cannot read.
+
+`availability`, `pricing` and `custom-listings` are not managed yet. When `app.yml` holds one of
+their keys, or you name the part with `--only`, push and pull list it under `Not checked`, with
+the Console page that has it.
 
 ## `store data-safety pull`
 
@@ -579,5 +646,7 @@ ask is the vault's passphrase, once, when the API credential is in a
 | 10 | `config`: `play/` does not exist (`validate`, `push`), `play/data-safety.csv` does not exist (`data-safety push`), a file of it cannot be read or parsed, a lock is not a hash, or a pull left a directory that needs a person. |
 | 20 | `listing`: validate found errors, `--prune` would delete the default language, a catalog file sets a `state` Play cannot take, `data-safety.csv` has an error, such as text that is not UTF-8 (`data-safety pull` and `data-safety push`). `account`: no credential, or Google refused (the edit is then deleted, so nothing is half sent, except the data safety form). |
 | 23 | `input`: push or pull would ask under `--no-input` or without a terminal. Pass `--yes`. |
-| 24 | `web`: `data-safety pull` without `--from` and without a Play Console session. |
+| 24 | `web`: `data-safety pull` without `--from`, or `--only declarations` or `--only settings`, without a Play Console session (or with a challenge under `--no-input`). |
+| 25 | `web`: the Console answered, or showed a form, in a shape droidless does not know. |
+| 26 | `web`: a declaration was saved but did not read back as sent; the error names what already landed. |
 | 64 | `usage`: `--config` with `--project`; a part that does not exist; an `--app` that differs from `play/app.yml`'s package (`push`, `pull`, `data-safety push`); no app; a data safety export over 1 MiB. |

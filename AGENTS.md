@@ -71,6 +71,10 @@ pick it up after a crashed session from its ledger in `docs/superpowers/ledgers/
 | The Console: its reads, its forms, the session; one module per operation | `crates/droidless-console/src/` |
 | A fake page (feature `testing`) | `ScriptedPage` in `crates/droidless-browser/src/fake.rs` |
 | A fake Console (feature `testing`) | `ScriptedConsole` in `crates/droidless-console/src/fake.rs` |
+| A Console answer built for a test (feature `testing`) | `crates/droidless-console/src/answers.rs` |
+| A `[web]` operation: its read, its write, its probe | `crates/droidless-console/src/ops/<name>.rs` (`Operation`) |
+| The Console's parts of the store plan: `WebParts`, `WebState`, `WebChange`, the steps by hand | `crates/droidless-store/src/web_parts.rs`; the Console's side in `crates/droidless-console/src/web_parts.rs` |
+| The checklist of a `[web]` step | `crates/droidless-store/src/{web,declarations}.rs` (`WebStep`) |
 | Anything under `generated/` | Never by hand: `just gen-api` writes it from `api/androidpublisher-v3.json` and `api/playdeveloperreporting-v1beta1.json` |
 
 Other crates are planned in `docs/architecture.md`; add one only when a plan says so.

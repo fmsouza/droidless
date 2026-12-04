@@ -98,9 +98,14 @@ The same number always means the same thing, in every command.
 | 26 | a `[web]` write did not read back as sent |
 | 64 | usage |
 
+24, 25 and 26 are the `[web]` stage ([the Console steps](console.md#when-droidless-stops)). 24 also
+ends a command at a step droidless leaves to you, such as sending changes for review while they
+wait, with that step's checklist as the fix. A `[web]` session never runs in CI: there, those steps
+are left out of `store push` with a note, or are exit 24 when a command names them.
+
 A command that runs another program, such as `session`, ends with that program's code when
 droidless itself did not fail. [Troubleshooting](troubleshooting.md) says what to do about 10, 20,
-23 and 24.
+23, 24, 25 and 26.
 
 ## `session`: one unlock for a script
 

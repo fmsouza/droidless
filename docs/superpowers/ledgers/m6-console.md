@@ -187,3 +187,5 @@ Carried to acceptance: the category read-out for an app with no category, and wh
 Task 14: fix round 1/5 dispatched (resume implementer): I1.
 Task 14: fix round 1/5 (1 addressed, 0 open — category from storesettings first; commits 2ed1e15..b2e7dab). Re-review: clean.
 Task 14: complete (commits f7cd387..b2e7dab, review clean)
+Ruling (Task 15, export control): the export control is `button-export-csv` on `app-content/data-privacy-security` (seen, never pressed: a download needs the owner's yes). The pull presses it and waits for the download; if a dialog shows instead, `clear_dialogs`' refusal (exit 25) names it. Carried to acceptance: the first live `store data-safety pull`, on the owner's yes. Cost if wrong: exit 25 until the dialog is recorded.
+Task 15: implementer dispatched (sonnet), BASE this commit.

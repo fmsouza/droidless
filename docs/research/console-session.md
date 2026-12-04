@@ -221,6 +221,9 @@ the type it expects at each field. Decoded this way:
   as in the JSON read below.
 - `PublishingPageStartupDataResponse`: `1.1`, `12.1` varints; `21` a timestamp; `18` an opaque
   token string, which droidless neither reads nor logs.
+  Read again 2026-12-04 with nothing waiting for review: exactly `1.1` = 1 (the page shows
+  "Managed publishing off"), `12.1` = 1, `18`, `21` (the page shows "Last published on" that
+  date). The shape of pending changes, of "in review" and of a rejection is not recorded.
 - `TestingCredentialsPageStartupData` (decoded 2026-12-04 with every string redacted before it was
   printed; nothing kept): `1.1` (varint) 1 when access is restricted; `1.2` (repeated) a login:
   `2` username, `3` **the password, in plain text**, `4` instructions, `5` name, `6` (varint) 1 for
@@ -363,6 +366,12 @@ in the headless runs, so no option id is known. The tags dialog (`mega-overlay-h
   `aria-label` = the country's **English name** ("Albania", "Antigua & Barbuda"), no code; then
   `publishing-bottom-bar` with `main-button`. No "unsync from production" warning showed on this
   track (it is not synced).
+
+**Publishing overview** (2026-12-04, read only, nothing pending): `managed-publishing-dropdown`,
+`latest-published-time`, `submission-activity-link`, and the first-visit tour's controls. With
+nothing pending there is no changes section and no Send control, so neither is recorded. With
+`leafblower` blocked this page shows "An unexpected error has occurred" (other pages read fine);
+droidless never blocks it, and with it allowed the page shows no error.
 
 Every app page has `fallback-error-panel` (shown when a save fails) and `publishing-bottom-bar`.
 

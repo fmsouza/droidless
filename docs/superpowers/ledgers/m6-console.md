@@ -273,3 +273,6 @@ Task 20: fix round 3 dispatched (resumed implementer; FIX_BASE 729c44f)
 Task 20 Step 3 final (after 498c086, read only, Portavia): `live-check --web` 19 ok, exit 0.
 Ruling: [web] on Windows moves to M6b — Task 8 item 7 — Windows keeps the checklists
 Task 21: skipped (Task 8 Step 7: item 7 not tried, no Windows machine)
+Task 20: fix rounds 2–3/5 (4 addressed, 0 open — age-band selectors; save-button on the internal track; countries on a closed track; `tracks countries set --track internal` refused; commits 729c44f..498c086)
+Task 20: complete (commits a8cf71e..498c086, review clean)
+Task 22: dispatched (opus implementer, BASE after this commit)

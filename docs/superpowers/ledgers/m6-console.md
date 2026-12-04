@@ -255,3 +255,6 @@ Task 19: minor (deferred): the Console is opened with the declarations checklist
 Task 19: minor (deferred): app.yml declarations are not validated before provision's push (nothing wrong is sent; only store validate's message is lost).
 Task 19: minor (deferred): provision.rs ~1030 lines; the Console orchestration could be a sibling module.
 Task 19: fix round 1 dispatched (resumed implementer; Important 1, Minors 1, 3, 5; FIX_BASE 7390736)
+Task 19: fix round 1/5 (4 addressed, 0 open — missing internal track degrades to a checklist; --dry-run previews the Console; failure-path tests; list decision in store with the list ID carried; commits d05b8ff..d05b8ff)
+Task 19: complete (commits a0d425c..d05b8ff, review clean)
+Task 20: dispatched (sonnet implementer, BASE after this commit)

@@ -3,7 +3,9 @@
 //! with nothing waiting, so droidless says that changes wait without listing them, and sending
 //! them is a step by hand in M6: `send` presses nothing.
 
-use droidless_console::{Console, Pending, Publishing, app_id, read_publishing, send_for_review};
+use droidless_console::{
+    Console, Managed, Pending, Publishing, app_id, read_publishing, send_for_review,
+};
 use droidless_core::{Error, Result, rfc3339};
 use droidless_store::WebStep;
 use droidless_store::declarations::{review_send_checklist, review_status_checklist};
@@ -52,9 +54,9 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
         pending,
     } = read_publishing(&mut *console, &app)?;
     let managed_line = match managed {
-        Some(true) => "on",
-        Some(false) => "off",
-        None => "not shown",
+        Some(Managed::On(value)) => format!("on ({value})"),
+        Some(Managed::Off) => "off".to_owned(),
+        None => "not shown".to_owned(),
     };
     let published = last_published.map(rfc3339);
     let human = format!(
@@ -69,7 +71,7 @@ pub(crate) fn status(context: &mut Context<'_>) -> Result<()> {
         &human,
         &json!({
             "packageName": package,
-            "managedPublishing": managed,
+            "managedPublishing": managed.map(|managed| matches!(managed, Managed::On(_))),
             "lastPublished": published,
             "pending": pending_json(pending),
             "inReview": null,

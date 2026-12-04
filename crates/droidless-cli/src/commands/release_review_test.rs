@@ -141,3 +141,24 @@ fn send_refuses_with_24_and_the_checklist_when_changes_are_pending() {
     assert!(!ran.refused_to_ask(), "{}", ran.messages);
     assert!(touched_nothing(&console), "{:?}", console.actions());
 }
+
+#[test]
+fn status_shows_managed_publishing_on_and_exits_0_when_its_value_is_not_1() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", answers::apps(DEV, &[(CONSOLE_APP, APP)]));
+    console.answer(
+        "publishing:startupData",
+        answers::publishing_managed(2, false),
+    );
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = review(&home, "status", &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out.starts_with("Managed publishing: on (2)\n"),
+        "{}",
+        ran.out
+    );
+}

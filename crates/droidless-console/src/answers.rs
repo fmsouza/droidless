@@ -238,8 +238,14 @@ pub fn content_rating(held: Option<&Rating>) -> Value {
 /// field droidless has not seen, as changes waiting would add.
 #[must_use]
 pub fn publishing(pending: bool) -> Value {
+    publishing_managed(1, pending)
+}
+
+/// As [`publishing`], with managed publishing's value `managed` (1 is off).
+#[must_use]
+pub fn publishing_managed(managed: u64, pending: bool) -> Value {
     let mut payload = [
-        bytes(1, &number(1, 1)),
+        bytes(1, &number(1, managed)),
         bytes(12, &number(1, 1)),
         text(18, "token"),
         bytes(21, &number(1, 1_700_000_000)),

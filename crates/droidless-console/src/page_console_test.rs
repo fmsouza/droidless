@@ -140,6 +140,16 @@ fn no_dialog() -> Value {
     json!({"state": "none"})
 }
 
+/// A dialog holding a next control at `(x, y)` and the tour's pagination circles.
+fn tour(x: f64, y: f64) -> Value {
+    json!({"state": "next", "x": x, "y": y, "circles": true})
+}
+
+/// A dialog holding a next control at `(x, y)` but no pagination circles: not the tour.
+fn stepper_dialog(x: f64, y: f64) -> Value {
+    json!({"state": "next", "x": x, "y": y, "circles": false})
+}
+
 #[test]
 fn read_returns_the_body_when_the_console_answers_200() {
     // Arrange
@@ -511,7 +521,7 @@ fn press_refuses_when_an_unexpected_dialog_is_open() {
 fn press_closes_the_tour_when_a_tour_dialog_is_open() {
     // Arrange
     let page = ScriptedPage::new();
-    page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}))
+    page.on(DIALOG, tour(5.0, 6.0))
         .on(DIALOG, no_dialog())
         .on(LOCATE, found(0, 50.0, 60.0, Value::Null))
         .on(MARK, Value::Null);
@@ -532,8 +542,8 @@ fn press_closes_the_tour_when_a_tour_dialog_is_open() {
 fn press_presses_next_until_the_carousel_goes_when_a_tour_has_several_pages() {
     // Arrange
     let page = ScriptedPage::new();
-    page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}))
-        .on(DIALOG, json!({"state": "tour", "x": 7.0, "y": 8.0}))
+    page.on(DIALOG, tour(5.0, 6.0))
+        .on(DIALOG, tour(7.0, 8.0))
         .on(DIALOG, no_dialog())
         .on(LOCATE, found(0, 50.0, 60.0, Value::Null))
         .on(MARK, Value::Null);
@@ -556,7 +566,7 @@ fn press_refuses_without_pressing_the_control_when_the_tour_never_goes() {
     // Arrange
     let page = ScriptedPage::new();
     for _ in 0..=TOUR_PRESSES {
-        page.on(DIALOG, json!({"state": "tour", "x": 5.0, "y": 6.0}));
+        page.on(DIALOG, tour(5.0, 6.0));
     }
     let mut console = console(&page);
     // Act
@@ -565,6 +575,48 @@ fn press_refuses_without_pressing_the_control_when_the_tour_never_goes() {
     assert_eq!(refused.stage(), Stage::ConsoleShape);
     assert!(refused.cause().contains("tour"), "{}", refused.cause());
     assert_eq!(page.clicks().len(), TOUR_PRESSES);
+}
+
+#[test]
+fn press_refuses_without_a_click_when_a_dialog_holds_next_but_no_pagination_circle() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, stepper_dialog(5.0, 6.0));
+    let mut console = console(&page);
+    // Act
+    let refused = console.press(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert_eq!(
+        refused.cause(),
+        "the Console showed a dialog droidless does not expect"
+    );
+    assert!(page.clicks().is_empty());
+    let dialog = page
+        .scripts()
+        .into_iter()
+        .find(|script| script.contains(DIALOG))
+        .unwrap();
+    assert!(dialog.contains(r#"[debug-id=\"pagination-circle\"]"#));
+}
+
+#[test]
+fn wait_saved_refuses_without_a_click_when_a_dialog_holds_next_but_no_pagination_circle() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(SAVED, json!(true))
+        .on(DIALOG, stepper_dialog(5.0, 6.0));
+    let mut console = console(&page);
+    // Act
+    let refused = console.wait_saved().unwrap_err();
+    // Assert
+    assert_eq!(refused.exit_code(), 25);
+    assert_eq!(
+        refused.cause(),
+        "the Console showed a dialog droidless does not expect"
+    );
+    assert!(page.clicks().is_empty());
 }
 
 #[test]

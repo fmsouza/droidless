@@ -24,13 +24,19 @@ pub(crate) const MARK: &str = "droidless: mark";
 pub(crate) const TEXT: &str = "droidless: text";
 
 /// The next control of a tour (a carousel that only introduces a page), which `press` and
-/// `wait_saved` press until the tour goes. A dialog without one stops the step. The controls are
+/// `wait_saved` press until the tour goes. A dialog without one, or without `TOUR_MARK`, stops
+/// the step. The controls are
 /// those of the Publishing overview's first-visit carousel (the research document's "Forms → The
 /// tour"); a tour without them stops the step as any other dialog does.
 const TOUR_CLOSE: &[&str] = &[
     r#"[debug-id="desktop-navigation-next-button"]"#,
     r#"[debug-id="next-button"]"#,
 ];
+
+/// What only the tour holds: its pagination circles. A dialog is the tour only when it holds
+/// them; any other dialog with a next control (a stepper's, whose last step saves) is refused
+/// ("Ruling (Task 17, I2)").
+const TOUR_MARK: &[&str] = &[r#"[debug-id="pagination-circle"]"#];
 
 /// The host of Google's sign-in, where a session that is gone or challenged lands.
 pub(crate) const SIGN_IN_HOST: &str = "accounts.google.com";
@@ -57,7 +63,8 @@ const DOWNLOAD_WAIT: Duration = Duration::from_secs(120);
 
 /// The helpers every form script starts with. `first` gives the first selector, in order, that
 /// matches a visible element; `fresh` the first visible element of the selectors that `press` did
-/// not mark as already showing; `dialog` the first visible dialog that holds none of `expected`.
+/// not mark as already showing; `dialog` the first visible dialog that holds none of `expected`,
+/// with its next control and whether it holds the tour's pagination circles.
 const PRELUDE: &str = r#"
 const visible = (el) => {
   const box = el.getBoundingClientRect();
@@ -98,13 +105,14 @@ const setValue = (el, text) => {
   field.dispatchEvent(new Event("input", {bubbles: true}));
   field.dispatchEvent(new Event("change", {bubbles: true}));
 };
-const dialog = (expected, tour) => {
+const dialog = (expected, tour, circles) => {
   for (const box of document.querySelectorAll("[role=dialog], mat-dialog-container")) {
     if (!visible(box)) continue;
     if (expected.some((s) => box.matches(s) || box.querySelector(s) !== null)) continue;
+    const marked = circles.some((s) => box.querySelector(s) !== null);
     for (const s of tour) {
-      const close = [...box.querySelectorAll(s)].find(visible);
-      if (close) return {state: "tour", ...centre(close)};
+      const next = [...box.querySelectorAll(s)].find(visible);
+      if (next) return {state: "next", circles: marked, ...centre(next)};
     }
     return {state: "dialog"};
   }
@@ -247,21 +255,26 @@ impl<P: Page> PageConsole<P> {
         self.locate(selectors, scroll)?.ok_or_else(|| missing(name))
     }
 
-    /// The first visible dialog that does not hold `expected`.
+    /// The first visible dialog that does not hold `expected`: the tour only when it holds both a
+    /// next control and the tour's pagination circles.
     fn dialog(&mut self, expected: &Control) -> Result<Dialog> {
         let expected = selectors(expected.selectors);
         let tour = selectors(TOUR_CLOSE);
-        let script =
-            format!("/* {DIALOG} */ (() => {{ {PRELUDE} return dialog({expected}, {tour}); }})()");
+        let circles = selectors(TOUR_MARK);
+        let script = format!(
+            "/* {DIALOG} */ (() => {{ {PRELUDE} return dialog({expected}, {tour}, {circles}); }})()"
+        );
         let answer = self.page.evaluate(&script)?;
         match answer.get("state").and_then(Value::as_str) {
             Some("none") => Ok(Dialog::None),
             Some("dialog") => Ok(Dialog::Unexpected),
-            Some("tour") => match (
+            Some("next") => match (
                 answer.get("x").and_then(Value::as_f64),
                 answer.get("y").and_then(Value::as_f64),
+                answer.get("circles").and_then(Value::as_bool),
             ) {
-                (Some(x), Some(y)) => Ok(Dialog::Tour(x, y)),
+                (Some(x), Some(y), Some(true)) => Ok(Dialog::Tour(x, y)),
+                (Some(_), Some(_), Some(false)) => Ok(Dialog::Unexpected),
                 _ => Err(odd_answer()),
             },
             _ => Err(odd_answer()),
@@ -509,9 +522,10 @@ impl<P: Page> Console for PageConsole<P> {
         self.clear_dialogs(&saved)?;
         let notice = selectors(saved.selectors);
         let tour = selectors(TOUR_CLOSE);
+        let circles = selectors(TOUR_MARK);
         let script = format!(
             "/* {SAVED} */ (() => {{ {PRELUDE} \
-             return fresh({notice}) !== null || dialog({notice}, {tour}).state !== \"none\"; }})()"
+             return fresh({notice}) !== null || dialog({notice}, {tour}, {circles}).state !== \"none\"; }})()"
         );
         let what = format!("the {}", saved.name);
         loop {

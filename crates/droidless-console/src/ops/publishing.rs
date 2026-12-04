@@ -2,7 +2,7 @@
 //! data. Sending them is a step by hand until the Send control and its confirm dialog are recorded.
 //!
 //! The page data was recorded only with nothing waiting ("Page data reads"): `1.1` managed
-//! publishing (1 is off), `12.1` not named, `18` an opaque token and `21` the last publish time.
+//! publishing (1 is off; another value is shown as on, never relied on), `12.1` not named, `18` an opaque token and `21` the last publish time.
 //! Any other top-level field means something waits that droidless cannot name yet. Field 18 is
 //! never read: only its number is looked at.
 
@@ -26,6 +26,16 @@ const RECORDED: [u32; 4] = [1, 12, 18, 21];
 /// Managed publishing's value when it is off, the one value seen.
 const MANAGED_OFF: u64 = 1;
 
+/// Managed publishing, as the page data gives it. It is only shown, never relied on: `send`
+/// decides by the pending changes alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Managed {
+    /// The value `1`, which the page showed as "Managed publishing off".
+    Off,
+    /// Any other value, kept as the Console gave it; not yet seen.
+    On(u64),
+}
+
 /// Whether changes wait in the Publishing overview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pending {
@@ -39,8 +49,8 @@ pub enum Pending {
 /// rejection, are not in the page data droidless has seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publishing {
-    /// Whether managed publishing is on; `None` when the page data does not say.
-    pub managed: Option<bool>,
+    /// Managed publishing; `None` when the page data does not give it.
+    pub managed: Option<Managed>,
     /// When the app was last published; `None` when it never was.
     pub last_published: Option<SystemTime>,
     pub pending: Pending,
@@ -51,22 +61,14 @@ pub struct Publishing {
 /// # Errors
 ///
 /// Fails in the `web` stage (exit 25) when the answer is not the overview's page data, or holds a
-/// managed publishing value or a publish time droidless cannot read; and as the read does.
+/// publish time droidless cannot read; and as the read does.
 pub fn read_publishing(console: &mut dyn Console, app: &str) -> Result<Publishing> {
     let rpc = Rpc::startup_data(STARTUP, console.developer(), app);
     let data = Any::from_answer(&console.read(&rpc)?, STARTUP_TYPE)?;
     let managed = match data.message(1)?.and_then(|managed| managed.varint(1)) {
         None | Some(0) => None,
-        Some(MANAGED_OFF) => Some(false),
-        Some(other) => {
-            return Err(Error::new(
-                Stage::ConsoleShape,
-                format!(
-                    "the Console answered managed publishing with {other}, which droidless has not seen"
-                ),
-            )
-            .with_fix(CONSOLE_FIX));
-        }
+        Some(MANAGED_OFF) => Some(Managed::Off),
+        Some(other) => Some(Managed::On(other)),
     };
     let last_published = match data.message(21)? {
         Some(time) => Some(

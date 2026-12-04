@@ -38,7 +38,7 @@ fn read_finds_nothing_pending_when_the_answer_holds_only_the_recorded_fields() {
     assert_eq!(
         publishing,
         Publishing {
-            managed: Some(false),
+            managed: Some(Managed::Off),
             last_published: Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
             pending: Pending::Nothing,
         }
@@ -77,19 +77,33 @@ fn read_finds_no_publish_time_when_the_app_was_never_published() {
 }
 
 #[test]
-fn read_refuses_with_25_when_managed_publishing_is_a_value_droidless_has_not_seen() {
+fn read_shows_managed_publishing_on_with_its_value_when_the_value_is_not_1() {
     // Arrange
     let mut console = ScriptedConsole::new(DEV);
-    console.answer(READ, answers::answer(STARTUP_TYPE, &page_data(7, &[])));
+    console.answer(READ, answers::answer(STARTUP_TYPE, &page_data(2, &[])));
     // Act
-    let error = read_publishing(&mut console, APP).unwrap_err();
+    let publishing = read_publishing(&mut console, APP).unwrap();
     // Assert
-    assert_eq!(error.stage(), Stage::ConsoleShape);
-    assert_eq!(error.exit_code(), 25);
+    assert_eq!(publishing.managed, Some(Managed::On(2)));
+    assert_eq!(publishing.pending, Pending::Nothing);
+}
+
+#[test]
+fn send_refuses_with_24_and_the_checklist_when_managed_publishing_is_on_and_changes_wait() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    let extra = bytes(5, &text(1, "Store listing"));
+    console.answer(READ, answers::answer(STARTUP_TYPE, &page_data(2, &extra)));
+    // Act
+    let error = send_for_review(&mut console, APP).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 24);
     assert!(
-        error.cause().contains("managed publishing"),
-        "{}",
-        error.cause()
+        error
+            .fix()
+            .unwrap()
+            .starts_with("Send the changes for review"),
+        "{error:?}"
     );
 }
 
@@ -112,7 +126,9 @@ fn read_keeps_no_trace_of_the_token_when_it_reads_the_page_data() {
     // Arrange
     let mut console = ScriptedConsole::new(DEV);
     console.answer(READ, answers::answer(STARTUP_TYPE, &page_data(1, &[])));
-    console.answer(READ, answers::answer(STARTUP_TYPE, &page_data(7, &[])));
+    // A publish time that is a number, not a message: refused.
+    let odd = number(21, 5);
+    console.answer(READ, answers::answer(STARTUP_TYPE, &page_data(1, &odd)));
     // Act
     let read = read_publishing(&mut console, APP).unwrap();
     let refused = read_publishing(&mut console, APP).unwrap_err();

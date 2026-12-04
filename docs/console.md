@@ -18,11 +18,17 @@ droidless release review status --app com.example.app
 `[web]` marks a command, or a part of one, that needs the session. Each such command's `--help`
 says that it uses Play Console's undocumented web interface.
 
-- **Reads** run inside a Console page droidless opens: the page's own calls, with the headers the
-  page builds. droidless reads none of those headers' values.
+- **Reads** are calls droidless makes itself. It opens the Console in the signed-in browser and
+  injects a script of its own into the page. The script reads your sign-in's `SAPISID` cookie
+  inside the page, computes the `SAPISIDHASH` Authorization header from it, adds the API key and
+  session ID from the page's startup data, and calls the Console's own private endpoints from the
+  page. These are requests of the kind the Console page sends, under your account, but droidless
+  sends them, not the page. The cookie and the header never leave the browser: droidless's program
+  never receives them, and they are never written, logged or sent anywhere but in those requests.
 - **Writes** fill the Console's own forms and press the Console's own Save, Create or Invite, so
-  the page does what it does for a click. droidless never makes, reads or replays the token
-  Google's anti-abuse check adds to a save; only the page does.
+  the page sends the same requests it sends for a click, under your account, at the same limits
+  Google sets for it. droidless never makes, reads or replays the token Google's anti-abuse check
+  adds to a save; only the page does.
 - **Every write is read back.** droidless reports a change only when the Console shows the new
   value. A write that does not read back as sent is exit 26.
 - Controls are found by the attributes the page's code sets, never by visible text, so a Console
@@ -33,11 +39,14 @@ says that it uses Play Console's undocumented web interface.
 
 ## The risk, in plain words
 
-Google does not document or support calls to the Console's own pages. Whether this breaks Google's
-terms is not settled: the terms clearly forbid bypassing Google's protective measures, which
-droidless does not do, and say nothing clear about the rest
+This is unofficial use of a private interface, under your own Google account. Google does not
+document or support it, may change it at any time, and may treat it as automation. Whether it
+breaks Google's terms is not settled: the terms clearly forbid bypassing Google's protective
+measures, which droidless does not do, and say nothing clear about the rest
 ([what the terms say](research/console-session.md#terms)). **Google can close a developer account,
 and a closed account is closed for good, with its apps.** Use the session only if you accept that.
+The risk comes with every command that opens the session, the reads included: `auth status
+--check` and `live-check --web` too.
 
 - It is opt-in. Only `droidless auth login` makes a session. Without one, nothing here touches the
   Console, and every step is a checklist.

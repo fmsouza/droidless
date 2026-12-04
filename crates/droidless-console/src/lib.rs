@@ -30,6 +30,10 @@ pub use ops::content_rating::{AuthorityRating, ContentRating, Rating};
 pub use ops::create_app::{CreateApp, Prepared, Term};
 pub use ops::policy::{Policy, PolicyAnswer, PolicyId};
 pub use ops::privacy_policy::PrivacyPolicy;
+pub use ops::settings::{
+    Category, Tag, TagList, Tags, category_id, category_name, read_tag_cache, tag_cache,
+    write_tag_cache,
+};
 pub use ops::target_audience::{Audience, TargetAudience};
 pub use page_console::PageConsole;
 pub use rpc::{Host, Rpc, app_ref};

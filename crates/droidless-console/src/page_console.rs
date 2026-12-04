@@ -22,6 +22,7 @@ pub(crate) const CLOSED: &str = "droidless: closed";
 pub(crate) const FILL: &str = "droidless: fill";
 pub(crate) const SAVED: &str = "droidless: saved";
 pub(crate) const MARK: &str = "droidless: mark";
+pub(crate) const TEXT: &str = "droidless: text";
 
 /// The close control of a tour (a dialog that only introduces a page), which `press` and
 /// `wait_saved` close. A dialog without one stops the step. No tour showed in any live run (the
@@ -410,6 +411,22 @@ impl<P: Page> Console for PageConsole<P> {
     fn present(&mut self, control: &Control) -> Result<Option<usize>> {
         self.guard()?;
         Ok(self.locate(control, false)?.map(|found| found.index))
+    }
+
+    /// Reads the first visible element's rendered text (`innerText`); nothing is clicked.
+    fn text(&mut self, control: &Control) -> Result<String> {
+        self.guard()?;
+        let selectors = selectors(control.selectors);
+        let script = format!(
+            "/* {TEXT} */ (() => {{ {PRELUDE} \
+             const found = first({selectors}); \
+             return found ? found.el.innerText : null; }})()"
+        );
+        match self.page.evaluate(&script)? {
+            Value::Null => Err(missing(control)),
+            Value::String(text) => Ok(text.trim().to_owned()),
+            _ => Err(odd_answer()),
+        }
     }
 
     /// Looks for the control every 250 ms through the console's clock and sleeper, for up to

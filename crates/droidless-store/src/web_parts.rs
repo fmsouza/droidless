@@ -556,8 +556,11 @@ pub(crate) fn merge(app: &mut AppFile, held: &WebState) {
             if held.category.is_some() {
                 app.category.clone_from(&held.category);
             }
-            if held.tags.is_some() {
-                app.tags.clone_from(&held.tags);
+            // No tags held is written only over tags `play/app.yml` lists.
+            if let Some(tags) = &held.tags
+                && (!tags.is_empty() || app.tags.is_some())
+            {
+                app.tags = Some(tags.clone());
             }
         }
     }

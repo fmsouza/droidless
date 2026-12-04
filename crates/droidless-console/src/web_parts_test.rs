@@ -1,11 +1,14 @@
+use std::sync::Arc;
+
 use droidless_manifest::{AgeGroup, AppAccess as DeclaredAccess, Login};
 use droidless_store::declarations::{
     ads_checklist, app_access_checklist, content_rating_checklist,
 };
-use droidless_store::{Unnamed, diff};
+use droidless_store::{Settings, Unnamed, diff};
+use droidless_testkit::SequenceRandom;
 
 use super::*;
-use crate::{ConsoleAction, ScriptedConsole, answers};
+use crate::{ConsoleAction, ScriptedConsole, answers, read_tag_cache};
 
 const DEV: &str = "1111111111111111111";
 const APP: &str = "2222222222222222222";
@@ -479,4 +482,155 @@ fn write_refuses_the_features_when_the_console_holds_choices_droidless_cannot_na
         "{:?}",
         console.actions()
     );
+}
+
+/// The Console's tags in the settings tests: four, with their English names.
+const TAGS: [(&str, &str); 4] = [
+    ("0000000000000001", "Travel guide"),
+    ("0000000000000002", "Maps & Navigation"),
+    ("0000000000000003", "Weather"),
+    ("0000000000000004", "Agenda"),
+];
+
+/// A session over a console whose store settings hold Travel & Local and the tags Travel guide
+/// and Maps & Navigation; the test keeps the console.
+fn settings_session() -> (ScriptedConsole, ConsoleWebParts) {
+    let console = ScriptedConsole::new(DEV);
+    console.holds_settings(
+        APP,
+        PACKAGE,
+        "Travel & Local",
+        &TAGS,
+        &["0000000000000001", "0000000000000002"],
+    );
+    let parts = ConsoleWebParts::new(Box::new(console.clone()), WebOptions::default());
+    (console, parts)
+}
+
+fn settings(category: &str, tags: &[&str]) -> Settings {
+    Settings {
+        category: Some(category.to_owned()),
+        tags: Some(tags.iter().map(|tag| (*tag).to_owned()).collect()),
+    }
+}
+
+/// The sorted changes of `want` against the settings `parts` read.
+fn sorted_settings(parts: &mut ConsoleWebParts, want: Settings) -> Sorted {
+    let held = parts.read(PACKAGE, WebPart::Settings).unwrap();
+    let want = WebState::Settings(want);
+    let changes = diff(&held, &want);
+    parts.sort(&held, &want, changes)
+}
+
+#[test]
+fn covers_the_settings_when_a_session_is_held() {
+    // Arrange
+    let (_console, parts) = settings_session();
+    // Act
+    let covered =
+        [WebPart::Declarations, WebPart::Settings, WebPart::Pricing].map(|part| parts.covers(part));
+    // Assert
+    assert_eq!(covered, [true, true, false]);
+}
+
+#[test]
+fn read_gives_the_category_id_and_tag_slugs_when_settings_are_asked() {
+    // Arrange
+    let (console, mut parts) = settings_session();
+    // Act
+    let state = parts.read(PACKAGE, WebPart::Settings).unwrap();
+    // Assert
+    assert_eq!(
+        state,
+        WebState::Settings(settings(
+            "TRAVEL_AND_LOCAL",
+            &["maps-and-navigation", "travel-guide"]
+        ))
+    );
+    assert!(
+        console
+            .actions()
+            .contains(&ConsoleAction::Open(format!("app/{APP}/store-settings"))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn web_parts_writes_the_tag_cache_when_the_list_is_read() {
+    // Arrange
+    let cache = tempfile::tempdir().unwrap();
+    let (_console, parts) = settings_session();
+    let mut parts =
+        parts.with_tag_cache(cache.path().to_path_buf(), Arc::new(SequenceRandom::new()));
+    // Act
+    parts.read(PACKAGE, WebPart::Settings).unwrap();
+    // Assert
+    assert_eq!(
+        read_tag_cache(cache.path()).unwrap(),
+        Some(
+            ["agenda", "maps-and-navigation", "travel-guide", "weather"]
+                .map(str::to_owned)
+                .to_vec()
+        )
+    );
+}
+
+#[test]
+fn sort_lists_changed_tags_by_hand_naming_their_english_names_when_two_differ() {
+    // Arrange
+    let (_console, mut parts) = settings_session();
+    let want = settings("TRAVEL_AND_LOCAL", &["travel-guide", "weather"]);
+    // Act
+    let sorted = sorted_settings(&mut parts, want);
+    // Assert
+    assert!(sorted.writes.is_empty(), "{:?}", sorted.writes);
+    assert_eq!(by_hand_subjects(&sorted), ["tags"]);
+    assert_eq!(
+        sorted.by_hand[0].step.steps[0],
+        r#"In Manage tags, tick "Weather" and untick "Maps & Navigation""#
+    );
+    assert_eq!(sorted.by_hand[0].step.title, "Set the category and tags");
+}
+
+#[test]
+fn sort_lists_the_category_by_hand_naming_its_english_name_when_it_differs() {
+    // Arrange
+    let (_console, mut parts) = settings_session();
+    let want = settings(
+        "MAPS_AND_NAVIGATION",
+        &["maps-and-navigation", "travel-guide"],
+    );
+    // Act
+    let sorted = sorted_settings(&mut parts, want);
+    // Assert
+    assert!(sorted.writes.is_empty(), "{:?}", sorted.writes);
+    assert_eq!(by_hand_subjects(&sorted), ["category"]);
+    assert_eq!(
+        sorted.by_hand[0].step.steps[0],
+        r#"Choose the category "Maps & Navigation""#
+    );
+}
+
+#[test]
+fn write_refuses_the_settings_with_24_and_presses_nothing_when_reached() {
+    // Arrange
+    let (console, mut parts) = settings_session();
+    let want = WebState::Settings(settings("TOOLS", &["agenda"]));
+    let held_state = parts.read(PACKAGE, WebPart::Settings).unwrap();
+    let changes = diff(&held_state, &want);
+    let before = console.actions().len();
+    // Act
+    let failed: Vec<WriteFailed> = changes
+        .iter()
+        .map(|change| parts.write(PACKAGE, change, &want).unwrap_err())
+        .collect();
+    // Assert
+    assert_eq!(failed.len(), 2);
+    assert!(
+        failed
+            .iter()
+            .all(|failed| failed.error.exit_code() == 24 && !failed.saved)
+    );
+    assert_eq!(console.actions().len(), before, "{:?}", console.actions());
 }

@@ -2161,6 +2161,8 @@ fn pull_writes_app_yml_when_only_declarations_are_asked() {
 fn pull_reads_the_declarations_when_a_session_is_held_and_app_yml_declares_none() {
     // Arrange
     let console = console_holding(&no_ads_held());
+    // The Console holds no category and no tags, so only the declarations change app.yml.
+    console.holds_settings(CONSOLE_APP, APP, "", &SETTINGS_TAGS, &[]);
     let home = Home::new(&[]).with_play().with_console(console.clone());
     script_pull(&home, "Droidless", &phone_group(0));
     let project = home.project(&[APP_YML, TITLE]);
@@ -2194,5 +2196,205 @@ fn pull_notes_the_declarations_left_out_when_no_session_is_held() {
     assert_eq!(
         ran.json()["notes"],
         json!(["left out without a Play Console session: declarations — droidless auth login"])
+    );
+}
+
+/// The Console's tags in the settings tests: three, with their English names.
+const SETTINGS_TAGS: [(&str, &str); 3] = [
+    ("0000000000000001", "Travel guide"),
+    ("0000000000000002", "Maps & Navigation"),
+    ("0000000000000003", "Weather"),
+];
+
+/// A Console of developer `DEV` whose app `com.example.app` is in Travel & Local, tagged Travel
+/// guide and Maps & Navigation.
+fn console_with_settings() -> droidless_console::ScriptedConsole {
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.holds_settings(
+        CONSOLE_APP,
+        APP,
+        "Travel & Local",
+        &SETTINGS_TAGS,
+        &["0000000000000001", "0000000000000002"],
+    );
+    console
+}
+
+/// The tag cache of `home`, holding `names` as a session read them.
+fn cache_tags(home: &Home, names: &[&str]) {
+    let tags: Vec<droidless_console::Tag> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| droidless_console::Tag {
+            id: format!("{index:016x}"),
+            name: (*name).to_owned(),
+        })
+        .collect();
+    droidless_console::write_tag_cache(
+        &home.dirs.cache,
+        &tags,
+        &droidless_testkit::SequenceRandom::new(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn store_validate_refuses_an_unknown_tag_naming_the_nearest_when_the_tag_cache_lists_others() {
+    // Arrange
+    let home = Home::new(&[]);
+    cache_tags(&home, &["Travel guide", "Maps & Navigation", "Weather"]);
+    let project = home.project(&[
+        TITLE,
+        (
+            "play/app.yml",
+            b"package: com.example.app\ntags: [maps-and-navigation, weathr]\n",
+        ),
+    ]);
+    // Act
+    let ran = validate(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["findings"],
+        json!([{
+            "severity": "error",
+            "part": null,
+            "path": "play/app.yml",
+            "message": "tags: weathr is not a Play Console tag; the nearest are weather, travel-guide and maps-and-navigation",
+        }])
+    );
+}
+
+#[test]
+fn store_validate_warns_that_tags_were_not_checked_when_no_tag_list_was_read() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[
+        TITLE,
+        (
+            "play/app.yml",
+            b"package: com.example.app\ntags: [weather]\n",
+        ),
+    ]);
+    // Act
+    let ran = validate(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["findings"][0]["message"],
+        "tags not checked: no tag list read yet"
+    );
+}
+
+#[test]
+fn push_lists_changed_tags_by_hand_and_writes_nothing_when_two_differ() {
+    // Arrange
+    let console = console_with_settings();
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ncategory: TRAVEL_AND_LOCAL\ntags: [travel-guide, weather]\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "settings", "--developer", DEV, "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["webChanges"], json!([]), "{json}");
+    assert_eq!(json["webSent"], 0);
+    assert_eq!(json["byHand"].as_array().map(Vec::len), Some(1), "{json}");
+    assert_eq!(json["byHand"][0]["subject"], "tags");
+    assert_eq!(
+        json["byHand"][0]["step"]["steps"][0],
+        r#"In Manage tags, tick "Weather" and untick "Maps & Navigation""#
+    );
+    assert_eq!(json["notChecked"], json!([]), "{json}");
+    assert!(home.calls().is_empty());
+    assert_eq!(
+        form_steps(&console),
+        [droidless_console::ConsoleAction::Open(format!(
+            "app/{CONSOLE_APP}/store-settings"
+        ))]
+    );
+}
+
+#[test]
+fn pull_writes_the_category_tags_and_tag_cache_when_only_settings_are_asked() {
+    // Arrange
+    let home = Home::new(&[])
+        .with_play()
+        .with_console(console_with_settings());
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--only", "settings", "--developer", DEV, "--yes", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["items"],
+        json!([{"path": "play/app.yml", "action": "update", "part": "details", "web": "settings"}])
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("play/app.yml")).unwrap(),
+        "package: com.example.app\ncategory: TRAVEL_AND_LOCAL\ntags:\n- maps-and-navigation\n- travel-guide\n"
+    );
+    assert_eq!(
+        droidless_console::read_tag_cache(&home.dirs.cache).unwrap(),
+        Some(
+            ["maps-and-navigation", "travel-guide", "weather"]
+                .map(str::to_owned)
+                .to_vec()
+        )
+    );
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn push_writes_nothing_for_the_settings_when_dry_run() {
+    // Arrange
+    let console = console_with_settings();
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ncategory: MAPS_AND_NAVIGATION\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &[
+            "--only",
+            "settings",
+            "--developer",
+            DEV,
+            "--dry-run",
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["webSent"], 0, "{json}");
+    assert_eq!(json["byHand"][0]["subject"], "category", "{json}");
+    assert_eq!(
+        json["byHand"][0]["step"]["steps"][0],
+        r#"Choose the category "Maps & Navigation""#
+    );
+    assert!(
+        console.actions().iter().all(|action| !matches!(
+            action,
+            droidless_console::ConsoleAction::Press(_)
+                | droidless_console::ConsoleAction::Fill(..)
+                | droidless_console::ConsoleAction::Check(..)
+        )),
+        "{:?}",
+        console.actions()
     );
 }

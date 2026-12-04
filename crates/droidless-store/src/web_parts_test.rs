@@ -637,3 +637,55 @@ fn pull_keeps_local_features_and_notes_them_when_the_console_holds_unnamed_choic
         ]
     );
 }
+
+/// Pulls `held` settings into a project whose `app.yml` is `app_yml`, and gives the `app.yml` it
+/// would write, or `None` when it would not change.
+fn pulled_settings(app_yml: &[u8], held: Settings) -> Option<AppFile> {
+    let (_dir, old) = tree(&[("app.yml", app_yml)]);
+    let held = BTreeMap::from([(WebPart::Settings, WebState::Settings(held))]);
+    let pulled = pull_plan(
+        PACKAGE,
+        Some(&old),
+        &Remote::default(),
+        &Parts::only(&["settings".to_owned()]).unwrap(),
+        Some(&held),
+    )
+    .unwrap();
+    match pulled.target.app {
+        Some(Content::Bytes(bytes)) => {
+            Some(AppFile::parse(std::str::from_utf8(&bytes).unwrap(), "app.yml").unwrap())
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn pull_writes_the_category_and_tags_when_the_console_holds_them() {
+    // Arrange
+    let held = Settings {
+        category: Some("TRAVEL_AND_LOCAL".to_owned()),
+        tags: Some(vec!["maps-and-navigation".to_owned(), "weather".to_owned()]),
+    };
+    // Act
+    let app = pulled_settings(b"package: com.example.app\n", held).unwrap();
+    // Assert
+    assert_eq!(app.category.as_deref(), Some("TRAVEL_AND_LOCAL"));
+    assert_eq!(
+        app.tags,
+        Some(vec!["maps-and-navigation".to_owned(), "weather".to_owned()])
+    );
+}
+
+#[test]
+fn pull_leaves_tags_out_when_the_console_holds_none_and_app_yml_lists_none() {
+    // Arrange
+    let held = Settings {
+        category: Some("TOOLS".to_owned()),
+        tags: Some(Vec::new()),
+    };
+    // Act
+    let app = pulled_settings(b"package: com.example.app\n", held).unwrap();
+    // Assert
+    assert_eq!(app.category.as_deref(), Some("TOOLS"));
+    assert_eq!(app.tags, None);
+}

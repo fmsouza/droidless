@@ -71,6 +71,23 @@ pub fn apps(developer: &str, apps: &[(&str, &str)]) -> Value {
     json!({ "1": list })
 }
 
+/// The store settings' answer: every tag of `all`, `(id, English name)`, and the app's tags by
+/// id. The contact details are example.com's.
+#[must_use]
+pub fn store_settings(all: &[(&str, &str)], app: &[&str]) -> Value {
+    let all: Vec<Value> = all
+        .iter()
+        .map(|(id, name)| json!({"1": {"1": id}, "2": name, "3": "", "6": 1}))
+        .collect();
+    let tags = if app.is_empty() {
+        json!({ "2": all })
+    } else {
+        let app: Vec<Value> = app.iter().map(|id| json!({"1": id})).collect();
+        json!({ "2": all, "3": app, "5": app })
+    };
+    json!({"2": tags, "3": {"1": 33}, "4": {"1": "contact@example.com", "3": "https://example.com"}, "5": 1})
+}
+
 /// The privacy policy's page data: its address, or none.
 #[must_use]
 pub fn privacy_policy(url: Option<&str>) -> Value {

@@ -147,6 +147,21 @@ directory is a warning.
 the keys the Play Console holds alone ([the `[web]` parts](#the-web-parts)). The file may hold
 them; droidless does not send them.
 
+```yaml
+category: TRAVEL_AND_LOCAL   # the Console's category ID
+tags: [travel-guide, maps-and-navigation, weather]
+```
+
+`category` is the Console's ID of the category: its English name with `&` spelled `AND`, in capitals,
+words joined by `_` ("Travel & Local" is `TRAVEL_AND_LOCAL`). A tag is droidless's slug of its
+English name: `&` spelled `and`, in lower case, words joined by `-` ("Maps & Navigation" is
+`maps-and-navigation`). With a Play Console session, pull writes both from the Console, and keeps
+the Console's tag list in `console/tags.json` under droidless's cache directory. `store validate`
+checks `tags` against that list: a tag not on it is an error that names the three nearest; before
+any session has read the list, it warns `tags not checked: no tag list read yet`. droidless does
+not set the category or the tags: push lists a change as a step by hand that names the English
+names to pick.
+
 Pull writes `package` on its first pull, and `defaultLanguage` and `contact` from Play. It
 rewrites `app.yml` only when one of those values changed; otherwise the file's bytes stay. A
 rewrite **loses the comments** in the file.

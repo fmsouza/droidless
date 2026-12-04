@@ -28,6 +28,8 @@ pub enum ConsoleAction {
     /// A checkbox set, by the control's name, to the state.
     Check(&'static str, bool),
     Press(&'static str),
+    /// A control's text read, by the control's name.
+    Text(&'static str),
     /// A wait for a control to show, by its name.
     WaitFor(&'static str),
     /// A wait for a control to go, by its name.
@@ -43,9 +45,10 @@ pub enum ConsoleAction {
 ///
 /// A control is present by its first selector unless [`present`](Self::present) said otherwise,
 /// except to `wait_gone`, which finds it gone unless `present` set it present;
-/// waiting for, filling, setting, pressing or downloading a control said absent is the page console's
-/// refusal, and is not recorded. A read with nothing queued for it, or a download with no file
-/// queued, is an error naming it.
+/// waiting for, filling, setting, pressing, reading the text of or downloading a control said
+/// absent is the page console's refusal, and is not recorded. A read with nothing queued for it,
+/// or a download with no file queued, is an error naming it; a control whose text was not set with
+/// [`shows_text`](Self::shows_text) shows none (exit 25).
 #[derive(Debug, Clone)]
 pub struct ScriptedConsole {
     developer: String,
@@ -57,6 +60,8 @@ struct State {
     /// By path fragment, in the order the fragments were first given.
     reads: Vec<(String, VecDeque<Result<Value>>)>,
     present: Vec<(&'static str, Option<usize>)>,
+    /// The text each control shows, by its name.
+    texts: Vec<(&'static str, String)>,
     downloads: VecDeque<PathBuf>,
     actions: Vec<ConsoleAction>,
 }
@@ -145,12 +150,41 @@ impl ScriptedConsole {
         self
     }
 
+    /// Queues what the Console answers when the store settings of the app `app_id`, with
+    /// `package`, hold `category` (its English name, as the page's read-out shows it) and the
+    /// tags `app` (ids) of the list `all` (`(id, English name)`): the app list, then the tag read;
+    /// the category read-out shows `category`.
+    pub fn holds_settings(
+        &self,
+        app_id: &str,
+        package: &str,
+        category: &str,
+        all: &[(&str, &str)],
+        app: &[&str],
+    ) -> &Self {
+        self.answer(
+            "appSummaries",
+            answers::apps(&self.developer, &[(app_id, package)]),
+        );
+        self.answer("storesettings", answers::store_settings(all, app));
+        self.shows_text("category read-out", category)
+    }
+
     /// Sets what `present` gives for the control called `name`. The `Console` method of the
     /// same name is reached as `Console::present(&mut console, &control)`.
     pub fn present(&self, name: &'static str, index: Option<usize>) -> &Self {
         let mut state = self.lock();
         state.present.retain(|(known, _)| *known != name);
         state.present.push((name, index));
+        drop(state);
+        self
+    }
+
+    /// Sets the text the control called `name` shows to `text`.
+    pub fn shows_text(&self, name: &'static str, text: &str) -> &Self {
+        let mut state = self.lock();
+        state.texts.retain(|(known, _)| *known != name);
+        state.texts.push((name, text.to_owned()));
         drop(state);
         self
     }
@@ -255,6 +289,29 @@ impl Console for ScriptedConsole {
 
     fn present(&mut self, control: &Control) -> Result<Option<usize>> {
         Ok(self.index(control))
+    }
+
+    fn text(&mut self, control: &Control) -> Result<String> {
+        if self.index(control).is_none() {
+            return Err(Error::new(
+                Stage::ConsoleShape,
+                format!("the Console page has no {}", control.name),
+            )
+            .with_fix("set it present with ScriptedConsole::present"));
+        }
+        self.record(ConsoleAction::Text(control.name));
+        self.lock()
+            .texts
+            .iter()
+            .find(|(name, _)| *name == control.name)
+            .map(|(_, text)| text.clone())
+            .ok_or_else(|| {
+                Error::new(
+                    Stage::ConsoleShape,
+                    format!("the {} shows no text", control.name),
+                )
+                .with_fix("set it with ScriptedConsole::shows_text")
+            })
     }
 
     fn wait_for(&mut self, control: &Control) -> Result<usize> {

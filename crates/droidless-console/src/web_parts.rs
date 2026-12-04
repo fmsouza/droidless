@@ -2,23 +2,29 @@
 //!
 //! It reads every declaration the Console gives, writes only what an operation writes and reads
 //! back (`writes()`), and hands every other declared value over as the operation's checklist step.
-//! The settings (category and tags) are not covered yet.
+//! The settings (category and tags) are read only: each change is a step naming the English names
+//! to pick. Every read of the tag list is written into the tag cache, which `store validate`
+//! checks `play/app.yml`'s tags against.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::Arc;
 
-use droidless_core::{Error, Result, Secret, Stage};
+use droidless_core::{Error, Random, Result, Secret, Stage};
 use droidless_manifest::{
     AppAccess as DeclaredAccess, CONTENT_RATING, ContentRating as DeclaredRating, Declarations,
     Login, TargetAudience as DeclaredAudience, WebPart,
 };
 use droidless_store::declarations::{declarations_checklist, news_checklist, settings_checklist};
 use droidless_store::{
-    ByHand, FieldChange, Sorted, Unnamed, WebChange, WebParts, WebState, WebStep, WriteFailed,
+    ByHand, FieldChange, Settings, Sorted, Unnamed, WebChange, WebParts, WebState, WebStep,
+    WriteFailed,
 };
 
 use crate::{
-    Access, Ads, AppAccess, Audience, Console, ContentRating, Operation, Policy, PolicyAnswer,
-    PolicyId, PrivacyPolicy, TargetAudience, app_id, write_and_verify,
+    Access, Ads, AppAccess, Audience, Category, Console, ContentRating, Operation, Policy,
+    PolicyAnswer, PolicyId, PrivacyPolicy, Tag, Tags, TargetAudience, app_id, category_name,
+    write_and_verify, write_tag_cache,
 };
 
 /// What `store push` asks of the session beyond the plan.
@@ -42,6 +48,12 @@ pub struct ConsoleWebParts {
     held: BTreeMap<String, (Declarations, Unnamed)>,
     /// App access to write, with the password of each login the Console does not hold.
     access: Option<Access>,
+    /// What the Console held of each app's settings when first read, by package.
+    settings: BTreeMap<String, Settings>,
+    /// The English name of each tag the Console lists, by slug, from the last read.
+    tag_names: BTreeMap<String, String>,
+    /// Where the tag list is cached, and the random source of its writes.
+    tag_cache: Option<(PathBuf, Arc<dyn Random>)>,
 }
 
 impl std::fmt::Debug for ConsoleWebParts {
@@ -62,7 +74,18 @@ impl ConsoleWebParts {
             apps: BTreeMap::new(),
             held: BTreeMap::new(),
             access: None,
+            settings: BTreeMap::new(),
+            tag_names: BTreeMap::new(),
+            tag_cache: None,
         }
+    }
+
+    /// The same parts, writing the tag list into the tag cache below `cache` after every read of
+    /// it.
+    #[must_use]
+    pub fn with_tag_cache(mut self, cache: PathBuf, random: Arc<dyn Random>) -> Self {
+        self.tag_cache = Some((cache, random));
+        self
     }
 
     /// Looks up the password of each login of `declared`'s app access that a write will add: one
@@ -120,6 +143,69 @@ impl ConsoleWebParts {
             .ok_or_else(|| bug("declarations it did not keep"))
     }
 
+    /// What the Console holds of `package`'s settings, read once: the tags, whose list goes into
+    /// the tag cache, then the category from its page.
+    fn held_settings(&mut self, package: &str) -> Result<Settings> {
+        if let Some(settings) = self.settings.get(package) {
+            return Ok(settings.clone());
+        }
+        let app = self.app(package)?;
+        let list = Tags.read_list(&mut *self.console, &app)?;
+        if let Some((cache, random)) = &self.tag_cache {
+            write_tag_cache(cache, &list.all, &**random)?;
+        }
+        self.tag_names = list
+            .all
+            .iter()
+            .map(|tag| (tag.slug(), tag.name.clone()))
+            .collect();
+        let mut tags: Vec<String> = list.app.iter().map(Tag::slug).collect();
+        tags.sort();
+        tags.dedup();
+        let category = Category.read(&mut *self.console, &app)?;
+        let settings = Settings {
+            category,
+            tags: Some(tags),
+        };
+        self.settings.insert(package.to_owned(), settings.clone());
+        Ok(settings)
+    }
+
+    /// The step of a settings change: the settings' checklist, after a step naming the English
+    /// names to pick. A tag the Console's list does not hold is named by its slug.
+    fn settings_step(&self, subject: &str, held: &Settings, want: &Settings) -> WebStep {
+        let mut step = settings_checklist(Some(self.console.developer()));
+        let first = if subject == "category" {
+            want.category
+                .as_deref()
+                .map(|id| format!("Choose the category \"{}\"", category_name(id)))
+        } else {
+            let set = |tags: &Option<Vec<String>>| -> BTreeSet<String> {
+                tags.iter().flatten().cloned().collect()
+            };
+            let (held, want) = (set(&held.tags), set(&want.tags));
+            let named = |slugs: Vec<&String>| {
+                quoted_names(slugs.into_iter().map(|slug| {
+                    self.tag_names
+                        .get(slug)
+                        .map_or(slug.as_str(), String::as_str)
+                }))
+            };
+            let tick = named(want.difference(&held).collect());
+            let untick = named(held.difference(&want).collect());
+            match (tick.is_empty(), untick.is_empty()) {
+                (true, true) => None,
+                (false, true) => Some(format!("In Manage tags, tick {tick}")),
+                (true, false) => Some(format!("In Manage tags, untick {untick}")),
+                (false, false) => Some(format!("In Manage tags, tick {tick} and untick {untick}")),
+            }
+        };
+        if let Some(first) = first {
+            step.steps.insert(0, first);
+        }
+        step
+    }
+
     /// App access as `want` declares it, with the passwords `resolve_logins` looked up.
     fn access_to_write(&self, package: &str, want: &DeclaredAccess) -> Result<Access> {
         if let Some(access) = &self.access {
@@ -143,6 +229,12 @@ impl ConsoleWebParts {
         }
         Ok(wanted)
     }
+}
+
+/// `"a"`, `"a" and "b"`, `"a", "b" and "c"`.
+fn quoted_names<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let quoted: Vec<String> = names.map(|name| format!("\"{name}\"")).collect();
+    crate::ops::names(quoted.iter().map(String::as_str))
 }
 
 /// The refusal of a step droidless should not have reached: a bug in its caller.
@@ -381,37 +473,42 @@ impl ConsoleWebParts {
 
 impl WebParts for ConsoleWebParts {
     fn covers(&self, part: WebPart) -> bool {
-        part == WebPart::Declarations
+        matches!(part, WebPart::Declarations | WebPart::Settings)
     }
 
     fn read(&mut self, package: &str, part: WebPart) -> Result<WebState> {
-        if part != WebPart::Declarations {
-            return Err(Error::new(
+        match part {
+            WebPart::Declarations => {
+                let (declarations, unnamed) = self.held(package)?.clone();
+                Ok(WebState::Declarations(declarations, unnamed))
+            }
+            WebPart::Settings => Ok(WebState::Settings(self.held_settings(package)?)),
+            other => Err(Error::new(
                 Stage::Run,
                 format!(
                     "droidless does not read the {} through the Play Console yet",
-                    part.as_str()
+                    other.as_str()
                 ),
             )
-            .with_fix("report this as a bug"));
+            .with_fix("report this as a bug")),
         }
-        let (declarations, unnamed) = self.held(package)?.clone();
-        Ok(WebState::Declarations(declarations, unnamed))
     }
 
     fn sort(&self, held: &WebState, want: &WebState, changes: Vec<WebChange>) -> Sorted {
         let mut sorted = Sorted::default();
-        let (WebState::Declarations(held, unnamed), WebState::Declarations(want, _)) = (held, want)
-        else {
-            // The settings are not written yet: each change is the settings' checklist.
-            let step = settings_checklist(Some(self.console.developer()));
+        if let (WebState::Settings(held), WebState::Settings(want)) = (held, want) {
+            // The settings are not written in M6: each change is a step by hand.
             sorted.by_hand = changes
                 .into_iter()
-                .map(|change| ByHand {
-                    change,
-                    step: step.clone(),
+                .map(|change| {
+                    let step = self.settings_step(&change.subject, held, want);
+                    ByHand { change, step }
                 })
                 .collect();
+            return sorted;
+        }
+        let (WebState::Declarations(held, unnamed), WebState::Declarations(want, _)) = (held, want)
+        else {
             return sorted;
         };
         for change in changes {
@@ -437,8 +534,21 @@ impl WebParts for ConsoleWebParts {
         change: &WebChange,
         want: &WebState,
     ) -> std::result::Result<(), WriteFailed> {
-        let WebState::Declarations(want, _) = want else {
-            return Err(bug(&format!("the {}", change.part.as_str())).into());
+        let want = match want {
+            WebState::Declarations(want, _) => want,
+            // The last guard: the plan hands every settings change over by hand.
+            WebState::Settings(settings) => {
+                let app = self.app(package)?;
+                let console = &mut *self.console;
+                return match change.subject.as_str() {
+                    "category" => write_and_verify(&Category, console, &app, &settings.category),
+                    "tags" => {
+                        let tags = settings.tags.clone().unwrap_or_default();
+                        write_and_verify(&Tags, console, &app, &tags)
+                    }
+                    subject => Err(bug(&format!("the setting {subject}")).into()),
+                };
+            }
         };
         // The last guard: a value the Console holds in choices droidless cannot name is never
         // written over; the plan hands it over by hand.

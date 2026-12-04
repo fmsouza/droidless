@@ -1,11 +1,13 @@
 //! `droidless store …`: the Play listing, kept as files under `play/`.
 
-use droidless_console::{ConsoleWebParts, WebOptions};
+use std::sync::Arc;
+
+use droidless_console::{ConsoleWebParts, WebOptions, read_tag_cache};
 use droidless_core::{Error, Result, Stage, fs};
 use droidless_manifest::{
     AppFile, DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, ProjectFile, Severity,
     WebPart, data_safety_findings, errors, load, load_app, load_for, render_data_safety_lock,
-    sha256_hex, validate as check,
+    sha256_hex, validate as check, validate_tags,
 };
 use droidless_store::{
     Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, SESSION_PARTS, StorePlan,
@@ -16,20 +18,28 @@ use serde_json::json;
 use crate::cli::{DataSafetyPullArgs, DryRun, StorePullArgs, StorePushArgs, StoreValidateArgs};
 use crate::context::Context;
 
-/// `droidless store validate`: checks `play/` against Play's limits. It sends no request and
-/// reads no credential. With errors, the findings are printed and the command ends in the
+/// `droidless store validate`: checks `play/` against Play's limits, and `play/app.yml`'s tags
+/// against the tag list the last Play Console session read (the tag cache). It sends no request
+/// and reads no credential. With errors, the findings are printed and the command ends in the
 /// `listing` stage.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage with a part that is not one, in the `config` stage
-/// when `play/` does not exist or a file of it cannot be read, and in the `listing` stage when
+/// when `play/` does not exist or a file of it or the tag cache cannot be read, and in the
+/// `listing` stage when
 /// the findings include an error.
 pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> Result<()> {
     let parts = Parts::only(&args.parts.only)?;
     let dir = load_play(context, &parts)?;
     let project = context.project_file()?.cloned();
-    let findings = findings_of(&dir, project.as_ref(), &parts);
+    let mut findings = findings_of(&dir, project.as_ref(), &parts);
+    if let Some(app) = &dir.app
+        && parts.web(Some(app)).contains(&WebPart::Settings)
+    {
+        let known = read_tag_cache(&context.dirs.cache)?;
+        findings.extend(validate_tags(app, known.as_deref()));
+    }
     let problems = errors(&findings);
     let mut human: Vec<String> = findings.iter().map(line).collect();
     if problems == 0 {
@@ -105,7 +115,10 @@ fn open_web(
         return Err(step.refusal(&format!("the {} part", first.as_str())));
     }
     match context.console(&step) {
-        Ok(console) => Ok(Some(ConsoleWebParts::new(console, options))),
+        Ok(console) => Ok(Some(ConsoleWebParts::new(console, options).with_tag_cache(
+            context.dirs.cache.clone(),
+            Arc::clone(&context.seams.random),
+        ))),
         Err(error) if error.stage() == Stage::WebSession && named.is_empty() => Ok(None),
         Err(error) => Err(error),
     }

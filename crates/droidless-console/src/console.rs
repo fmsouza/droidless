@@ -28,6 +28,13 @@ pub trait Console {
     /// The index of the control's first selector that matches a visible element, or `None` when
     /// none does.
     fn present(&mut self, control: &Control) -> Result<Option<usize>>;
+    /// The text the control shows, as a person reads it (its rendered text, trimmed): a read-out
+    /// such as the store settings' category. It selects the control by its selectors only.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `web` stage (exit 25) naming the control when no selector matches.
+    fn text(&mut self, control: &Control) -> Result<String>;
     /// Waits for the control to show, as a form's controls do some time after its page loads,
     /// and returns the index of its first selector that matches.
     ///

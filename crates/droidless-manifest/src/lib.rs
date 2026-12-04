@@ -12,6 +12,7 @@ mod lock;
 mod overlay;
 mod parts;
 mod project;
+mod tags;
 mod text;
 mod tree;
 mod validate;
@@ -41,6 +42,7 @@ pub use project::{
     PrepareSection, ProjectFile, ProjectType, ReleaseSection, ReleaseStatus, SigningSection,
     TesterSet, TestingSection, load_project, relative_dir,
 };
+pub use tags::{tag_slug, validate_tags};
 pub use text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count, normalise, text_file_bytes};
 pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load, load_for};
 pub use validate::{Finding, Severity, data_safety_findings, errors, is_locale_code, validate};

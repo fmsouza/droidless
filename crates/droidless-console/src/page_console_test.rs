@@ -675,3 +675,40 @@ fn open_puts_hl_en_before_the_fragment_when_the_path_has_one() {
         ]
     );
 }
+
+const CATEGORY: Control = Control {
+    name: "category read-out",
+    selectors: &[r#"[debug-id="category-value"]"#],
+};
+
+#[test]
+fn text_returns_the_trimmed_rendered_text_when_the_control_shows() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(TEXT, json!("  Travel & Local\n"));
+    let mut console = console(&page);
+    // Act
+    let text = console.text(&CATEGORY).unwrap();
+    // Assert
+    assert_eq!(text, "Travel & Local");
+    let script = &page.scripts()[0];
+    assert!(
+        script.contains(r#"[debug-id=\"category-value\"]"#),
+        "{script}"
+    );
+    assert!(script.contains("innerText"), "{script}");
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
+fn text_refuses_with_25_naming_the_control_when_no_selector_matches() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(TEXT, Value::Null);
+    let mut console = console(&page);
+    // Act
+    let refused = console.text(&CATEGORY).unwrap_err();
+    // Assert
+    assert_eq!(refused.exit_code(), 25);
+    assert_eq!(refused.cause(), "the Console page has no category read-out");
+}

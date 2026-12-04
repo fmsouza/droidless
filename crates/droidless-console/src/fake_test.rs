@@ -227,3 +227,42 @@ fn developer_is_the_one_given_when_made() {
     // Assert
     assert_eq!(developer, "1111111111111111111");
 }
+
+const READ_OUT: Control = Control {
+    name: "category read-out",
+    selectors: &[r#"[debug-id="category-value"]"#],
+};
+
+#[test]
+fn text_answers_what_was_set_and_records_the_read_when_scripted() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    console.shows_text("category read-out", "Travel & Local");
+    let mut driven = console.clone();
+    // Act
+    let text = driven.text(&READ_OUT).unwrap();
+    // Assert
+    assert_eq!(text, "Travel & Local");
+    assert_eq!(
+        console.actions(),
+        [ConsoleAction::Text("category read-out")]
+    );
+}
+
+#[test]
+fn text_refuses_with_25_when_no_text_was_set_or_the_control_is_absent() {
+    // Arrange
+    let console = ScriptedConsole::new("1111111111111111111");
+    let mut driven = console.clone();
+    let mut absent = ScriptedConsole::new("1111111111111111111");
+    absent
+        .shows_text("category read-out", "Travel & Local")
+        .present("category read-out", None);
+    // Act
+    let unset = driven.text(&READ_OUT).unwrap_err();
+    let missing = absent.text(&READ_OUT).unwrap_err();
+    // Assert
+    assert_eq!(unset.exit_code(), 25);
+    assert_eq!(missing.exit_code(), 25);
+    assert_eq!(missing.cause(), "the Console page has no category read-out");
+}

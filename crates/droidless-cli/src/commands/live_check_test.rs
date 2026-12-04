@@ -541,6 +541,7 @@ fn web_check_reports_missing_controls_when_a_form_changed() {
     let console = web_console(&[("5", "internal")]);
     console.present("no ads radio", None);
     console.present("add app button", Some(1));
+    console.answer("/users", json!({}));
     let home = Home::new(&[]).with_console(console);
     // Act
     let ran = run_web(&home);
@@ -667,4 +668,93 @@ fn web_check_prefers_the_internal_track_when_the_app_has_several() {
         opened.iter().all(|path| path.contains("tracks/5")),
         "{opened:?}"
     );
+}
+
+#[test]
+fn web_check_probes_publishing_and_the_data_safety_export_when_checking() {
+    // Arrange
+    let console = web_console(&[("5", "internal")]);
+    console.present("data safety export button", None);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    row(&json, "web:publishing");
+    let export = row(&json, "web:data-safety");
+    assert_eq!(export["ok"], json!(false), "{export}");
+    assert_eq!(
+        export["changed"],
+        json!(["missing: data safety export button"])
+    );
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, ConsoleAction::Download(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn web_check_says_a_control_is_matched_by_a_fallback_when_only_fallbacks_changed() {
+    // Arrange
+    let console = web_console(&[("5", "internal")]);
+    console.present("add app button", Some(1));
+    console.answer("/users", json!({}));
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let message = row(&json, "web:invite")["message"].as_str().unwrap();
+    assert!(message.contains("only by a fallback selector"), "{message}");
+    assert!(!message.contains("no longer has"), "{message}");
+}
+
+#[test]
+fn web_check_gives_one_track_lists_row_when_the_email_lists_read_fails() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let rows = json["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|check| check["id"] == "web:track-lists")
+        .count();
+    assert_eq!(rows, 1);
+    assert_eq!(row(&json, "web:track-lists")["ok"], json!(false));
+}
+
+#[test]
+fn web_check_sends_no_play_api_call_when_checking() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal")]));
+    // Act
+    run_web(&home);
+    // Assert
+    assert!(
+        home.transport.sent().is_empty(),
+        "{:?}",
+        home.transport.sent()
+    );
+}
+
+#[test]
+fn web_check_prints_the_rows_collected_when_a_later_step_fails() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", answers::apps(DEV, &[(CONSOLE_APP, APP)]));
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    assert_eq!(row(&json, "web:apps")["ok"], json!(true));
+    assert!(json["checks"].as_array().unwrap().len() > 10, "{json}");
 }

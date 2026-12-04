@@ -13,7 +13,7 @@ use droidless_store::declarations::review_send_checklist;
 
 use super::by_hand;
 use crate::rpc::CONSOLE_FIX;
-use crate::{Any, Console, Rpc};
+use crate::{Any, Console, Probe, Rpc};
 
 /// The page-data read, and the type it answers ("On the wire → Page data reads").
 const STARTUP: &str = "publishing";
@@ -94,6 +94,22 @@ pub fn read_publishing(console: &mut dyn Console, app: &str) -> Result<Publishin
         last_published,
         pending,
     })
+}
+
+/// Reads the Publishing overview as `live-check` does: its read only, since the overview has no
+/// recorded control. It opens and presses nothing.
+pub fn probe_publishing(console: &mut dyn Console, app: &str) -> Probe {
+    let (read_ok, message) = match read_publishing(console, app) {
+        Ok(_) => (true, None),
+        Err(error) => (false, Some(error.to_string())),
+    };
+    Probe {
+        id: "web:publishing",
+        read_ok,
+        controls_missing: Vec::new(),
+        fallbacks: Vec::new(),
+        message,
+    }
 }
 
 /// Sends the app's waiting changes for review, from its Publishing overview. With nothing

@@ -4,7 +4,8 @@
 use droidless_console::{
     Ads, AppAccess, Category, ConsoleTrack, ContentRating, Countries, CreateApp, CreateEmailList,
     InviteAccount, Operation, Policy, PolicyId, PrivacyPolicy, Probe, Tags, TargetAudience,
-    TrackLists, app_id, app_summaries, console_tracks, email_lists, probe,
+    TrackLists, app_summaries, console_tracks, email_lists, probe, probe_data_safety_export,
+    probe_publishing,
 };
 use droidless_core::{Error, Result, Stage};
 use droidless_play::call::{Api, Call};
@@ -143,13 +144,18 @@ fn web_row<O: Operation>(
     console: &mut dyn droidless_console::Console,
     app: &str,
 ) -> Check {
+    probe_row(id, probe(op, console, app), op.behind_a_press())
+}
+
+/// The row of a probe's findings; `behind` names what the form shows only after a press.
+fn probe_row(id: &'static str, found: Probe, behind: &[&str]) -> Check {
     let Probe {
         read_ok,
         controls_missing,
         fallbacks,
         message,
         ..
-    } = probe(op, console, app);
+    } = found;
     let mut changed: Vec<String> = controls_missing
         .iter()
         .map(|name| format!("missing: {name}"))
@@ -164,9 +170,12 @@ fn web_row<O: Operation>(
         (None, true) => {
             "the read has the shape droidless knows and every control is there".to_owned()
         }
+        (None, false) if controls_missing.is_empty() => {
+            "a control is matched only by a fallback selector: its first selector no longer finds it"
+                .to_owned()
+        }
         (None, false) => "the form no longer has the controls droidless knows".to_owned(),
     };
-    let behind = op.behind_a_press();
     if !behind.is_empty() {
         text = format!(
             "{text}; not probed, because it is behind a press: {}",
@@ -210,7 +219,10 @@ fn web_check(context: &mut Context<'_>) -> Result<()> {
     let app = match app_summaries(console) {
         Ok(apps) if apps.iter().any(|listed| listed.package == package) => {
             checks.push(Check::new("web:apps", true, format!("lists {package}")));
-            app_id(console, &package)?
+            apps.into_iter()
+                .find(|listed| listed.package == package)
+                .map(|listed| listed.app_id)
+                .unwrap_or_default()
         }
         Ok(_) => {
             checks.push(Check::new(
@@ -259,19 +271,15 @@ fn web_check(context: &mut Context<'_>) -> Result<()> {
                 console,
                 &app,
             ));
-            let lists = match email_lists(console) {
-                Ok(lists) => lists,
-                Err(error) => {
-                    checks.push(Check::failed(TrackLists::ID, &error));
-                    Vec::new()
-                }
-            };
-            checks.push(web_row(
-                TrackLists::ID,
-                &TrackLists::new(track.clone(), lists),
-                console,
-                &app,
-            ));
+            checks.push(match email_lists(console) {
+                Ok(lists) => web_row(
+                    TrackLists::ID,
+                    &TrackLists::new(track.clone(), lists),
+                    console,
+                    &app,
+                ),
+                Err(error) => Check::failed(TrackLists::ID, &error),
+            });
             checks.push(web_row(
                 CreateEmailList::ID,
                 &CreateEmailList::new(PROBED_LIST, &[], &track.id),
@@ -295,14 +303,28 @@ fn web_check(context: &mut Context<'_>) -> Result<()> {
         console,
         &app,
     ));
-    let create = CreateApp::new(
-        false,
-        false,
+    checks.push(
+        match CreateApp::new(
+            false,
+            false,
+            &[],
+            Arc::clone(&context.seams.clock),
+            Arc::clone(&context.seams.sleeper),
+        ) {
+            Ok(create) => web_row(CreateApp::ID, &create, console, &package),
+            Err(error) => Check::failed(CreateApp::ID, &error),
+        },
+    );
+    checks.push(probe_row(
+        "web:publishing",
+        probe_publishing(console, &app),
         &[],
-        Arc::clone(&context.seams.clock),
-        Arc::clone(&context.seams.sleeper),
-    )?;
-    checks.push(web_row(CreateApp::ID, &create, console, &package));
+    ));
+    checks.push(probe_row(
+        "web:data-safety",
+        probe_data_safety_export(console, &app),
+        &[],
+    ));
     finish(context, &checks)
 }
 

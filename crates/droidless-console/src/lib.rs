@@ -29,12 +29,14 @@ pub use ops::app_access::{Access, AppAccess, ReviewerLogin};
 pub use ops::content_rating::{AuthorityRating, ContentRating, Rating};
 pub use ops::countries::{Countries, country_codes, country_name};
 pub use ops::create_app::{CreateApp, Prepared, Term};
-pub use ops::data_safety::export_data_safety;
+pub use ops::data_safety::{export_data_safety, probe_data_safety_export};
 pub use ops::email_lists::{CreateEmailList, EmailList, email_lists};
 pub use ops::invite::{APP_PERMISSIONS, Invitation, InviteAccount};
 pub use ops::policy::{Policy, PolicyAnswer, PolicyId};
 pub use ops::privacy_policy::PrivacyPolicy;
-pub use ops::publishing::{Managed, Pending, Publishing, read_publishing, send_for_review};
+pub use ops::publishing::{
+    Managed, Pending, Publishing, probe_publishing, read_publishing, send_for_review,
+};
 pub use ops::settings::{
     Category, StoreSettings, Tag, TagList, Tags, category_id, category_name, read_store_settings,
     read_tag_cache, tag_cache, write_tag_cache,

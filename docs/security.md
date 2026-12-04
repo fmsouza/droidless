@@ -542,8 +542,12 @@ step is a checklist.
 - **Who can use it.** Whoever can run a program as you can start a browser on that profile, as they
   could with your everyday browser. It is as safe as your user account.
 - **What droidless never sees.** Your password, 2FA code or passkey: you type them in a browser
-  window droidless does not drive. A reviewer's password droidless enters comes from the store, is
-  never read back, and never appears in output.
+  window droidless does not drive.
+- **A reviewer's password.** The password droidless enters for a reviewer login comes from the
+  store. The Console keeps it in plain text, and every read of the app's declarations fetches the
+  app-access page data, which holds it: so it reaches droidless's process inside that answer, as
+  part of the encoded page data. droidless never decodes it as a field, never compares it, never
+  stores it and never prints it; the memory of that answer is not wiped when it is freed.
 - **Ending it.** `droidless auth logout` deletes the profile and the file. Google still counts the
   sign-in until it ends; to end it now, sign the browser out in your Google account's
   [device activity](https://myaccount.google.com/device-activity).

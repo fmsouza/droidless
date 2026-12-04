@@ -2,9 +2,10 @@
 //!
 //! The page data (`testingCredentials:startupData`, "On the wire → Page data reads") holds field 1:
 //! `1.1` is 1 when access is restricted, each `1.2` a login (`2` username, `4` instructions, `5`
-//! name). A login's field `3` is its password, in plain text: droidless never reads it, so no
-//! value read back holds a password, and `1.3` (likely the Android testing-consent switch) is not
-//! read either.
+//! name). A login's field `3` is its password, in plain text: its bytes arrive in droidless's
+//! process with the rest of the answer, but droidless never decodes the field, so no value read
+//! back holds a password, and `1.3` (likely the Android testing-consent switch) is not read
+//! either.
 //!
 //! The form's recorded controls pick restricted or not and add a login; none edits or removes a
 //! login the Console holds. So droidless writes the restriction and adds new logins, and a changed

@@ -125,6 +125,11 @@ not read back as sent. Either way, look at the step in the Console (the error na
 fix is the checklist), finish it by hand if needed, and report it with the output of
 `droidless live-check --web --app <package>` ([what it checks](console.md#live-check---web)).
 
+- **The session's browser is signed in to several Google accounts.** droidless opens the Console
+  as the first account of the browser (`/u/0/` in its addresses). When the Play account was signed
+  in second, pages and reads find nothing they know, and end in 25 after their waits. Run
+  `droidless auth logout`, then `droidless auth login` and sign in with the Play account alone.
+
 ## The secret store is closed
 
 `DROIDLESS_NO_SECRET_STORE=1` tells droidless never to open a secret store. CI sets it on purpose

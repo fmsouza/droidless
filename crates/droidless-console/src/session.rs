@@ -2,8 +2,10 @@
 //! beside it that says which developer accounts the sign-in reaches, and the `Console` a command
 //! drives through a browser started on that profile.
 //!
-//! The profile holds the sign-in; droidless never reads its cookies. The file is droidless's own,
-//! so `auth status` answers without starting a browser.
+//! The profile holds the sign-in. The read script droidless injects uses the `SAPISID` cookie
+//! inside the page to build the Authorization header; droidless's program never receives the
+//! cookie or the hash. The file is droidless's own, so `auth status` answers without starting a
+//! browser.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

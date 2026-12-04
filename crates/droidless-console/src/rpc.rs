@@ -1,5 +1,6 @@
-//! A read: one call to the Console's private hosts, sent by `fetch` from inside the Console page,
-//! so the page's own cookies and headers go with it and droidless sees none of them.
+//! A read: one call to the Console's private hosts, sent by `fetch` from inside the Console page.
+//! The injected script uses the page's `SAPISID` cookie there to build the Authorization header;
+//! droidless's program never receives the cookie or the hash.
 
 use droidless_core::{Error, Result, Stage};
 use serde_json::{Value, json};

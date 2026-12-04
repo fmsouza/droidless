@@ -135,7 +135,8 @@ These were done by hand in the Console during that run:
   `clients6.google.com`).
   - The headers the Console sends (the content type `application/json+protobuf`, the `SAPISIDHASH`
     authorization, the API key, the auth user, the session id) are built inside the page from what
-    the page already holds. droidless reads none of their values.
+    the page already holds. The injected script uses the `SAPISID` cookie inside the page to build
+    the header; droidless's program never receives the cookie or the hash.
 - Bodies are protobuf-JSON with numbered fields. Each operation has its own typed parser and fails
   closed:
   - a field it needs that is missing, or of the wrong kind, is exit 25, naming the operation and

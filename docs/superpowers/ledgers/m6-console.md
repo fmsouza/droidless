@@ -270,3 +270,6 @@ Task 20: fix round 2 dispatched (resumed implementer; FIX_BASE 949124f)
 Task 20 Step 3 re-run after 729c44f (read only): 18 ok, 1 failure — web:track-countries probed the open-testing track (`beta`, never set up), whose Countries tab shows an empty state (`empty-state-include-button`) with no `edit-countries-button`; recorded in docs/research/console-session.md.
 Ruling (Task 20 Step 3 re-run): live-check probes countries on `alpha` when the read has it, else the first track that is not internal, production or beta, else the nothing-to-probe row — a closed track is the one droidless's testing flow sets up, and an unconfigured open track's empty state is not drift; the empty state is not added as a fallback selector (countries are by hand in M6, so nothing presses it) — cost if wrong: an app whose only closed track is unconfigured shows the same failure.
 Task 20: fix round 3 dispatched (resumed implementer; FIX_BASE 729c44f)
+Task 20 Step 3 final (after 498c086, read only, Portavia): `live-check --web` 19 ok, exit 0.
+Ruling: [web] on Windows moves to M6b — Task 8 item 7 — Windows keeps the checklists
+Task 21: skipped (Task 8 Step 7: item 7 not tried, no Windows machine)

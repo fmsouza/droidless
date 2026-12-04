@@ -276,3 +276,4 @@ Task 21: skipped (Task 8 Step 7: item 7 not tried, no Windows machine)
 Task 20: fix rounds 2–3/5 (4 addressed, 0 open — age-band selectors; save-button on the internal track; countries on a closed track; `tracks countries set --track internal` refused; commits 729c44f..498c086)
 Task 20: complete (commits a8cf71e..498c086, review clean)
 Task 22: dispatched (opus implementer, BASE after this commit)
+Task 22: DONE_WITH_CONCERNS (2a13c74; commit subject made imperative for the hook): edited AGENTS.md, tracks.md, apps.md, provision.md, release.md, get-started.md, troubleshooting.md, uninstall.md, generated-api.md, README.md beyond the brief's list (carried or stale); acceptance step 4 (tag off and on) is by hand in the Console since tags are read only; Open items hold the 19 carried lines plus Task 8's saved notice and the 24 h/7 d session readings; sample outputs for review status and countries --json come from format strings, not a live run.

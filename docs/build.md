@@ -260,6 +260,9 @@ G12](acceptance-m8.md)). The app's sources are not edited. It is the same script
 The init script failing silently is the one way this could ship the wrong bundle, so the bundle is
 read before it is kept:
 
+- Before Gradle runs, `build` removes the `.aab` files in `<module>/build/outputs/bundle/<variant>/`
+  (a symlinked directory is refused), so a bundle a `prepare.run` step or an earlier build left there
+  is never taken for this build's. Docker builds do the same on the mounted project.
 - It must be the one `.aab` under `<module>/build/outputs/bundle/<variant>/`. None or several is
   `[build] gradle wrote <k> bundles in <dir> — check gradle.module and gradle.variant in droidless.yml,
   or remove <dir> and build again` (exit 12).

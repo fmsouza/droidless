@@ -19,7 +19,7 @@ pub struct AppSummary {
 
 /// The apps of the console's developer, in the order the Console lists them.
 ///
-/// An answer without the list is an account without apps (protobuf-JSON leaves an empty list
+/// An object without the list is an account without apps (protobuf-JSON leaves an empty list
 /// out); an app without its ID, title or package is not a shape droidless knows.
 ///
 /// # Errors
@@ -36,6 +36,9 @@ pub fn app_summaries(console: &mut dyn Console) -> Result<Vec<AppSummary>> {
         body: None,
     };
     let answer = console.read(&rpc)?;
+    let Some(answer) = answer.as_object() else {
+        return Err(shape("the app list answer is not an object"));
+    };
     let apps = match answer.get("1") {
         None => return Ok(Vec::new()),
         Some(Value::Array(apps)) => apps,

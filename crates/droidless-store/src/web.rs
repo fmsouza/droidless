@@ -25,18 +25,25 @@ impl WebStep {
     /// text is written as `: `, so the error holds one.
     #[must_use]
     pub fn refusal(&self, what: &str) -> Error {
-        let fix = format!(
-            "{}: {}; start at {}",
-            self.title,
-            self.steps.join("; "),
-            self.console
-        );
         Error::new(
             Stage::WebSession,
             format!("{what} needs a Play Console session, which droidless does not have yet")
                 .replace(DASH, ": "),
         )
-        .with_fix(fix.replace(DASH, ": "))
+        .with_fix(self.instructions())
+    }
+
+    /// The step as one line for an error's fix: its title, its steps and where to start. A ` — `
+    /// of the step's own text is written as `: `, so the error holds one.
+    #[must_use]
+    pub fn instructions(&self) -> String {
+        format!(
+            "{}: {}; start at {}",
+            self.title,
+            self.steps.join("; "),
+            self.console
+        )
+        .replace(DASH, ": ")
     }
 }
 

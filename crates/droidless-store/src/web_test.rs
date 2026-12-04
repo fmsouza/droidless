@@ -107,3 +107,24 @@ fn web_step_refusal_joins_the_steps_when_there_are_two() {
     );
     assert_eq!(error.to_string().matches(" — ").count(), 1);
 }
+
+#[test]
+fn instructions_write_the_step_in_one_line_without_a_dash_when_its_text_has_one() {
+    // Arrange
+    let step = WebStep {
+        title: String::from("Rename — the app"),
+        steps: vec![
+            String::from("Open Store settings"),
+            String::from("Save — done"),
+        ],
+        console: String::from("https://play.google.com/console"),
+        verify: None,
+    };
+    // Act
+    let text = step.instructions();
+    // Assert
+    assert_eq!(
+        text,
+        "Rename: the app: Open Store settings; Save: done; start at https://play.google.com/console"
+    );
+}

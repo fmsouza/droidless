@@ -123,3 +123,21 @@ fn probe_names_a_fallback_when_the_first_selector_is_missing() {
     assert!(probe.controls_missing.is_empty());
     assert_eq!(probe.fallbacks, [("name field", 1)]);
 }
+
+#[test]
+fn write_verified_keeps_the_error_to_one_dash_when_a_value_holds_one() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    let op = Name {
+        shows: "Old — name",
+    };
+    // Act
+    let error = write_verified(&op, &mut console, APP, &"New — name".to_owned()).unwrap_err();
+    // Assert
+    let text = error.to_string();
+    assert_eq!(text.matches(" — ").count(), 1, "{text}");
+    assert!(
+        text.contains(r#"sent "New: name", the Console shows "Old: name""#),
+        "{text}"
+    );
+}

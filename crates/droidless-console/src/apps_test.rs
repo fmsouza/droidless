@@ -113,3 +113,27 @@ fn app_summaries_lists_nothing_when_the_account_has_no_apps() {
     // Assert
     assert!(apps.is_empty());
 }
+
+#[test]
+fn app_summaries_refuses_with_25_when_the_answer_is_not_an_object() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(PATH, json!([]));
+    // Act
+    let error = app_summaries(&mut console).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::ConsoleShape);
+    assert_eq!(error.stage().exit_code(), 25);
+}
+
+#[test]
+fn app_summaries_refuses_with_25_when_the_list_is_not_an_array() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    console.answer(PATH, json!({"1": "none"}));
+    // Act
+    let error = app_summaries(&mut console).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::ConsoleShape);
+    assert_eq!(error.stage().exit_code(), 25);
+}

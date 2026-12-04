@@ -61,18 +61,9 @@ pub fn write_verified<O: Operation>(
     if &got == want {
         return Ok(());
     }
-    let step = op.checklist(Some(console.developer()));
-    let fix = format!(
-        "{}: {}; start at {}",
-        step.title,
-        step.steps.join("; "),
-        step.console
-    );
-    Err(Error::new(
-        Stage::WebWrite,
-        format!("{}: sent {want:?}, the Console shows {got:?}", op.name()),
-    )
-    .with_fix(fix.replace(" — ", ": ")))
+    let fix = op.checklist(Some(console.developer())).instructions();
+    let cause = format!("{}: sent {want:?}, the Console shows {got:?}", op.name());
+    Err(Error::new(Stage::WebWrite, cause.replace(" — ", ": ")).with_fix(fix))
 }
 
 /// What `probe` found of one operation.

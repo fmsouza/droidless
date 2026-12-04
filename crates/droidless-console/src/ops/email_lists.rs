@@ -222,6 +222,10 @@ impl Operation for CreateEmailList {
     fn controls(&self) -> &'static [Control] {
         &[CREATE_LIST]
     }
+
+    fn behind_a_press(&self) -> &'static [&'static str] {
+        &["the create-list dialog's fields"]
+    }
 }
 
 fn shape(cause: &str) -> Error {

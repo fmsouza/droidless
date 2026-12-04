@@ -308,6 +308,10 @@ impl Operation for AppAccess {
     fn controls(&self) -> &'static [Control] {
         &[RESTRICTED, UNRESTRICTED, SAVE]
     }
+
+    fn behind_a_press(&self) -> &'static [&'static str] {
+        &["the add login button", "the login overlay's fields"]
+    }
 }
 
 #[cfg(test)]

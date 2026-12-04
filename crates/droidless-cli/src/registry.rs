@@ -376,7 +376,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
             SigningCommand::Enroll(_) => "signing enroll",
             SigningCommand::Rotate(_) => "signing rotate",
         },
-        Commands::LiveCheck => "live-check",
+        Commands::LiveCheck(_) => "live-check",
         Commands::Agent(_) => "__agent",
     }
 }

@@ -40,6 +40,12 @@ pub trait Operation {
 
     /// The controls the form is made of, which `probe` looks for.
     fn controls(&self) -> &'static [Control];
+
+    /// What the form shows only after a press, which `probe` never presses and so cannot look
+    /// for (a dialog's fields, a picker); named for `live-check` to say it did not probe them.
+    fn behind_a_press(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 /// Writes `want`, waits for the save, reads it back and refuses when the Console shows another

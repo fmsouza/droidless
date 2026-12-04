@@ -229,6 +229,10 @@ impl Operation for InviteAccount {
     fn controls(&self) -> &'static [Control] {
         &[EMAIL, ADD_APP, INVITE]
     }
+
+    fn behind_a_press(&self) -> &'static [&'static str] {
+        &["the app picker", "the permissions dialog"]
+    }
 }
 
 /// The developer's users: `GET …/users` on the platform host.

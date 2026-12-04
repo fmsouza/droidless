@@ -518,7 +518,7 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
             SigningCommand::Enroll(args) => signing::enroll(context, args),
             SigningCommand::Rotate(args) => signing::rotate(context, args),
         },
-        Commands::LiveCheck => live_check::live_check(context),
+        Commands::LiveCheck(args) => live_check::live_check(context, args),
         Commands::Agent(args) => agent(args),
     }
 }

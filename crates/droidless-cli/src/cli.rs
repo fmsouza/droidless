@@ -123,10 +123,18 @@ pub(crate) enum Commands {
     Signing(SigningArgs),
     /// Read from a real account and name what Google answers that droidless does not know
     #[command(name = "live-check", hide = true)]
-    LiveCheck,
+    LiveCheck(LiveCheckArgs),
     /// The agent that holds the unlocked vault
     #[command(name = "__agent", hide = true)]
     Agent(AgentArgs),
+}
+
+/// `droidless live-check`
+#[derive(Debug, clap::Args)]
+pub(crate) struct LiveCheckArgs {
+    /// Probe the Play Console's pages for drift instead of the API's answers; needs `--app`
+    #[arg(long)]
+    pub(crate) web: bool,
 }
 
 /// `droidless provision …`

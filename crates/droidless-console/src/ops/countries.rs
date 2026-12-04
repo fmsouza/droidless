@@ -383,6 +383,10 @@ impl Operation for Countries {
     fn controls(&self) -> &'static [Control] {
         &[EDIT_COUNTRIES]
     }
+
+    fn behind_a_press(&self) -> &'static [&'static str] {
+        &["the countries' checkboxes"]
+    }
 }
 
 #[cfg(test)]

@@ -190,6 +190,14 @@ fn probe_row(id: &'static str, found: Probe, behind: &[&str]) -> Check {
     }
 }
 
+/// The first track that is neither internal nor production: the one whose countries tab is
+/// probed, since the internal track has none and production's is not a testing track's.
+fn first_closed_track(tracks: &[ConsoleTrack]) -> Option<&ConsoleTrack> {
+    tracks
+        .iter()
+        .find(|track| track.name != "internal" && track.name != "production")
+}
+
 /// The track an operation that needs one is probed with: the internal track, else the first.
 fn probed_track(tracks: Vec<ConsoleTrack>) -> Option<ConsoleTrack> {
     let mut first = None;
@@ -259,18 +267,20 @@ fn web_check(context: &mut Context<'_>) -> Result<()> {
         checks.push(web_row(label, &Policy { id }, console, &app));
     }
 
-    let track = match console_tracks(console, &app) {
-        Ok(tracks) => Ok(probed_track(tracks)),
-        Err(error) => Err(error),
-    };
+    let track = console_tracks(console, &app).map(|tracks| {
+        let closed = first_closed_track(&tracks).cloned();
+        (probed_track(tracks), closed)
+    });
     match track {
-        Ok(Some(track)) => {
-            checks.push(web_row(
-                Countries::ID,
-                &Countries::new(track.clone()),
-                console,
-                &app,
-            ));
+        Ok((Some(track), closed)) => {
+            checks.push(match &closed {
+                Some(closed) => web_row(Countries::ID, &Countries::new(closed.clone()), console, &app),
+                None => Check::new(
+                    Countries::ID,
+                    true,
+                    "nothing to probe: the app has no closed track, and the internal track has no countries",
+                ),
+            });
             checks.push(match email_lists(console) {
                 Ok(lists) => web_row(
                     TrackLists::ID,
@@ -287,7 +297,7 @@ fn web_check(context: &mut Context<'_>) -> Result<()> {
                 &app,
             ));
         }
-        Ok(None) => checks.extend(
+        Ok((None, _)) => checks.extend(
             [Countries::ID, TrackLists::ID, CreateEmailList::ID]
                 .map(|id| Check::new(id, true, "nothing to probe: the app has no track")),
         ),

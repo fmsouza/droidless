@@ -27,31 +27,44 @@ const STARTUP: &str = "appContent/targetAudienceContent";
 pub(crate) const STARTUP_TYPE: &str =
     "play.console.apps.api.appcontent.TargetAudienceContentPageStartupData";
 
-/// One checkbox per age group, by position, youngest first, as [`AgeGroup::ALL`] lists them.
+/// One checkbox per age group, by position among the rows that hold one (each checkbox carries
+/// the `debug-id` itself, in a row of its own), youngest first, as [`AgeGroup::ALL`] lists them.
 const BANDS: [Control; 6] = [
     Control {
         name: "5 and under checkbox",
-        selectors: &[r#"[debug-id="age-band-checkboxes"] material-checkbox:nth-of-type(1)"#],
+        selectors: &[
+            r#":nth-child(1 of :has(> [debug-id="age-band-checkboxes"])) > [debug-id="age-band-checkboxes"]"#,
+        ],
     },
     Control {
         name: "6-8 checkbox",
-        selectors: &[r#"[debug-id="age-band-checkboxes"] material-checkbox:nth-of-type(2)"#],
+        selectors: &[
+            r#":nth-child(2 of :has(> [debug-id="age-band-checkboxes"])) > [debug-id="age-band-checkboxes"]"#,
+        ],
     },
     Control {
         name: "9-12 checkbox",
-        selectors: &[r#"[debug-id="age-band-checkboxes"] material-checkbox:nth-of-type(3)"#],
+        selectors: &[
+            r#":nth-child(3 of :has(> [debug-id="age-band-checkboxes"])) > [debug-id="age-band-checkboxes"]"#,
+        ],
     },
     Control {
         name: "13-15 checkbox",
-        selectors: &[r#"[debug-id="age-band-checkboxes"] material-checkbox:nth-of-type(4)"#],
+        selectors: &[
+            r#":nth-child(4 of :has(> [debug-id="age-band-checkboxes"])) > [debug-id="age-band-checkboxes"]"#,
+        ],
     },
     Control {
         name: "16-17 checkbox",
-        selectors: &[r#"[debug-id="age-band-checkboxes"] material-checkbox:nth-of-type(5)"#],
+        selectors: &[
+            r#":nth-child(5 of :has(> [debug-id="age-band-checkboxes"])) > [debug-id="age-band-checkboxes"]"#,
+        ],
     },
     Control {
         name: "18+ checkbox",
-        selectors: &[r#"[debug-id="age-band-checkboxes"] material-checkbox:nth-of-type(6)"#],
+        selectors: &[
+            r#":nth-child(6 of :has(> [debug-id="age-band-checkboxes"])) > [debug-id="age-band-checkboxes"]"#,
+        ],
     },
 ];
 /// The stepper's Next, which checks the step and, on the last step, saves.

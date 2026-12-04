@@ -210,3 +210,24 @@ fn audience_declared_sorts_the_ages_when_built_from_app_yml() {
     );
     assert_eq!(audience.appeals_to_children, Some(false));
 }
+
+#[test]
+fn bands_select_the_nth_band_by_structure_when_each_checkbox_has_its_own_row() {
+    // Arrange
+    let controls = TargetAudience.controls();
+    // Act
+    let selectors: Vec<&str> = controls[..6]
+        .iter()
+        .map(|control| control.selectors[0])
+        .collect();
+    // Assert
+    for (index, selector) in selectors.iter().enumerate() {
+        assert_eq!(
+            *selector,
+            format!(
+                r#":nth-child({} of :has(> [debug-id="age-band-checkboxes"])) > [debug-id="age-band-checkboxes"]"#,
+                index + 1
+            )
+        );
+    }
+}

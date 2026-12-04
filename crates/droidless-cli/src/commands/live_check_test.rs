@@ -661,7 +661,7 @@ fn web_check_prefers_the_internal_track_when_the_app_has_several() {
             ConsoleAction::Open(path) => Some(path),
             _ => None,
         })
-        .filter(|path| path.contains("tracks/"))
+        .filter(|path| path.contains("tracks/") && path.contains("tab=testers"))
         .collect();
     assert!(!opened.is_empty());
     assert!(
@@ -757,4 +757,48 @@ fn web_check_prints_the_rows_collected_when_a_later_step_fails() {
     let json = ran.json();
     assert_eq!(row(&json, "web:apps")["ok"], json!(true));
     assert!(json["checks"].as_array().unwrap().len() > 10, "{json}");
+}
+
+#[test]
+fn web_check_probes_countries_on_the_first_closed_track_when_the_app_has_several() {
+    // Arrange
+    let console = web_console(&[("4", "production"), ("5", "internal"), ("6", "alpha")]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    run_web(&home);
+    // Assert
+    let opened: Vec<String> = console
+        .actions()
+        .into_iter()
+        .filter_map(|action| match action {
+            ConsoleAction::Open(path) => Some(path),
+            _ => None,
+        })
+        .filter(|path| path.contains("tab=countryAvailability"))
+        .collect();
+    assert!(!opened.is_empty());
+    assert!(
+        opened.iter().all(|path| path.contains("tracks/6")),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn web_check_says_there_is_nothing_to_probe_for_countries_when_no_track_is_closed() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("4", "production"), ("5", "internal")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let countries = row(&json, "web:track-countries");
+    assert!(
+        countries["message"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to probe"),
+        "{countries}"
+    );
+    assert_eq!(countries["ok"], json!(true));
+    assert!(row(&json, "web:track-lists")["message"].as_str().is_some());
 }

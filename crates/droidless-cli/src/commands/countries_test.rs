@@ -169,3 +169,34 @@ fn countries_set_refuses_codes_with_sync_production_when_both_are_given() {
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
 }
+
+#[test]
+fn countries_set_refuses_the_internal_track_when_it_is_named_before_the_form_opens() {
+    // Arrange
+    let console = console_with(false);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = home.run(
+        &[
+            "tracks",
+            "countries",
+            "set",
+            "--track",
+            "internal",
+            "--app",
+            APP,
+            "--developer",
+            DEV,
+            "BR",
+        ],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("internal") && ran.messages.contains("closed track"),
+        "{}",
+        ran.messages
+    );
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
+}

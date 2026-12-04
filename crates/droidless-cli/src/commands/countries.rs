@@ -4,7 +4,7 @@
 //! each code with its row's English name.
 
 use droidless_console::{ConsoleTrack, app_id, console_track, country_codes, country_name};
-use droidless_core::Result;
+use droidless_core::{Error, Result, Stage};
 use droidless_play::call::segment;
 use droidless_store::WebStep;
 use droidless_store::declarations::{track_countries_checklist, track_sync_checklist};
@@ -98,6 +98,13 @@ pub(crate) fn show(context: &mut Context<'_>, args: &TestersTrack) -> Result<()>
 pub(crate) fn set(context: &mut Context<'_>, args: &CountriesSet) -> Result<()> {
     let name = args.track.track.as_str();
     segment("track", name)?;
+    if name == "internal" {
+        return Err(Error::new(
+            Stage::Usage,
+            "the internal track has no countries: Play does not give it country availability",
+        )
+        .with_fix("name a closed track with --track, such as alpha or beta"));
+    }
     let sync = args.sync_production;
     let codes = if sync {
         Vec::new()

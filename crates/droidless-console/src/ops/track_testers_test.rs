@@ -190,3 +190,52 @@ fn write_verified_refuses_with_26_when_the_track_does_not_show_the_list() {
         refused.fix()
     );
 }
+
+fn internal() -> TrackLists {
+    let mut track = beta();
+    track.name = "internal".to_owned();
+    TrackLists::new(
+        track,
+        vec![list(QA, "QA team"), list(LICENSE, "License testers")],
+    )
+}
+
+#[test]
+fn write_presses_the_internal_save_button_when_the_track_is_internal() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    // Act
+    internal()
+        .write(&mut console, APP, &vec![LICENSE.to_owned()])
+        .unwrap();
+    // Assert
+    assert_eq!(
+        console.actions().last(),
+        Some(&ConsoleAction::Press("internal track Save button"))
+    );
+    assert!(
+        internal()
+            .controls()
+            .iter()
+            .any(|control| control.selectors == [r#"[debug-id="save-button"]"#])
+    );
+}
+
+#[test]
+fn write_presses_the_shared_save_button_when_the_track_is_closed() {
+    // Arrange
+    let mut console = ScriptedConsole::new(DEV);
+    // Act
+    op().write(&mut console, APP, &vec![LICENSE.to_owned()])
+        .unwrap();
+    // Assert
+    assert_eq!(
+        console.actions().last(),
+        Some(&ConsoleAction::Press("Save button"))
+    );
+    assert!(
+        op().controls()
+            .iter()
+            .any(|control| control.selectors == [r#"[debug-id="main-button"]"#])
+    );
+}

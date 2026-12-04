@@ -16,6 +16,15 @@ const LIST_TABLE: Control = Control {
     name: "email list table",
     selectors: &[r#"[debug-id="email-list-table"]"#],
 };
+/// The internal track's Save button: its Testers tab saves with its own, where a closed track's
+/// uses the publishing bar's.
+const INTERNAL_SAVE: Control = Control {
+    name: "internal track Save button",
+    selectors: &[r#"[debug-id="save-button"]"#],
+};
+/// The controls of a closed track's Testers tab, and of the internal track's.
+const CLOSED_CONTROLS: [Control; 2] = [LIST_TABLE, SAVE];
+const INTERNAL_CONTROLS: [Control; 2] = [LIST_TABLE, INTERNAL_SAVE];
 /// A list's checkbox in the table; `set_checked_labelled` narrows it to one list by its name.
 const LIST_CHECKBOX: Control = Control {
     name: "email list checkbox",
@@ -169,6 +178,15 @@ impl TrackLists {
         Self { track, lists }
     }
 
+    /// The Save button of the track's Testers tab.
+    fn save(&self) -> &'static Control {
+        if self.track.name == "internal" {
+            &INTERNAL_SAVE
+        } else {
+            &SAVE
+        }
+    }
+
     /// The name of the list `id`, its checkbox's label.
     fn label(&self, id: &str) -> Result<&str> {
         self.lists
@@ -220,7 +238,7 @@ impl Operation for TrackLists {
         for (label, on) in changes {
             console.set_checked_labelled(&LIST_CHECKBOX, label, on)?;
         }
-        console.press(&SAVE)
+        console.press(self.save())
     }
 
     fn checklist(&self, developer: Option<&str>) -> WebStep {
@@ -228,7 +246,11 @@ impl Operation for TrackLists {
     }
 
     fn controls(&self) -> &'static [Control] {
-        &[LIST_TABLE, SAVE]
+        if self.track.name == "internal" {
+            &INTERNAL_CONTROLS
+        } else {
+            &CLOSED_CONTROLS
+        }
     }
 }
 

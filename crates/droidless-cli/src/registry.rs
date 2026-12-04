@@ -186,7 +186,7 @@ pub(crate) fn path_of(command: &Commands) -> &'static str {
         },
         Commands::Api(_) => "api",
         Commands::Apps(apps) => match apps.command {
-            AppsCommand::List => "apps list",
+            AppsCommand::List(_) => "apps list",
             AppsCommand::Show => "apps show",
             AppsCommand::Update(_) => "apps update",
         },

@@ -6,18 +6,25 @@ use droidless_play::types::AppDetails;
 use droidless_play::{Change, PAGE_LIMIT};
 use serde_json::json;
 
-use crate::cli::AppsUpdateArgs;
+use droidless_store::{ConsolePage, WebStep, console_url};
+
+use crate::cli::{AppsListArgs, AppsUpdateArgs};
 use crate::context::Context;
 
 /// What `show` prints for a detail the app does not have.
 const NOT_SET: &str = "(not set)";
 
-/// `droidless apps list`: every app the account can see, by package name.
+/// `droidless apps list`: every app the account can see, by package name; with `--web`, the apps
+/// the Play Console shows, with their Console IDs.
 ///
 /// # Errors
 ///
-/// Fails as the credential does, and in the `account` stage when Google refuses the search.
-pub(crate) fn list(context: &mut Context<'_>) -> Result<()> {
+/// Fails as the credential does, and in the `account` stage when Google refuses the search; with
+/// `--web`, as the Console session does.
+pub(crate) fn list(context: &mut Context<'_>, args: &AppsListArgs) -> Result<()> {
+    if args.web {
+        return list_web(context);
+    }
     let mut apps = context.play()?.search_apps(PAGE_LIMIT)?;
     apps.sort_by(|a, b| a.package_name.cmp(&b.package_name));
     let human = if apps.is_empty() {
@@ -32,6 +39,32 @@ pub(crate) fn list(context: &mut Context<'_>) -> Result<()> {
             .join("\n")
     };
     context.ui.result(&human, &json!({ "apps": apps }))
+}
+
+/// `droidless apps list --web`: the Console's own list, by package name.
+fn list_web(context: &mut Context<'_>) -> Result<()> {
+    let step = WebStep {
+        title: String::from("List the apps of the developer account"),
+        steps: vec![String::from("Open Play Console, then All apps")],
+        console: console_url(context.developer()?, ConsolePage::AppList),
+        verify: None,
+    };
+    let mut console = context.console(&step)?;
+    let mut apps = droidless_console::app_summaries(&mut *console)?;
+    apps.sort_by(|a, b| a.package.cmp(&b.package));
+    let human = if apps.is_empty() {
+        "No apps found.".to_owned()
+    } else {
+        apps.iter()
+            .map(|app| format!("{}  {}  {}", app.package, app.app_id, app.name))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let listed: Vec<_> = apps
+        .iter()
+        .map(|app| json!({"packageName": app.package, "appId": app.app_id, "name": app.name}))
+        .collect();
+    context.ui.result(&human, &json!({ "apps": listed }))
 }
 
 /// `droidless apps show`: the app's contact details and default language, read in an edit that

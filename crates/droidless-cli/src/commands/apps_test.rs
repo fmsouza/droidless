@@ -1,8 +1,11 @@
+use droidless_console::ScriptedConsole;
 use droidless_http::{Body, Method};
 use serde_json::{Value, json};
 
 use crate::home::{Home, PASS, Ran};
 
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
 const APP: &str = "com.example.app";
 const EDITS: &str = "/androidpublisher/v3/applications/com.example.app/edits";
 const SEARCH: &str = "/v1beta1/apps:search?pageSize=1000";
@@ -448,4 +451,34 @@ fn apps_commands_are_exit_23_and_send_nothing_when_the_vault_is_locked_under_no_
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn apps_list_shows_console_ids_when_web_is_given() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    let answer = json!({"1": [
+        {"1": {"1": {"1": DEV}, "2": {"1": "3333333333333333333"}}, "2": "B", "5": "com.example.b"},
+        {"1": {"1": {"1": DEV}, "2": {"1": CONSOLE_APP}}, "2": "A", "5": "com.example.a"},
+    ]});
+    console.answer("appSummaries", answer.clone());
+    console.answer("appSummaries", answer);
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = run(&home, &["apps", "list", "--web", "--developer", DEV]);
+    let json = run(
+        &home,
+        &["apps", "list", "--web", "--developer", DEV, "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        format!("com.example.a  {CONSOLE_APP}  A\ncom.example.b  3333333333333333333  B\n")
+    );
+    assert_eq!(json.code, 0, "{}", json.messages);
+    assert_eq!(
+        json.json()["apps"][0],
+        json!({"packageName": "com.example.a", "appId": CONSOLE_APP, "name": "A"})
+    );
 }

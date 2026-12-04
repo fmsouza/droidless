@@ -1,0 +1,125 @@
+use droidless_core::{Result, Stage};
+use droidless_store::WebStep;
+
+use super::*;
+use crate::{ConsoleAction, ScriptedConsole};
+
+const APP: &str = "2222222222222222222";
+
+const FIELD: Control = Control {
+    name: "name field",
+    selectors: &["input#a", "input#b"],
+};
+const SAVE: Control = Control {
+    name: "Save button",
+    selectors: &["button#save"],
+};
+
+/// An operation whose "Console" is the text the test says it shows.
+struct Name {
+    shows: &'static str,
+}
+
+impl Operation for Name {
+    type Value = String;
+    const ID: &'static str = "web:name";
+
+    fn name(&self) -> &'static str {
+        "the name"
+    }
+
+    fn page(&self, app: &str) -> String {
+        format!("app/{app}/name")
+    }
+
+    fn read(&self, _console: &mut dyn Console, _app: &str) -> Result<String> {
+        Ok(self.shows.to_owned())
+    }
+
+    fn write(&self, console: &mut dyn Console, _app: &str, want: &String) -> Result<()> {
+        console.fill(&FIELD, want)?;
+        console.press(&SAVE)
+    }
+
+    fn checklist(&self, _developer: Option<&str>) -> WebStep {
+        WebStep {
+            title: "Rename the app".to_owned(),
+            steps: vec!["Open Store settings".to_owned()],
+            console: "https://play.google.com/console".to_owned(),
+            verify: None,
+        }
+    }
+
+    fn controls(&self) -> &'static [Control] {
+        &[FIELD, SAVE]
+    }
+}
+
+#[test]
+fn write_verified_refuses_with_26_when_the_read_back_differs() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    let op = Name { shows: "Old" };
+    // Act
+    let error = write_verified(&op, &mut console, APP, &"New".to_owned()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::WebWrite);
+    assert_eq!(error.stage().exit_code(), 26);
+    let text = error.to_string();
+    assert!(
+        text.contains(r#"the name: sent "New", the Console shows "Old""#),
+        "{text}"
+    );
+    assert!(text.contains("Rename the app"), "{text}");
+}
+
+#[test]
+fn write_verified_passes_when_the_read_back_matches() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    let op = Name { shows: "New" };
+    // Act
+    let done = write_verified(&op, &mut console, APP, &"New".to_owned());
+    // Assert
+    done.unwrap();
+    assert_eq!(
+        console.actions(),
+        [
+            ConsoleAction::Fill("name field", "New".to_owned()),
+            ConsoleAction::Press("Save button"),
+            ConsoleAction::WaitSaved,
+        ]
+    );
+}
+
+#[test]
+fn probe_lists_missing_controls_when_it_probes_without_pressing_anything() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    console.present("Save button", None);
+    let op = Name { shows: "x" };
+    // Act
+    let probe = probe(&op, &mut console, APP);
+    // Assert
+    assert_eq!(probe.id, "web:name");
+    assert!(probe.read_ok);
+    assert_eq!(probe.controls_missing, ["Save button"]);
+    assert!(probe.fallbacks.is_empty());
+    assert_eq!(
+        console.actions(),
+        [ConsoleAction::Open(format!("app/{APP}/name"))]
+    );
+}
+
+#[test]
+fn probe_names_a_fallback_when_the_first_selector_is_missing() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    console.present("name field", Some(1));
+    let op = Name { shows: "x" };
+    // Act
+    let probe = probe(&op, &mut console, APP);
+    // Assert
+    assert!(probe.controls_missing.is_empty());
+    assert_eq!(probe.fallbacks, [("name field", 1)]);
+}

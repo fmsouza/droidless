@@ -45,13 +45,6 @@ impl Context<'_> {
     ///
     /// Fails in the `web` stage with the step's checklist when no session is held, and as
     /// [`Session::open`] does.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the `[web]` commands call it; none is wired to the Console yet"
-        )
-    )]
     pub(crate) fn console(&mut self, step: &WebStep) -> Result<Box<dyn Console>> {
         if self.console_session()?.is_none() {
             return Err(step.refusal("this step"));

@@ -432,11 +432,19 @@ pub(crate) struct AppsArgs {
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum AppsCommand {
     /// The apps the account can see
-    List,
+    List(AppsListArgs),
     /// An app's contact details and default language
     Show,
     /// Change an app's contact details or default language
     Update(AppsUpdateArgs),
+}
+
+/// `droidless apps list`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct AppsListArgs {
+    /// List the apps the Play Console shows, with their Console IDs, instead of the API's
+    #[arg(long)]
+    pub(crate) web: bool,
 }
 
 /// `droidless apps update`.

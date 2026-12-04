@@ -22,6 +22,8 @@ testing = []
 droidless-core.workspace = true
 # The page a Console step drives.
 droidless-browser.workspace = true
+# `WebStep`, the checklist an operation hands a person when the Console refuses a write.
+droidless-store.workspace = true
 # The session file.
 serde.workspace = true
 # The Console's protobuf-JSON bodies, and the values passed into the page's scripts.

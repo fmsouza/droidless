@@ -314,7 +314,7 @@ fn dispatch(command: &Commands, context: &mut Context<'_>) -> Result<()> {
         },
         Commands::Api(args) => api::api(context, args),
         Commands::Apps(apps) => match &apps.command {
-            AppsCommand::List => apps::list(context),
+            AppsCommand::List(args) => apps::list(context, args),
             AppsCommand::Show => apps::show(context),
             AppsCommand::Update(args) => apps::update(context, args),
         },

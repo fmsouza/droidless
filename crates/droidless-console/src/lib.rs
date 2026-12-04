@@ -3,19 +3,23 @@
 //! `testing`, the `ScriptedConsole` the commands' tests drive; and the `Session`, the browser
 //! profile a person signed in on, that the commands drive.
 
+mod apps;
 mod console;
 mod control;
 #[cfg(any(test, feature = "testing"))]
 mod fake;
+mod operation;
 mod page_console;
 mod rpc;
 mod session;
 mod wire;
 
+pub use apps::{AppSummary, app_id, app_summaries};
 pub use console::Console;
 pub use control::Control;
 #[cfg(any(test, feature = "testing"))]
 pub use fake::{ConsoleAction, ScriptedConsole};
+pub use operation::{Operation, Probe, probe, write_verified};
 pub use page_console::PageConsole;
 pub use rpc::{Host, Rpc, app_ref};
 pub use session::{DeveloperRef, Session, SessionFile, profile_dir, remove_session, session_file};

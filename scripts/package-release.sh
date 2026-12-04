@@ -131,7 +131,8 @@ check() {
     problems="$problems
   missing: $rel"
   done < <(comm -23 "$work/want" "$work/fixed")
-  if comm -12 "$work/want" "$work/fixed" | grep -qx 'share/droidless/VERSION'; then
+  # Not a pipe into grep -q: under pipefail, comm could die of SIGPIPE once grep has its match (SC2337).
+  if grep -qx 'share/droidless/VERSION' < <(comm -12 "$work/want" "$work/fixed"); then
     if [ "$(member_bytes "$archive" "$name/share/droidless/VERSION"; echo x)" != "$version"$'\n'"x" ]; then
       problems="$problems
   share/droidless/VERSION is not \"$version\" and a newline"
@@ -175,7 +176,9 @@ if [ "$os" = windows ]; then
   (cd "$work" && python3 -I -m zipfile -c "$archive" "$name")
 else
   archive="$name.tar.gz"
-  if tar --version 2> /dev/null | grep -qi 'gnu tar'; then
+  # Read whole first: under pipefail, a pipe into grep -q could take the wrong branch (SC2337).
+  tar_version="$(tar --version 2> /dev/null || true)"
+  if grep -qi 'gnu tar' <<< "$tar_version"; then
     tar_opts=(--owner=0 --group=0 --numeric-owner --sort=name "$name")
   else
     # bsdtar has no --sort: the names go in GNU tar's order, and nothing is recursed into.

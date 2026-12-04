@@ -67,34 +67,28 @@ fn page_records_navigations_and_clicks_and_keeps_its_url_when_driven() {
 }
 
 #[test]
-fn wait_until_returns_when_an_answer_turns_true() {
+fn wait_until_returns_true_when_an_answer_turns_true() {
     // Arrange
     let page = ScriptedPage::new();
     page.on("saved", json!(false)).on("saved", json!(true));
     let mut driven = page.clone();
     // Act
-    let waited = driven.wait_until("the saved banner", "!!saved", Duration::from_secs(10));
+    let waited = driven.wait_until("!!saved", Duration::from_secs(10));
     // Assert
-    assert!(waited.is_ok(), "{waited:?}");
+    assert!(matches!(waited, Ok(true)), "{waited:?}");
     assert_eq!(page.scripts().len(), 2);
 }
 
 #[test]
-fn wait_until_times_out_with_what_it_waited_for_when_no_answer_is_true() {
+fn wait_until_returns_false_when_no_answer_is_true() {
     // Arrange
     let page = ScriptedPage::new();
     page.on("saved", json!(false));
     let mut driven = page.clone();
     // Act
-    let refused = driven
-        .wait_until("the saved banner", "!!saved", Duration::from_secs(10))
-        .unwrap_err();
+    let waited = driven.wait_until("!!saved", Duration::from_secs(10));
     // Assert
-    assert_eq!(refused.stage(), Stage::ConsoleShape);
-    assert_eq!(
-        refused.cause(),
-        "the Console did not show the saved banner in 10 s"
-    );
+    assert!(matches!(waited, Ok(false)), "{waited:?}");
 }
 
 #[test]

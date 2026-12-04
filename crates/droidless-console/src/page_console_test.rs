@@ -94,14 +94,9 @@ impl Page for SignsOutWhileWaiting {
         self.page.press_enter()
     }
 
-    fn wait_until(
-        &mut self,
-        what: &str,
-        script: &str,
-        timeout: Duration,
-    ) -> droidless_core::Result<()> {
+    fn wait_until(&mut self, script: &str, timeout: Duration) -> droidless_core::Result<bool> {
         self.waited = true;
-        self.page.wait_until(what, script, timeout)
+        self.page.wait_until(script, timeout)
     }
 
     fn allow_downloads(&mut self, dir: &Path) -> droidless_core::Result<()> {
@@ -370,7 +365,7 @@ fn any_step_reports_a_challenge_when_the_page_is_on_accounts_google_com() {
         console.set_checked(&CONSENT, true),
         console.press(&SAVE),
         console.present(&SAVE).map(drop),
-        console.wait_saved(),
+        console.wait_saved().map(drop),
         console.download(&SAVE, dir).map(drop),
     ];
     // Assert
@@ -629,8 +624,9 @@ fn wait_saved_returns_when_the_saved_notice_shows() {
         .on(DIALOG, no_dialog());
     let mut console = console(&page);
     // Act
-    console.wait_saved().unwrap();
+    let shown = console.wait_saved().unwrap();
     // Assert
+    assert!(shown);
     let saved = page
         .scripts()
         .into_iter()
@@ -746,19 +742,15 @@ fn download_reports_a_challenge_when_the_page_lands_on_sign_in_while_waiting() {
 }
 
 #[test]
-fn wait_saved_keeps_the_timeout_when_the_page_stays_off_sign_in() {
+fn wait_saved_returns_false_when_no_notice_shows_and_the_page_stays_off_sign_in() {
     // Arrange
     let page = ScriptedPage::new();
     page.on(DIALOG, no_dialog()).on(SAVED, json!(false));
     let mut console = console(&page);
     // Act
-    let refused = console.wait_saved().unwrap_err();
+    let shown = console.wait_saved();
     // Assert
-    assert_eq!(refused.stage(), Stage::ConsoleShape);
-    assert_eq!(
-        refused.cause(),
-        "the Console did not show the saved notice in 30 s"
-    );
+    assert!(matches!(shown, Ok(false)), "{shown:?}");
 }
 
 #[test]

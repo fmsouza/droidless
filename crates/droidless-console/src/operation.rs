@@ -65,7 +65,8 @@ pub fn write_verified<O: Operation>(
 }
 
 /// `write_verified`, telling whether the form was saved before it failed: once the write has
-/// pressed Save, a failure of the wait or the read-back leaves a value that may have landed.
+/// pressed Save, a failure of the wait or the read-back leaves a value that may have landed. A
+/// saved notice that does not show within its wait is not a failure: the read-back decides.
 ///
 /// # Errors
 ///
@@ -78,7 +79,7 @@ pub fn write_and_verify<O: Operation>(
 ) -> std::result::Result<(), WriteFailed> {
     op.write(console, app, want)?;
     let after_save = |error| WriteFailed { error, saved: true };
-    console.wait_saved().map_err(after_save)?;
+    let _notice_shown = console.wait_saved().map_err(after_save)?;
     let got = op.read(console, app).map_err(after_save)?;
     if &got == want {
         return Ok(());

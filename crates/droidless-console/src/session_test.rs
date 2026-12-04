@@ -82,8 +82,8 @@ impl Page for Moves {
         self.0.press_enter()
     }
 
-    fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
-        self.0.wait_until(what, script, timeout)
+    fn wait_until(&mut self, script: &str, timeout: Duration) -> Result<bool> {
+        self.0.wait_until(script, timeout)
     }
 
     fn allow_downloads(&mut self, dir: &std::path::Path) -> Result<()> {
@@ -774,7 +774,7 @@ fn wait_saved_waits_for_the_consoles_snackbar_when_the_session_saves() {
     // Act
     let saved = session.wait_saved();
     // Assert
-    assert!(saved.is_ok(), "{saved:?}");
+    assert!(matches!(saved, Ok(true)), "{saved:?}");
     let waited = page
         .scripts()
         .into_iter()

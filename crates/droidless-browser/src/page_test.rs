@@ -252,12 +252,11 @@ fn wait_until_returns_when_the_script_turns_true() {
     });
     // Act
     let waited = page.wait_until(
-        "the saved banner",
         "!!document.querySelector('.saved')",
         Duration::from_secs(10),
     );
     // Assert
-    assert!(waited.is_ok(), "{waited:?}");
+    assert!(matches!(waited, Ok(true)), "{waited:?}");
     let scripts = played.join().unwrap().0;
     assert!(
         scripts
@@ -267,28 +266,21 @@ fn wait_until_returns_when_the_script_turns_true() {
 }
 
 #[test]
-fn wait_until_times_out_with_what_it_waited_for_when_never_true() {
+fn wait_until_returns_false_after_the_timeout_when_never_true() {
     // Arrange
     let time = Time::paced();
     let (mut page, played) = page_with(&time, |fake| {
         fake.answer_all(&json!({"result": {"type": "boolean", "value": false}}))
     });
     // Act
-    let refused = page
-        .wait_until(
-            "the saved banner",
-            "!!document.querySelector('.saved')",
-            Duration::from_secs(10),
-        )
-        .unwrap_err();
+    let waited = page.wait_until(
+        "!!document.querySelector('.saved')",
+        Duration::from_secs(10),
+    );
     drop(page);
     // Assert
     let scripts = played.join().unwrap().0;
-    assert_eq!(refused.stage(), Stage::ConsoleShape);
-    assert_eq!(
-        refused.cause(),
-        "the Console did not show the saved banner in 10 s"
-    );
+    assert!(matches!(waited, Ok(false)), "{waited:?}");
     assert!(scripts.len() >= 2, "{}", scripts.len());
     assert!(time.passed() >= Duration::from_secs(10));
 }
@@ -485,18 +477,17 @@ fn wait_until_waits_past_a_refused_evaluate_when_the_page_is_navigating() {
     });
     // Act
     let waited = page.wait_until(
-        "the saved banner",
         "!!document.querySelector('.saved')",
         Duration::from_secs(10),
     );
     // Assert
-    assert!(waited.is_ok(), "{waited:?}");
+    assert!(matches!(waited, Ok(true)), "{waited:?}");
     drop(page);
     played.join().unwrap();
 }
 
 #[test]
-fn wait_until_times_out_with_what_it_waited_for_when_every_evaluate_is_refused() {
+fn wait_until_returns_false_after_the_timeout_when_every_evaluate_is_refused() {
     // Arrange
     let time = Time::paced();
     let (mut page, played) = page_with(&time, |fake| {
@@ -508,20 +499,14 @@ fn wait_until_times_out_with_what_it_waited_for_when_every_evaluate_is_refused()
         refused
     });
     // Act
-    let refused = page
-        .wait_until(
-            "the saved banner",
-            "!!document.querySelector('.saved')",
-            Duration::from_secs(10),
-        )
-        .unwrap_err();
+    let waited = page.wait_until(
+        "!!document.querySelector('.saved')",
+        Duration::from_secs(10),
+    );
     drop(page);
     // Assert
     let evaluations = played.join().unwrap().0;
-    assert_eq!(
-        refused.cause(),
-        "the Console did not show the saved banner in 10 s"
-    );
+    assert!(matches!(waited, Ok(false)), "{waited:?}");
     assert!(evaluations >= 2, "{evaluations}");
 }
 
@@ -543,7 +528,7 @@ fn wait_until_refuses_at_once_when_the_script_throws() {
     });
     // Act
     let refused = page
-        .wait_until("the saved banner", "saved", Duration::from_secs(10))
+        .wait_until("saved", Duration::from_secs(10))
         .unwrap_err();
     drop(page);
     // Assert

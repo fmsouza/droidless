@@ -77,8 +77,15 @@ pub trait Console {
     /// Fails in the `web` stage (exit 25) naming the control and the page when it still shows at
     /// the end of the form wait.
     fn wait_gone(&mut self, control: &Control) -> Result<()>;
-    /// Waits for the page to confirm its save.
-    fn wait_saved(&mut self) -> Result<()>;
+    /// Waits for the page to confirm its save, and returns whether its saved notice showed
+    /// within the wait. A notice that never shows is not an error: the read-back after the save
+    /// decides whether it took.
+    ///
+    /// # Errors
+    ///
+    /// Fails in the `session` stage (exit 24) when the page lands on Google's sign-in, and in the
+    /// `web` stage (exit 25) when a dialog droidless does not expect opens.
+    fn wait_saved(&mut self) -> Result<bool>;
     /// Clicks the control, and returns the file it downloads into `dir`.
     fn download(&mut self, control: &Control, dir: &Path) -> Result<PathBuf>;
 }

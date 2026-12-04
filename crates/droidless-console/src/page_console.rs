@@ -526,8 +526,9 @@ impl<P: Page> Console for PageConsole<P> {
 
     /// Waits up to 30 s for a saved notice that was not showing when the last `press` clicked,
     /// or for a dialog: a tour is closed and the wait goes on; any other dialog stops it. The wait
-    /// survives the page navigating; a page that lands on Google's sign-in is the challenge.
-    fn wait_saved(&mut self) -> Result<()> {
+    /// survives the page navigating; a page that lands on Google's sign-in is the challenge. No
+    /// notice by the end of the wait is `false`, for the read-back to decide.
+    fn wait_saved(&mut self) -> Result<bool> {
         self.guard()?;
         let saved = self.saved;
         let start = self.clock.monotonic();
@@ -539,14 +540,18 @@ impl<P: Page> Console for PageConsole<P> {
             "/* {SAVED} */ (() => {{ {PRELUDE} \
              return fresh({notice}) !== null || dialog({notice}, {tour}, {circles}).state !== \"none\"; }})()"
         );
-        let what = format!("the {}", saved.name);
         loop {
             let left = SAVED_WAIT.saturating_sub(self.clock.monotonic().saturating_sub(start));
-            if let Err(e) = self.page.wait_until(&what, &script, left) {
-                return Err(self.waited(e));
+            match self.page.wait_until(&script, left) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.guard()?;
+                    return Ok(false);
+                }
+                Err(e) => return Err(self.waited(e)),
             }
             match self.dialog(&notice)? {
-                Dialog::None => return Ok(()),
+                Dialog::None => return Ok(true),
                 Dialog::Unexpected => return Err(unexpected_dialog()),
                 Dialog::Tour(..) => self.clear_dialogs(&notice)?,
             }

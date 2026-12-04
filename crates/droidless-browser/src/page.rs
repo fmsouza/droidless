@@ -40,9 +40,9 @@ pub trait Page {
     fn click_at(&mut self, x: f64, y: f64) -> Result<()>;
     /// Presses and releases Enter in the element that has the focus, as a person's key does.
     fn press_enter(&mut self) -> Result<()>;
-    /// Evaluates `script` every 250 ms until it is `true`. After `timeout` it is
-    /// `Stage::ConsoleShape`, naming `what` was waited for.
-    fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()>;
+    /// Evaluates `script` every 250 ms until it is `true`, and returns whether it turned `true`
+    /// before `timeout` passed: a wait that runs out is an answer, which the caller judges.
+    fn wait_until(&mut self, script: &str, timeout: Duration) -> Result<bool>;
     /// Lets the page download files into `dir`, and report each download.
     fn allow_downloads(&mut self, dir: &Path) -> Result<()>;
     /// Waits up to `timeout` for a download to complete, and returns its file.
@@ -77,8 +77,8 @@ impl<P: Page + ?Sized> Page for Box<P> {
         (**self).press_enter()
     }
 
-    fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
-        (**self).wait_until(what, script, timeout)
+    fn wait_until(&mut self, script: &str, timeout: Duration) -> Result<bool> {
+        (**self).wait_until(script, timeout)
     }
 
     fn allow_downloads(&mut self, dir: &Path) -> Result<()> {
@@ -221,7 +221,7 @@ impl Page for BrowserPage {
 
     /// The browser refusing the evaluation, as it does while the page navigates ("Execution
     /// context was destroyed"), counts as not yet; a script that throws ends the wait.
-    fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
+    fn wait_until(&mut self, script: &str, timeout: Duration) -> Result<bool> {
         let start = self.browser.clock.monotonic();
         loop {
             let answer = self.browser.cdp.call_or_refusal(
@@ -232,10 +232,10 @@ impl Page for BrowserPage {
             if let Ok(answer) = answer
                 && value(answer)? == Value::Bool(true)
             {
-                return Ok(());
+                return Ok(true);
             }
             if self.browser.clock.monotonic().saturating_sub(start) >= timeout {
-                return Err(not_shown(what, timeout));
+                return Ok(false);
             }
             self.browser.sleeper.sleep(WAIT_POLL);
         }
@@ -366,15 +366,6 @@ fn threw(details: &Value) -> Error {
     Error::new(
         Stage::ConsoleShape,
         format!("a script in the page failed: {}", quoted(text, QUOTED)),
-    )
-    .with_fix(SCRIPT_FIX)
-}
-
-/// `wait_until`'s timeout; `ScriptedPage` gives the same.
-pub(crate) fn not_shown(what: &str, timeout: Duration) -> Error {
-    Error::new(
-        Stage::ConsoleShape,
-        format!("the Console did not show {what} in {} s", timeout.as_secs()),
     )
     .with_fix(SCRIPT_FIX)
 }

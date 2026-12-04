@@ -10,7 +10,6 @@ use droidless_core::{Error, Result, Secret, Stage};
 use serde_json::Value;
 
 use crate::Page;
-use crate::page::not_shown;
 
 /// How much of an unanswered script its error names.
 const NAMED: usize = 80;
@@ -151,13 +150,13 @@ impl Page for ScriptedPage {
         Ok(())
     }
 
-    fn wait_until(&mut self, what: &str, script: &str, timeout: Duration) -> Result<()> {
+    fn wait_until(&mut self, script: &str, _timeout: Duration) -> Result<bool> {
         while let Some(answer) = self.answer(script) {
             if answer == Value::Bool(true) {
-                return Ok(());
+                return Ok(true);
             }
         }
-        Err(not_shown(what, timeout))
+        Ok(false)
     }
 
     fn allow_downloads(&mut self, _dir: &Path) -> Result<()> {

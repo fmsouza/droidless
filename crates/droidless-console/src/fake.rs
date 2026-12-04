@@ -81,6 +81,8 @@ struct State {
     downloads: VecDeque<Download>,
     /// Whether the next `wait_saved` finds a dialog droidless does not expect.
     dialog_after_save: bool,
+    /// Whether the next `wait_saved` sees no saved notice within its wait.
+    no_notice: bool,
     actions: Vec<ConsoleAction>,
 }
 
@@ -230,6 +232,13 @@ impl ScriptedConsole {
     /// page console does (exit 25).
     pub fn dialog_after_save(&self) -> &Self {
         self.lock().dialog_after_save = true;
+        self
+    }
+
+    /// Makes the next `wait_saved` see no saved notice within its wait, as the page console
+    /// does when the Console shows none.
+    pub fn notice_never_shows(&self) -> &Self {
+        self.lock().no_notice = true;
         self
     }
 
@@ -399,12 +408,12 @@ impl Console for ScriptedConsole {
         }
     }
 
-    fn wait_saved(&mut self) -> Result<()> {
+    fn wait_saved(&mut self) -> Result<bool> {
         self.record(ConsoleAction::WaitSaved);
         if std::mem::take(&mut self.lock().dialog_after_save) {
             return Err(crate::page_console::unexpected_dialog());
         }
-        Ok(())
+        Ok(!std::mem::take(&mut self.lock().no_notice))
     }
 
     fn download(&mut self, control: &Control, dir: &Path) -> Result<PathBuf> {

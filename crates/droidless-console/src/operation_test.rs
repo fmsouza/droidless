@@ -93,6 +93,40 @@ fn write_verified_passes_when_the_read_back_matches() {
 }
 
 #[test]
+fn write_verified_passes_when_the_notice_never_shows_and_the_read_back_matches() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    console.notice_never_shows();
+    let op = Name { shows: "New" };
+    // Act
+    let done = write_verified(&op, &mut console, APP, &"New".to_owned());
+    // Assert
+    assert!(done.is_ok(), "{done:?}");
+    assert_eq!(console.actions().last(), Some(&ConsoleAction::WaitSaved));
+}
+
+#[test]
+fn write_and_verify_gives_26_as_saved_when_no_notice_shows_and_the_read_back_differs() {
+    // Arrange
+    let mut console = ScriptedConsole::new("1111111111111111111");
+    console.notice_never_shows();
+    let op = Name { shows: "Old" };
+    // Act
+    let failed = write_and_verify(&op, &mut console, APP, &"New".to_owned()).unwrap_err();
+    // Assert
+    assert!(failed.saved);
+    assert_eq!(failed.error.exit_code(), 26);
+    assert!(
+        failed
+            .error
+            .cause()
+            .contains(r#"sent "New", the Console shows "Old""#),
+        "{}",
+        failed.error
+    );
+}
+
+#[test]
 fn probe_lists_missing_controls_when_it_probes_without_pressing_anything() {
     // Arrange
     let mut console = ScriptedConsole::new("1111111111111111111");

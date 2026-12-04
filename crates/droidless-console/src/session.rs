@@ -512,7 +512,7 @@ impl Console for Session {
         self.console()?.wait_gone(control)
     }
 
-    fn wait_saved(&mut self) -> Result<()> {
+    fn wait_saved(&mut self) -> Result<bool> {
         self.console()?.wait_saved()
     }
 

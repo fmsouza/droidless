@@ -164,6 +164,28 @@ fn refused(name: &str) -> Error {
     .with_fix(format!("give the real {name}"))
 }
 
+/// `error` named for what it is when Google refused a testers call because `track` uses Play
+/// Console's closed testing, whose testers the API cannot change; any other error is returned as
+/// it is.
+#[must_use]
+pub fn closed_testing_refusal(error: Error, track: &str) -> Error {
+    let cause = error.cause().to_lowercase();
+    let refused = error.status() == Some(403)
+        && (cause.contains("communities-based testing")
+            || cause.contains("upgraded to use open or closed testing"));
+    if !refused {
+        return error;
+    }
+    Error::new(
+        Stage::Testers,
+        format!("{track} uses Play Console's closed testing, whose testers the API cannot change"),
+    )
+    .with_fix(format!(
+        "add the group in Play Console under Test and release \u{2192} Closed testing \u{2192} {track} \u{2192} Testers"
+    ))
+    .with_status(403)
+}
+
 /// `value` as one path segment: every byte outside `A-Z a-z 0-9 - . _ ~` is percent-encoded, and an
 /// empty value, `.` and `..` are refused, since `Url::parse` would resolve them. The refusal does
 /// not quote the value.

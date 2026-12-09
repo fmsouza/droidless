@@ -17,7 +17,7 @@ use droidless_store::{
 use serde_json::{Value, json};
 
 use super::{StageOutcome, in_stage, stage_record};
-use crate::cli::UploadArgs;
+use crate::cli::{StrictFlag, UploadArgs};
 use crate::context::Context;
 
 /// The record of what the upload stage sent, in `.droidless/build/upload/`.
@@ -25,6 +25,16 @@ const RECORD: &str = "upload.json";
 
 /// The track a release goes to when neither the flag nor `droidless.yml` names one (D30).
 const DEFAULT_TRACK: &str = "internal";
+
+/// Whether a bundle check that would only warn fails: `--strict`, else `checks.strict` of
+/// `droidless.yml`, else not.
+pub(super) fn strict(project: Option<&ProjectFile>, flag: &StrictFlag) -> bool {
+    flag.strict
+        || project
+            .and_then(|file| file.checks.as_ref())
+            .and_then(|checks| checks.strict)
+            .unwrap_or(false)
+}
 
 /// The track a release goes to: the flag, else `release.track` of `droidless.yml`, else
 /// `internal`; a name Play can take, with a form factor it knows.
@@ -99,6 +109,7 @@ pub(crate) fn upload_stage(context: &mut Context<'_>, args: &UploadArgs) -> Resu
         &track,
         context.seams.clock.now(),
         Expect::Signed,
+        strict(project, &args.strict),
     )? {
         context.ui.message(&warning);
     }

@@ -366,6 +366,28 @@ fn upload_warns_and_goes_on_when_the_target_api_is_below_the_floor() {
 }
 
 #[test]
+fn upload_is_exit_13_before_any_token_when_strict_and_the_target_api_is_below_the_floor() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let manifest = ManifestFixture {
+        target_sdk: 34,
+        ..right()
+    };
+    let (file, _) = aab(&home, &manifest, true);
+    // Act
+    let ran = run(&home, &["upload", &path(&file), "--app", APP, "--strict"]);
+    // Assert
+    assert_eq!(ran.code, 13, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[check] the bundle targets API 34; Play requires 36 for this track"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
 fn upload_is_exit_15_when_google_refuses_the_bundle() {
     // Arrange
     let home = Home::new(&[]).with_play();

@@ -65,6 +65,7 @@ fn options(bundle: &BundleInfo) -> SubmitOptions<'_> {
         developer: None,
         now: parse_date("2026-12-01").unwrap(),
         workers: 1,
+        strict: false,
     }
 }
 

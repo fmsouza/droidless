@@ -105,7 +105,8 @@ pub enum Expect {
 /// What is wrong with `bundle` before it goes to `track` of `package`, and what only deserves a
 /// warning: a bundle of another app is a `usage` error (D18); a debuggable one, a version code
 /// Play does not take, or a signature that is not what `expect` says, a `check` error; a target
-/// API below the floor and the 16 KB rule are the returned warnings (D8).
+/// API below the floor and the 16 KB rule are the returned warnings (D8), or with `strict`
+/// a `check` error.
 ///
 /// # Errors
 ///
@@ -116,6 +117,7 @@ pub fn check_bundle(
     track: &str,
     now: SystemTime,
     expect: Expect,
+    strict: bool,
 ) -> Result<Vec<String>> {
     refuse_other_app(bundle, package)?;
     let code = version_code(bundle)?;
@@ -138,6 +140,7 @@ pub fn check_bundle(
         production_codes: &none,
         floors: &floors,
         now,
+        strict,
     });
     let failed = |id: &str| {
         found
@@ -161,11 +164,17 @@ pub fn check_bundle(
                 .with_fix("droidless signs it in the sign stage; build it with droidless build"),
         );
     }
-    Ok(["bundle-target-api", "bundle-16kb"]
+    let mut warned = ["bundle-target-api", "bundle-16kb"]
         .into_iter()
         .filter_map(failed)
-        .map(warning)
-        .collect())
+        .peekable();
+    if strict && let Some(check) = warned.peek() {
+        return Err(
+            Error::new(Stage::Check, format!("{} (strict checks)", check.message))
+                .with_fix(check.fix.clone().unwrap_or_default()),
+        );
+    }
+    Ok(warned.map(warning).collect())
 }
 
 fn warning(check: &Check) -> String {

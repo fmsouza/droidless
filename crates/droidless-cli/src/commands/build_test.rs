@@ -284,7 +284,9 @@ fn stale_bundle(project: &Path) {
     std::fs::write(dir.join("other.aab"), b"a stale bundle").unwrap();
 }
 
+#[cfg(unix)]
 const MAPPING: &str = "app/build/outputs/mapping/release/mapping.txt";
+#[cfg(unix)]
 const SYMBOLS: &str = "app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip";
 
 /// A home whose Gradle run writes a bundle with code `code` and, beside it, the files named.

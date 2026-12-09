@@ -501,3 +501,100 @@ fn testers_list_and_add_are_exit_23_when_the_vault_is_locked_under_no_input() {
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }
+
+const UPGRADED: &str = "The alpha track has been upgraded to use open or closed testing; switch back to communities-based testing before using the API for this track.";
+
+/// The text a run printed when Google refuses the `testers.update` of an upgraded track.
+fn refused(args: &[&str]) -> Ran {
+    // Arrange
+    let home = testing(&["old@example.com"]);
+    home.answer(
+        403,
+        json!({"error": {"code": 403, "message": UPGRADED, "status": "PERMISSION_DENIED"}}),
+    );
+    home.empty(204);
+    // Act
+    run(&home, args)
+}
+
+#[test]
+fn testers_add_names_the_closed_testing_refusal_when_google_refuses_an_upgraded_track() {
+    // Arrange
+    let args = [
+        "testers",
+        "add",
+        "--track",
+        "beta",
+        "new@example.com",
+        "--app",
+        APP,
+    ];
+    // Act
+    let ran = refused(&args);
+    // Assert
+    assert_eq!(ran.code, 20);
+    assert_eq!(
+        ran.messages.trim_end(),
+        "[testers] beta uses Play Console's closed testing, whose testers the API cannot change \
+         \u{2014} add the group in Play Console under Test and release \u{2192} Closed testing \u{2192} beta \u{2192} Testers"
+    );
+}
+
+#[test]
+fn testers_remove_names_the_closed_testing_refusal_when_google_refuses_an_upgraded_track() {
+    // Arrange
+    let args = [
+        "testers",
+        "remove",
+        "--track",
+        "beta",
+        "old@example.com",
+        "--app",
+        APP,
+        "--yes",
+    ];
+    // Act
+    let ran = refused(&args);
+    // Assert
+    assert_eq!(ran.code, 20);
+    assert!(
+        ran.messages
+            .starts_with("[testers] beta uses Play Console's closed testing")
+    );
+}
+
+#[test]
+fn testers_list_names_the_closed_testing_refusal_when_google_refuses_the_read() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    home.edit("e1");
+    home.answer(
+        403,
+        json!({"error": {"code": 403, "message": UPGRADED, "status": "PERMISSION_DENIED"}}),
+    );
+    home.empty(204);
+    // Act
+    let ran = run(&home, &["testers", "list", "--track", "beta", "--app", APP]);
+    // Assert
+    assert_eq!(ran.code, 20);
+    assert!(
+        ran.messages
+            .starts_with("[testers] beta uses Play Console's closed testing")
+    );
+}
+
+#[test]
+fn testers_list_warns_the_api_may_not_see_the_testers_when_no_group_is_found() {
+    // Arrange
+    let home = testing(&[]);
+    home.empty(204);
+    // Act
+    let ran = run(&home, &["testers", "list", "--track", "beta", "--app", APP]);
+    // Assert
+    assert_eq!(ran.code, 0);
+    assert!(
+        ran.out.contains("closed testing in Play Console"),
+        "{}",
+        ran.out
+    );
+}

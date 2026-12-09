@@ -107,6 +107,21 @@ under [Testing](https://play.google.com/console/) for the app, on the track's Te
 is why `list` always says `notChecked: ["emailLists"]`. The design promised "email lists and
 Google Groups"; it is narrowed to Google Groups.
 
+**Tracks on Play Console's closed testing.** Google refuses the API's testers calls on a track the
+Console has upgraded to open or closed testing: `403 PERMISSION_DENIED: The alpha track has been
+upgraded to use open or closed testing; switch back to communities-based testing before using the
+API for this track.` The answer is about the track, not the account's permissions. `testers list`,
+`add`, `remove` and `provision` recognize it by that message and fail with
+
+```text
+[testers] alpha uses Play Console's closed testing, whose testers the API cannot change — add the group in Play Console under Test and release → Closed testing → alpha → Testers
+```
+
+(exit 20, the account's code). Manage that track's groups in Play Console. When the read itself
+is not refused, `list` cannot tell such a track from one without testers: an empty answer adds
+that a track using closed testing may have testers the API cannot see. Whether `internal` is
+affected, and whether every track made in a current Console is upgraded this way, is not settled.
+
 ## `testers add` and `testers remove`
 
 ```bash
@@ -161,6 +176,6 @@ acceptance run, not here.
 |---|---|
 | 0 | Done, nothing to do, or you declined the question. |
 | 10 | `config`: the credential found is not a service account key or a workload identity file. |
-| 20 | `account`: no credential, Google refused, the edit was [closed by another change](edits.md#when-another-change-closes-your-edit), or a commit's outcome is unknown. |
+| 20 | `account`: no credential, Google refused (`testers`: the track uses Play Console's closed testing), the edit was [closed by another change](edits.md#when-another-change-closes-your-edit), or a commit's outcome is unknown. |
 | 23 | `input`: `testers remove` would ask under `--no-input` or without a terminal. Pass `--yes`. |
 | 64 | `usage`: no `--app`, a group that is not an address, a track name the API cannot create, a track that is empty, `.` or `..` (refused before anything is sent). |

@@ -91,6 +91,7 @@ app, which adds `source` and `dir` (refused in `droidless.yml`) and requires `ty
 | `release.track` | `upload`, `release create` | The track when `--track` is absent. Default `internal`. |
 | `release.status` | `upload`, `release create`, `promote`, `submit` | `draft`, `inProgress`, `halted` or `completed`. `--status` wins. |
 | `release.userFraction` | the same | The rollout fraction, above 0 and below 1. Not read when `--status` is given. |
+| `checks.strict` | `check`, `upload`, `release submit`, `run` | `true` makes a bundle check that would only warn (a target below the floor, the 16 KB rule, no `arm64-v8a`) an error. `--strict` does the same for one run. Default `false`. See [strict checks](release.md#strict-checks). |
 | `testing.internal.testers`, `testing.internal.groups` | `provision` | The internal track's email lists (a manual step) and Google Groups. |
 | `testing.closed[].track`, `testing.closed[].groups` | `provision` | A closed track and its Google Groups. |
 | `signing.uploadKey` | `provision`, `build`, `sign`, `signing` | The name of the secret-store entry that holds the upload key. Default `DROIDLESS_UPLOAD_KEYSTORE`. See [signing](signing.md#where-the-upload-key-lives). |

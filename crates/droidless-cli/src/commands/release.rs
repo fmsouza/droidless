@@ -17,7 +17,7 @@ use droidless_store::{
 };
 use serde_json::{Value, json};
 
-use super::upload::{local_notes, release_track};
+use super::upload::{local_notes, release_track, strict};
 use crate::cli::{
     ReleaseCreateArgs, ReleaseNotesArgs, ReleasePromoteArgs, ReleaseStatusArgs, ReleaseSubmitArgs,
     RolloutSetArgs, RolloutTarget,
@@ -298,6 +298,7 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
         developer: developer.as_deref(),
         now: context.seams.clock.now(),
         workers: context.seams.media_workers,
+        strict: strict(project.as_ref(), &args.strict),
     };
     let play = context.play()?;
     let mut asked = false;

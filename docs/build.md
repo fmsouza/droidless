@@ -319,10 +319,13 @@ droidless check --bundle app-release.aab
 | Option | What it does |
 |---|---|
 | `--bundle <file>` | Check a bundle from elsewhere instead of the one `build` made. It is copied into the stage. |
+| `--strict` | Fail on a check that would only warn. See [strict checks](release.md#strict-checks). |
 
 The bundle's package must be the app; it must not be debuggable; its version code must be one Play
 takes; the target API floor, the [16 KB rule](release.md#the-16-kb-rule) and
-[native code for arm64-v8a](release.md#native-code-for-arm64-v8a) are warnings, as for `upload`. The one difference from `upload` is the signature: here the bundle must be **unsigned**, and
+[native code for arm64-v8a](release.md#native-code-for-arm64-v8a) are warnings, as for `upload`,
+unless the run is [strict](release.md#strict-checks) (`--strict`, or `checks.strict` in `droidless.yml`), when
+they fail with exit 13. The one difference from `upload` is the signature: here the bundle must be **unsigned**, and
 a signed one is refused with `[check] <file> is signed already — droidless signs it in the sign stage;
 build it with droidless build` (exit 13). `upload` wants it signed.
 

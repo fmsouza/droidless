@@ -74,6 +74,8 @@ pub struct Inputs<'a> {
     pub production_codes: &'a BTreeSet<u32>,
     pub floors: &'a PlayFloors,
     pub now: SystemTime,
+    /// Every check that fails is an error, whatever its usual severity (`checks.strict`).
+    pub strict: bool,
 }
 
 impl Check {
@@ -115,7 +117,7 @@ impl Check {
 /// Runs every check, in the order of the table, whatever the others say.
 #[must_use]
 pub fn checks(inputs: &Inputs<'_>) -> Vec<Check> {
-    vec![
+    let mut found = vec![
         manifest_valid(inputs),
         listing_pushed(inputs),
         listing_complete(inputs),
@@ -131,7 +133,13 @@ pub fn checks(inputs: &Inputs<'_>) -> Vec<Check> {
         upload_key(inputs),
         release_notes_check(inputs),
         production_access(inputs),
-    ]
+    ];
+    if inputs.strict {
+        for check in &mut found {
+            check.severity = Severity::Error;
+        }
+    }
+    found
 }
 
 /// Whether the pre-flight fails: a check with severity `error` that is not ok (D20).

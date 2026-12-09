@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use droidless_http::Body;
-use droidless_testkit::{BundleFixture, ManifestFixture, fake_certificate, sha256_hex};
+use droidless_testkit::{
+    BundleFixture, ManifestFixture, elf_with_alignments, fake_certificate, sha256_hex,
+};
 use serde_json::{Value, json};
 
 use crate::home::{Home, PASS, Ran};
@@ -1447,6 +1449,35 @@ fn submit_lists_every_failing_check_and_sends_nothing_when_three_fail() {
         "{calls:?}"
     );
     assert_eq!(calls.last(), Some(&format!("DELETE {EDITS}/e1")));
+}
+
+#[test]
+fn submit_fails_the_preflight_on_the_16_kb_rule_before_the_date_when_strict() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let fixture = BundleFixture::new()
+        .manifest("base", &ManifestFixture::default())
+        .native_lib(
+            "base",
+            "arm64-v8a",
+            "libx.so",
+            &elf_with_alignments(&[4096]),
+        )
+        .signed(&fake_certificate(b"upload key"));
+    let file = home.dir.path().join("app.aab");
+    std::fs::write(&file, fixture.bytes()).unwrap();
+    let project = passing_project(&home);
+    Held::new().script(&home);
+    home.empty(200);
+    // Act
+    let ran = submit_bundle(&home, &project, &file, &["--strict"]);
+    // Assert
+    assert_eq!(ran.code, 21, "{}", ran.messages);
+    let found = checks(&ran);
+    let sixteen = check(&found, "bundle-16kb");
+    assert_eq!(sixteen["ok"], false);
+    assert_eq!(sixteen["severity"], "error");
+    assert_eq!(ran.json()["outcome"], "preflightFailed");
 }
 
 #[test]

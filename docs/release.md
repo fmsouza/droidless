@@ -107,6 +107,7 @@ droidless upload app-release.aab --dry-run
 | `FILE` | The signed `.aab`. Without it, `upload` takes the one [`sign`](signing.md#sign) made, `.droidless/build/sign/app.aab`. |
 | `--track` | The track. Else `release.track` of `droidless.yml`, else `internal`. |
 | `--status`, `--fraction`, `--name` | The release's status, rollout fraction and name. See [the status of a release](#the-status-of-a-release). |
+| `--strict` | Make the checks that only warn into errors. See [strict checks](#strict-checks). |
 
 What happens, in order:
 
@@ -118,7 +119,8 @@ What happens, in order:
 3. A debuggable bundle and an unsigned one are `[check]` errors (exit 13). A bundle that targets an
    API below [Play's floor](#the-floors), fails the [16 KB rule](#the-16-kb-rule), or has native
    code with none for `arm64-v8a` ([see below](#native-code-for-arm64-v8a)), only gets a warning on
-   stderr. See [what is an error where](#what-is-an-error-where).
+   stderr, unless the run is [strict](#strict-checks). See [what is an error
+   where](#what-is-an-error-where).
 4. In one edit, droidless lists the bundles Play has. A bundle with the file's SHA-256 is **not
    sent again**: the release is written with the code Play already has, and the answer says
    `reused: true`. That is how a run that stopped half way is resumed by running it again. A code
@@ -547,7 +549,7 @@ is all droidless knows. Its message says so.
 
 The pre-flight fails, with `[release] N checks failed — fix them and run it again` (**exit 21**), if
 a check is `ok: false` with severity `error`. A warning, such as a 16 KB failure before 1 February
-2027, is shown and does not fail it.
+2027, is shown and does not fail it, unless the run is [strict](#strict-checks).
 
 ### The checklists
 
@@ -698,15 +700,38 @@ really is for x86 only (a Chromebook app, say) cannot pass `release submit`.
 
 ### What is an error where
 
-| Where | A target below the floor | A 16 KB failure | No `arm64-v8a` |
-|---|---|---|---|
-| `upload` | warning | warning, on every date | warning |
-| `release create`, `promote` | nothing (no file is read) | nothing | nothing |
-| `release submit` | error | warning before 2027-02-01, error from that day | error |
+| Where | A target below the floor | A 16 KB failure | No `arm64-v8a` | Strict |
+|---|---|---|---|---|
+| `upload`, `check` | warning | warning, on every date | warning | error, `[check]` (exit 13) |
+| `release create`, `promote` | nothing (no file is read) | nothing | nothing | nothing |
+| `release submit` | error | warning before 2027-02-01, error from that day | error | error, `[release]` (exit 21) |
 
 `upload` does not stop a test build for a requirement that Google words for apps and updates
 without naming tracks; Google's own answer is the backstop. The date is compared with the UTC date
 of the clock.
+
+### Strict checks
+
+A warning in a job log is easy to miss, and a pipeline that ships from CI should not go on past
+one. Strict mode turns every bundle check that would only warn into an error, with the same
+message and fix:
+
+```yaml
+checks:
+  strict: true
+```
+
+or `--strict` for one run of `check`, `upload`, `release submit` and `run`. The flag and the key
+are alike: either one makes the run strict, and the flag cannot turn off a key that is set.
+
+- On `upload` and `check` a target API below the floor, a 16 KB failure and no `arm64-v8a` are
+  `[check] <cause> (strict checks) — <fix>` (exit 13), before any token is used and before the
+  bundle is sent or kept.
+- On `release submit` the 16 KB failure is an error from the first day, so the pre-flight fails
+  (exit 21), as it does for a target below the floor already.
+
+Strict is off by default, so a test build is not stopped by a rule Google words for releases. Any
+check added later that only warns is covered by it too.
 
 ## Exit codes
 

@@ -63,6 +63,26 @@ fn load_project_reads_the_specs_example_when_every_key_is_given() {
 }
 
 #[test]
+fn load_project_reads_checks_strict_when_it_is_given() {
+    // Arrange
+    let dir = project_with("checks:\n  strict: true\n");
+    // Act
+    let file = load_project(dir.path()).unwrap().unwrap();
+    // Assert
+    assert_eq!(file.checks.unwrap().strict, Some(true));
+}
+
+#[test]
+fn load_project_is_a_config_error_when_a_checks_key_is_unknown() {
+    // Arrange
+    let dir = project_with("checks:\n  loose: true\n");
+    // Act
+    let error = load_project(dir.path()).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+}
+
+#[test]
 fn load_project_is_none_when_there_is_no_droidless_yml() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();

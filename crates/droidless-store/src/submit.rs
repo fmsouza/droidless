@@ -56,6 +56,8 @@ pub struct SubmitOptions<'a> {
     pub developer: Option<&'a str>,
     pub now: SystemTime,
     pub workers: usize,
+    /// A warning of a bundle check fails the pre-flight (`checks.strict`).
+    pub strict: bool,
 }
 
 /// What a submit found and did.
@@ -224,6 +226,7 @@ fn in_edit(
         production_codes: &production_codes,
         floors: &floors,
         now: options.now,
+        strict: options.strict,
     });
     if failed(&found) {
         return Ok(Change::Discard(Submitted::without_sending(

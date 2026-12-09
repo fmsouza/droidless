@@ -26,6 +26,7 @@ pub struct ProjectFile {
     pub image: Option<String>,
     pub signing: Option<SigningSection>,
     pub release: Option<ReleaseSection>,
+    pub checks: Option<ChecksSection>,
     pub testing: Option<TestingSection>,
     /// The app's directory: an overlay's key only (refused in `droidless.yml`).
     pub source: Option<String>,
@@ -164,6 +165,14 @@ pub struct ReleaseSection {
     pub track: Option<String>,
     pub status: Option<ReleaseStatus>,
     pub user_fraction: Option<f64>,
+}
+
+/// `checks:` of `droidless.yml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ChecksSection {
+    /// A bundle check that would only warn fails instead.
+    pub strict: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

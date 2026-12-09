@@ -35,6 +35,7 @@ struct World {
     production_codes: BTreeSet<u32>,
     floors: PlayFloors,
     now: SystemTime,
+    strict: bool,
 }
 
 fn local_files(extra: &[(&str, &[u8])]) -> (TempDir, PlayDir) {
@@ -121,6 +122,7 @@ impl World {
             production_codes: BTreeSet::from([10]),
             floors: play_floors().unwrap(),
             now: parse_date("2026-12-01").unwrap(),
+            strict: false,
         }
     }
 
@@ -142,6 +144,7 @@ impl World {
             production_codes: &self.production_codes,
             floors: &self.floors,
             now: self.now,
+            strict: self.strict,
         }
     }
 
@@ -821,6 +824,32 @@ fn check_16kb_is_a_warning_then_an_error_when_the_date_passes() {
         (Some(false), Severity::Warning)
     );
     assert_eq!((from.ok, from.severity), (Some(false), Severity::Error));
+}
+
+#[test]
+fn check_16kb_is_an_error_before_the_date_when_strict() {
+    // Arrange
+    let mut world = World::new();
+    misaligned(&mut world);
+    world.now = parse_date("2027-01-31").unwrap();
+    world.strict = true;
+    // Act
+    let check = world.check("bundle-16kb");
+    // Assert
+    assert_eq!((check.ok, check.severity), (Some(false), Severity::Error));
+    assert!(failed(&world.checks()));
+}
+
+#[test]
+fn check_16kb_stays_a_warning_before_the_date_when_not_strict() {
+    // Arrange
+    let mut world = World::new();
+    misaligned(&mut world);
+    world.now = parse_date("2027-01-31").unwrap();
+    // Act
+    let all = world.checks();
+    // Assert
+    assert!(!failed(&all));
 }
 
 #[test]

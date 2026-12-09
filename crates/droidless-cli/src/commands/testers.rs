@@ -2,7 +2,7 @@
 
 use droidless_core::{Error, Result, Stage, quoted};
 use droidless_play::Change;
-use droidless_play::call::segment;
+use droidless_play::call::{closed_testing_refusal, segment};
 use droidless_play::generated::edits::testers;
 use droidless_play::types::Testers;
 use serde_json::json;
@@ -19,7 +19,8 @@ const EMAIL_LISTS: &str =
     "Email lists of testers are kept in Play Console only; droidless cannot read them.";
 
 /// What `list` prints for a track without groups.
-const NO_GROUPS: &str = "No Google Groups test this track.";
+const NO_GROUPS: &str = "No Google Groups test this track. A track that uses closed testing in \
+     Play Console may have testers the API cannot see.";
 
 /// `droidless testers list`: the Google Groups that test the track, read in an edit that is then
 /// deleted. Email lists are not in the API, and the output says so.
@@ -52,9 +53,12 @@ pub(crate) fn list(context: &mut Context<'_>, args: &TestersTrack) -> Result<()>
 
 /// The groups of the track now.
 fn current(context: &Context<'_>, app: &str, track: &str) -> Result<Vec<String>> {
-    let found = context.play()?.read(app, |edit| {
-        edit.call(testers::get(edit.package(), edit.id(), track)?)
-    })?;
+    let found = context
+        .play()?
+        .read(app, |edit| {
+            edit.call(testers::get(edit.package(), edit.id(), track)?)
+        })
+        .map_err(|error| closed_testing_refusal(error, track))?;
     Ok(found.google_groups.unwrap_or_default())
 }
 
@@ -147,7 +151,8 @@ pub(crate) fn add(context: &mut Context<'_>, args: &TestersChange) -> Result<()>
             let body = replacement(found, &planned);
             edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
             Ok(Change::Commit(planned))
-        })?;
+        })
+        .map_err(|error| closed_testing_refusal(error, track))?;
     let committed = changed.committed.is_some();
     let planned = changed.value;
     let human = if planned.changed.is_empty() {
@@ -194,37 +199,39 @@ pub(crate) fn remove(context: &mut Context<'_>, args: &TestersChange) -> Result<
     let track = args.track.track.as_str();
     let dry_run = args.dry.dry_run;
     let play = context.play()?;
-    let changed = play.change(&app, args.commit.options(), |edit| {
-        let mut found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
-        let groups = found.google_groups.take().unwrap_or_default();
-        let (removed, kept): (Vec<String>, Vec<String>) = groups
-            .into_iter()
-            .partition(|group| contains(&unwanted, group));
-        for group in unwanted.iter().filter(|group| !contains(&removed, group)) {
-            context.ui.message(&format!(
-                "{} does not test {track}; skipped.",
-                quoted(group, MAX_SHOWN)
-            ));
-        }
-        let planned = Planned {
-            changed: removed,
-            groups: kept,
-        };
-        if planned.changed.is_empty() || dry_run {
-            return Ok(Change::Discard(planned));
-        }
-        let question = format!(
-            "Remove {} {} from the testers of {track}?",
-            planned.changed.len(),
-            noun(planned.changed.len())
-        );
-        if !context.confirm(&question)? {
-            return Ok(Change::Discard(planned));
-        }
-        let body = replacement(found, &planned);
-        edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
-        Ok(Change::Commit(planned))
-    })?;
+    let changed = play
+        .change(&app, args.commit.options(), |edit| {
+            let mut found = edit.call(testers::get(edit.package(), edit.id(), track)?)?;
+            let groups = found.google_groups.take().unwrap_or_default();
+            let (removed, kept): (Vec<String>, Vec<String>) = groups
+                .into_iter()
+                .partition(|group| contains(&unwanted, group));
+            for group in unwanted.iter().filter(|group| !contains(&removed, group)) {
+                context.ui.message(&format!(
+                    "{} does not test {track}; skipped.",
+                    quoted(group, MAX_SHOWN)
+                ));
+            }
+            let planned = Planned {
+                changed: removed,
+                groups: kept,
+            };
+            if planned.changed.is_empty() || dry_run {
+                return Ok(Change::Discard(planned));
+            }
+            let question = format!(
+                "Remove {} {} from the testers of {track}?",
+                planned.changed.len(),
+                noun(planned.changed.len())
+            );
+            if !context.confirm(&question)? {
+                return Ok(Change::Discard(planned));
+            }
+            let body = replacement(found, &planned);
+            edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
+            Ok(Change::Commit(planned))
+        })
+        .map_err(|error| closed_testing_refusal(error, track))?;
     let committed = changed.committed.is_some();
     let planned = changed.value;
     let count = planned.changed.len();

@@ -228,3 +228,43 @@ fn api_names_the_root_and_scope_droidless_http_allows_when_asked() {
         );
     }
 }
+
+const REFUSAL: &str = "POST /androidpublisher/v3/applications/a/edits/e:commit answered 403 PERMISSION_DENIED: The alpha track has been upgraded to use open or closed testing; switch back to communities-based testing before using the API for this track.";
+
+#[test]
+fn closed_testing_refusal_names_the_track_and_console_path_when_google_refuses_it() {
+    // Arrange
+    let error = Error::new(Stage::Account, REFUSAL)
+        .with_fix("grant it in Play Console under Users and permissions")
+        .with_status(403);
+    // Act
+    let named = closed_testing_refusal(error, "alpha");
+    // Assert
+    assert_eq!(
+        named.to_string(),
+        "[testers] alpha uses Play Console's closed testing, whose testers the API cannot change \
+         \u{2014} add the group in Play Console under Test and release \u{2192} Closed testing \u{2192} alpha \u{2192} Testers"
+    );
+    assert_eq!(named.exit_code(), 20);
+    assert_eq!(named.status(), Some(403));
+}
+
+#[test]
+fn closed_testing_refusal_keeps_the_error_when_it_is_any_other_refusal() {
+    // Arrange
+    let other = Error::new(Stage::Account, "POST /x answered 403 PERMISSION_DENIED: no")
+        .with_fix("grant it in Play Console under Users and permissions")
+        .with_status(403);
+    let not_forbidden = Error::new(Stage::Account, REFUSAL).with_status(409);
+    // Act
+    let first = closed_testing_refusal(other, "alpha");
+    let second = closed_testing_refusal(not_forbidden, "alpha");
+    // Assert
+    assert_eq!(first.stage(), Stage::Account);
+    assert!(
+        first
+            .fix()
+            .is_some_and(|fix| fix.contains("Users and permissions"))
+    );
+    assert_eq!(second.stage(), Stage::Account);
+}

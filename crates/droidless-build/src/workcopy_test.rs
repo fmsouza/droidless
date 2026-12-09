@@ -327,12 +327,139 @@ fn sync_is_exit_19_when_a_tracked_path_is_a_symlink() {
     assert_eq!(
         error.to_string(),
         format!(
-            "[prepare] hosts in {} is a symlink (or a submodule); droidless copies files only \
-             — replace it with a file, or build in place",
+            "[prepare] hosts in {} is a symlink to a file outside the source; droidless copies \
+             files only — replace it with a file, or build in place",
             source.display()
         )
     );
     assert!(!work.join("a.txt").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn copies_target_bytes_when_symlink_points_at_tracked_file_inside_source() {
+    // Arrange
+    let scratch = Scratch::new();
+    let source = scratch.source(
+        "app",
+        &[("AGENTS.md", b"rules\n"), ("run.sh", b"#!/bin/sh\n")],
+    );
+    set_mode(&source.join("run.sh"), 0o755);
+    std::os::unix::fs::symlink("AGENTS.md", source.join("CLAUDE.md")).unwrap();
+    std::fs::create_dir_all(source.join("docs")).unwrap();
+    std::os::unix::fs::symlink("../run.sh", source.join("docs").join("run")).unwrap();
+    std::os::unix::fs::symlink("CLAUDE.md", source.join("again.md")).unwrap();
+    let work = scratch.work();
+    let names = ["AGENTS.md", "CLAUDE.md", "again.md", "docs/run", "run.sh"];
+    // Act
+    let synced = sync(&git(&names), &source, &work, false).unwrap();
+    // Assert
+    assert_eq!(synced.copied, 5);
+    for name in ["CLAUDE.md", "again.md"] {
+        assert!(!fs::is_symlink(&work.join(name)));
+        assert_eq!(std::fs::read(work.join(name)).unwrap(), b"rules\n");
+        assert_eq!(mode(&work.join(name)), 0o644);
+    }
+    let run = work.join("docs").join("run");
+    assert!(!fs::is_symlink(&run));
+    assert_eq!(std::fs::read(&run).unwrap(), b"#!/bin/sh\n");
+    assert_eq!(mode(&run), 0o755);
+    assert_eq!(
+        std::fs::read_to_string(work.join(".droidless").join("synced")).unwrap(),
+        "AGENTS.md\nCLAUDE.md\nagain.md\ndocs/run\nrun.sh\n"
+    );
+    let again = sync(&git(&names), &source, &work, false).unwrap();
+    assert_eq!((again.copied, again.unchanged), (0, 5));
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_when_symlink_points_outside_source() {
+    // Arrange
+    let scratch = Scratch::new();
+    let source = scratch.source("app", &[("a.txt", b"a")]);
+    let outside = scratch.source("elsewhere", &[("secret.txt", b"s")]);
+    std::os::unix::fs::symlink(outside.join("secret.txt"), source.join("link")).unwrap();
+    let work = scratch.work();
+    // Act
+    let error = sync(&git(&["a.txt", "link"]), &source, &work, false).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] link in {} is a symlink to a file outside the source; droidless copies \
+             files only — replace it with a file, or build in place",
+            source.display()
+        )
+    );
+    assert!(!work.join("a.txt").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_when_symlink_dangles() {
+    // Arrange
+    let scratch = Scratch::new();
+    let source = scratch.source("app", &[("a.txt", b"a")]);
+    std::os::unix::fs::symlink("gone.txt", source.join("link")).unwrap();
+    let work = scratch.work();
+    // Act
+    let error = sync(&git(&["a.txt", "link"]), &source, &work, false).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] link in {} is a symlink whose target does not exist; droidless copies \
+             files only — replace it with a file, or build in place",
+            source.display()
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_when_symlink_points_at_directory() {
+    // Arrange
+    let scratch = Scratch::new();
+    let source = scratch.source("app", &[("lib/a.txt", b"a")]);
+    std::os::unix::fs::symlink("lib", source.join("link")).unwrap();
+    let work = scratch.work();
+    // Act
+    let error = sync(&git(&["lib/a.txt", "link"]), &source, &work, false).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 19);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "[prepare] link in {} is a symlink to a directory, not a file; droidless copies \
+             files only — replace it with a file, or build in place",
+            source.display()
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn updates_copy_when_symlink_target_changes() {
+    // Arrange
+    let scratch = Scratch::new();
+    let source = scratch.source("app", &[("one.md", b"one"), ("two.md", b"two")]);
+    std::os::unix::fs::symlink("one.md", source.join("link.md")).unwrap();
+    let names = ["link.md", "one.md", "two.md"];
+    let work = scratch.work();
+    sync(&git(&names), &source, &work, false).unwrap();
+    std::fs::remove_file(source.join("link.md")).unwrap();
+    std::os::unix::fs::symlink("two.md", source.join("link.md")).unwrap();
+    // Act
+    let synced = sync(&git(&names), &source, &work, false).unwrap();
+    // Assert
+    assert_eq!(synced.copied, 1);
+    assert_eq!(std::fs::read(work.join("link.md")).unwrap(), b"two");
+    let removed = sync(&git(&["one.md", "two.md"]), &source, &work, false).unwrap();
+    assert_eq!(removed.removed, 1);
+    assert!(!work.join("link.md").exists());
 }
 
 #[test]

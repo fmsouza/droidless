@@ -276,6 +276,64 @@ fn build_is_exit_12_when_the_code_gradle_wrote_differs() {
     assert!(!stage_dir(&project, "build.partial").exists());
 }
 
+/// Leaves a bundle named `other.aab` where Gradle writes the release bundle of `app`, as a
+/// prepare step would.
+fn stale_bundle(project: &Path) {
+    let dir = project.join("app/build/outputs/bundle/release");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("other.aab"), b"a stale bundle").unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn keeps_gradles_bundle_when_an_earlier_bundle_was_left_in_outputs() {
+    // Arrange
+    let home = home_building(43);
+    let project = project(&home, "build: 43\n");
+    stale_bundle(&project);
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let kept = std::fs::read(stage_dir(&project, "build").join("app.aab")).unwrap();
+    assert_eq!(kept, unsigned(43));
+    assert!(
+        !project
+            .join("app/build/outputs/bundle/release/other.aab")
+            .exists()
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn refuses_when_gradle_itself_writes_two_bundles() {
+    // Arrange
+    let runner = ScriptedProcessRunner::new().then_doing(
+        status(0),
+        Box::new(|command| {
+            let dir = command
+                .cwd
+                .clone()
+                .unwrap_or_default()
+                .join("app/build/outputs/bundle/release");
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(dir.join("one.aab"), unsigned(43))?;
+            std::fs::write(dir.join("two.aab"), unsigned(43))
+        }),
+    );
+    let home = Home::new(&[]).with_tools().with_runner(runner);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 12, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("gradle wrote 2 bundles in"),
+        "{}",
+        ran.messages
+    );
+}
+
 #[test]
 fn build_is_exit_11_when_local_properties_names_another_sdk() {
     // Arrange
@@ -883,6 +941,21 @@ fn build_docker_keeps_the_bundle_and_verifies_its_code_when_gradle_succeeds() {
     assert!(kept.contains("o.versionCode.set(43)"), "{kept}");
     assert_eq!(std::fs::read(done.join("app.aab")).unwrap(), unsigned(43));
     assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn build_docker_keeps_gradles_bundle_when_an_earlier_bundle_was_left_in_outputs() {
+    // Arrange
+    let home = home_in_docker(43);
+    let project = project(&home, "build: 43\n");
+    stale_bundle(&project);
+    // Act
+    let ran = build_in_docker(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let done = project.join(".droidless").join("build").join("build");
+    let kept = std::fs::read(done.join("app.aab")).unwrap();
+    assert_eq!(kept, unsigned(43));
 }
 
 #[test]

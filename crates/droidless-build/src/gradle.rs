@@ -140,13 +140,8 @@ pub fn gradle_failed(status: i32) -> Error {
         .with_fix("read its output above, fix the build, then run droidless run --from build")
 }
 
-/// The one bundle under `<module>/build/outputs/bundle/<variant>/`.
-///
-/// # Errors
-///
-/// Fails in the `build` stage when the directory holds none or several `.aab` files, and in the
-/// `config` stage when the module is not a module path.
-pub fn find_output(project: &Path, module: &str, variant: &str) -> Result<PathBuf> {
+/// Gradle's output directory for the variant: `<module>/build/outputs/bundle/<variant>/`.
+fn bundle_dir(project: &Path, module: &str, variant: &str) -> Result<PathBuf> {
     let mut dir = project.to_path_buf();
     for segment in module_segments(module)? {
         dir = dir.join(segment);
@@ -154,6 +149,44 @@ pub fn find_output(project: &Path, module: &str, variant: &str) -> Result<PathBu
     for part in ["build", "outputs", "bundle", variant] {
         dir = dir.join(part);
     }
+    Ok(dir)
+}
+
+/// Removes the `.aab` files in Gradle's output directory for the variant, so the only bundle
+/// there after the run is the one that run wrote (a prepare step or an earlier build may have
+/// left others). Nothing is followed: a symlinked directory is refused, and a symlinked file is
+/// unlinked, not its target.
+///
+/// # Errors
+///
+/// Fails in the `build` stage when the directory is a symlink, and in the `config` stage when the
+/// module is not a module path.
+pub fn clear_bundles(project: &Path, module: &str, variant: &str) -> Result<()> {
+    let dir = bundle_dir(project, module, variant)?;
+    if fs::is_symlink(&dir) {
+        return Err(
+            Error::new(Stage::Build, format!("{} is a symlink", dir.display())).with_fix(
+                "replace it with a directory, or remove it, then run droidless run --from build",
+            ),
+        );
+    }
+    for path in fs::list(&dir)? {
+        if path.extension().is_some_and(|ext| ext == "aab") {
+            fs::remove(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// The one bundle under `<module>/build/outputs/bundle/<variant>/`, once `clear_bundles` has
+/// emptied it of bundles from before the Gradle run.
+///
+/// # Errors
+///
+/// Fails in the `build` stage when the directory holds none or several `.aab` files, and in the
+/// `config` stage when the module is not a module path.
+pub fn find_output(project: &Path, module: &str, variant: &str) -> Result<PathBuf> {
+    let dir = bundle_dir(project, module, variant)?;
     let mut bundles: Vec<PathBuf> = fs::list(&dir)?
         .into_iter()
         .filter(|path| path.extension().is_some_and(|ext| ext == "aab"))

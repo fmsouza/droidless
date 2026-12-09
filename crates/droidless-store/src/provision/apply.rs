@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use droidless_core::{Error, Random, Result, Stage};
 use droidless_manifest::{Part, Parts, PlayDir, ProjectFile};
+use droidless_play::call::closed_testing_refusal;
 use droidless_play::generated::edits::{testers, tracks};
 use droidless_play::types::{Testers, TrackConfig, TrackConfigFormFactor, TrackConfigType};
 use droidless_play::{Change, CommitOptions, Play};
@@ -392,7 +393,8 @@ fn all_testing(
                         let mut found = if created.contains(track) {
                             Testers::default()
                         } else {
-                            edit.call(testers::get(edit.package(), edit.id(), track)?)?
+                            edit.call(testers::get(edit.package(), edit.id(), track)?)
+                                .map_err(|error| closed_testing_refusal(error, track))?
                         };
                         let groups = found.google_groups.take().unwrap_or_default();
                         held.insert(
@@ -417,7 +419,8 @@ fn all_testing(
                             google_groups: Some(now.groups),
                             ..now.found
                         };
-                        edit.call(testers::update(edit.package(), edit.id(), track, &body)?)?;
+                        edit.call(testers::update(edit.package(), edit.id(), track, &body)?)
+                            .map_err(|error| closed_testing_refusal(error, track))?;
                         wrote = true;
                     }
                 }

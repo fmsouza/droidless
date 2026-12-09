@@ -12,10 +12,11 @@ use std::sync::Arc;
 use droidless_artifact::{Attr, BundleInfo, read_bundle};
 use droidless_build::{
     BuildDir, CargoApp, FileRecord, GradleBuild, HostTools, JsProject, Layout, Partial, StageName,
-    Step, ToolContainer, build_container_failed, bundle_task, checkout_root, find_output,
-    gradle_command, gradle_failed, gradle_step, host_command, in_container, init_script,
-    js_project, kit, layout, ndk_step, remove_tree_below, step_failed, tauri_build_step, tauri_cli,
-    tool_container_command, tool_container_failed, verify_built, write_gradle_home,
+    Step, ToolContainer, build_container_failed, bundle_task, checkout_root, clear_bundles,
+    find_output, gradle_command, gradle_failed, gradle_step, host_command, in_container,
+    init_script, js_project, kit, layout, ndk_step, remove_tree_below, step_failed,
+    tauri_build_step, tauri_cli, tool_container_command, tool_container_failed, verify_built,
+    write_gradle_home,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
 use droidless_manifest::{BuildNumber, ProjectType};
@@ -809,6 +810,8 @@ pub(crate) fn build_stage(
         let text = init_script(module, code, wanted_name.as_deref())?;
         fs::create_file(&script, text.as_bytes())?;
         let running = format!("Running {task} with version code {code}");
+        // Only the bundle this run's Gradle writes is kept: not one a prepare step left behind.
+        clear_bundles(&layout.gradle_dir, module, variant)?;
         match &builder {
             Builder::Host { sdk, jdk } if let Some((cli, ndk)) = &tauri => {
                 let home = write_gradle_home(&context.dirs.cache)?;

@@ -59,6 +59,17 @@ file. The keystore may be a JKS or a PKCS #12 file; the JDK tells them apart.
 
 (exit 14).
 
+Before any tool runs, droidless checks that the keystore's first bytes are a PKCS #12's or a JKS's.
+A secret store that keeps values as text replaces the bytes it cannot read, and the keystore comes
+back damaged; keep it in base64 there and decode it to a file, or set `DROIDLESS_UPLOAD_KEYSTORE`:
+
+```text
+[sign] DROIDLESS_UPLOAD_KEYSTORE_FILE holds no keystore: its bytes are neither PKCS #12 nor JKS — a keystore kept as text loses its bytes; set it again from the keystore file, in base64 in DROIDLESS_UPLOAD_KEYSTORE or as the path in DROIDLESS_UPLOAD_KEYSTORE_FILE
+```
+
+A keystore damaged further in passes that check, and `keytool` or `jarsigner` then cannot read it.
+The error quotes the tool, and its fix names the damaged keystore, not the alias or the passwords.
+
 ## How a key and its password reach the tools
 
 - **No password is ever on a command line.** `keytool` and `jarsigner` take each password as

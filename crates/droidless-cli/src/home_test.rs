@@ -334,7 +334,7 @@ impl Home {
         self.dirs.cache.join("work").join(name)
     }
 
-    /// The system store holding `s3cret` under each of `names`.
+    /// The system store holding `s3cret` under each of `names` ([`stored_value`]).
     pub(crate) fn system_with(&self, names: &[&str]) {
         for name in names {
             let entry = Entry {
@@ -347,9 +347,7 @@ impl Home {
                     fields: BTreeMap::new(),
                 },
             };
-            self.system
-                .put(&entry, &Secret::from("s3cret".to_owned()))
-                .unwrap();
+            self.system.put(&entry, &stored_value(name)).unwrap();
         }
     }
 
@@ -384,7 +382,8 @@ impl Home {
         )
     }
 
-    /// A vault holding `s3cret` under each of `names`, made with a passphrase typed elsewhere.
+    /// A vault holding `s3cret` under each of `names` ([`stored_value`]), made with a passphrase
+    /// typed elsewhere.
     pub(crate) fn vault(&self, names: &[&str]) {
         let vault = self.vault_with(&[PASS, PASS]);
         vault.init().unwrap();
@@ -400,9 +399,7 @@ impl Home {
                     fields,
                 },
             };
-            vault
-                .put(&entry, &Secret::from("s3cret".to_owned()))
-                .unwrap();
+            vault.put(&entry, &stored_value(name)).unwrap();
         }
     }
 
@@ -527,5 +524,15 @@ impl droidless_vault::KeyCache for Held {
 
     fn held(&self) -> droidless_core::Result<Vec<droidless_vault::Held>> {
         Ok(Vec::new())
+    }
+}
+
+/// What a test store holds under `name`: `s3cret`, or under a keystore's name the first bytes of a
+/// PKCS #12 file and then `s3cret`, as droidless checks a keystore's first bytes before signing.
+pub(crate) fn stored_value(name: &str) -> Secret {
+    if name.ends_with("KEYSTORE") {
+        Secret::new(b"\x30\x82s3cret".to_vec())
+    } else {
+        Secret::from("s3cret".to_owned())
     }
 }

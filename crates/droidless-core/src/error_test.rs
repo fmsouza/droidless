@@ -14,6 +14,7 @@ fn exit_code_matches_the_spec_table_when_asked_for_every_stage() {
         (Stage::Prepare, 19, "prepare"),
         (Stage::Account, 20, "account"),
         (Stage::Listing, 20, "listing"),
+        (Stage::Testers, 20, "testers"),
         (Stage::Preflight, 21, "release"),
         (Stage::InReview, 22, "release"),
         (Stage::Input, 23, "input"),

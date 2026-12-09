@@ -402,6 +402,41 @@ fn check_bundle_returns_no_warning_when_strict_and_every_check_passes() {
 }
 
 #[test]
+fn check_bundle_warns_when_the_native_code_has_no_arm64_v8a() {
+    // Arrange
+    let (_dir, mut info) = bundle();
+    info.abis = vec![String::from("x86_64")];
+    // Act
+    let warnings = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed, false).unwrap();
+    // Assert
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("warning: "));
+    assert!(warnings[0].contains("only for x86_64"), "{}", warnings[0]);
+}
+
+#[test]
+fn check_bundle_is_exit_13_when_strict_and_the_native_code_has_no_arm64_v8a() {
+    // Arrange
+    let (_dir, mut info) = bundle();
+    info.abis = vec![String::from("x86_64")];
+    // Act
+    let error = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed, true).unwrap_err();
+    // Assert
+    assert_eq!(error.exit_code(), 13);
+    assert!(
+        error.cause().contains("only for x86_64"),
+        "{}",
+        error.cause()
+    );
+    assert!(
+        error.cause().ends_with("(strict checks)"),
+        "{}",
+        error.cause()
+    );
+    assert!(error.fix().is_some());
+}
+
+#[test]
 fn check_bundle_is_exit_13_when_unsigned_is_expected_and_the_bundle_is_signed() {
     // Arrange
     let (_dir, info) = bundle();

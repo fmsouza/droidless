@@ -15,7 +15,7 @@ pub struct CreateexternaltransactionParams {
     pub external_transaction_id: Option<String>,
 }
 
-/// Creates a new external transaction.
+/// Creates a new external transaction. See [Configure Play Console permissions](https://developer.android.com/google/play/billing/outside-gpb-backend#configure-permissions) for required Play Console permissions to use this API.
 pub fn createexternaltransaction(
     parent: &str,
     body: &ExternalTransaction,
@@ -35,7 +35,7 @@ pub fn createexternaltransaction(
     call.json(body)
 }
 
-/// Gets an existing external transaction.
+/// Gets an existing external transaction. See [Configure Play Console permissions](https://developer.android.com/google/play/billing/outside-gpb-backend#configure-permissions) for required Play Console permissions to use this API.
 pub fn getexternaltransaction(name: &str) -> Result<Call<ExternalTransaction>> {
     Call::new(
         Method::Get,
@@ -44,7 +44,7 @@ pub fn getexternaltransaction(name: &str) -> Result<Call<ExternalTransaction>> {
     )
 }
 
-/// Refunds or partially refunds an existing external transaction.
+/// Refunds or partially refunds an existing external transaction. See [Configure Play Console permissions](https://developer.android.com/google/play/billing/outside-gpb-backend#configure-permissions) for required Play Console permissions to use this API.
 pub fn refundexternaltransaction(
     name: &str,
     body: &RefundExternalTransactionRequest,

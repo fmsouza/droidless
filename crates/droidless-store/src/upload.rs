@@ -105,8 +105,8 @@ pub enum Expect {
 /// What is wrong with `bundle` before it goes to `track` of `package`, and what only deserves a
 /// warning: a bundle of another app is a `usage` error (D18); a debuggable one, a version code
 /// Play does not take, or a signature that is not what `expect` says, a `check` error; a target
-/// API below the floor and the 16 KB rule are the returned warnings (D8), or with `strict`
-/// a `check` error.
+/// API below the floor, the 16 KB rule and a missing `arm64-v8a` are the returned warnings (D8),
+/// or with `strict` a `check` error.
 ///
 /// # Errors
 ///
@@ -164,7 +164,7 @@ pub fn check_bundle(
                 .with_fix("droidless signs it in the sign stage; build it with droidless build"),
         );
     }
-    let mut warned = ["bundle-target-api", "bundle-16kb"]
+    let mut warned = ["bundle-target-api", "bundle-16kb", "bundle-arm64"]
         .into_iter()
         .filter_map(failed)
         .peekable();

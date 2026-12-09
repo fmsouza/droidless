@@ -117,8 +117,9 @@ What happens, in order:
    token is used: `[usage] app.aab is a bundle of com.other, not com.example.app — pass --app
    com.other, or build the bundle of com.example.app` (exit 64).
 3. A debuggable bundle and an unsigned one are `[check]` errors (exit 13). A bundle that targets an
-   API below [Play's floor](#the-floors), or fails the [16 KB rule](#the-16-kb-rule), only gets a
-   warning on stderr, unless the run is [strict](#strict-checks). See [what is an error
+   API below [Play's floor](#the-floors), fails the [16 KB rule](#the-16-kb-rule), or has native
+   code with none for `arm64-v8a` ([see below](#native-code-for-arm64-v8a)), only gets a warning on
+   stderr, unless the run is [strict](#strict-checks). See [what is an error
    where](#what-is-an-error-where).
 4. In one edit, droidless lists the bundles Play has. A bundle with the file's SHA-256 is **not
    sent again**: the release is written with the code Play already has, and the answer says
@@ -541,6 +542,7 @@ The checks, in order:
 | `bundle-version-code` | The bundle's code equals the code given and is above the highest code on Play; when the bundle is already on Play, or with `--version-code`, above every code in production. | Bundle, Play |
 | `bundle-target-api` | The target API reaches [Play's floor](#the-floors) for the track's form factor. | Bundle |
 | `bundle-16kb` | The [16 KB rule](#the-16-kb-rule). | Bundle |
+| `bundle-arm64` | A bundle with native code has some for `arm64-v8a` ([why](#native-code-for-arm64-v8a)). | Bundle |
 | `bundle-signed` | The bundle carries a signature. | Bundle |
 | `upload-key` | It is signed with the key registered on Play. | Console |
 | `release-notes` | `play/release-notes/` has a file for Play's default language. | `play/` |
@@ -571,8 +573,9 @@ never fails the pre-flight. A check is `null` when:
 when the native code would otherwise fail the rule; `bundle-version-code` and
   `bundle-target-api` when theirs is a reference).
 
-With `--version-code` there is no file, so the five checks that read the file are `null`:
-`bundle-package`, `bundle-debuggable`, `bundle-target-api`, `bundle-16kb` and `bundle-signed`.
+With `--version-code` there is no file, so the six checks that read the file are `null`:
+`bundle-package`, `bundle-debuggable`, `bundle-target-api`, `bundle-16kb`, `bundle-arm64` and
+`bundle-signed`.
 `bundle-version-code` still runs: it compares the code with production's, so a code that is
 published, approved or in review fails (exit 21) and nothing is committed.
 
@@ -717,13 +720,31 @@ Then rebuild.
 The reading of an alignment names one of these strings: `compressed`, `aligned16K`, `aligned64K`,
 `aligned4K` or `unspecified`.
 
+### Native code for arm64-v8a
+
+Nearly every current phone runs 64-bit ARM code. A bundle whose native libraries sit in
+`lib/<abi>/` for other ABIs only (typically `x86_64`, when a prepare step builds for the build
+machine's own CPU) is accepted by Play, and then no phone is compatible with it: the Console's
+bundle explorer lists "Native platforms: x86_64" and the store says "Your device isn't compatible".
+`bundle-arm64` fails when the bundle has native code and none of it is under `lib/arm64-v8a/`:
+
+```
+[check] the bundle's native code is built only for x86_64, which no phone runs; it needs arm64-v8a — build the native code for arm64-v8a too (cargo ndk -t arm64-v8a, or dx bundle --target aarch64-linux-android)
+```
+
+An `armeabi-v7a` library without an `arm64-v8a` one fails too, because Play requires 64-bit code
+beside 32-bit code. A bundle with no native code passes. The ABIs of a bundle are the ones
+`droidless builds inspect` lists. A project of `type: cargo` builds `arm64-v8a` by default, so
+this mostly catches `type: gradle` projects whose prepare step builds the native code. An app that
+really is for x86 only (a Chromebook app, say) cannot pass `release submit`.
+
 ### What is an error where
 
-| Where | A target below the floor | A 16 KB failure | Strict |
-|---|---|---|---|
-| `upload`, `check` | warning | warning, on every date | error, `[check]` (exit 13) |
-| `release create`, `promote` | nothing (no file is read) | nothing | nothing |
-| `release submit` | error | warning before 2027-02-01, error from that day | error, `[release]` (exit 21) |
+| Where | A target below the floor | A 16 KB failure | No `arm64-v8a` | Strict |
+|---|---|---|---|---|
+| `upload`, `check` | warning | warning, on every date | warning | error, `[check]` (exit 13) |
+| `release create`, `promote` | nothing (no file is read) | nothing | nothing | nothing |
+| `release submit` | error | warning before 2027-02-01, error from that day | error | error, `[release]` (exit 21) |
 
 `upload` does not stop a test build for a requirement that Google words for apps and updates
 without naming tracks; Google's own answer is the backstop. The date is compared with the UTC date
@@ -743,7 +764,7 @@ checks:
 or `--strict` for one run of `check`, `upload`, `release submit` and `run`. The flag and the key
 are alike: either one makes the run strict, and the flag cannot turn off a key that is set.
 
-- On `upload` and `check` a target API below the floor and a 16 KB failure are
+- On `upload` and `check` a target API below the floor, a 16 KB failure and no `arm64-v8a` are
   `[check] <cause> (strict checks) — <fix>` (exit 13), before any token is used and before the
   bundle is sent or kept.
 - On `release submit` the 16 KB failure is an error from the first day, so the pre-flight fails

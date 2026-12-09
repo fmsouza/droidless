@@ -116,6 +116,49 @@ fn check_copies_the_bundle_and_records_warnings_when_the_target_is_below_the_flo
 }
 
 #[test]
+fn check_is_exit_13_and_keeps_nothing_when_strict_and_the_target_is_below_the_floor() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[("droidless.yml", YML)]);
+    let manifest = ManifestFixture {
+        target_sdk: 34,
+        ..ManifestFixture::default()
+    };
+    built(&project, &bundle(&manifest, false));
+    // Act
+    let ran = check(&home, &project, &["--strict"]);
+    // Assert
+    assert_eq!(ran.code, 13, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("[check] the bundle targets API 34; Play requires 36"),
+        "{}",
+        ran.messages
+    );
+    assert!(!checked(&project).exists());
+}
+
+#[test]
+fn check_is_exit_13_when_checks_strict_is_set_in_droidless_yml() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[(
+        "droidless.yml",
+        b"package: com.example.app\nchecks:\n  strict: true\n",
+    )]);
+    let manifest = ManifestFixture {
+        target_sdk: 34,
+        ..ManifestFixture::default()
+    };
+    built(&project, &bundle(&manifest, false));
+    // Act
+    let ran = check(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 13, "{}", ran.messages);
+    assert!(!checked(&project).exists());
+}
+
+#[test]
 fn check_takes_the_given_bundle_when_bundle_is_passed() {
     // Arrange
     let home = Home::new(&[]);

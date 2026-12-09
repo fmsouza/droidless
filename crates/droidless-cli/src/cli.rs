@@ -943,6 +943,8 @@ pub(crate) struct UploadArgs {
     #[arg(long, value_name = "TRACK")]
     pub(crate) track: Option<String>,
     #[command(flatten)]
+    pub(crate) strict: StrictFlag,
+    #[command(flatten)]
     pub(crate) release: ReleaseFlags,
     #[command(flatten)]
     pub(crate) commit: CommitArgs,
@@ -1044,6 +1046,8 @@ pub(crate) struct ReleaseSubmitArgs {
     /// The production track to release on
     #[arg(long, value_name = "TRACK", default_value = "production")]
     pub(crate) track: String,
+    #[command(flatten)]
+    pub(crate) strict: StrictFlag,
     #[command(flatten)]
     pub(crate) release: ReleaseFlags,
     #[command(flatten)]
@@ -1924,6 +1928,14 @@ pub(crate) struct DryRun {
     pub(crate) dry_run: bool,
 }
 
+/// `--strict`, for a command that checks a bundle.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct StrictFlag {
+    /// Fail on a bundle check that would only warn; checks.strict of droidless.yml does it for every run
+    #[arg(long)]
+    pub(crate) strict: bool,
+}
+
 /// `droidless unlock`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct UnlockArgs {
@@ -2266,6 +2278,8 @@ pub(crate) struct CheckArgs {
     /// Check this bundle instead of the one droidless build made
     #[arg(long, value_name = "FILE")]
     pub(crate) bundle: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) strict: StrictFlag,
 }
 
 /// `droidless sign`.
@@ -2332,6 +2346,8 @@ pub(crate) struct RunArgs {
     /// The track to release on; else release.track of droidless.yml, else internal
     #[arg(long, value_name = "TRACK")]
     pub(crate) track: Option<String>,
+    #[command(flatten)]
+    pub(crate) strict: StrictFlag,
     #[command(flatten)]
     pub(crate) release: ReleaseFlags,
     #[command(flatten)]

@@ -9,7 +9,7 @@ use droidless_store::{Expect, check_bundle, version_code};
 use serde_json::json;
 
 use super::build::{described, keep_bundle, version_name};
-use super::upload::release_track;
+use super::upload::{release_track, strict};
 use super::{StageOutcome, in_stage, stage_record};
 use crate::cli::CheckArgs;
 use crate::context::Context;
@@ -41,6 +41,7 @@ pub(crate) fn check_stage(context: &mut Context<'_>, args: &CheckArgs) -> Result
         &track,
         context.seams.clock.now(),
         Expect::Unsigned,
+        strict(context.project_file()?, &args.strict),
     )?;
     for warning in &warnings {
         context.ui.message(warning);

@@ -185,6 +185,12 @@ jobs:
   Play already holds is not sent again, so running the second job again is safe.
 - A file name such as `upload.jks` is an example; any private path under `$RUNNER_TEMP` works.
 
+## Fail on warnings
+
+A warning is only a line in a job log. For a project that ships from CI, set `checks.strict: true`
+in `droidless.yml` (or pass `--strict`), so a bundle that fails the 16 KB rule or targets an API
+below Play's floor stops the job. See [strict checks](release.md#strict-checks).
+
 ## Read the result
 
 Add `--json` to any command for one document on standard output, and read the exit code: see

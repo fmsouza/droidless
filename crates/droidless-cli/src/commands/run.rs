@@ -135,6 +135,7 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
             context,
             &CheckArgs {
                 bundle: args.bundle.clone(),
+                strict: args.strict.clone(),
             },
         ),
         StageName::Sign => sign_stage(
@@ -150,6 +151,7 @@ fn ran(context: &mut Context<'_>, args: &RunArgs, stage: StageName) -> Result<St
             &UploadArgs {
                 file: None,
                 track: args.track.clone(),
+                strict: args.strict.clone(),
                 release: args.release.clone(),
                 commit: args.commit.clone(),
                 dry,

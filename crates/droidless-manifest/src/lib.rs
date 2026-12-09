@@ -30,9 +30,9 @@ pub use lock::{
 pub use overlay::{Overlay, load_overlay};
 pub use parts::{Part, Parts, WebPart};
 pub use project::{
-    BuildNumber, CargoSection, ClosedTrack, GradleSection, MAX_VERSION_CODE, PROJECT_FILE,
-    PrepareSection, ProjectFile, ProjectType, ReleaseSection, ReleaseStatus, SigningSection,
-    TesterSet, TestingSection, load_project, relative_dir,
+    BuildNumber, CargoSection, ChecksSection, ClosedTrack, GradleSection, MAX_VERSION_CODE,
+    PROJECT_FILE, PrepareSection, ProjectFile, ProjectType, ReleaseSection, ReleaseStatus,
+    SigningSection, TesterSet, TestingSection, load_project, relative_dir,
 };
 pub use text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count, normalise, text_file_bytes};
 pub use tree::{DataSafetyFile, LocaleDir, PlayDir, Unread, UnreadWhy, load, load_for};

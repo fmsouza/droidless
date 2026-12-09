@@ -150,6 +150,11 @@ pub(crate) enum ProvisionCommand {
     /// Read the account and say what the project lacks, changing nothing
     Plan,
     /// Do the steps of the plan that droidless can do itself, after one question
+    ///
+    /// With a Play Console session (droidless auth login), it also does the steps only Play Console
+    /// offers, through Play Console's undocumented web interface: it creates the app (with --name,
+    /// --language and --accept), invites the API account and saves the declarations, each read
+    /// back. Without a session those steps stay manual, with their checklists.
     Apply(ProvisionApplyArgs),
 }
 
@@ -344,6 +349,10 @@ pub(crate) enum ServiceAccountCommand {
     /// The stored service accounts
     List,
     /// Make a service account and its key in a Google Cloud project
+    ///
+    /// With a Play Console session (droidless auth login) and --app, it ends by inviting the
+    /// service account to that app through Play Console's undocumented web interface. Without
+    /// them, the invitation is yours to do.
     Create(BootstrapArgs),
     /// Delete the service account's key
     Revoke(SaRevokeArgs),
@@ -382,6 +391,10 @@ pub(crate) struct CloudArgs {
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum CloudCommand {
     /// Set up the Google Cloud project, service account and access
+    ///
+    /// With a Play Console session (droidless auth login) and --app, it ends by inviting the
+    /// service account to that app through Play Console's undocumented web interface. Without
+    /// them, the invitation is yours to do.
     Bootstrap(BootstrapArgs),
 }
 

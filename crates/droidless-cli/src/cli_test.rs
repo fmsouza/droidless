@@ -208,6 +208,9 @@ const WEB_COMMANDS: &[&[&str]] = &[
     &["release", "review"],
     &["release", "review", "status"],
     &["release", "review", "send"],
+    &["provision", "apply"],
+    &["cloud", "bootstrap"],
+    &["auth", "service-account", "create"],
 ];
 
 /// Every option that opens the Play Console session, by its command's path and its name.

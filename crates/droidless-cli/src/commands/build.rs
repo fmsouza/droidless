@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use droidless_artifact::{Attr, BundleInfo, read_bundle};
 use droidless_build::{
-    BuildDir, CargoApp, FileRecord, GradleBuild, HostTools, JsProject, Layout, Partial, StageName,
-    Step, ToolContainer, build_container_failed, bundle_task, checkout_root, clear_bundles,
-    find_output, gradle_command, gradle_failed, gradle_step, host_command, in_container,
-    init_script, js_project, kit, layout, ndk_step, remove_tree_below, step_failed,
-    tauri_build_step, tauri_cli, tool_container_command, tool_container_failed, verify_built,
-    write_gradle_home,
+    BuildDir, CargoApp, FileRecord, GradleBuild, HostTools, JsProject, Layout, MAPPING_FILE,
+    NATIVE_SYMBOLS_FILE, Partial, StageName, Step, ToolContainer, build_container_failed,
+    bundle_task, checkout_root, clear_bundles, clear_debug_files, find_debug_files, find_output,
+    gradle_command, gradle_failed, gradle_step, host_command, in_container, init_script,
+    js_project, kit, layout, ndk_step, remove_tree_below, step_failed, tauri_build_step, tauri_cli,
+    tool_container_command, tool_container_failed, verify_built, write_gradle_home,
 };
 use droidless_core::{Error, IMAGE_JDK_DEFAULT, Os, Result, Stage, fs, rfc3339};
 use droidless_manifest::{BuildNumber, ProjectType};
@@ -86,6 +86,42 @@ pub(super) fn keep_bundle(
         .with_fix("leave it alone while droidless runs, then run this again"));
     }
     Ok(record)
+}
+
+/// Copies the mapping and the native debug symbols the Gradle run wrote into the stage's
+/// directory, beside the bundle, and says what it kept (a build without R8 or without symbols
+/// keeps none of that file; neither is an error). Each copy is checked against its source, as
+/// the bundle's is.
+///
+/// # Errors
+///
+/// Fails in the `build` stage when a file cannot be copied or changed while it was copied.
+fn keep_debug_files(
+    gradle_dir: &Path,
+    module: &str,
+    variant: &str,
+    partial: &Partial,
+) -> Result<Vec<FileRecord>> {
+    let found = find_debug_files(gradle_dir, module, variant)?;
+    let mut kept = Vec::new();
+    for (name, from) in [
+        (MAPPING_FILE, found.mapping),
+        (NATIVE_SYMBOLS_FILE, found.native_symbols),
+    ] {
+        let Some(from) = from else { continue };
+        let to = partial.path().join(name);
+        fs::copy(&from, &to)?;
+        let record = FileRecord::of(name, &to)?;
+        if record.sha256 != FileRecord::of(name, &from)?.sha256 {
+            return Err(Error::new(
+                Stage::Build,
+                format!("{} changed while droidless read it", from.display()),
+            )
+            .with_fix("leave it alone while droidless runs, then run this again"));
+        }
+        kept.push(record);
+    }
+    Ok(kept)
 }
 
 /// The version code of this build (D16): `--version-code`, else `build:` of `droidless.yml`
@@ -812,6 +848,8 @@ pub(crate) fn build_stage(
         let running = format!("Running {task} with version code {code}");
         // Only the bundle this run's Gradle writes is kept: not one a prepare step left behind.
         clear_bundles(&layout.gradle_dir, module, variant)?;
+        // The same for the mapping and the native symbols, which are kept beside the bundle.
+        clear_debug_files(&layout.gradle_dir, module, variant)?;
         match &builder {
             Builder::Host { sdk, jdk } if let Some((cli, ndk)) = &tauri => {
                 let home = write_gradle_home(&context.dirs.cache)?;
@@ -970,7 +1008,11 @@ pub(crate) fn build_stage(
         let info = read_bundle(&built)?;
         verify_built(&info, module, code, wanted_name.as_deref())?;
         let output = keep_bundle(&built, &partial, &info, Stage::Build)?;
-        let record = record(version_name(&info));
+        let kept = keep_debug_files(&layout.gradle_dir, module, variant, &partial)?;
+        let mut record = record(version_name(&info));
+        if let Value::Object(fields) = &mut record {
+            fields.insert("debugFiles".to_owned(), json!(kept));
+        }
         fs::create_file(
             &partial.path().join(RECORD),
             format!("{record:#}\n").as_bytes(),

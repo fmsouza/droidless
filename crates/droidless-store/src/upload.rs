@@ -1,6 +1,7 @@
 //! A bundle on its way to Play: reused when Play holds it, refused when its version code holds
 //! other contents, else uploaded and compared with Google's hash (D17).
 
+use std::path::Path;
 use std::time::SystemTime;
 
 use droidless_artifact::{Attr, BundleInfo};
@@ -8,6 +9,7 @@ use droidless_core::{Error, Result, Stage, play_floors, quoted};
 use droidless_manifest::MAX_VERSION_CODE;
 use droidless_play::Edit;
 use droidless_play::generated::edits::bundles::{self, UploadParams};
+use droidless_play::generated::edits::deobfuscationfiles::{self, DeobfuscationFileType};
 use serde::Serialize;
 
 use crate::codes::codes_on_play;
@@ -231,6 +233,56 @@ pub fn would_send(edit: &Edit<'_>, bundle: &BundleInfo) -> Result<OnPlay> {
         .with_fix("build it with droidless next-build's code"));
     }
     Ok(found)
+}
+
+/// What a file sent beside a bundle lets Play read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DebugFileKind {
+    /// R8's or ProGuard's `mapping.txt`: Play's `proguard`.
+    Mapping,
+    /// `native-debug-symbols.zip`: Play's `nativeCode`.
+    NativeSymbols,
+}
+
+impl DebugFileKind {
+    /// The name the file has in the result.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mapping => "mapping",
+            Self::NativeSymbols => "native-code",
+        }
+    }
+}
+
+/// Uploads the mapping or the native debug symbols of the bundle with `version_code`, in the
+/// edit that holds the bundle.
+///
+/// # Errors
+///
+/// Fails in the `account` stage when Google refuses the upload, and in the `check` stage when the
+/// version code is more than Play allows.
+pub fn send_debug_file(
+    edit: &Edit<'_>,
+    version_code: u32,
+    kind: DebugFileKind,
+    file: &Path,
+) -> Result<()> {
+    let code = i32::try_from(version_code).map_err(|_| {
+        Error::new(
+            Stage::Check,
+            format!("version code {version_code} is above what Play allows"),
+        )
+        .with_fix("build it with a smaller version code")
+    })?;
+    let wire = match kind {
+        DebugFileKind::Mapping => DeobfuscationFileType::Proguard,
+        DebugFileKind::NativeSymbols => DeobfuscationFileType::NativeCode,
+    };
+    let call = deobfuscationfiles::upload(edit.package(), edit.id(), code, &wire)?;
+    edit.upload(call, file, CONTENT_TYPE)?;
+    Ok(())
 }
 
 /// D17: reuses a bundle with the file's hash, refuses a code taken by other contents, else

@@ -307,3 +307,105 @@ fn reading_the_stages_is_a_config_error_when_droidless_is_a_symlink() {
         assert_eq!(error.stage(), Stage::Config, "{error}");
     }
 }
+
+/// The build stage, finished with `files` beside its bundle and `listed` as its `debugFiles`.
+fn built_with(dir: &BuildDir, files: &[(&str, &[u8])], listed: &[(&str, &str)]) {
+    let partial = dir.begin(StageName::Build).unwrap();
+    let bundle = partial.path().join("app.aab");
+    fs::create_file(&bundle, b"built").unwrap();
+    for (name, bytes) in files {
+        fs::create_file(&partial.path().join(name), bytes).unwrap();
+    }
+    let debug: Vec<_> = listed
+        .iter()
+        .map(|(file, sha256)| serde_json::json!({"file": file, "sha256": sha256}))
+        .collect();
+    let json = serde_json::json!({"debugFiles": debug});
+    fs::create_file(
+        &partial.path().join("build.json"),
+        json.to_string().as_bytes(),
+    )
+    .unwrap();
+    let output = FileRecord::of("app.aab", &bundle).unwrap();
+    partial
+        .finish(&record(StageName::Build, None, Some(output)))
+        .unwrap();
+}
+
+#[test]
+fn debug_files_lists_the_kept_files_when_their_hashes_match() {
+    // Arrange
+    let project = project();
+    let dir = BuildDir::new(project.path());
+    let sha = droidless_testkit::sha256_hex(b"a -> b:");
+    built_with(
+        &dir,
+        &[("mapping.txt", b"a -> b:")],
+        &[("mapping.txt", &sha)],
+    );
+    // Act
+    let files = dir.debug_files(StageName::Upload).unwrap();
+    // Assert
+    assert_eq!(
+        files,
+        vec![project.path().join(".droidless/build/build/mapping.txt")]
+    );
+}
+
+#[test]
+fn debug_files_is_empty_when_the_build_stage_has_not_finished() {
+    // Arrange
+    let project = project();
+    let dir = BuildDir::new(project.path());
+    // Act
+    let files = dir.debug_files(StageName::Upload).unwrap();
+    // Assert
+    assert!(files.is_empty());
+}
+
+#[test]
+fn debug_files_is_empty_when_the_record_lists_none() {
+    // Arrange
+    let project = project();
+    let dir = BuildDir::new(project.path());
+    built_with(&dir, &[], &[]);
+    // Act
+    let files = dir.debug_files(StageName::Upload).unwrap();
+    // Assert
+    assert!(files.is_empty());
+}
+
+#[test]
+fn debug_files_is_an_error_naming_the_build_stage_when_a_file_changed() {
+    // Arrange
+    let project = project();
+    let dir = BuildDir::new(project.path());
+    let sha = droidless_testkit::sha256_hex(b"a -> b:");
+    built_with(
+        &dir,
+        &[("mapping.txt", b"changed")],
+        &[("mapping.txt", &sha)],
+    );
+    // Act
+    let error = dir.debug_files(StageName::Upload).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Upload);
+    assert!(
+        error
+            .to_string()
+            .contains("mapping.txt changed after droidless build wrote it"),
+        "{error}"
+    );
+}
+
+#[test]
+fn debug_files_is_an_error_when_the_record_names_a_path() {
+    // Arrange
+    let project = project();
+    let dir = BuildDir::new(project.path());
+    built_with(&dir, &[], &[("../app.aab", "00")]);
+    // Act
+    let error = dir.debug_files(StageName::Upload).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Upload);
+}

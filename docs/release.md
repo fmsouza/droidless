@@ -126,7 +126,9 @@ What happens, in order:
 5. Otherwise the bundle is sent. A file over 5 MiB goes through a resumable session in 8 MiB
    chunks. droidless then compares the SHA-256 that Google reports with the file's, and fails if
    they differ.
-6. The release is written to the track and the edit is committed. The release carries the notes of
+6. With no file, the R8 mapping and the native debug symbols the build wrote go to Play in the same
+   edit, for the bundle's version code ([below](#the-mapping-and-the-native-debug-symbols)).
+7. The release is written to the track and the edit is committed. The release carries the notes of
    [`play/release-notes/`](listing.md#the-play-directory), one text per language, when the
    directory has any.
 
@@ -144,11 +146,49 @@ Uploaded version 13 to com.example.app and released it on internal (completed).
   "userFraction": null,
   "reused": false,
   "committed": true,
-  "dryRun": false
+  "dryRun": false,
+  "debugFiles": []
 }
 ```
 
 Under `--dry-run` droidless reads the bundle and Play, sends nothing, and says `Would upload …`.
+
+### The mapping and the native debug symbols
+
+Play reads a crash or an ANR in an obfuscated or native build with two files the Gradle build
+writes beside the bundle: R8's `mapping.txt` and, with `ndk.debugSymbolLevel`,
+`native-debug-symbols.zip`. [`build`](build.md#what-is-checked-before-it-is-kept) keeps them next to
+`app.aab` in `.droidless/build/build/`, and `upload` with no file sends them in the same edit as the
+bundle, as `proguard` and `nativeCode` deobfuscation files of its version code. Without the
+mapping, Play Console warns that the release has native code and no debug symbols, and Android
+vitals stays unsymbolicated.
+
+- A build that wrote neither (R8 off, no symbol level) sends neither, and that is not an error.
+- Only what this build's Gradle run wrote is kept: `build` removes both files from Gradle's output
+  directories first, as it does the bundle, so a mapping of an earlier build never goes with this
+  bundle.
+- Each file is checked against the SHA-256 `build.json` recorded, so a file changed since `build`
+  is `[upload] .droidless/build/build/mapping.txt changed after droidless build wrote it — run
+  droidless run --from build` (exit 15), before any token is used.
+- A bundle Play already holds is not sent again, but its files are.
+- `upload` with a file sends the bundle alone; send its mapping with
+  [`builds symbols upload`](builds.md#builds-symbols-upload).
+
+The answer lists what went, under `debugFiles` (an empty list when nothing did), and the sentence
+ends with it:
+
+```text
+Uploaded version 13 to com.example.app and released it on internal (completed), with the R8 mapping and the native debug symbols.
+```
+
+```json
+"debugFiles": [
+  {"type": "mapping", "file": "mapping.txt", "bytes": 48213},
+  {"type": "native-code", "file": "native-debug-symbols.zip", "bytes": 912004}
+]
+```
+
+Under `--dry-run` it names them and sends nothing.
 
 ### The record of `upload` without a file
 
@@ -172,7 +212,7 @@ edit is committed, it also writes `.droidless/build/upload/upload.json`:
 }
 ```
 
-It is the answer above without `dryRun`, and the bundle's path and the time of the upload; `upload/` holds that and
+It is the answer above, `debugFiles` included, without `dryRun`, and the bundle's path and the time of the upload; `upload/` holds that and
 `stage.json` only. With a file, `upload` works as before and writes no record, and under `--dry-run`
 nothing is written.
 

@@ -140,16 +140,69 @@ pub fn gradle_failed(status: i32) -> Error {
         .with_fix("read its output above, fix the build, then run droidless run --from build")
 }
 
-/// Gradle's output directory for the variant: `<module>/build/outputs/bundle/<variant>/`.
-fn bundle_dir(project: &Path, module: &str, variant: &str) -> Result<PathBuf> {
+/// Gradle's output directory of `kind` for the variant: `<module>/build/outputs/<kind>/<variant>/`.
+fn output_dir(project: &Path, module: &str, kind: &str, variant: &str) -> Result<PathBuf> {
     let mut dir = project.to_path_buf();
     for segment in module_segments(module)? {
         dir = dir.join(segment);
     }
-    for part in ["build", "outputs", "bundle", variant] {
+    for part in ["build", "outputs", kind, variant] {
         dir = dir.join(part);
     }
     Ok(dir)
+}
+
+fn bundle_dir(project: &Path, module: &str, variant: &str) -> Result<PathBuf> {
+    output_dir(project, module, "bundle", variant)
+}
+
+/// The name of R8's mapping, in `<module>/build/outputs/mapping/<variant>/`.
+pub const MAPPING_FILE: &str = "mapping.txt";
+/// The name of the native debug symbols, in `<module>/build/outputs/native-debug-symbols/<variant>/`.
+pub const NATIVE_SYMBOLS_FILE: &str = "native-debug-symbols.zip";
+
+/// The files Gradle writes beside the bundle that Play can use to read a crash: R8's mapping and,
+/// with `ndk.debugSymbolLevel`, the native debug symbols.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DebugFiles {
+    pub mapping: Option<PathBuf>,
+    pub native_symbols: Option<PathBuf>,
+}
+
+fn debug_paths(project: &Path, module: &str, variant: &str) -> Result<[PathBuf; 2]> {
+    Ok([
+        output_dir(project, module, "mapping", variant)?.join(MAPPING_FILE),
+        output_dir(project, module, "native-debug-symbols", variant)?.join(NATIVE_SYMBOLS_FILE),
+    ])
+}
+
+/// Removes the mapping and the native debug symbols an earlier build left for the variant, so what
+/// `find_debug_files` finds after the run is what that run wrote. A symlink is unlinked, not its
+/// target.
+///
+/// # Errors
+///
+/// Fails in the `config` stage when the module is not a module path, and when a file cannot be
+/// removed.
+pub fn clear_debug_files(project: &Path, module: &str, variant: &str) -> Result<()> {
+    for path in debug_paths(project, module, variant)? {
+        fs::remove(&path)?;
+    }
+    Ok(())
+}
+
+/// The mapping and the native debug symbols the Gradle run wrote, either of which a build may not
+/// make (a build without R8 writes no mapping; symbols need `ndk.debugSymbolLevel`).
+///
+/// # Errors
+///
+/// Fails in the `config` stage when the module is not a module path.
+pub fn find_debug_files(project: &Path, module: &str, variant: &str) -> Result<DebugFiles> {
+    let [mapping, native_symbols] = debug_paths(project, module, variant)?;
+    Ok(DebugFiles {
+        mapping: fs::exists(&mapping).then_some(mapping),
+        native_symbols: fs::exists(&native_symbols).then_some(native_symbols),
+    })
 }
 
 /// Removes the `.aab` files in Gradle's output directory for the variant, so the only bundle

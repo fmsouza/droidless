@@ -104,7 +104,7 @@ fn upload_sends_the_bundle_the_release_and_the_commit_when_play_lacks_the_bundle
         json!({
             "packageName": APP, "versionCode": 42, "sha256": sha, "track": "internal",
             "status": "completed", "userFraction": null, "reused": false,
-            "committed": true, "dryRun": false,
+            "committed": true, "dryRun": false, "debugFiles": [],
         })
     );
 }
@@ -606,6 +606,240 @@ fn upload_sends_the_signed_bundle_and_writes_upload_json_when_no_file_is_given()
     );
     assert!(written["uploadedAt"].as_str().unwrap().ends_with('Z'));
     assert!(project.join(".droidless/build/upload/stage.json").exists());
+}
+
+/// The build stage of `project`, finished with the debug `files` beside its bundle.
+fn built_stage(project: &std::path::Path, files: &[(&str, &[u8])]) {
+    use droidless_build::{BuildDir, FileRecord, StageName, StageRecord};
+    let partial = BuildDir::new(project).begin(StageName::Build).unwrap();
+    let bundle = partial.path().join("app.aab");
+    std::fs::write(&bundle, b"built").unwrap();
+    let mut kept = Vec::new();
+    for (name, bytes) in files {
+        let path = partial.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        kept.push(serde_json::to_value(FileRecord::of(name, &path).unwrap()).unwrap());
+    }
+    std::fs::write(
+        partial.path().join("build.json"),
+        json!({"debugFiles": kept}).to_string(),
+    )
+    .unwrap();
+    let output = FileRecord::of("app.aab", &bundle).unwrap();
+    partial
+        .finish(&StageRecord {
+            stage: StageName::Build,
+            droidless: "0.0.0".to_owned(),
+            started_at: "2026-12-01T10:00:00Z".to_owned(),
+            finished_at: "2026-12-01T10:00:01Z".to_owned(),
+            input: None,
+            output: Some(output),
+        })
+        .unwrap();
+}
+
+const DEOBFUSCATION: &str =
+    "/upload/androidpublisher/v3/applications/com.example.app/edits/e1/apks/42/deobfuscationFiles";
+
+/// A built and signed project: the build stage holds `files`, the sign stage the signed bundle.
+fn built_and_signed(home: &Home, files: &[(&str, &[u8])]) -> (std::path::PathBuf, String) {
+    let project = home.project(&[]);
+    built_stage(&project, files);
+    let bytes = signed_bytes();
+    signed_stage(&project, &bytes);
+    (project, sha256_hex(&bytes))
+}
+
+#[test]
+fn upload_sends_the_mapping_and_the_native_symbols_in_the_edit_when_the_build_kept_them() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (project, sha) = built_and_signed(
+        &home,
+        &[
+            ("mapping.txt", b"a -> b:"),
+            ("native-debug-symbols.zip", b"PK symbols"),
+        ],
+    );
+    home.edit("e1");
+    home.answer(200, json!({}));
+    home.answer(200, json!({"versionCode": 42, "sha256": sha}));
+    home.answer(200, json!({"symbolType": "proguard"}));
+    home.answer(200, json!({"symbolType": "nativeCode"}));
+    home.answer(200, json!({"track": "internal"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "upload",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        home.calls(),
+        [
+            format!("POST {EDITS}"),
+            format!("GET {EDITS}/e1/bundles"),
+            format!("POST {UPLOAD}?uploadType=media"),
+            format!("POST {DEOBFUSCATION}/proguard?uploadType=media"),
+            format!("POST {DEOBFUSCATION}/nativeCode?uploadType=media"),
+            format!("PUT {EDITS}/e1/tracks/internal"),
+            format!("POST {EDITS}/{COMMIT}"),
+        ]
+    );
+    assert_eq!(
+        ran.json()["debugFiles"],
+        json!([
+            {"type": "mapping", "file": "mapping.txt", "bytes": 7},
+            {"type": "native-code", "file": "native-debug-symbols.zip", "bytes": 10},
+        ])
+    );
+    let written: Value =
+        serde_json::from_slice(&std::fs::read(upload_json(&project)).unwrap()).unwrap();
+    assert_eq!(written["debugFiles"], ran.json()["debugFiles"]);
+}
+
+#[test]
+fn upload_says_it_sent_the_mapping_when_the_build_kept_one() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (project, sha) = built_and_signed(&home, &[("mapping.txt", b"a -> b:")]);
+    home.edit("e1");
+    home.answer(200, json!({}));
+    home.answer(200, json!({"versionCode": 42, "sha256": sha}));
+    home.answer(200, json!({"symbolType": "proguard"}));
+    home.answer(200, json!({"track": "internal"}));
+    home.answer(200, json!({"id": "e1"}));
+    // Act
+    let ran = run(
+        &home,
+        &["upload", "--app", APP, "--project", &path(&project)],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.out,
+        "Uploaded version 42 to com.example.app and released it on internal (completed), with the R8 mapping.\n"
+    );
+}
+
+#[test]
+fn upload_sends_no_debug_file_when_the_build_kept_none() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (project, sha) = built_and_signed(&home, &[]);
+    script_upload(&home, &sha);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "upload",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["debugFiles"], json!([]));
+    assert!(
+        home.calls()
+            .iter()
+            .all(|call| !call.contains("deobfuscationFiles"))
+    );
+}
+
+#[test]
+fn upload_sends_no_debug_file_when_a_file_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (file, sha) = aab(&home, &right(), true);
+    let project = home.project(&[]);
+    built_stage(&project, &[("mapping.txt", b"a -> b:")]);
+    script_upload(&home, &sha);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "upload",
+            &path(&file),
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["debugFiles"], json!([]));
+}
+
+#[test]
+fn upload_names_the_debug_files_and_sends_nothing_when_dry_run() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (project, _) = built_and_signed(&home, &[("mapping.txt", b"a -> b:")]);
+    home.edit("e1");
+    for _ in 0..4 {
+        home.answer(200, json!({}));
+    }
+    home.empty(200);
+    // Act
+    let ran = run(
+        &home,
+        &[
+            "upload",
+            "--app",
+            APP,
+            "--project",
+            &path(&project),
+            "--dry-run",
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["debugFiles"],
+        json!([{"type": "mapping", "file": "mapping.txt", "bytes": 7}])
+    );
+    assert!(
+        home.calls()
+            .iter()
+            .all(|call| !call.contains("deobfuscationFiles"))
+    );
+}
+
+#[test]
+fn upload_is_exit_15_before_any_token_when_a_kept_debug_file_changed() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let (project, _) = built_and_signed(&home, &[("mapping.txt", b"a -> b:")]);
+    std::fs::write(project.join(".droidless/build/build/mapping.txt"), b"other").unwrap();
+    // Act
+    let ran = run(
+        &home,
+        &["upload", "--app", APP, "--project", &path(&project)],
+    );
+    // Assert
+    assert_eq!(ran.code, 15, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("mapping.txt changed after droidless build wrote it"),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
 }
 
 #[test]

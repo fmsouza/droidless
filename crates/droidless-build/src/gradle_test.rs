@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use droidless_artifact::read_bundle;
 use droidless_core::{Env, Stage, child_env, fs};
@@ -442,4 +442,59 @@ fn clear_bundles_is_exit_12_and_removes_nothing_when_the_directory_is_a_symlink(
     // Assert
     assert_eq!(error.stage(), Stage::Build);
     assert!(elsewhere.path().join("keep.aab").exists());
+}
+
+fn write_debug_files(project: &Path) -> (PathBuf, PathBuf) {
+    let mapping = project.join("app/build/outputs/mapping/release/mapping.txt");
+    let symbols =
+        project.join("app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip");
+    for file in [&mapping, &symbols] {
+        fs::create_dirs(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"x").unwrap();
+    }
+    (mapping, symbols)
+}
+
+#[test]
+fn find_debug_files_finds_both_when_gradle_wrote_both() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    let (mapping, symbols) = write_debug_files(project.path());
+    // Act
+    let found = find_debug_files(project.path(), "app", "release").unwrap();
+    // Assert
+    assert_eq!(found.mapping, Some(mapping));
+    assert_eq!(found.native_symbols, Some(symbols));
+}
+
+#[test]
+fn find_debug_files_finds_nothing_when_gradle_wrote_neither() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    // Act
+    let found = find_debug_files(project.path(), "app", "release").unwrap();
+    // Assert
+    assert_eq!(found, DebugFiles::default());
+}
+
+#[test]
+fn clear_debug_files_removes_both_files_when_an_earlier_build_left_them() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    write_debug_files(project.path());
+    // Act
+    clear_debug_files(project.path(), "app", "release").unwrap();
+    // Assert
+    let found = find_debug_files(project.path(), "app", "release").unwrap();
+    assert_eq!(found, DebugFiles::default());
+}
+
+#[test]
+fn clear_debug_files_is_exit_10_when_the_module_climbs_out_of_the_project() {
+    // Arrange
+    let project = tempfile::tempdir().unwrap();
+    // Act
+    let error = clear_debug_files(project.path(), "..", "release").unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
 }

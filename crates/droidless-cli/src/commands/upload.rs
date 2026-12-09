@@ -3,17 +3,18 @@
 use std::path::PathBuf;
 
 use droidless_artifact::read_bundle;
-use droidless_build::{BuildDir, FileRecord, StageName};
+use droidless_build::{BuildDir, FileRecord, MAPPING_FILE, NATIVE_SYMBOLS_FILE, StageName};
 use droidless_core::{Error, Result, Stage, fs, rfc3339};
 use droidless_manifest::{ProjectFile, load};
 use droidless_play::Change;
 use droidless_play::call::segment;
 use droidless_play::types::LocalizedText;
 use droidless_store::{
-    Expect, OnPlay, check_bundle, form_factor, new_release, refuse_other_app, refuse_production,
-    release_notes, send_bundle, version_code, would_send, write_release,
+    DebugFileKind, Expect, OnPlay, check_bundle, form_factor, new_release, refuse_other_app,
+    refuse_production, release_notes, send_bundle, send_debug_file, version_code, would_send,
+    write_release,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{StageOutcome, in_stage, stage_record};
 use crate::cli::UploadArgs;
@@ -78,6 +79,12 @@ pub(crate) fn upload_stage(context: &mut Context<'_>, args: &UploadArgs) -> Resu
         Some(file) => (file.clone(), false),
         None => (signed_bundle(&dir)?, true),
     };
+    // What the build stage kept beside the bundle goes with it (a file given by hand has none).
+    let debug = if piped {
+        debug_files(&dir)?
+    } else {
+        Vec::new()
+    };
     let bundle = read_bundle(&file)?;
     let app = context.require_app()?.to_owned();
     refuse_other_app(&bundle, &app)?;
@@ -112,6 +119,9 @@ pub(crate) fn upload_stage(context: &mut Context<'_>, args: &UploadArgs) -> Resu
                 return Ok(Change::Discard(found == OnPlay::Held));
             }
             let sent = send_bundle(edit, &bundle)?;
+            for kept in &debug {
+                send_debug_file(edit, code, kept.kind, &kept.path)?;
+            }
             write_release(edit, &track, release)?;
             Ok(Change::Commit(sent.reused))
         })
@@ -136,7 +146,9 @@ pub(crate) fn upload_stage(context: &mut Context<'_>, args: &UploadArgs) -> Resu
             "Would find version {code} on Play already, and release it on {track} ({rollout})."
         ),
     };
+    let human = with_debug_files(human, &debug);
     let mut json = json!({
+        "debugFiles": debug.iter().map(Kept::json).collect::<Vec<_>>(),
         "packageName": app,
         "versionCode": code,
         "sha256": bundle.sha256,
@@ -184,6 +196,73 @@ pub(crate) fn upload_stage(context: &mut Context<'_>, args: &UploadArgs) -> Resu
 /// Fails as [`upload_stage`] does.
 pub(crate) fn upload(context: &mut Context<'_>, args: &UploadArgs) -> Result<()> {
     upload_stage(context, args)?.show(context)
+}
+
+/// A file the build stage kept beside the bundle, to go with it to Play.
+struct Kept {
+    kind: DebugFileKind,
+    path: PathBuf,
+    bytes: u64,
+}
+
+impl Kept {
+    fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    fn json(&self) -> Value {
+        json!({"type": self.kind.as_str(), "file": self.name(), "bytes": self.bytes})
+    }
+}
+
+/// The mapping and the native debug symbols the build stage kept, checked against its record.
+///
+/// # Errors
+///
+/// Fails in the `upload` stage when a file changed since the build stage wrote it, or the record
+/// names one droidless does not send.
+fn debug_files(dir: &BuildDir) -> Result<Vec<Kept>> {
+    let mut kept = Vec::new();
+    for path in dir.debug_files(StageName::Upload)? {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let kind = match name.as_str() {
+            MAPPING_FILE => DebugFileKind::Mapping,
+            NATIVE_SYMBOLS_FILE => DebugFileKind::NativeSymbols,
+            _ => {
+                return Err(Error::new(
+                    Stage::Upload,
+                    format!("droidless does not send {name}, which the build stage's record lists"),
+                )
+                .with_fix("run droidless run --from build"));
+            }
+        };
+        let bytes = fs::open(&path)?.len();
+        kept.push(Kept { kind, path, bytes });
+    }
+    Ok(kept)
+}
+
+/// `human`, ending with what went with the bundle: `, with the R8 mapping and the native debug
+/// symbols.`
+fn with_debug_files(human: String, debug: &[Kept]) -> String {
+    let names: Vec<&str> = debug
+        .iter()
+        .map(|kept| match kept.kind {
+            DebugFileKind::Mapping => "the R8 mapping",
+            DebugFileKind::NativeSymbols => "the native debug symbols",
+        })
+        .collect();
+    if names.is_empty() {
+        return human;
+    }
+    let sentence = human.strip_suffix('.').unwrap_or(&human);
+    format!("{sentence}, with {}.", names.join(" and "))
 }
 
 /// The bundle the sign stage kept.

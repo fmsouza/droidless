@@ -263,6 +263,12 @@ read before it is kept:
 - Before Gradle runs, `build` removes the `.aab` files in `<module>/build/outputs/bundle/<variant>/`
   (a symlinked directory is refused), so a bundle a `prepare.run` step or an earlier build left there
   is never taken for this build's. Docker builds do the same on the mounted project.
+- Likewise it removes `<module>/build/outputs/mapping/<variant>/mapping.txt` and
+  `<module>/build/outputs/native-debug-symbols/<variant>/native-debug-symbols.zip`. Those Gradle
+  wrote in this run are kept beside `app.aab` in `.droidless/build/build/`, with their SHA-256 in
+  `build.json` under `debugFiles`, and [`upload`](release.md#the-mapping-and-the-native-debug-symbols)
+  sends them with the bundle. A build that wrote neither (R8 off, no `ndk.debugSymbolLevel`) keeps
+  neither, and that is not an error.
 - It must be the one `.aab` under `<module>/build/outputs/bundle/<variant>/`. None or several is
   `[build] gradle wrote <k> bundles in <dir> — check gradle.module and gradle.variant in droidless.yml,
   or remove <dir> and build again` (exit 12).

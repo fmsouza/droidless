@@ -123,6 +123,17 @@ pub struct StageRecord {
     pub output: Option<FileRecord>,
 }
 
+/// The build stage's own record, of which later stages read only the files it kept.
+const BUILD_RECORD: &str = "build.json";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildRecord {
+    /// Absent in a record written before droidless kept these files.
+    #[serde(default)]
+    debug_files: Vec<FileRecord>,
+}
+
 /// `<project>/.droidless/build`.
 #[derive(Debug, Clone)]
 pub struct BuildDir {
@@ -285,6 +296,51 @@ impl BuildDir {
             return Err(changed());
         }
         Ok(path)
+    }
+
+    /// The mapping and native debug symbols the build stage kept beside its bundle, each checked
+    /// against the SHA-256 `build.json` recorded; none when the build stage has not finished or
+    /// kept none.
+    ///
+    /// # Errors
+    ///
+    /// Fails in `reader`'s error stage when `build.json` cannot be read, names something other
+    /// than a file in the stage directory, or a file changed after the build stage wrote it; in
+    /// the `config` stage when `.droidless` or `.droidless/build` is a symlink.
+    pub fn debug_files(&self, reader: StageName) -> Result<Vec<PathBuf>> {
+        self.refuse_links()?;
+        let done = self.dir(StageName::Build);
+        let path = done.join(BUILD_RECORD);
+        let Some(bytes) = fs::read_optional(&path)? else {
+            return Ok(Vec::new());
+        };
+        let fail = |cause: String| {
+            Error::new(reader.error_stage(), cause).with_fix("run droidless run --from build")
+        };
+        let record: BuildRecord = serde_json::from_slice(&bytes)
+            .map_err(|e| fail(format!("{} is not a build record: {e}", path.display())))?;
+        let mut files = Vec::new();
+        for kept in record.debug_files {
+            let plain = !kept.file.is_empty()
+                && kept.file != ".."
+                && kept.file != "."
+                && !kept.file.contains(['/', '\\']);
+            if !plain {
+                return Err(fail(format!(
+                    ".droidless/build/build/{BUILD_RECORD} names {:?}, which is not a file in its stage directory",
+                    kept.file
+                )));
+            }
+            let file = done.join(&kept.file);
+            if !fs::exists(&file) || sha256_of(&file)? != kept.sha256 {
+                return Err(fail(format!(
+                    ".droidless/build/build/{} changed after droidless build wrote it",
+                    kept.file
+                )));
+            }
+            files.push(file);
+        }
+        Ok(files)
     }
 
     /// The stages that have a finished directory, in order.

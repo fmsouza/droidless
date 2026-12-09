@@ -555,3 +555,45 @@ fn bundle_on_play_is_taken_when_play_holds_the_code_with_other_contents() {
     // Assert
     assert_eq!(found, OnPlay::Taken);
 }
+
+fn send_file(play: &Play, kind: DebugFileKind, file: &std::path::Path) -> Result<()> {
+    play.change(PACKAGE, droidless_play::CommitOptions::default(), |edit| {
+        send_debug_file(edit, 42, kind, file).map(Change::Discard)
+    })
+    .map(|changed| changed.value)
+}
+
+#[test]
+fn send_debug_file_uploads_the_mapping_as_proguard_when_the_kind_is_mapping() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mapping.txt");
+    std::fs::write(&file, b"a -> b:").unwrap();
+    let (transport, play) = world();
+    transport.then_json(200, json!({"id": "e1", "expiryTimeSeconds": "1"}));
+    transport.then_json(200, json!({"symbolType": "proguard"}));
+    transport.then(empty());
+    // Act
+    send_file(&play, DebugFileKind::Mapping, &file).unwrap();
+    // Assert
+    assert_eq!(
+        calls(&transport)[1],
+        "POST /upload/androidpublisher/v3/applications/com.example.app/edits/e1/apks/42/deobfuscationFiles/proguard?uploadType=media"
+    );
+}
+
+#[test]
+fn send_debug_file_uploads_the_symbols_as_native_code_when_the_kind_is_native_symbols() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("native-debug-symbols.zip");
+    std::fs::write(&file, b"PK").unwrap();
+    let (transport, play) = world();
+    transport.then_json(200, json!({"id": "e1", "expiryTimeSeconds": "1"}));
+    transport.then_json(200, json!({"symbolType": "nativeCode"}));
+    transport.then(empty());
+    // Act
+    send_file(&play, DebugFileKind::NativeSymbols, &file).unwrap();
+    // Assert
+    assert!(calls(&transport)[1].contains("/deobfuscationFiles/nativeCode?"));
+}

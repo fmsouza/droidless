@@ -28,8 +28,8 @@ pub use container::{
     tool_container_failed,
 };
 pub use gradle::{
-    GradleBuild, bundle_task, clear_bundles, find_output, gradle_command, gradle_failed,
-    verify_built,
+    DebugFiles, GradleBuild, MAPPING_FILE, NATIVE_SYMBOLS_FILE, bundle_task, clear_bundles,
+    clear_debug_files, find_debug_files, find_output, gradle_command, gradle_failed, verify_built,
 };
 pub use init_script::init_script;
 pub use layout::{Layout, SHELL_DIR, kit, layout};

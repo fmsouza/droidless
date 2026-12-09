@@ -284,6 +284,91 @@ fn stale_bundle(project: &Path) {
     std::fs::write(dir.join("other.aab"), b"a stale bundle").unwrap();
 }
 
+#[cfg(unix)]
+const MAPPING: &str = "app/build/outputs/mapping/release/mapping.txt";
+#[cfg(unix)]
+const SYMBOLS: &str = "app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip";
+
+/// A home whose Gradle run writes a bundle with code `code` and, beside it, the files named.
+#[cfg(unix)]
+fn home_building_with(code: u32, files: &'static [(&'static str, &'static [u8])]) -> Home {
+    let runner = ScriptedProcessRunner::new().then_doing(
+        status(0),
+        Box::new(move |command| {
+            let cwd = command.cwd.clone().unwrap_or_default();
+            let file = cwd.join(OUTPUT);
+            std::fs::create_dir_all(file.parent().unwrap_or(&cwd))?;
+            std::fs::write(file, unsigned(code))?;
+            for (name, bytes) in files {
+                let path = cwd.join(name);
+                std::fs::create_dir_all(path.parent().unwrap_or(&cwd))?;
+                std::fs::write(path, bytes)?;
+            }
+            Ok(())
+        }),
+    );
+    Home::new(&[]).with_tools().with_runner(runner)
+}
+
+#[test]
+#[cfg(unix)]
+fn build_keeps_the_mapping_and_the_native_symbols_beside_the_bundle_when_gradle_wrote_them() {
+    // Arrange
+    let home = home_building_with(43, &[(MAPPING, b"a -> b:"), (SYMBOLS, b"PK symbols")]);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let done = stage_dir(&project, "build");
+    assert_eq!(std::fs::read(done.join("mapping.txt")).unwrap(), b"a -> b:");
+    assert_eq!(
+        std::fs::read(done.join("native-debug-symbols.zip")).unwrap(),
+        b"PK symbols"
+    );
+    let record = read_json(&done.join("build.json"));
+    assert_eq!(
+        record["debugFiles"],
+        json!([
+            {"file": "mapping.txt", "sha256": sha256_hex(b"a -> b:")},
+            {"file": "native-debug-symbols.zip", "sha256": sha256_hex(b"PK symbols")},
+        ])
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn build_keeps_no_debug_files_when_gradle_wrote_none() {
+    // Arrange
+    let home = home_building(43);
+    let project = project(&home, "build: 43\n");
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let done = stage_dir(&project, "build");
+    assert!(!done.join("mapping.txt").exists());
+    assert_eq!(read_json(&done.join("build.json"))["debugFiles"], json!([]));
+}
+
+#[test]
+#[cfg(unix)]
+fn build_drops_a_mapping_an_earlier_build_left_when_gradle_wrote_none() {
+    // Arrange
+    let home = home_building(43);
+    let project = project(&home, "build: 43\n");
+    let stale = project.join(MAPPING);
+    std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    std::fs::write(&stale, b"stale").unwrap();
+    // Act
+    let ran = build(&home, &project, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let done = stage_dir(&project, "build");
+    assert!(!done.join("mapping.txt").exists());
+    assert!(!stale.exists());
+}
+
 #[test]
 #[cfg(unix)]
 fn keeps_gradles_bundle_when_an_earlier_bundle_was_left_in_outputs() {

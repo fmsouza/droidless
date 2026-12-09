@@ -205,6 +205,7 @@ fn checks_run_in_the_order_of_the_table_when_every_input_is_given() {
             "bundle-version-code",
             "bundle-target-api",
             "bundle-16kb",
+            "bundle-arm64",
             "bundle-signed",
             "upload-key",
             "release-notes",
@@ -823,6 +824,77 @@ fn check_16kb_is_a_warning_then_an_error_when_the_date_passes() {
     assert_eq!((from.ok, from.severity), (Some(false), Severity::Error));
 }
 
+fn with_abis(world: &mut World, abis: &[&str]) {
+    world.bundle.abis = abis.iter().map(|abi| (*abi).to_owned()).collect();
+}
+
+#[test]
+fn check_arm64_passes_when_the_bundle_has_arm64_v8a() {
+    // Arrange
+    let mut world = World::new();
+    with_abis(&mut world, &["arm64-v8a", "x86_64"]);
+    // Act
+    let check = world.check("bundle-arm64");
+    // Assert
+    assert_eq!(check.ok, Some(true));
+}
+
+#[test]
+fn check_arm64_passes_when_the_bundle_has_no_native_code() {
+    // Arrange
+    let mut world = World::new();
+    with_abis(&mut world, &[]);
+    // Act
+    let check = world.check("bundle-arm64");
+    // Assert
+    assert_eq!(check.ok, Some(true));
+    assert!(
+        check.message.contains("no native code"),
+        "{}",
+        check.message
+    );
+}
+
+#[test]
+fn check_arm64_is_an_error_naming_the_abis_when_the_native_code_is_x86_64_only() {
+    // Arrange
+    let mut world = World::new();
+    with_abis(&mut world, &["x86_64"]);
+    // Act
+    let all = world.checks();
+    let check = pick(&all, "bundle-arm64");
+    // Assert
+    assert_eq!((check.ok, check.severity), (Some(false), Severity::Error));
+    assert!(
+        check.message.contains("only for x86_64"),
+        "{}",
+        check.message
+    );
+    assert!(
+        check
+            .fix
+            .as_deref()
+            .unwrap()
+            .contains("cargo ndk -t arm64-v8a"),
+        "{:?}",
+        check.fix
+    );
+    assert!(failed(&all));
+}
+
+#[test]
+fn check_arm64_says_play_wants_64_bit_code_when_only_armeabi_v7a_is_there() {
+    // Arrange
+    let mut world = World::new();
+    with_abis(&mut world, &["armeabi-v7a"]);
+    // Act
+    let check = world.check("bundle-arm64");
+    // Assert
+    assert_eq!(check.ok, Some(false));
+    assert!(check.message.contains("armeabi-v7a"), "{}", check.message);
+    assert!(check.message.contains("64-bit"), "{}", check.message);
+}
+
 #[test]
 fn check_bundle_16kb_is_not_checked_when_the_target_is_a_resource_reference() {
     // Arrange
@@ -985,6 +1057,7 @@ fn bundle_checks_are_not_checked_when_no_bundle_file_is_given() {
         "bundle-debuggable",
         "bundle-target-api",
         "bundle-16kb",
+        "bundle-arm64",
         "bundle-signed",
     ] {
         let check = pick(&all, id);

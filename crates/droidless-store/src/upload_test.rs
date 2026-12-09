@@ -352,6 +352,19 @@ fn check_bundle_warns_when_a_library_is_not_aligned_for_16_kb_pages() {
 }
 
 #[test]
+fn check_bundle_warns_when_the_native_code_has_no_arm64_v8a() {
+    // Arrange
+    let (_dir, mut info) = bundle();
+    info.abis = vec![String::from("x86_64")];
+    // Act
+    let warnings = check_bundle(&info, PACKAGE, "internal", now(), Expect::Signed).unwrap();
+    // Assert
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("warning: "));
+    assert!(warnings[0].contains("only for x86_64"), "{}", warnings[0]);
+}
+
+#[test]
 fn check_bundle_is_exit_13_when_unsigned_is_expected_and_the_bundle_is_signed() {
     // Arrange
     let (_dir, info) = bundle();

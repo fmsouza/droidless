@@ -126,6 +126,7 @@ pub fn checks(inputs: &Inputs<'_>) -> Vec<Check> {
         version_code_check(inputs),
         bundle_check(inputs, "bundle-target-api", bundle_target_api),
         bundle_check(inputs, "bundle-16kb", bundle_16kb),
+        bundle_check(inputs, "bundle-arm64", bundle_arm64),
         bundle_check(inputs, "bundle-signed", bundle_signed),
         upload_key(inputs),
         release_notes_check(inputs),
@@ -503,6 +504,39 @@ fn bundle_16kb(inputs: &Inputs<'_>, bundle: &BundleInfo) -> Check {
             check
         }
     }
+}
+
+/// A bundle with native code and none of it for `arm64-v8a` reaches no current phone, and Play
+/// wants 64-bit code beside 32-bit code.
+fn bundle_arm64(_: &Inputs<'_>, bundle: &BundleInfo) -> Check {
+    const ID: &str = "bundle-arm64";
+    const ARM64: &str = "arm64-v8a";
+    let abis = &bundle.abis;
+    if abis.is_empty() {
+        return Check::pass(ID, "the bundle has no native code");
+    }
+    if abis.iter().any(|abi| abi == ARM64) {
+        return Check::pass(ID, "the native code is built for arm64-v8a");
+    }
+    let list = abis
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let message = if abis.iter().any(|abi| abi == "armeabi-v7a") {
+        format!(
+            "the bundle's native code is built for {list} without arm64-v8a; Play requires 64-bit code beside 32-bit code"
+        )
+    } else {
+        format!(
+            "the bundle's native code is built only for {list}, which no phone runs; it needs arm64-v8a"
+        )
+    };
+    Check::fail(
+        ID,
+        message,
+        "build the native code for arm64-v8a too (cargo ndk -t arm64-v8a, or dx bundle --target aarch64-linux-android)",
+    )
 }
 
 /// The fix for the half of the 16 KB rule that failed: the segments need a newer NDK, the zip

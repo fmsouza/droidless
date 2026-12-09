@@ -1660,7 +1660,7 @@ fn submit_marks_bundle_checks_not_checked_when_given_a_version_code() {
             id.starts_with("bundle-") && id != "bundle-version-code"
         })
         .collect();
-    assert_eq!(bundle_checks.len(), 5);
+    assert_eq!(bundle_checks.len(), 6);
     assert!(bundle_checks.iter().all(|check| check["ok"].is_null()));
     assert_eq!(check(&found, "bundle-version-code")["ok"], true);
     assert_eq!(ran.json()["sent"], json!(["release"]));

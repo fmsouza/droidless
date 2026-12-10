@@ -72,7 +72,7 @@ fn invitation_is_an_unchecked_web_step_when_made_for_a_developer() {
     assert_eq!(
         step.details,
         format!(
-            "Open https://play.google.com/console/u/0/developers/{developer}/users-and-permissions, choose \"Invite new users\", enter {EMAIL}, and give it the permissions your commands need (docs/cloud.md lists them). droidless cannot check this yet; \"droidless api POST /androidpublisher/v3/applications/<package>/edits\" answers 200 once it works."
+            "Open https://play.google.com/console/u/0/developers/{developer}/users-and-permissions, choose \"Invite new users\", enter {EMAIL}, and give it the permissions your commands need (docs/cloud.md lists them); or, with a Play Console session (droidless auth login), run droidless users invite --service-account --app <package>. \"droidless api POST /androidpublisher/v3/applications/<package>/edits\" answers 200 once it works."
         )
     );
 }

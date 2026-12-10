@@ -5,11 +5,14 @@ fn assert_refused(ran: &Ran, home: &Home) {
     assert!(ran.out.is_empty(), "{}", ran.out);
     assert!(
         ran.messages
-            .starts_with("[web] the Console inbox needs a Play Console session"),
+            .starts_with(
+                "[web] droidless does not automate the Console inbox in the Play Console yet; do it by hand — "
+            ),
         "{}",
         ran.messages
     );
     assert_eq!(ran.messages.matches(" — ").count(), 1, "{}", ran.messages);
+    assert!(!ran.messages.contains("auth login"), "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }
 

@@ -1,24 +1,27 @@
 //! The plan of a pull: what writing Play's listing into `play/` would change, and the tree it
 //! would leave.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use droidless_core::{Random, Result, fs};
 use droidless_http::Url;
 use droidless_manifest::{
     APP_FILE, AppFile, Contact, ImageFile, ImageFormat, ImageKind, LocaleDir, PLAY_DIR, Part,
-    Parts, PlayDir, TextField, load_for, normalise, text_file_bytes,
+    Parts, PlayDir, TextField, WebPart, load_for, normalise, text_file_bytes,
 };
-use droidless_play::types::{Image, Listing};
+use droidless_play::types::{AppDetails, Image, Listing};
 use droidless_play::{Play, image_address};
 use serde::Serialize;
 
-use crate::build::{LISTING_CONSOLE, WEB_REASON, media_subject};
+use crate::build::{LISTING_CONSOLE, media_subject};
 use crate::catalog::{current_regions_version, empty_play_dir, plan_catalog_pull, read_catalog};
 use crate::plan::{Action, NotChecked};
 use crate::remote::{Remote, read_remote};
 use crate::swap::{leftovers, partial_path, stopped_half_way, swap_in, write_partial};
+use crate::web_parts::{
+    SESSION_PARTS, WebParts, WebState, merge, read_web, unnamed_notes, web_not_checked,
+};
 
 const DATA_SAFETY_REASON: &str = "the Play API cannot read the data safety form";
 const DATA_SAFETY_CONSOLE: &str =
@@ -31,6 +34,9 @@ pub struct PullItem {
     pub path: String,
     pub action: Action,
     pub part: Part,
+    /// The web part whose values changed the file, when one did: `app.yml` stays `Part::Details`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebPart>,
 }
 
 /// What a pull would do.
@@ -39,6 +45,8 @@ pub struct PullPlan {
     pub items: Vec<PullItem>,
     pub not_checked: Vec<NotChecked>,
     pub warnings: Vec<String>,
+    /// What the user should know: the web parts left out without a session.
+    pub notes: Vec<String>,
     pub(crate) target: Target,
 }
 
@@ -153,10 +161,15 @@ struct Pull<'a> {
 
 impl Pull<'_> {
     fn item(&mut self, relative: &str, action: Action, part: Part) {
+        self.app_item(relative, action, part, None);
+    }
+
+    fn app_item(&mut self, relative: &str, action: Action, part: Part, web: Option<WebPart>) {
         self.plan.items.push(PullItem {
             path: project_path(relative),
             action,
             part,
+            web,
         });
     }
 
@@ -307,21 +320,37 @@ impl Pull<'_> {
         self.item(&item_path, action, Part::Media);
     }
 
-    fn app(&mut self, package: &str, remote: &Remote) -> Result<()> {
+    /// `app.yml` with Play's `details` when they were read, and with what the Console holds of
+    /// each web part in `held`.
+    fn app(
+        &mut self,
+        package: &str,
+        details: Option<&AppDetails>,
+        held: &BTreeMap<WebPart, WebState>,
+    ) -> Result<()> {
         let old = self.old.and_then(|dir| dir.app.as_ref());
         let mut app = old.cloned().unwrap_or_default();
         if old.is_none() {
             app.package = Some(package.to_string());
         }
-        let details = &remote.details;
-        let present = |value: &Option<String>| value.clone().filter(|text| !text.is_empty());
-        app.default_language = present(&details.default_language);
-        let contact = Contact {
-            email: present(&details.contact_email),
-            website: present(&details.contact_website),
-            phone: present(&details.contact_phone),
-        };
-        app.contact = (contact != Contact::default()).then_some(contact);
+        if let Some(details) = details {
+            let present = |value: &Option<String>| value.clone().filter(|text| !text.is_empty());
+            app.default_language = present(&details.default_language);
+            let contact = Contact {
+                email: present(&details.contact_email),
+                website: present(&details.contact_website),
+                phone: present(&details.contact_phone),
+            };
+            app.contact = (contact != Contact::default()).then_some(contact);
+        }
+        let mut web = None;
+        for (part, state) in held {
+            let before = app.clone();
+            merge(&mut app, state);
+            if web.is_none() && app != before {
+                web = Some(*part);
+            }
+        }
         if let Some(old) = old
             && *old == app
             && let Some(dir) = self.old
@@ -334,7 +363,7 @@ impl Pull<'_> {
         } else {
             Action::Create
         };
-        self.item(APP_FILE, action, Part::Details);
+        self.app_item(APP_FILE, action, Part::Details, web);
         self.plan.target.app = Some(Content::Bytes(AppFile::to_yaml(&app)?.into_bytes()));
         Ok(())
     }
@@ -348,7 +377,9 @@ fn group_item_path(locale: &str, kind: ImageKind) -> String {
     )
 }
 
-/// What pulling `remote` into `old` (`play/`, when there is one) would change, for `parts`.
+/// What pulling `remote` into `old` (`play/`, when there is one) would change, for `parts`, with
+/// what the Console holds of the web parts a session read (`web`); without a session (`None`) each
+/// web part is not checked.
 ///
 /// # Errors
 ///
@@ -358,6 +389,7 @@ pub fn pull_plan(
     old: Option<&PlayDir>,
     remote: &Remote,
     parts: &Parts,
+    web: Option<&BTreeMap<WebPart, WebState>>,
 ) -> Result<PullPlan> {
     let mut pull = Pull {
         old,
@@ -365,6 +397,7 @@ pub fn pull_plan(
             items: Vec::new(),
             not_checked: Vec::new(),
             warnings: Vec::new(),
+            notes: Vec::new(),
             target: Target::default(),
         },
     };
@@ -402,8 +435,10 @@ pub fn pull_plan(
             }
         }
     }
-    if parts.has(Part::Details) {
-        pull.app(package, remote)?;
+    let held = web.cloned().unwrap_or_default();
+    if parts.has(Part::Details) || !held.is_empty() {
+        let details = parts.has(Part::Details).then_some(&remote.details);
+        pull.app(package, details, &held)?;
     } else if let Some(dir) = old.filter(|dir| dir.app.is_some()) {
         pull.plan.target.app = Some(Content::Carry(dir.root.join(APP_FILE)));
     }
@@ -434,12 +469,11 @@ pub fn pull_plan(
             console: DATA_SAFETY_CONSOLE.to_string(),
         });
     }
-    for part in parts.web(old.and_then(|dir| dir.app.as_ref())) {
-        pull.plan.not_checked.push(NotChecked {
-            part: part.as_str().to_string(),
-            reason: WEB_REASON.to_string(),
-            console: part.console().to_string(),
-        });
+    let (lines, notes) = web_not_checked(old.and_then(|dir| dir.app.as_ref()), parts, web);
+    pull.plan.not_checked.extend(lines);
+    pull.plan.notes.extend(notes);
+    if let Some(held) = web {
+        pull.plan.notes.extend(unnamed_notes(held));
     }
     pull.plan.items.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(pull.plan)
@@ -489,9 +523,10 @@ fn clear_leftovers(root: &std::path::Path, dry_run: bool) -> Result<Vec<String>>
     Ok(removed)
 }
 
-/// Reads Play in a read edit (when text, media or details is asked) and the catalog parts it
-/// reads outside it, plans, asks `approve` with the lost items (only when there are any,
-/// never under dry run), writes the new tree beside `root` and swaps it in.
+/// Reads what `web` (the Play Console session, when one is held) covers of the web parts asked,
+/// then Play in a read edit (when text, media or details is asked) and the catalog parts it reads
+/// outside it, plans, asks `approve` with the lost items (only when there are any, never under dry
+/// run), writes the new tree beside `root` and swaps it in.
 ///
 /// # Errors
 ///
@@ -505,9 +540,23 @@ pub fn pull(
     options: &PullOptions,
     approve: &mut dyn FnMut(&[&PullItem]) -> Result<bool>,
     random: &dyn Random,
+    web: Option<&mut dyn WebParts>,
 ) -> Result<Pulled> {
     let removed = clear_leftovers(root, options.dry_run)?;
     let old = load_for(root, &options.parts)?;
+    let held = match web {
+        // With no part named, a held session reads its parts although `play/app.yml` has no
+        // key of them yet: a pull is how they get there.
+        Some(web) => Some(read_web(
+            web,
+            package,
+            &options.parts.web_with(
+                old.as_ref().and_then(|dir| dir.app.as_ref()),
+                &SESSION_PARTS,
+            ),
+        )?),
+        None => None,
+    };
     let remote = if options.parts.edit() {
         play.read(package, |edit| {
             read_remote(edit, &options.parts, None, options.workers)
@@ -524,7 +573,13 @@ pub fn pull(
         }
     };
     let catalog = read_catalog(play, package, &options.parts, local)?;
-    let mut plan = pull_plan(package, old.as_ref(), &remote, &options.parts)?;
+    let mut plan = pull_plan(
+        package,
+        old.as_ref(),
+        &remote,
+        &options.parts,
+        held.as_ref(),
+    )?;
     plan_catalog_pull(&mut plan, local, &catalog, &options.parts, &mut || {
         current_regions_version(play, package)
     })?;

@@ -43,6 +43,10 @@ droidless-sdk = { workspace = true }
 droidless-sign = { workspace = true }
 # `prepare`, `build` and `check` keep their work in its stage directories and run Gradle with it.
 droidless-build = { workspace = true }
+# `auth login` and the `[web]` commands find the browser the Play Console session runs in.
+droidless-browser = { workspace = true }
+# The Play Console session: `auth login`, `logout` and `status`, and the `[web]` commands.
+droidless-console = { workspace = true }
 base64 = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
@@ -50,5 +54,7 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
+# `ScriptedConsole`, the console the commands' tests drive.
+droidless-console = { workspace = true, features = ["testing"] }
 droidless-testkit = { workspace = true }
 tempfile = { workspace = true }

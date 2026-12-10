@@ -1,11 +1,11 @@
 //! `play/app.yml`: the app's own settings, and the keys only the Play Console holds.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use droidless_core::{Error, Result, Stage, fs, parse_yaml};
 use serde::{Deserialize, Serialize};
 
+use crate::declarations::Declarations;
 use crate::project::{ProjectFile, not_utf8};
 
 pub const APP_FILE: &str = "app.yml";
@@ -35,7 +35,7 @@ pub struct AppFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_publishing: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub declarations: Option<BTreeMap<String, serde_json::Value>>,
+    pub declarations: Option<Declarations>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

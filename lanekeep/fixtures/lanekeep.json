@@ -108,6 +108,7 @@
     "./.lk-rules/secret-fields.rule.ts",
     "./.lk-rules/actions-pinned.rule.ts",
     "./.lk-rules/http-confined.rule.ts",
+    "./.lk-rules/console-confined.rule.ts",
     "./.lk-rules/generated-header.rule.ts"
   ]
 }

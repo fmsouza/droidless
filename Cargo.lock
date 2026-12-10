@@ -437,6 +437,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "droidless-browser"
+version = "0.0.0"
+dependencies = [
+ "droidless-core",
+ "droidless-testkit",
+ "serde_json",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "droidless-build"
 version = "0.0.0"
 dependencies = [
@@ -463,8 +474,10 @@ dependencies = [
  "clap",
  "droidless-agent",
  "droidless-artifact",
+ "droidless-browser",
  "droidless-build",
  "droidless-cloud",
+ "droidless-console",
  "droidless-core",
  "droidless-google-auth",
  "droidless-http",
@@ -493,6 +506,22 @@ dependencies = [
  "droidless-testkit",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "droidless-console"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "droidless-browser",
+ "droidless-core",
+ "droidless-manifest",
+ "droidless-store",
+ "droidless-sys",
+ "droidless-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

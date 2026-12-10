@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use super::*;
 
 const APP_YML: &str = "package: com.example.app\ndefaultLanguage: en-US\ncontact:\n  email: a@example.com\n  website: https://example.com\n  phone: \"+1 555 0100\"\ncategory: TOOLS\nmanagedPublishing: true\n";
@@ -60,8 +58,11 @@ fn load_app_names_play_app_yml_when_a_key_is_unknown() {
 #[test]
 fn app_file_reads_back_what_it_writes_when_web_keys_are_set() {
     // Arrange
-    let nested: serde_json::Value =
-        serde_json::json!({"ads": {"contains": false}, "target": [13, 18]});
+    let declarations = crate::Declarations {
+        ads: Some(false),
+        financial_features: Some(Vec::new()),
+        ..crate::Declarations::default()
+    };
     let original = AppFile {
         package: Some("com.example.app".into()),
         pricing: Some(serde_json::json!(4)),
@@ -70,7 +71,7 @@ fn app_file_reads_back_what_it_writes_when_web_keys_are_set() {
             countries: Some(vec!["US".into()]),
             rest_of_world: Some(false),
         }),
-        declarations: Some(BTreeMap::from([("content".to_string(), nested)])),
+        declarations: Some(declarations),
         ..AppFile::default()
     };
     // Act

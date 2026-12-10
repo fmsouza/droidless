@@ -83,6 +83,10 @@ with `--no-input`, `DROIDLESS_NO_INPUT=1` or no terminal it exits 23 instead.
 }
 ```
 
+`users invite --service-account` invites the API account itself, which the API cannot do, through
+Play Console: it needs a [session](credentials.md#the-play-console-session) and `--app`, takes no address, `--permission` or
+`--expires`, and gives the app permissions [docs/cloud.md lists](cloud.md#inviting-it-through-play-console).
+
 Under `--dry-run`, `changed` is `false` and `user` is what would be sent, such as
 `{"email": "new@example.com", "developerAccountPermissions": ["CAN_VIEW_FINANCIAL_DATA_GLOBAL"], "expirationTime": "2027-01-31T00:00:00Z"}`.
 

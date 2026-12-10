@@ -1,3 +1,4 @@
+use droidless_console::{ConsoleAction, ScriptedConsole, answers};
 use serde_json::{Value, json};
 
 use crate::home::{Home, PASS, Ran};
@@ -488,4 +489,359 @@ fn live_check_is_exit_23_and_sends_nothing_when_the_vault_is_locked_under_no_inp
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
+}
+
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
+
+fn run_web(home: &Home) -> Ran {
+    home.run(
+        &[
+            "--app",
+            APP,
+            "--developer",
+            DEV,
+            "--json",
+            "live-check",
+            "--web",
+        ],
+        false,
+    )
+}
+
+/// A console that lists the app, twice, and holds `tracks` (each `(id, name)`), as often as the
+/// probes read them.
+fn web_console(tracks: &[(&str, &str)]) -> ScriptedConsole {
+    let console = ScriptedConsole::new(DEV);
+    for _ in 0..3 {
+        console.answer("appSummaries", answers::apps(DEV, &[(CONSOLE_APP, APP)]));
+    }
+    for _ in 0..8 {
+        let list: Vec<Value> = tracks
+            .iter()
+            .map(|(id, name)| answers::track(id, name, &[], &["US"], false))
+            .collect();
+        console.answer("/tracks", json!({ "1": list }));
+    }
+    console
+}
+
+fn row<'a>(json: &'a Value, id: &str) -> &'a Value {
+    json["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["id"] == id)
+        .unwrap_or_else(|| panic!("no row {id} in {json}"))
+}
+
+#[test]
+fn web_check_reports_missing_controls_when_a_form_changed() {
+    // Arrange
+    let console = web_console(&[("5", "internal")]);
+    console.present("no ads radio", None);
+    console.present("add app button", Some(1));
+    console.answer("/users", json!({}));
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    let json = ran.json();
+    let ads = row(&json, "web:ads");
+    assert_eq!(ads["ok"], json!(false));
+    assert_eq!(ads["changed"], json!(["missing: no ads radio"]));
+    let invite = row(&json, "web:invite");
+    assert_eq!(invite["changed"], json!(["fallback 1: add app button"]));
+}
+
+#[test]
+fn web_check_never_presses_when_probing() {
+    // Arrange
+    let console = web_console(&[("5", "internal")]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    assert!(ran.json()["checks"].as_array().unwrap().len() > 10);
+    let touched: Vec<ConsoleAction> = console
+        .actions()
+        .into_iter()
+        .filter(|action| {
+            !matches!(
+                action,
+                ConsoleAction::Read(_) | ConsoleAction::Open(_) | ConsoleAction::WaitFor(_)
+            )
+        })
+        .collect();
+    assert_eq!(touched, Vec::new());
+}
+
+#[test]
+fn web_check_needs_an_app_when_web_is_given() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[]));
+    // Act
+    let ran = home.run(
+        &["--developer", DEV, "--json", "live-check", "--web"],
+        false,
+    );
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(ran.messages.starts_with("[usage] "), "{}", ran.messages);
+}
+
+#[test]
+fn web_check_labels_each_policy_declaration_when_probing() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    for id in [
+        "web:policy:advertising-id",
+        "web:policy:government-apps",
+        "web:policy:financial-features",
+        "web:policy:health",
+    ] {
+        assert_eq!(row(&json, id)["id"], json!(id));
+    }
+}
+
+#[test]
+fn web_check_names_controls_behind_a_press_when_a_dialog_holds_them() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let lists = row(&json, "web:email-list");
+    assert!(
+        lists["message"].as_str().unwrap().contains("not probed"),
+        "{lists}"
+    );
+    assert_eq!(lists["changed"], json!([]));
+}
+
+#[test]
+fn web_check_says_there_is_nothing_to_probe_when_the_app_has_no_track() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    for id in ["web:track-countries", "web:track-lists", "web:email-list"] {
+        let found = row(&json, id);
+        assert_eq!(found["ok"], json!(true), "{found}");
+        assert!(
+            found["message"]
+                .as_str()
+                .unwrap()
+                .contains("nothing to probe"),
+            "{found}"
+        );
+    }
+}
+
+#[test]
+fn web_check_prefers_the_internal_track_when_the_app_has_several() {
+    // Arrange
+    let console = web_console(&[("4", "production"), ("5", "internal")]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    run_web(&home);
+    // Assert
+    let opened: Vec<String> = console
+        .actions()
+        .into_iter()
+        .filter_map(|action| match action {
+            ConsoleAction::Open(path) => Some(path),
+            _ => None,
+        })
+        .filter(|path| path.contains("tracks/") && path.contains("tab=testers"))
+        .collect();
+    assert!(!opened.is_empty());
+    assert!(
+        opened.iter().all(|path| path.contains("tracks/5")),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn web_check_probes_publishing_and_the_data_safety_export_when_checking() {
+    // Arrange
+    let console = web_console(&[("5", "internal")]);
+    console.present("data safety export button", None);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    row(&json, "web:publishing");
+    let export = row(&json, "web:data-safety");
+    assert_eq!(export["ok"], json!(false), "{export}");
+    assert_eq!(
+        export["changed"],
+        json!(["missing: data safety export button"])
+    );
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, ConsoleAction::Download(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn web_check_says_a_control_is_matched_by_a_fallback_when_only_fallbacks_changed() {
+    // Arrange
+    let console = web_console(&[("5", "internal")]);
+    console.present("add app button", Some(1));
+    console.answer("/users", json!({}));
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let message = row(&json, "web:invite")["message"].as_str().unwrap();
+    assert!(message.contains("only by a fallback selector"), "{message}");
+    assert!(!message.contains("no longer has"), "{message}");
+}
+
+#[test]
+fn web_check_gives_one_track_lists_row_when_the_email_lists_read_fails() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let rows = json["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|check| check["id"] == "web:track-lists")
+        .count();
+    assert_eq!(rows, 1);
+    assert_eq!(row(&json, "web:track-lists")["ok"], json!(false));
+}
+
+#[test]
+fn web_check_sends_no_play_api_call_when_checking() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal")]));
+    // Act
+    run_web(&home);
+    // Assert
+    assert!(
+        home.transport.sent().is_empty(),
+        "{:?}",
+        home.transport.sent()
+    );
+}
+
+#[test]
+fn web_check_prints_the_rows_collected_when_a_later_step_fails() {
+    // Arrange
+    let console = ScriptedConsole::new(DEV);
+    console.answer("appSummaries", answers::apps(DEV, &[(CONSOLE_APP, APP)]));
+    let home = Home::new(&[]).with_console(console);
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    assert_eq!(row(&json, "web:apps")["ok"], json!(true));
+    assert!(json["checks"].as_array().unwrap().len() > 10, "{json}");
+}
+
+#[test]
+fn web_check_probes_countries_on_the_first_closed_track_when_the_app_has_several() {
+    // Arrange
+    let console = web_console(&[("4", "production"), ("5", "internal"), ("6", "alpha")]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    run_web(&home);
+    // Assert
+    let opened: Vec<String> = console
+        .actions()
+        .into_iter()
+        .filter_map(|action| match action {
+            ConsoleAction::Open(path) => Some(path),
+            _ => None,
+        })
+        .filter(|path| path.contains("tab=countryAvailability"))
+        .collect();
+    assert!(!opened.is_empty());
+    assert!(
+        opened.iter().all(|path| path.contains("tracks/6")),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn web_check_says_there_is_nothing_to_probe_for_countries_when_no_track_is_closed() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("4", "production"), ("5", "internal")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let countries = row(&json, "web:track-countries");
+    assert!(
+        countries["message"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to probe"),
+        "{countries}"
+    );
+    assert_eq!(countries["ok"], json!(true));
+    assert!(row(&json, "web:track-lists")["message"].as_str().is_some());
+}
+
+#[test]
+fn web_check_probes_countries_on_alpha_when_alpha_beta_and_internal_are_read() {
+    // Arrange
+    let console = web_console(&[("5", "internal"), ("7", "beta"), ("6", "alpha")]);
+    let home = Home::new(&[]).with_console(console.clone());
+    // Act
+    run_web(&home);
+    // Assert
+    let opened: Vec<String> = console
+        .actions()
+        .into_iter()
+        .filter_map(|action| match action {
+            ConsoleAction::Open(path) => Some(path),
+            _ => None,
+        })
+        .filter(|path| path.contains("tab=countryAvailability"))
+        .collect();
+    assert!(!opened.is_empty());
+    assert!(
+        opened.iter().all(|path| path.contains("tracks/6?")),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn web_check_says_there_is_nothing_to_probe_for_countries_when_only_beta_is_closed() {
+    // Arrange
+    let home = Home::new(&[]).with_console(web_console(&[("5", "internal"), ("7", "beta")]));
+    // Act
+    let ran = run_web(&home);
+    // Assert
+    let json = ran.json();
+    let countries = row(&json, "web:track-countries");
+    assert_eq!(countries["ok"], json!(true), "{countries}");
+    assert!(
+        countries["message"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to probe"),
+        "{countries}"
+    );
 }

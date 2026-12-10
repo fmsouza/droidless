@@ -665,7 +665,7 @@ fn data_safety(home: &Home, project: &std::path::Path, sub: &str, extra: &[&str]
 }
 
 #[test]
-fn store_data_safety_pull_is_exit_24_pointing_at_play_console_when_no_file_is_given() {
+fn pull_refuses_with_24_when_no_session_and_no_from() {
     // Arrange
     let home = Home::new(&[]).with_play();
     let project = home.project(&[APP_YML]);
@@ -675,12 +675,148 @@ fn store_data_safety_pull_is_exit_24_pointing_at_play_console_when_no_file_is_gi
     assert_eq!(ran.code, 24, "{}", ran.messages);
     assert_eq!(
         ran.messages.trim_end(),
-        "[web] the Play API cannot read the data safety form — export it in Play Console \
-         (Policy and programs › App content › Data safety), then run droidless store \
-         data-safety pull --from <file>"
+        "[web] exporting the data safety form needs a Play Console session; sign in with \
+         droidless auth login, or do it by hand — Export the data safety form: Open the app, \
+         then Policy and programs, App content; Open Data safety, export it as a CSV, then run \
+         droidless store data-safety pull --from <file>; start at https://play.google.com/console"
     );
     assert!(home.transport.sent().is_empty());
     assert!(!project.join("play/data-safety.csv").exists());
+}
+
+/// A Console that lists the app and exports `csv` as the data safety form.
+fn console_exporting(csv: &[u8]) -> droidless_console::ScriptedConsole {
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer(
+        "appSummaries",
+        droidless_console::answers::apps(DEV, &[(CONSOLE_APP, APP)]),
+    );
+    console.download_writes("data-safety.csv", csv);
+    console
+}
+
+/// What is left under `<cache>/console/download`.
+fn downloads_left(home: &Home) -> Vec<std::path::PathBuf> {
+    let dir = home.dirs.cache.join("console/download");
+    match std::fs::read_dir(&dir) {
+        Ok(entries) => entries.map(|entry| entry.unwrap().path()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[test]
+fn pull_writes_the_exported_csv_when_a_session_is_held() {
+    // Arrange
+    let console = console_exporting(FORM.as_bytes());
+    let home = Home::new(&[]).with_console(console.clone());
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--developer", DEV, "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let copied = std::fs::read(project.join("play/data-safety.csv")).unwrap();
+    assert_eq!(copied, FORM.as_bytes());
+    let hash = droidless_manifest::sha256_hex(FORM.as_bytes());
+    let lock = std::fs::read_to_string(project.join("play/data-safety.lock")).unwrap();
+    assert_eq!(lock, format!("{hash}\n"));
+    assert_eq!(
+        ran.json(),
+        json!({
+            "file": "play/data-safety.csv",
+            "sha256": hash,
+            "bytes": FORM.len(),
+            "dryRun": false,
+            "changed": true,
+        })
+    );
+    assert_eq!(
+        console.actions(),
+        [
+            droidless_console::ConsoleAction::Read(format!(
+                "v1/developers/{DEV}/appSummaries?pageSize=500"
+            )),
+            droidless_console::ConsoleAction::Open(format!(
+                "app/{CONSOLE_APP}/app-content/data-privacy-security"
+            )),
+            droidless_console::ConsoleAction::WaitFor("data safety export button"),
+            droidless_console::ConsoleAction::Download("data safety export button"),
+        ]
+    );
+    let downloads = home.dirs.cache.join("console/download");
+    assert!(downloads.is_dir());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&downloads).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
+    assert!(home.transport.sent().is_empty());
+}
+
+#[test]
+fn pull_removes_the_download_folder_when_the_exported_csv_has_an_error() {
+    // Arrange
+    let home = Home::new(&[]).with_console(console_exporting(b"a,b\n\"open,2\n"));
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert!(ran.messages.contains("has a quote that is not closed"));
+    assert!(!project.join("play/data-safety.csv").exists());
+    assert!(!project.join("play/data-safety.lock").exists());
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
+}
+
+#[test]
+fn pull_removes_the_download_folder_when_the_export_control_never_shows() {
+    // Arrange
+    let console = console_exporting(FORM.as_bytes());
+    console.present("data safety export button", None);
+    let home = Home::new(&[]).with_console(console);
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(&home, &project, "pull", &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    assert!(!project.join("play/data-safety.csv").exists());
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
+}
+
+#[test]
+fn pull_writes_nothing_when_the_export_is_pulled_with_dry_run() {
+    // Arrange
+    let home = Home::new(&[]).with_console(console_exporting(FORM.as_bytes()));
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = data_safety(
+        &home,
+        &project,
+        "pull",
+        &["--developer", DEV, "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["dryRun"], true);
+    assert!(!project.join("play/data-safety.csv").exists());
+    assert!(
+        downloads_left(&home).is_empty(),
+        "{:?}",
+        downloads_left(&home)
+    );
 }
 
 #[test]
@@ -1745,5 +1881,794 @@ fn pull_then_push_sends_nothing_when_the_catalog_was_just_pulled() {
         calls.iter().filter(|call| call.starts_with("POST")).count(),
         1,
         "{calls:?}"
+    );
+}
+
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
+const PRIVACY: &str = "https://example.com/privacy";
+const PRIVACY_READ: &str = "privacyPolicy:startupData";
+const ADS_READ: &str = "adsDeclaration:startupData";
+/// What the Console holds in these tests: no ads, and nothing else.
+const NO_ADS: (&str, &[u8]) = (
+    "play/app.yml",
+    b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n",
+);
+
+/// A Console of developer `DEV` whose app `com.example.app` holds `held`.
+fn console_holding(held: &droidless_manifest::Declarations) -> droidless_console::ScriptedConsole {
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.holds(CONSOLE_APP, APP, held);
+    console
+}
+
+fn no_ads_held() -> droidless_manifest::Declarations {
+    droidless_manifest::Declarations {
+        ads: Some(false),
+        ..droidless_manifest::Declarations::default()
+    }
+}
+
+/// The form steps of the Console, without its reads and waits.
+fn form_steps(
+    console: &droidless_console::ScriptedConsole,
+) -> Vec<droidless_console::ConsoleAction> {
+    use droidless_console::ConsoleAction;
+    console
+        .actions()
+        .into_iter()
+        .filter(|action| {
+            matches!(
+                action,
+                ConsoleAction::Open(_)
+                    | ConsoleAction::Fill(..)
+                    | ConsoleAction::FillHidden(_)
+                    | ConsoleAction::Check(..)
+                    | ConsoleAction::Press(_)
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn push_sends_api_parts_and_notes_web_parts_when_no_session_is_held() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Old"}]}),
+    );
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["committed"], true);
+    assert_eq!(
+        json["notes"],
+        json!(["left out without a Play Console session: declarations — droidless auth login"])
+    );
+    assert_eq!(json["notChecked"][0]["part"], "declarations");
+    assert_eq!(json["webChanges"], json!([]));
+    assert!(home.calls().contains(&format!("PUT {EDIT}/listings/en-US")));
+}
+
+#[test]
+fn push_refuses_with_24_when_only_declarations_and_no_session() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(&home, &project, &["--only", "declarations"]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages.starts_with(
+            "[web] the declarations part needs a Play Console session; sign in with droidless \
+             auth login, or do it by hand — Answer the app-content declarations: "
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+    assert_eq!(ran.out, "");
+}
+
+/// `play/app.yml` with a declaration and a store setting: both session parts are selected.
+const NO_ADS_TOOLS: (&str, &[u8]) = (
+    "play/app.yml",
+    b"package: com.example.app\ncategory: TOOLS\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n",
+);
+
+/// A home whose Play Console session turns out gone when it is opened: Google shows its sign-in.
+fn gone_session() -> Home {
+    Home::new(&[]).with_play().with_console_opening(DEV, || {
+        Err(droidless_core::Error::new(
+            droidless_core::Stage::WebSession,
+            "the Play Console session has ended: Google shows its sign-in page",
+        )
+        .with_fix("run droidless auth login"))
+    })
+}
+
+#[test]
+fn push_sends_api_parts_and_notes_web_parts_when_the_session_is_gone() {
+    // Arrange
+    let home = gone_session();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Old"}]}),
+    );
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[NO_ADS_TOOLS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--developer", DEV, "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["committed"], true);
+    assert_eq!(
+        json["notes"],
+        json!([
+            "left out without a Play Console session: declarations, settings — droidless auth login"
+        ])
+    );
+    assert_eq!(json["webChanges"], json!([]));
+    assert!(home.calls().contains(&format!("PUT {EDIT}/listings/en-US")));
+}
+
+#[test]
+fn pull_reads_api_parts_and_notes_web_parts_when_the_session_is_gone() {
+    // Arrange
+    let home = gone_session();
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[NO_ADS_TOOLS, TITLE]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--developer", DEV, "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["notes"],
+        json!([
+            "left out without a Play Console session: declarations, settings — droidless auth login"
+        ])
+    );
+}
+
+#[test]
+fn push_refuses_with_24_when_only_declarations_and_the_session_is_gone() {
+    // Arrange
+    let home = gone_session();
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.lines().last(),
+        Some(
+            "[web] the Play Console session has ended: Google shows its sign-in page — run \
+             droidless auth login"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert!(home.calls().is_empty());
+}
+
+/// The Console's shape changed under droidless.
+fn shape_changed() -> droidless_core::Error {
+    droidless_core::Error::new(
+        droidless_core::Stage::ConsoleShape,
+        "the Console answered in a shape droidless does not know",
+    )
+    .with_fix("run droidless live-check --web, and report it if it fails")
+}
+
+#[test]
+fn push_names_only_in_the_fix_when_the_held_session_opens_on_a_changed_console() {
+    // Arrange
+    let home = Home::new(&[])
+        .with_play()
+        .with_console_opening(DEV, || Err(shape_changed()));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    let last = ran.messages.lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("[web] the Console answered in a shape droidless does not know — "),
+        "{last}"
+    );
+    assert!(last.contains("--only"), "{last}");
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn push_names_only_in_the_fix_when_a_console_read_meets_a_changed_shape() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.fail("", shape_changed());
+    let home = Home::new(&[]).with_play().with_console(console);
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--developer", DEV]);
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    let last = ran.messages.lines().last().unwrap_or_default();
+    assert!(last.contains("--only"), "{last}");
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn push_keeps_the_fix_when_only_names_the_declarations_and_the_console_changed() {
+    // Arrange
+    let home = Home::new(&[])
+        .with_play()
+        .with_console_opening(DEV, || Err(shape_changed()));
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.lines().last(),
+        Some(
+            "[web] the Console answered in a shape droidless does not know — run droidless \
+             live-check --web, and report it if it fails"
+        )
+    );
+}
+
+#[test]
+fn push_sends_api_parts_and_notes_the_file_when_the_session_file_is_corrupt() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = droidless_console::session_file(&home.dirs.data);
+    droidless_core::fs::create_private_dir(&home.dirs.data).unwrap();
+    droidless_core::fs::write_new_private(&file, b"not json").unwrap();
+    script_text(
+        &home,
+        json!({"listings": [{"language": "en-US", "title": "Old"}]}),
+    );
+    for answer in phone_group(0) {
+        home.answer(200, answer);
+    }
+    home.answer(200, json!({"language": "en-US"}));
+    home.answer(200, json!({"id": "e1"}));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = push(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(ran.json()["committed"], true);
+    assert!(
+        ran.messages.contains(&file.display().to_string()),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages.contains("droidless auth login"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn pull_reads_api_parts_and_notes_the_file_when_the_session_file_is_corrupt() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = droidless_console::session_file(&home.dirs.data);
+    droidless_core::fs::create_private_dir(&home.dirs.data).unwrap();
+    droidless_core::fs::write_new_private(&file, b"not json").unwrap();
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[NO_ADS_TOOLS, TITLE]);
+    // Act
+    let ran = pull(&home, &project, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&file.display().to_string()),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn push_refuses_with_24_when_only_declarations_and_the_session_file_is_corrupt() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    let file = droidless_console::session_file(&home.dirs.data);
+    droidless_core::fs::create_private_dir(&home.dirs.data).unwrap();
+    droidless_core::fs::write_new_private(&file, b"not json").unwrap();
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(&home, &project, &["--only", "declarations"]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn push_sends_web_changes_when_only_declarations_differ() {
+    // Arrange
+    let console = console_holding(&no_ads_held());
+    console.answer(
+        PRIVACY_READ,
+        droidless_console::answers::privacy_policy(Some(PRIVACY)),
+    );
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV, "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["webSent"], 1);
+    assert_eq!(json["webChanges"][0]["subject"], "privacyPolicy");
+    assert_eq!(json["webChanges"].as_array().map(Vec::len), Some(1));
+    assert!(home.calls().is_empty());
+    assert_eq!(
+        form_steps(&console),
+        [
+            droidless_console::ConsoleAction::Open(format!(
+                "app/{CONSOLE_APP}/app-content/privacy-policy"
+            )),
+            droidless_console::ConsoleAction::Fill("privacy policy field", PRIVACY.to_owned()),
+            droidless_console::ConsoleAction::Press("Save button"),
+        ]
+    );
+}
+
+#[test]
+fn push_names_the_changes_that_landed_when_the_second_write_meets_a_challenge() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations::default());
+    console.answer(
+        PRIVACY_READ,
+        droidless_console::answers::privacy_policy(Some(PRIVACY)),
+    );
+    console.fail(
+        ADS_READ,
+        droidless_core::Error::new(
+            droidless_core::Stage::WebSession,
+            "Google asked to confirm the sign-in, which droidless cannot answer under --no-input",
+        )
+        .with_fix("run droidless auth login, then push again"),
+    );
+    let home = Home::new(&[]).with_play().with_console(console);
+    let project = home.project(&[NO_ADS]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert_eq!(
+        ran.messages.lines().last(),
+        Some(
+            "[web] declarations privacyPolicy was saved in the Play Console and declarations ads \
+             may have landed, but Google asked to confirm the sign-in, which droidless cannot \
+             answer under --no-input — run droidless auth login, then push again"
+        ),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(ran.out, "");
+}
+
+#[test]
+fn push_lists_the_features_by_hand_when_the_console_holds_choices_droidless_cannot_name() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations {
+        privacy_policy: Some(PRIVACY.to_owned()),
+        financial_features: Some(vec!["banking".to_owned()]),
+        ..no_ads_held()
+    });
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n  financialFeatures: []\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let lines: Vec<&str> = ran.out.lines().collect();
+    assert_eq!(
+        lines[..3],
+        [
+            "By hand in the Play Console (droidless does not write these):",
+            "  declarations financialFeatures",
+            "    financialFeatures: \"set in the Console (ids 1)\" -> \"none\"",
+        ],
+        "{}",
+        ran.out
+    );
+    assert!(form_steps(&console).is_empty(), "{:?}", console.actions());
+}
+
+#[test]
+fn push_lists_the_steps_by_hand_after_the_writes_when_a_value_is_not_written() {
+    // Arrange
+    let console = console_holding(&no_ads_held());
+    console.answer(
+        PRIVACY_READ,
+        droidless_console::answers::privacy_policy(Some(PRIVACY)),
+    );
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: true\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let lines: Vec<&str> = ran.out.lines().collect();
+    assert_eq!(
+        lines[..4],
+        [
+            "Saved 1 change(s) in the Play Console.",
+            "By hand in the Play Console (droidless does not write these):",
+            "  declarations ads",
+            "    ads: \"false\" -> \"true\"",
+        ],
+        "{}",
+        ran.out
+    );
+    assert!(lines[4].starts_with("    Declare ads: "), "{}", ran.out);
+    assert!(
+        form_steps(&console)
+            .iter()
+            .all(|step| !format!("{step:?}").contains("ads")),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn push_writes_nothing_when_a_new_login_has_no_password() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations::default());
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    script_text(&home, old_listing());
+    let project = home.project(&[
+        (
+            "play/app.yml",
+            b"package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  appAccess:\n    restricted: true\n    logins:\n      - name: Reviewer\n        username: review@example.com\n        passwordSecret: REVIEW_PASSWORD\n        instructions: Sign in with these details.\n",
+        ),
+        DESCRIPTION,
+    ]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "text,declarations", "--developer", DEV],
+    );
+    // Assert
+    assert_eq!(ran.code, 10, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains("the reviewer login Reviewer has no password"),
+        "{}",
+        ran.messages
+    );
+    assert!(form_steps(&console).is_empty(), "{:?}", console.actions());
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+}
+
+#[test]
+fn pull_writes_app_yml_when_only_declarations_are_asked() {
+    // Arrange
+    let console = console_holding(&droidless_manifest::Declarations {
+        privacy_policy: Some(PRIVACY.to_owned()),
+        ..no_ads_held()
+    });
+    let home = Home::new(&[]).with_play().with_console(console);
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &[
+            "--only",
+            "declarations",
+            "--developer",
+            DEV,
+            "--yes",
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["items"],
+        json!([{"path": "play/app.yml", "action": "update", "part": "details", "web": "declarations"}])
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("play/app.yml")).unwrap(),
+        "package: com.example.app\ndeclarations:\n  privacyPolicy: https://example.com/privacy\n  ads: false\n"
+    );
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn pull_reads_the_declarations_when_a_session_is_held_and_app_yml_declares_none() {
+    // Arrange
+    let console = console_holding(&no_ads_held());
+    // The Console holds no category and no tags, so only the declarations change app.yml.
+    console.holds_settings(CONSOLE_APP, APP, "", &SETTINGS_TAGS, &[]);
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[APP_YML, TITLE]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--developer", DEV, "--dry-run", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(
+        json["items"],
+        json!([{"path": "play/app.yml", "action": "update", "part": "details", "web": "declarations"}]),
+        "{json}"
+    );
+    assert_eq!(json["notes"], json!([]), "{json}");
+}
+
+#[test]
+fn pull_notes_the_declarations_left_out_when_no_session_is_held() {
+    // Arrange
+    let home = Home::new(&[]).with_play();
+    script_pull(&home, "Droidless", &phone_group(0));
+    let project = home.project(&[NO_ADS, TITLE]);
+    // Act
+    let ran = pull(&home, &project, &["--dry-run", "--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["notes"],
+        json!(["left out without a Play Console session: declarations — droidless auth login"])
+    );
+}
+
+/// The Console's tags in the settings tests: three, with their English names.
+const SETTINGS_TAGS: [(&str, &str); 3] = [
+    ("0000000000000001", "Travel guide"),
+    ("0000000000000002", "Maps & Navigation"),
+    ("0000000000000003", "Weather"),
+];
+
+/// A Console of developer `DEV` whose app `com.example.app` is in Travel & Local, tagged Travel
+/// guide and Maps & Navigation.
+fn console_with_settings() -> droidless_console::ScriptedConsole {
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.holds_settings(
+        CONSOLE_APP,
+        APP,
+        "Travel & Local",
+        &SETTINGS_TAGS,
+        &["0000000000000001", "0000000000000002"],
+    );
+    console
+}
+
+/// The tag cache of `home`, holding `names` as a session read them.
+fn cache_tags(home: &Home, names: &[&str]) {
+    let tags: Vec<droidless_console::Tag> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| droidless_console::Tag {
+            id: format!("{index:016x}"),
+            name: (*name).to_owned(),
+        })
+        .collect();
+    droidless_console::write_tag_cache(
+        &home.dirs.cache,
+        &tags,
+        &droidless_testkit::SequenceRandom::new(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn store_validate_refuses_an_unknown_tag_naming_the_nearest_when_the_tag_cache_lists_others() {
+    // Arrange
+    let home = Home::new(&[]);
+    cache_tags(&home, &["Travel guide", "Maps & Navigation", "Weather"]);
+    let project = home.project(&[
+        TITLE,
+        (
+            "play/app.yml",
+            b"package: com.example.app\ntags: [maps-and-navigation, weathr]\n",
+        ),
+    ]);
+    // Act
+    let ran = validate(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 20, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["findings"],
+        json!([{
+            "severity": "error",
+            "part": null,
+            "path": "play/app.yml",
+            "message": "tags: weathr is not a Play Console tag; the nearest are weather, travel-guide and maps-and-navigation",
+        }])
+    );
+}
+
+#[test]
+fn store_validate_warns_that_tags_were_not_checked_when_no_tag_list_was_read() {
+    // Arrange
+    let home = Home::new(&[]);
+    let project = home.project(&[
+        TITLE,
+        (
+            "play/app.yml",
+            b"package: com.example.app\ntags: [weather]\n",
+        ),
+    ]);
+    // Act
+    let ran = validate(&home, &project, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["findings"][0]["message"],
+        "tags not checked: no tag list read yet"
+    );
+}
+
+#[test]
+fn push_lists_changed_tags_by_hand_and_writes_nothing_when_two_differ() {
+    // Arrange
+    let console = console_with_settings();
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ncategory: TRAVEL_AND_LOCAL\ntags: [travel-guide, weather]\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &["--only", "settings", "--developer", DEV, "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["webChanges"], json!([]), "{json}");
+    assert_eq!(json["webSent"], 0);
+    assert_eq!(json["byHand"].as_array().map(Vec::len), Some(1), "{json}");
+    assert_eq!(json["byHand"][0]["subject"], "tags");
+    assert_eq!(
+        json["byHand"][0]["step"]["steps"][0],
+        r#"In Manage tags, tick "Weather" and untick "Maps & Navigation""#
+    );
+    assert_eq!(json["notChecked"], json!([]), "{json}");
+    assert!(home.calls().is_empty());
+    assert_eq!(
+        form_steps(&console),
+        [droidless_console::ConsoleAction::Open(format!(
+            "app/{CONSOLE_APP}/store-settings"
+        ))]
+    );
+}
+
+#[test]
+fn pull_writes_the_category_tags_and_tag_cache_when_only_settings_are_asked() {
+    // Arrange
+    let home = Home::new(&[])
+        .with_play()
+        .with_console(console_with_settings());
+    let project = home.project(&[APP_YML]);
+    // Act
+    let ran = pull(
+        &home,
+        &project,
+        &["--only", "settings", "--developer", DEV, "--yes", "--json"],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert_eq!(
+        ran.json()["items"],
+        json!([{"path": "play/app.yml", "action": "update", "part": "details", "web": "settings"}])
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("play/app.yml")).unwrap(),
+        "package: com.example.app\ncategory: TRAVEL_AND_LOCAL\ntags:\n- maps-and-navigation\n- travel-guide\n"
+    );
+    assert_eq!(
+        droidless_console::read_tag_cache(&home.dirs.cache).unwrap(),
+        Some(
+            ["maps-and-navigation", "travel-guide", "weather"]
+                .map(str::to_owned)
+                .to_vec()
+        )
+    );
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn push_writes_nothing_for_the_settings_when_dry_run() {
+    // Arrange
+    let console = console_with_settings();
+    let home = Home::new(&[]).with_play().with_console(console.clone());
+    let project = home.project(&[(
+        "play/app.yml",
+        b"package: com.example.app\ncategory: MAPS_AND_NAVIGATION\n",
+    )]);
+    // Act
+    let ran = push(
+        &home,
+        &project,
+        &[
+            "--only",
+            "settings",
+            "--developer",
+            DEV,
+            "--dry-run",
+            "--json",
+        ],
+    );
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let json = ran.json();
+    assert_eq!(json["webSent"], 0, "{json}");
+    assert_eq!(json["byHand"][0]["subject"], "category", "{json}");
+    assert_eq!(
+        json["byHand"][0]["step"]["steps"][0],
+        r#"Choose the category "Maps & Navigation""#
+    );
+    assert!(
+        console.actions().iter().all(|action| !matches!(
+            action,
+            droidless_console::ConsoleAction::Press(_)
+                | droidless_console::ConsoleAction::Fill(..)
+                | droidless_console::ConsoleAction::Check(..)
+        )),
+        "{:?}",
+        console.actions()
     );
 }

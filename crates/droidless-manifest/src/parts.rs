@@ -215,6 +215,21 @@ impl Parts {
         .filter_map(|(part, held)| held.then_some(part))
         .collect()
     }
+
+    /// The web parts to work on when a session that reads `session` is held: as [`Parts::web`],
+    /// and, when no part was named, each of `session` whose keys `app` does not hold.
+    #[must_use]
+    pub fn web_with(&self, app: Option<&AppFile>, session: &[WebPart]) -> Vec<WebPart> {
+        let mut parts = self.web(app);
+        if !self.asked {
+            for part in session {
+                if self.web.contains(part) && !parts.contains(part) {
+                    parts.push(*part);
+                }
+            }
+        }
+        parts
+    }
 }
 
 #[cfg(test)]

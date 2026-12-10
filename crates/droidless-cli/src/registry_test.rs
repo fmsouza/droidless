@@ -60,6 +60,7 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "developer use" => vec!["123"],
                 "auth service-account import" => vec!["--file", "f"],
                 "auth service-account create" | "cloud bootstrap" => vec!["--project-id", "p"],
+                "apps create" => vec!["--name", "n", "--package", "p", "--language", "en-US"],
                 "tracks show" => vec!["internal"],
                 "tracks create" => vec!["beta"],
                 "products show"
@@ -93,6 +94,10 @@ fn path_of_names_the_registered_path_when_given_each_parsed_command() {
                 "builds symbols upload" => vec!["1", "--file", "f"],
                 "testers list" => vec!["--track", "t"],
                 "testers add" | "testers remove" => vec!["--track", "t", "g@x.example"],
+                "testers lists create" => vec!["QA", "a@example.com"],
+                "testers lists update" => vec!["QA", "--add", "a@example.com"],
+                "tracks countries show" => vec!["--track", "t"],
+                "tracks countries set" => vec!["--track", "t", "BR"],
                 "users show" | "users invite" | "users update" | "users remove" => {
                     vec!["a@x.example"]
                 }

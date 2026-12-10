@@ -77,7 +77,7 @@ impl KeyCache for HeldKeys {
 pub(super) struct Home {
     _dir: TempDir,
     pub(super) env: Env,
-    dirs: Dirs,
+    pub(super) dirs: Dirs,
     user: u32,
     asker: Arc<ScriptedPassphrase>,
     pub(super) system: Arc<MemoryStore>,
@@ -175,6 +175,7 @@ impl Home {
             media_workers: 1,
             platform: droidless_core::Platform::current(),
             sdk_pins: droidless_core::sdk_pins,
+            console: None,
         }
     }
 }

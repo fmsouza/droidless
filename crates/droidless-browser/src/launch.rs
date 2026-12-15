@@ -65,17 +65,39 @@ impl Browser {
             .arg(options.url.as_str())
             .env_policy(EnvPolicy::Tool)
             .streams(Streams::Null);
-        let (child, pipe) = runner.spawn_with_devtools_pipe(&command)?;
-        let mut browser = Browser {
+        let mut browser =
+            Self::spawn_browser(runner, &command, Arc::clone(&clock), Arc::clone(&sleeper))?;
+        match browser.targets() {
+            Ok(_) => Ok(browser),
+            // A browser that did not answer is retried once on a fresh spawn.
+            Err(error)
+                if error.stage() == Stage::ConsoleShape
+                    && error.cause().contains("did not answer") =>
+            {
+                drop(browser);
+                let mut browser = Self::spawn_browser(runner, &command, clock, sleeper)?;
+                browser.targets()?;
+                Ok(browser)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Spawns the browser on `command` with a DevTools pipe, as `launch` does for each attempt.
+    fn spawn_browser(
+        runner: &dyn ProcessRunner,
+        command: &Command,
+        clock: Arc<dyn Clock>,
+        sleeper: Arc<dyn Sleeper>,
+    ) -> Result<Browser> {
+        let (child, pipe) = runner.spawn_with_devtools_pipe(command)?;
+        Ok(Browser {
             cdp: Cdp::new(pipe, Arc::clone(&clock), Arc::clone(&sleeper), None),
             child,
             clock,
             sleeper,
             closed: false,
-        };
-        // On an error the browser is dropped here, and so killed.
-        browser.targets()?;
-        Ok(browser)
+        })
     }
 
     /// Attaches to the browser's first page, flattened into this connection, turns on its page

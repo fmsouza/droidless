@@ -8,6 +8,7 @@ mod fake;
 mod find;
 mod launch;
 mod page;
+mod trace;
 mod window;
 
 pub use cdp::Cdp;
@@ -16,4 +17,5 @@ pub use fake::ScriptedPage;
 pub use find::{BrowserKind, BrowserPath, check_session_system, find_browser};
 pub use launch::{Browser, LaunchOptions};
 pub use page::{BrowserPage, Page};
+pub use trace::TraceSink;
 pub use window::run_window;

@@ -32,7 +32,7 @@ assert_cmd = "2"
 # Fills a buffer from the operating system's random source (nonces, salts).
 getrandom = "0.4"
 # Reads and writes the YAML files that hold the listing and the config, with unknown fields refused.
-serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize", "serialize"] }
+serde-saphyr = { version = "3.0", default-features = false, features = ["deserialize", "serialize"] }
 # Temporary files and directories, for atomic writes and for tests.
 tempfile = "3"
 # Reads a passphrase from the terminal without echo.
@@ -55,7 +55,7 @@ core-foundation = "0.10"
 # The Linux kernel keyring, for the session secret cache.
 linux-keyutils = "0.2"
 # The Windows Credential Manager, named pipes, tokens and the standard handles.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
 # The operating-system calls that need unsafe (the Credential Manager among them).
 droidless-sys = { version = "0.0.0", path = "crates/droidless-sys" }
 # Parses and inspects the URLs that Google credentials point at (host, port, userinfo).

@@ -67,7 +67,7 @@ impl Browser {
             .streams(Streams::Null);
         let (child, pipe) = runner.spawn_with_devtools_pipe(&command)?;
         let mut browser = Browser {
-            cdp: Cdp::new(pipe, Arc::clone(&clock), Arc::clone(&sleeper)),
+            cdp: Cdp::new(pipe, Arc::clone(&clock), Arc::clone(&sleeper), None),
             child,
             clock,
             sleeper,

@@ -48,7 +48,7 @@ fn connect(clock: Arc<dyn Clock>, sleeper: Arc<dyn Sleeper>) -> (Cdp, Browser) {
         from_child: Box::new(from_child),
     };
     (
-        Cdp::new(pipe, clock, sleeper),
+        Cdp::new(pipe, clock, sleeper, None),
         Browser { commands, answers },
     )
 }
@@ -398,4 +398,159 @@ fn call_or_refusal_gives_the_refusal_message_when_the_browser_answers_an_error()
     // Assert
     let _browser = played.join().unwrap();
     assert_eq!(answer, Err("Execution context was destroyed.".to_owned()));
+}
+
+/// A sink that records every trace line a test's `Cdp` writes.
+#[derive(Debug)]
+struct Recording {
+    lines: std::sync::Mutex<Vec<String>>,
+}
+
+impl TraceSink for Recording {
+    fn line(&self, text: &str) {
+        self.lines.lock().unwrap().push(text.to_owned());
+    }
+}
+
+/// Connects a `Cdp` with a trace sink given.
+fn connect_with_sink(
+    clock: Arc<dyn Clock>,
+    sleeper: Arc<dyn Sleeper>,
+    sink: Arc<dyn TraceSink>,
+) -> (Cdp, Browser) {
+    let (commands, to_child) = std::io::pipe().unwrap();
+    let (from_child, answers) = std::io::pipe().unwrap();
+    let pipe = DevtoolsPipe {
+        to_child: Box::new(to_child),
+        from_child: Box::new(from_child),
+    };
+    (
+        Cdp::new(pipe, clock, sleeper, Some(sink)),
+        Browser { commands, answers },
+    )
+}
+
+#[test]
+fn call_traces_the_command_and_answer_when_a_sink_is_given() {
+    // Arrange
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let sink = Arc::new(Recording {
+        lines: std::sync::Mutex::new(Vec::new()),
+    });
+    let (mut cdp, mut browser) = connect_with_sink(clock.clone(), sleeper.clone(), sink.clone());
+    let played = thread::spawn(move || {
+        let command = browser.read();
+        browser.send(json!({"id": command["id"], "result": {"type": "string"}}));
+        command
+    });
+
+    // Act
+    cdp.call(None, "Runtime.evaluate", json!({"expression": "1"}))
+        .unwrap();
+
+    // Assert
+    let command = played.join().unwrap();
+    let lines = sink.lines.lock().unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("> Runtime.evaluate"))
+    );
+    assert!(lines.iter().any(|line| line.starts_with("<")));
+    assert_eq!(command["method"], json!("Runtime.evaluate"));
+}
+
+#[test]
+fn traces_the_pointer_when_the_secret_is_spliced() {
+    // Arrange
+    let secret = Secret::new(b"hunter2".to_vec());
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let sink = Arc::new(Recording {
+        lines: std::sync::Mutex::new(Vec::new()),
+    });
+    let (mut cdp, mut browser) = connect_with_sink(clock.clone(), sleeper.clone(), sink.clone());
+    let played = thread::spawn(move || {
+        let command = browser.read();
+        browser.send(json!({"id": command["id"], "result": {"type": "undefined"}}));
+        command
+    });
+
+    // Act
+    cdp.call_secret(
+        Some("S1"),
+        "Runtime.callFunctionOn",
+        json!({"arguments": [{"value": null}]}),
+        "/arguments/0/value",
+        &secret,
+    )
+    .unwrap();
+
+    // Assert
+    let _command = played.join().unwrap();
+    let lines = sink.lines.lock().unwrap();
+    assert!(lines.iter().any(|line| line.contains("/arguments/0/value")));
+    assert!(!lines.iter().any(|line| line.contains("hunter2")));
+}
+
+#[test]
+fn measures_the_time_when_the_clock_seam_runs() {
+    // Arrange
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let sink = Arc::new(Recording {
+        lines: std::sync::Mutex::new(Vec::new()),
+    });
+    let (mut cdp, mut browser) = connect_with_sink(clock.clone(), sleeper.clone(), sink.clone());
+    thread::spawn(move || {
+        let command = browser.read();
+        browser.send(json!({"id": command["id"], "result": {}}));
+    });
+
+    // Act
+    cdp.call(None, "Page.enable", json!({})).unwrap();
+
+    // Assert
+    let lines = sink.lines.lock().unwrap();
+    assert!(lines.iter().any(|line| line.contains("ms")));
+}
+
+#[test]
+fn call_traces_nothing_when_the_sink_is_absent() {
+    // Arrange
+    let (mut cdp, mut browser) = connect_real();
+    thread::spawn(move || {
+        let command = browser.read();
+        browser.send(json!({"id": command["id"], "result": {}}));
+    });
+
+    // Act
+    let answer = cdp.call(None, "Page.enable", json!({})).unwrap();
+
+    // Assert
+    assert_eq!(answer, json!({}));
+}
+
+#[test]
+fn hides_the_values_when_field_names_are_secret() {
+    // Arrange
+    let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let sink = Arc::new(Recording {
+        lines: std::sync::Mutex::new(Vec::new()),
+    });
+    let (mut cdp, mut browser) = connect_with_sink(clock.clone(), sleeper.clone(), sink.clone());
+    thread::spawn(move || {
+        let command = browser.read();
+        browser.send(json!({"id": command["id"], "result": {"token": "abc"}}));
+    });
+
+    // Act
+    cdp.call(None, "Runtime.evaluate", json!({"expression": "1"}))
+        .unwrap();
+
+    // Assert
+    let lines = sink.lines.lock().unwrap();
+    assert!(!lines.iter().any(|line| line.contains("abc")));
 }

@@ -17,6 +17,8 @@ use droidless_core::{Clock, DevtoolsPipe, Error, Result, Secret, Sleeper, Stage}
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
+use crate::trace::{TraceSink, hides_secret};
+
 /// How often a wait looks at what the browser sent.
 const POLL: Duration = Duration::from_millis(50);
 
@@ -37,6 +39,8 @@ pub struct Cdp {
     from_browser: Receiver<Value>,
     clock: Arc<dyn Clock>,
     sleeper: Arc<dyn Sleeper>,
+    /// The `--verbose` trace sink, `None` when tracing is off.
+    sink: Option<Arc<dyn TraceSink>>,
     last_id: u64,
     /// Events read while waiting for something else, oldest first: method and params.
     kept: Vec<(String, Value)>,
@@ -62,8 +66,14 @@ enum Drained {
 }
 
 impl Cdp {
-    /// Starts reading the browser's answers and events on a thread of their own.
-    pub fn new(pipe: DevtoolsPipe, clock: Arc<dyn Clock>, sleeper: Arc<dyn Sleeper>) -> Self {
+    /// Starts reading the browser's answers and events on a thread of their own, tracing the
+    /// exchange when `sink` is given.
+    pub fn new(
+        pipe: DevtoolsPipe,
+        clock: Arc<dyn Clock>,
+        sleeper: Arc<dyn Sleeper>,
+        sink: Option<Arc<dyn TraceSink>>,
+    ) -> Self {
         let (sender, from_browser) = mpsc::channel();
         let mut from_child = pipe.from_child;
         thread::spawn(move || read_messages(&mut *from_child, &sender));
@@ -72,6 +82,7 @@ impl Cdp {
             from_browser,
             clock,
             sleeper,
+            sink,
             last_id: 0,
             kept: Vec::new(),
         }
@@ -95,16 +106,22 @@ impl Cdp {
         params: Value,
     ) -> Result<core::result::Result<Value, String>> {
         let id = self.next_id();
+        self.trace_command(method, &params);
         let mut frame = message(id, session, method, params)?;
         frame.push(END);
         self.send(&frame)?;
-        self.answer(id, method).map(result)
+        let start = self.clock.monotonic();
+        let answer = self.answer(id, method).map(result);
+        let took = self.clock.monotonic().saturating_sub(start);
+        self.trace_answer(method, took, &answer);
+        answer
     }
 
     /// Sends `method` with `params` and does not wait for its answer, which is dropped if it
     /// comes: for `Browser.close`, whose answer may never come.
     pub fn send_only(&mut self, session: Option<&str>, method: &str, params: Value) -> Result<()> {
         let id = self.next_id();
+        self.trace_command(method, &params);
         let mut frame = message(id, session, method, params)?;
         frame.push(END);
         self.send(&frame)
@@ -146,8 +163,14 @@ impl Cdp {
         frame.push(b'"');
         frame.extend_from_slice(after);
         frame.push(END);
+        self.trace_command_pointer(method, at);
         self.send(&frame)?;
-        result(self.answer(id, method)?).map_err(|message| refused(method, &message))
+        let start = self.clock.monotonic();
+        let inner = result(self.answer(id, method)?);
+        let took = self.clock.monotonic().saturating_sub(start);
+        let wrapped = Ok(inner.clone());
+        self.trace_answer(method, took, &wrapped);
+        inner.map_err(|message| refused(method, &message))
     }
 
     /// The params of every kept event of `method`, oldest first; they are no longer kept.
@@ -245,6 +268,64 @@ impl Cdp {
                 self.kept.push((method, params));
             }
         }
+    }
+
+    /// Writes the command line of the trace, with secret values hidden.
+    fn trace_command(&self, method: &str, params: &Value) {
+        if let Some(sink) = &self.sink {
+            sink.line(&format!("> {method} {}", shown_params(params)));
+        }
+    }
+
+    /// Writes the answer or failure line, with elapsed milliseconds.
+    fn trace_answer(
+        &self,
+        method: &str,
+        took: Duration,
+        answer: &Result<core::result::Result<Value, String>>,
+    ) {
+        if let Some(sink) = &self.sink {
+            match answer {
+                Ok(Ok(_)) => sink.line(&format!("< {method} {} ms", took.as_millis())),
+                Ok(Err(message)) => sink.line(&format!("< failed: {message}")),
+                Err(error) => sink.line(&format!("< failed: {error}")),
+            }
+        }
+    }
+
+    /// Writes the command line of a `call_secret`, naming its pointer without the value.
+    fn trace_command_pointer(&self, method: &str, at: &str) {
+        if let Some(sink) = &self.sink {
+            sink.line(&format!("> {method} secret at {at}"));
+        }
+    }
+}
+
+/// The params with every secret field's value replaced.
+fn shown_params(params: &Value) -> String {
+    let mut shown = params.clone();
+    hide_secret_values(&mut shown);
+    serde_json::to_string(&shown).unwrap_or_default()
+}
+
+/// Replaces every secret field's value under `hides_secret`.
+fn hide_secret_values(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                if hides_secret(key) {
+                    *child = Value::String("<redacted>".to_owned());
+                } else {
+                    hide_secret_values(child);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                hide_secret_values(item);
+            }
+        }
+        _ => {}
     }
 }
 

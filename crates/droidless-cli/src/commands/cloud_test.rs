@@ -713,3 +713,275 @@ fn create_json_replaces_an_entry_naming_nothing_when_the_store_holds_one() {
         serde_json::json!({"keyId": null, "type": null})
     );
 }
+
+const PACKAGE: &str = "com.example.app";
+const CONSOLE_APP: &str = "2222222222222222222";
+
+/// A Play Console session whose developer `123` lists the app, and whose users read answers
+/// without the service account, then with it for the app.
+fn console_listing_the_app() -> droidless_console::ScriptedConsole {
+    let console = droidless_console::ScriptedConsole::new("123");
+    console.answer(
+        "appSummaries",
+        droidless_console::answers::apps("123", &[(CONSOLE_APP, PACKAGE)]),
+    );
+    console.answer("/users", serde_json::json!({}));
+    console.answer(
+        "/users",
+        serde_json::json!({"1": [{"1": EMAIL, "6": [{"1": {"1": CONSOLE_APP}, "2": [4]}]}]}),
+    );
+    console
+}
+
+#[test]
+fn bootstrap_invites_the_service_account_through_play_console_when_a_session_is_held() {
+    // Arrange
+    let console = console_listing_the_app();
+    let home = home().with_console(console.clone());
+    project_there(&home);
+    key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes", "--app", PACKAGE, "--json"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        console
+            .actions()
+            .contains(&droidless_console::ConsoleAction::Enter(
+                "invite email field",
+                EMAIL.to_owned()
+            )),
+        "{:?}",
+        console.actions()
+    );
+    let json = ran.json();
+    let left = json["left"].as_array().unwrap();
+    assert!(
+        left.iter().all(|step| step["action"] != "manual"),
+        "{left:?}"
+    );
+    let done = json["done"].as_array().unwrap();
+    assert_eq!(done.last().unwrap()["action"], "invite");
+    assert_eq!(
+        done.last().unwrap()["subject"],
+        format!("{EMAIL} to {PACKAGE}")
+    );
+}
+
+#[test]
+fn bootstrap_says_the_invitation_was_sent_when_a_session_is_held() {
+    // Arrange
+    let home = home().with_console(console_listing_the_app());
+    project_there(&home);
+    key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes", "--app", PACKAGE], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out.contains(&format!(
+            "+ invite {EMAIL} to {PACKAGE} (through Play Console)"
+        )),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("[web, by hand]"), "{}", ran.out);
+}
+
+#[test]
+fn bootstrap_keeps_the_invitation_by_hand_when_no_app_is_known() {
+    // Arrange
+    let console = console_listing_the_app();
+    let home = home().with_console(console.clone());
+    project_there(&home);
+    key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes"], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out
+            .contains(&format!("! invite {EMAIL} to Play [web, by hand]\n")),
+        "{}",
+        ran.out
+    );
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
+    assert!(ran.messages.contains("--app"), "{}", ran.messages);
+}
+
+#[test]
+fn bootstrap_opens_no_console_when_it_is_a_dry_run() {
+    // Arrange
+    let console = console_listing_the_app();
+    let home = home().with_console(console.clone());
+    project_there(&home);
+    // Act
+    let ran = bootstrap(&home, &["--dry-run", "--app", PACKAGE], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
+    assert!(ran.out.contains("through Play Console"), "{}", ran.out);
+}
+
+#[test]
+fn bootstrap_reports_what_it_did_when_the_invitation_fails() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new("123");
+    console.answer(
+        "appSummaries",
+        droidless_console::answers::apps("123", &[(CONSOLE_APP, PACKAGE)]),
+    );
+    console.answer("/users", serde_json::json!({}));
+    console.dialog_after_save();
+    let home = home().with_console(console);
+    project_there(&home);
+    key_made(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes", "--app", PACKAGE], false);
+    // Assert
+    assert_eq!(ran.code, 25, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains(&format!("Stored the new key as {NAME}.")),
+        "{}",
+        ran.messages
+    );
+    assert!(stored(&home).is_some());
+}
+
+/// A home whose store already holds the developer's key: the Cloud plan has nothing to change.
+fn keyed_home() -> Home {
+    let home = home();
+    let entry = Entry {
+        name: EntryName::parse(NAME).unwrap(),
+        metadata: Metadata {
+            kind: Kind::ServiceAccount,
+            developer: Some("123".to_owned()),
+            created: 1_700_000_000,
+            expires: None,
+            fields: BTreeMap::new(),
+        },
+    };
+    home.system
+        .put(&entry, &Secret::from("old".to_owned()))
+        .unwrap();
+    home
+}
+
+#[test]
+fn bootstrap_asks_about_the_play_invitation_when_the_cloud_plan_has_no_changes() {
+    // Arrange
+    let console = console_listing_the_app();
+    let home = keyed_home().with_console(console.clone());
+    project_there(&home);
+    // Act
+    let args = [
+        "--developer",
+        "123",
+        "cloud",
+        "bootstrap",
+        "--project-id",
+        "p1",
+        "--app",
+        PACKAGE,
+    ];
+    let ran = home.run_typing(&args, true, "y\n");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "Invite {EMAIL} to {PACKAGE} through Play Console, granting it app permissions?"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        console
+            .actions()
+            .contains(&droidless_console::ConsoleAction::Press("Invite button")),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn bootstrap_is_exit_23_before_the_play_invitation_when_no_input_is_set_without_yes() {
+    // Arrange
+    let console = console_listing_the_app();
+    let home = keyed_home().with_console(console.clone());
+    project_there(&home);
+    // Act
+    let ran = bootstrap(&home, &["--no-input", "--app", PACKAGE], true);
+    // Assert
+    assert_eq!(ran.code, 23, "{}", ran.messages);
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
+}
+
+#[test]
+fn bootstrap_names_the_play_invitation_in_its_question_when_the_cloud_plan_has_changes() {
+    // Arrange
+    let home = home().with_console(console_listing_the_app());
+    project_there(&home);
+    key_made(&home);
+    // Act
+    let args = [
+        "--developer",
+        "123",
+        "cloud",
+        "bootstrap",
+        "--project-id",
+        "p1",
+        "--app",
+        PACKAGE,
+    ];
+    let ran = home.run_typing(&args, true, "y\n");
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "Make these changes in the Google Cloud project p1, then invite {EMAIL} to {PACKAGE} through Play Console, granting it app permissions?"
+        )),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn bootstrap_leaves_the_invitation_by_hand_when_the_account_is_listed_without_the_app() {
+    // Arrange
+    let console = droidless_console::ScriptedConsole::new("123");
+    console.answer(
+        "appSummaries",
+        droidless_console::answers::apps("123", &[(CONSOLE_APP, PACKAGE)]),
+    );
+    console.answer(
+        "/users",
+        serde_json::json!({"1": [{"1": EMAIL, "6": [{"1": {"1": "3333333333333333333"}, "2": [4]}]}]}),
+    );
+    let home = keyed_home().with_console(console.clone());
+    project_there(&home);
+    // Act
+    let ran = bootstrap(&home, &["--yes", "--app", PACKAGE], false);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.out
+            .contains(&format!("! invite {EMAIL} to Play [web, by hand]\n")),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.messages
+            .contains(&format!("is listed without permissions for {PACKAGE}")),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+}

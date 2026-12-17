@@ -1,4 +1,4 @@
-//! `droidless promo-codes`: a checklist until droidless has a Play Console session (D20).
+//! `droidless promo-codes`: a checklist until droidless automates it (D20).
 
 use droidless_core::Result;
 use droidless_store::{ConsolePage, WebStep, console_url};
@@ -23,7 +23,7 @@ pub(crate) fn checklist(context: &mut Context<'_>) -> Result<()> {
         console: console_url(context.developer()?, ConsolePage::AppList),
         verify: None,
     };
-    Err(step.refusal("the promo codes page"))
+    Err(step.not_automated("the promo codes page"))
 }
 
 #[cfg(test)]

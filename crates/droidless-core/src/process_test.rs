@@ -660,3 +660,410 @@ fn scrubbing_keeps_its_names_from_the_child_when_a_command_names_none() {
         assert_eq!(names, ["DROIDLESS_NO_SECRET_STORE", "PATH"]);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn child_echoes_through_fd_3_and_4_when_spawned_with_a_devtools_pipe() {
+    // Arrange
+    use std::io::{Read as _, Write as _};
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("head -c 5 <&3 >&4")
+        .streams(Streams::Null);
+    // Act
+    let (mut child, mut pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    pipe.to_child.write_all(b"hello").unwrap();
+    drop(pipe.to_child);
+    let mut echoed = Vec::new();
+    pipe.from_child.read_to_end(&mut echoed).unwrap();
+    // Assert
+    assert_eq!(echoed, b"hello");
+    assert_eq!(child.wait().unwrap(), 0);
+}
+
+#[test]
+fn spawn_with_devtools_pipe_refuses_captured_streams_when_asked_to_capture() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let spawned = runner.spawn(&long_command()).unwrap_err();
+    // Act
+    let error = runner
+        .spawn_with_devtools_pipe(&long_command())
+        .map(|_| ())
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), spawned.stage());
+    assert_eq!(error.to_string(), spawned.to_string());
+}
+
+#[test]
+fn spawn_with_devtools_pipe_refuses_when_the_runner_has_no_pipe_support() {
+    // Arrange
+    let runner = Recording::default();
+    let command = Command::new("chrome").streams(Streams::Null);
+    // Act
+    let error = runner
+        .spawn_with_devtools_pipe(&command)
+        .map(|_| ())
+        .unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Run);
+    assert!(
+        error
+            .to_string()
+            .contains("chrome cannot be given a devtools pipe"),
+        "{error}"
+    );
+    assert!(runner.ran.lock().unwrap().is_empty());
+}
+
+/// A runner that records the commands it is asked to give a devtools pipe, and starts none.
+#[derive(Debug, Default)]
+struct PipeRecording {
+    piped: std::sync::Mutex<Vec<Command>>,
+}
+
+impl ProcessRunner for PipeRecording {
+    fn run(&self, command: &Command) -> Result<Output> {
+        Err(start_error(&command.program, "not run"))
+    }
+
+    fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
+        Err(start_error(&command.program, "not started"))
+    }
+
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        self.piped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(command.clone());
+        Err(start_error(&command.program, "not piped"))
+    }
+}
+
+#[test]
+fn scrubbing_forwards_the_devtools_pipe_when_it_wraps_a_runner() {
+    // Arrange
+    let recording = std::sync::Arc::new(PipeRecording::default());
+    let runner = Scrubbing::new(recording.clone(), vec!["MY_KEY".to_owned()]);
+    let command = Command::new("chrome")
+        .streams(Streams::Null)
+        .scrub(["OTHER"]);
+    // Act
+    let error = runner
+        .spawn_with_devtools_pipe(&command)
+        .map(|_| ())
+        .unwrap_err();
+    // Assert
+    assert!(error.to_string().contains("not piped"), "{error}");
+    let piped = recording.piped.lock().unwrap().clone();
+    assert_eq!(piped.len(), 1);
+    assert_eq!(piped[0].scrub, ["OTHER", "MY_KEY"]);
+}
+
+#[test]
+fn try_wait_returns_none_when_the_child_still_runs() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let mut child = runner
+        .spawn(&long_command().streams(Streams::Null))
+        .unwrap();
+    // Act
+    let status = child.try_wait();
+    // Assert
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(status.unwrap(), None);
+}
+
+#[test]
+fn try_wait_returns_the_code_when_the_child_has_exited() {
+    // Arrange
+    let runner = SystemProcessRunner::new(real_parent(&[]));
+    let command = if cfg!(windows) {
+        Command::new("cmd").arg("/C").arg("exit 3")
+    } else {
+        Command::new("sh").arg("-c").arg("exit 3")
+    };
+    let mut child = runner.spawn(&command.streams(Streams::Null)).unwrap();
+    // Act
+    let mut status = None;
+    for _ in 0..5_000_000 {
+        status = child.try_wait().unwrap();
+        if status.is_some() {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    // Assert
+    assert_eq!(status, Some(3));
+}
+
+#[cfg(unix)]
+static PIPED_STARTED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static PIPED_ENDED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static PIPED_ENDS: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_calls_ended_once_when_reaped() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| PIPED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |pid| {
+            PIPED_ENDED.store(pid, Ordering::SeqCst);
+            PIPED_ENDS.fetch_add(1, Ordering::SeqCst);
+        },
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    // Act
+    let (mut child, _pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    let started = PIPED_STARTED.load(Ordering::SeqCst);
+    let ends_before_reaping = PIPED_ENDS.load(Ordering::SeqCst);
+    child.wait().unwrap();
+    child.try_wait().unwrap();
+    child.wait().unwrap();
+    child.kill().unwrap();
+    // Assert
+    assert_eq!(started, child.id());
+    assert_eq!(ends_before_reaping, 0);
+    assert_eq!(PIPED_ENDS.load(Ordering::SeqCst), 1);
+    assert_eq!(PIPED_ENDED.load(Ordering::SeqCst), child.id());
+}
+
+#[cfg(unix)]
+static KILLED_STARTED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static KILLED_ENDED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_calls_ended_when_killed() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| KILLED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |pid| KILLED_ENDED.store(pid, Ordering::SeqCst),
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let (mut child, _pipe) = runner
+        .spawn_with_devtools_pipe(&long_command().streams(Streams::Null))
+        .unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert_ne!(KILLED_STARTED.load(Ordering::SeqCst), 0);
+    assert_eq!(KILLED_ENDED.load(Ordering::SeqCst), child.id());
+    assert_eq!(child.try_wait().unwrap(), Some(-1));
+}
+
+#[cfg(unix)]
+static GROUP_KILLED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_kills_its_group_when_killed_while_it_runs() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |pid| GROUP_KILLED.store(pid, Ordering::SeqCst),
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let (mut child, _pipe) = runner
+        .spawn_with_devtools_pipe(&long_command().streams(Streams::Null))
+        .unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert_eq!(GROUP_KILLED.load(Ordering::SeqCst), child.id());
+}
+
+#[cfg(unix)]
+static REAPED_GROUP_KILLED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn piped_child_leaves_the_group_alone_when_killed_after_it_was_reaped() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |pid| REAPED_GROUP_KILLED.store(pid, Ordering::SeqCst),
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    let (mut child, _pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    child.wait().unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert_eq!(REAPED_GROUP_KILLED.load(Ordering::SeqCst), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn piped_child_takes_what_it_started_when_killed_with_the_session_hooks() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: droidless_sys::unix::own_session,
+        kill_tree: droidless_sys::unix::kill_group,
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    // A browser and the helper it starts, which stays in its group; it says so once both run.
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("sleep 30 & echo started >&4; wait")
+        .streams(Streams::Null);
+    let (mut child, mut pipe) = runner.spawn_with_devtools_pipe(&command).unwrap();
+    let group = child.id();
+    let mut started = [0u8; 8];
+    std::io::Read::read_exact(&mut pipe.from_child, &mut started).unwrap();
+    // Act
+    child.kill().unwrap();
+    // Assert
+    let gone = (0..500).any(|_| {
+        let left = droidless_sys::unix::group_has_a_process(group);
+        if left {
+            crate::Sleeper::sleep(&crate::ThreadSleeper, Duration::from_millis(10));
+        }
+        !left
+    });
+    assert!(gone, "the group {group} still has a process");
+}
+
+#[cfg(unix)]
+static WATCHED_STARTED: AtomicU32 = AtomicU32::new(0);
+#[cfg(unix)]
+static WATCHED_ENDED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn spawn_watched_tells_started_and_ended_when_the_child_runs_and_is_reaped() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| WATCHED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |pid| WATCHED_ENDED.store(pid, Ordering::SeqCst),
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    // Act
+    let mut child = runner.spawn_watched(&command).unwrap();
+    let started = WATCHED_STARTED.load(Ordering::SeqCst);
+    let ended_before = WATCHED_ENDED.load(Ordering::SeqCst);
+    child.wait().unwrap();
+    // Assert
+    assert_eq!(started, child.id());
+    assert_eq!(ended_before, 0);
+    assert_eq!(WATCHED_ENDED.load(Ordering::SeqCst), child.id());
+}
+
+#[cfg(unix)]
+#[test]
+fn spawn_watched_takes_what_it_started_when_killed_with_the_session_hooks() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: droidless_sys::unix::own_session,
+        kill_tree: droidless_sys::unix::kill_group,
+        started: |_| {},
+        ended: |_| {},
+    };
+    let runner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    // A browser window and the helper it starts, which stays in its group.
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("sleep 30 & wait")
+        .streams(Streams::Null);
+    let mut child = runner.spawn_watched(&command).unwrap();
+    let group = child.id();
+    let helper_runs = (0..500).any(|_| {
+        let listed = SystemProcessRunner::new(real_parent(&[]))
+            .run(
+                &Command::new("pgrep")
+                    .arg("-g")
+                    .arg(group.to_string())
+                    .streams(Streams::Captured),
+            )
+            .map(|out| String::from_utf8_lossy(&out.stdout).lines().count())
+            .unwrap_or(0);
+        if listed < 2 {
+            crate::Sleeper::sleep(&crate::ThreadSleeper, Duration::from_millis(10));
+        }
+        listed >= 2
+    });
+    // Act
+    child.kill().unwrap();
+    // Assert
+    assert!(helper_runs, "the helper never started in the group {group}");
+    let gone = (0..500).any(|_| {
+        let left = droidless_sys::unix::group_has_a_process(group);
+        if left {
+            crate::Sleeper::sleep(&crate::ThreadSleeper, Duration::from_millis(10));
+        }
+        !left
+    });
+    assert!(gone, "the group {group} still has a process");
+}
+
+#[cfg(unix)]
+static SCRUBBED_STARTED: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+#[test]
+fn scrubbing_hands_the_child_to_the_watching_runner_when_spawn_watched() {
+    // Arrange
+    let hooks = ProcessHooks {
+        pre_spawn: |_| {},
+        kill_tree: |_| {},
+        started: |pid| SCRUBBED_STARTED.store(pid, Ordering::SeqCst),
+        ended: |_| {},
+    };
+    let inner = SystemProcessRunner::new(real_parent(&[])).with_hooks(hooks);
+    let runner = Scrubbing::new(std::sync::Arc::new(inner), vec!["MY_KEY".to_owned()]);
+    let command = Command::new("sh")
+        .arg("-c")
+        .arg("exit 0")
+        .streams(Streams::Null);
+    // Act
+    let mut child = runner.spawn_watched(&command).unwrap();
+    // Assert
+    assert_eq!(SCRUBBED_STARTED.load(Ordering::SeqCst), child.id());
+    child.wait().unwrap();
+}
+
+#[test]
+fn spawn_watched_spawns_as_spawn_does_when_the_runner_watches_nothing() {
+    // Arrange
+    let runner = Recording::default();
+    let command = long_command().streams(Streams::Null);
+    // Act
+    let spawned = runner.spawn_watched(&command);
+    // Assert: `Recording` records each spawn, then refuses it.
+    assert!(spawned.is_err());
+    assert_eq!(runner.ran.lock().unwrap().clone(), [command]);
+}

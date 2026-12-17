@@ -25,6 +25,7 @@ fn owner_names_the_part_when_given_each_kind_of_path() {
         ("products/.x.yml", None),
         ("data-safety.csv", None),
         ("data-safety.lock", None),
+        ("content-rating.yml", None),
         ("release-notes/en-US.txt", None),
         ("listings/en-US/notes.md", None),
         ("listings/en-US/screenshots/phone/01-a.png", None),
@@ -76,4 +77,18 @@ fn image_name_keeps_the_rest_of_the_name_when_the_position_changes() {
         ),
         "feature_graphic.png"
     );
+}
+
+#[test]
+fn classify_is_the_content_rating_when_the_file_is_content_rating_yml() {
+    // Arrange
+    let cases: [(&[&str], Slot<'_>); 3] = [
+        (&["content-rating.yml"], Slot::ContentRating),
+        (&["listings", "content-rating.yml"], Slot::Kept),
+        (&["content-rating.yaml"], Slot::Kept),
+    ];
+    // Act / Assert
+    for (components, slot) in cases {
+        assert_eq!(classify(components), slot, "{components:?}");
+    }
 }

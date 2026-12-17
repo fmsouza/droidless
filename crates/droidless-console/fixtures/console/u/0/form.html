@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- A fixture Console form for droidless's opt-in real-browser test. It carries the attributes
+     the Console's code sets (formcontrolname, debug-id, roles), never a selector by text. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fixture Console form</title>
+<style>
+  body { font-family: sans-serif; margin: 2rem; }
+  label { display: block; margin: 1rem 0 0.25rem; }
+  .checkbox { display: inline-block; width: 18px; height: 18px; border: 2px solid #333; }
+  .checkbox[aria-checked="true"] { background: #1a73e8; }
+  .spacer { height: 1500px; }
+</style>
+</head>
+<body>
+<form onsubmit="return false">
+  <label for="website">Privacy policy</label>
+  <input id="website" formcontrolname="websiteUrl" type="url">
+
+  <label for="password">Password</label>
+  <input id="password" formcontrolname="password" type="password">
+
+  <div class="spacer"></div>
+  <label>I agree</label>
+  <div class="checkbox" role="checkbox" aria-checked="false" formcontrolname="consent" tabindex="0"></div>
+
+  <p><a debug-id="download-report" href="data:text/csv;charset=utf-8,package%2Cinstalls%0Aio.example%2C1%0A" download="report.csv">Download the report</a></p>
+
+  <button debug-id="save-button" type="button">Save</button>
+  <button debug-id="done-button" type="button">Done</button>
+</form>
+<script src="page-data.js"></script>
+<script src="form.js"></script>
+</body>
+</html>

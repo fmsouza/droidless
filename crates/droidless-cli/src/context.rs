@@ -3,6 +3,7 @@
 //! to the Play client, is in `context/api.rs`.
 
 mod api;
+mod console;
 
 use std::cell::OnceCell;
 use std::io::{BufRead, Read};
@@ -29,6 +30,8 @@ use crate::cli::GlobalArgs;
 use crate::commands::jdk_major;
 use crate::registry::{Prompts, prompts_at};
 use crate::settings::Settings;
+pub(crate) use api::refuse_non_package;
+pub(crate) use console::ConsoleSeam;
 
 const UNLOCK_HINT: &str = "Run droidless unlock to be asked once per terminal.";
 
@@ -63,6 +66,8 @@ pub(crate) struct Seams {
     pub(crate) platform: Platform,
     /// The SDK pins of `versions.env`. Tests give pins whose download hash is the fake tools'.
     pub(crate) sdk_pins: fn() -> Result<SdkPins>,
+    /// What opens the Play Console session; `None` is the real one, a browser on the profile.
+    pub(crate) console: Option<ConsoleSeam>,
 }
 
 impl Seams {
@@ -97,6 +102,7 @@ impl Seams {
             media_workers: droidless_store::MEDIA_WORKERS,
             platform: Platform::current(),
             sdk_pins: droidless_core::sdk_pins,
+            console: None,
         }
     }
 }
@@ -134,6 +140,8 @@ pub(crate) struct Context<'a> {
     amd64: OnceCell<()>,
     /// The exit code of a command that runs another program and ends with its code.
     pub(crate) exit: u8,
+    /// Whether the command opened the Play Console session, so `finish` records that it worked.
+    console_opened: bool,
 }
 
 impl<'a> Context<'a> {
@@ -173,6 +181,7 @@ impl<'a> Context<'a> {
             overlay: OnceCell::new(),
             amd64: OnceCell::new(),
             exit: 0,
+            console_opened: false,
         })
     }
 
@@ -507,10 +516,15 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// After every command, with its outcome: the hint to unlock once, when the command
+    /// After every command, with its outcome: when the command succeeded and opened the Play
+    /// Console session, the time it last worked; the hint to unlock once, when the command
     /// succeeded, the vault asked its passphrase, the command was not `unlock` or `session`,
     /// something here can hold an unlock, and the output is for a person.
     pub(crate) fn finish(&mut self, outcome: &Result<()>) {
+        if outcome.is_ok() && self.console_opened {
+            // The command did its work; a time that cannot be kept is no reason to fail it.
+            let _ = self.console_worked();
+        }
         let asked = self.vault.get().is_some_and(|vault| vault.asked());
         if outcome.is_ok()
             && asked

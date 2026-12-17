@@ -1,34 +1,48 @@
 //! `droidless store …`: the Play listing, kept as files under `play/`.
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use droidless_console::{ConsoleWebParts, WebOptions, app_id, export_data_safety, read_tag_cache};
 use droidless_core::{Error, Result, Stage, fs};
 use droidless_manifest::{
-    DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, ProjectFile, Severity,
-    data_safety_findings, errors, load, load_app, load_for, render_data_safety_lock, sha256_hex,
-    validate as check,
+    AppFile, DATA_SAFETY, DATA_SAFETY_LOCK, Finding, Parts, PlayDir, ProjectFile, Severity,
+    WebPart, data_safety_findings, errors, load, load_app, load_for, render_data_safety_lock,
+    sha256_hex, validate as check, validate_tags,
 };
+use droidless_store::declarations::data_safety_checklist;
 use droidless_store::{
-    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, StorePlan, catalog_findings,
-    render,
+    Action, PullItem, PullOptions, Pulled, PushOptions, RenderOptions, SESSION_PARTS, Sorted,
+    StorePlan, WebChange, WebParts, WebState, WebStep, WriteFailed, by_hand_lines,
+    catalog_findings, render, web_checklist,
 };
 use serde_json::json;
 
 use crate::cli::{DataSafetyPullArgs, DryRun, StorePullArgs, StorePushArgs, StoreValidateArgs};
 use crate::context::Context;
 
-/// `droidless store validate`: checks `play/` against Play's limits. It sends no request and
-/// reads no credential. With errors, the findings are printed and the command ends in the
+/// `droidless store validate`: checks `play/` against Play's limits, and `play/app.yml`'s tags
+/// against the tag list the last Play Console session read (the tag cache). It sends no request
+/// and reads no credential. With errors, the findings are printed and the command ends in the
 /// `listing` stage.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage with a part that is not one, in the `config` stage
-/// when `play/` does not exist or a file of it cannot be read, and in the `listing` stage when
+/// when `play/` does not exist or a file of it or the tag cache cannot be read, and in the
+/// `listing` stage when
 /// the findings include an error.
 pub(crate) fn validate(context: &mut Context<'_>, args: &StoreValidateArgs) -> Result<()> {
     let parts = Parts::only(&args.parts.only)?;
     let dir = load_play(context, &parts)?;
     let project = context.project_file()?.cloned();
-    let findings = findings_of(&dir, project.as_ref(), &parts);
+    let mut findings = findings_of(&dir, project.as_ref(), &parts);
+    if let Some(app) = &dir.app
+        && parts.web(Some(app)).contains(&WebPart::Settings)
+    {
+        let known = read_tag_cache(&context.dirs.cache)?;
+        findings.extend(validate_tags(app, known.as_deref()));
+    }
     let problems = errors(&findings);
     let mut human: Vec<String> = findings.iter().map(line).collect();
     if problems == 0 {
@@ -71,17 +85,157 @@ fn load_play(context: &Context<'_>, parts: &Parts) -> Result<PlayDir> {
     })
 }
 
-/// `droidless store push`: shows what differs between `play/` and Play, asks before deleting
-/// anything, then sends the differences in one edit and commits it. Nothing is read from Google
-/// before `play/` has been checked.
+/// The Play Console session's web parts, when a part of `selected` needs one and a session is
+/// held. Without a session, a part `--only` named (`named`) is refused; one selected by
+/// `play/app.yml`'s keys alone is left out, and the plan notes it. A session that turns out
+/// gone when it is opened (Google shows its sign-in, or a challenge under `--no-input`) is no
+/// session, and so is a session file that cannot be read, with a note naming it.
+///
+/// # Errors
+///
+/// Fails in the `web` stage with the part's checklist when `--only` names a part that needs a
+/// session and none is held, and as the session's opening does: in the `web` stage only when
+/// `--only` was given; without `--only`, a Console of a shape droidless does not know names
+/// `--only` in its fix (`verb` is what the command does with the parts).
+fn open_web(
+    context: &mut Context<'_>,
+    named: &[String],
+    selected: &[WebPart],
+    options: WebOptions,
+    verb: &str,
+) -> Result<Option<ConsoleWebParts>> {
+    let Some(first) = selected
+        .iter()
+        .copied()
+        .find(|part| SESSION_PARTS.contains(part))
+    else {
+        return Ok(None);
+    };
+    let developer = context.developer()?.map(str::to_owned);
+    let step = web_checklist(first, developer.as_deref());
+    let held = match context.console_session() {
+        Ok(held) => held,
+        Err(error) if named.is_empty() => {
+            context.ui.message(&format!(
+                "Note: the Play Console's parts are left out, since the session file cannot be \
+                 read ({}); run droidless auth login to sign in again.",
+                error.cause()
+            ));
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    if held.is_none() {
+        if named.is_empty() {
+            return Ok(None);
+        }
+        return Err(step.refusal(&format!("the {} part", first.as_str())));
+    }
+    match context.console(&step) {
+        Ok(console) => Ok(Some(ConsoleWebParts::new(console, options).with_tag_cache(
+            context.dirs.cache.clone(),
+            Arc::clone(&context.seams.random),
+        ))),
+        Err(error) if error.stage() == Stage::WebSession && named.is_empty() => Ok(None),
+        Err(error) if named.is_empty() => Err(leave_web_out(error, verb)),
+        Err(error) => Err(error),
+    }
+}
+
+/// `error`, when it is the Console's shape, with a fix that also says how to leave the Play
+/// Console's parts out, so a push or pull that named no part can still `verb` the others.
+fn leave_web_out(error: Error, verb: &str) -> Error {
+    if error.stage() != Stage::ConsoleShape {
+        return error;
+    }
+    let hint = format!(
+        "or leave the Play Console's parts out: name the parts to {verb} with --only, such as \
+         --only text,media"
+    );
+    let fix = match error.fix() {
+        Some(fix) => format!("{fix}; {hint}"),
+        None => hint,
+    };
+    error.with_fix(fix)
+}
+
+/// The session's web parts in a push or pull that named no part (`verb` set): a Console read of
+/// a shape droidless does not know names `--only` in its fix, as `leave_web_out` does.
+struct Hinted<'a> {
+    parts: &'a mut ConsoleWebParts,
+    verb: Option<&'static str>,
+}
+
+impl WebParts for Hinted<'_> {
+    fn covers(&self, part: WebPart) -> bool {
+        self.parts.covers(part)
+    }
+
+    fn read(&mut self, package: &str, part: WebPart) -> Result<WebState> {
+        let read = self.parts.read(package, part);
+        match self.verb {
+            Some(verb) => read.map_err(|error| leave_web_out(error, verb)),
+            None => read,
+        }
+    }
+
+    fn sort(&self, held: &WebState, want: &WebState, changes: Vec<WebChange>) -> Sorted {
+        self.parts.sort(held, want, changes)
+    }
+
+    fn write(
+        &mut self,
+        package: &str,
+        change: &WebChange,
+        want: &WebState,
+    ) -> std::result::Result<(), WriteFailed> {
+        self.parts.write(package, change, want)
+    }
+}
+
+/// Looks up, before anything is sent, the password of each reviewer login the push will add:
+/// a missing one stops the push with nothing written (Review Focus 5).
+///
+/// # Errors
+///
+/// Fails in the `config` stage when a login to add has no password, and as the Console's reads
+/// and the secret store do.
+pub(super) fn resolve_logins(
+    context: &Context<'_>,
+    web: &mut ConsoleWebParts,
+    package: &str,
+    parts: &Parts,
+    app: Option<&AppFile>,
+) -> Result<()> {
+    let Some(declared) = app.and_then(|app| app.declarations.as_ref()) else {
+        return Ok(());
+    };
+    if !parts.web(app).contains(&WebPart::Declarations) {
+        return Ok(());
+    }
+    let developer = context.developer()?.map(str::to_owned);
+    let resolver = context.account_resolver();
+    web.resolve_logins(package, declared, &mut |entry| {
+        Ok(resolver
+            .resolve(entry, developer.as_deref())?
+            .map(|found| found.as_password()))
+    })
+}
+
+/// `droidless store push`: shows what differs between `play/` and Play, and with a Play Console
+/// session the Console's declarations, asks before deleting anything, then sends the differences
+/// in one edit and commits it, then writes the Console's changes one at a time. Nothing is read
+/// from Google before `play/` has been checked.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage with a part that is not one, or an `--app` other than
-/// the one `play/app.yml` is for; in the `config` stage when `play/` does not exist; in the
-/// `listing` stage when `play/` has an error or the plan would delete the default language; in
-/// the `input` stage when a deletion needs an answer that cannot be asked; and in the `account`
-/// stage when Google refuses a request.
+/// the one `play/app.yml` is for; in the `config` stage when `play/` does not exist or a reviewer
+/// login to add has no password; in the `listing` stage when `play/` has an error or the plan
+/// would delete the default language; in the `input` stage when a deletion needs an answer that
+/// cannot be asked; in the `account` stage when Google refuses a request; and in the `web` stage
+/// when `--only` names the declarations without a session, or a Console step fails, naming what
+/// already landed.
 pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()> {
     let parts = Parts::only(&args.parts.only)?;
     let dir = load_play(context, &parts)?;
@@ -98,6 +252,33 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
                 .with_fix("fix them, then run droidless store push again"),
         );
     }
+    let web_options = WebOptions {
+        resend_logins: args.resend_logins,
+        resend_rating: args.resend_rating,
+    };
+    let plain = args.parts.only.is_empty();
+    let mut web = open_web(
+        context,
+        &args.parts.only,
+        &parts.web(dir.app.as_ref()),
+        web_options,
+        "send",
+    )?;
+    if let Some(web) = web.as_mut()
+        && !args.dry.dry_run
+    {
+        resolve_logins(context, web, &app, &parts, dir.app.as_ref()).map_err(|error| {
+            if plain {
+                leave_web_out(error, "send")
+            } else {
+                error
+            }
+        })?;
+    }
+    let mut web = web.as_mut().map(|parts| Hinted {
+        parts,
+        verb: plain.then_some("send"),
+    });
     let commit = args.commit.options();
     let options = PushOptions {
         parts,
@@ -123,7 +304,15 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
             None => Ok(true),
         }
     };
-    let pushed = droidless_store::push(&play, &app, &dir, &options, &mut approve, &*random)?;
+    let pushed = droidless_store::push(
+        &play,
+        &app,
+        &dir,
+        &options,
+        &mut approve,
+        &*random,
+        web.as_mut().map(|web| web as &mut dyn WebParts),
+    )?;
     for warning in &pushed.warnings {
         context.ui.message(warning);
     }
@@ -161,6 +350,9 @@ pub(crate) fn push(context: &mut Context<'_>, args: &StorePushArgs) -> Result<()
             "sentForReview": sent_for_review,
             "dataSafetySent": pushed.data_safety_sent,
             "catalogSent": pushed.catalog_sent,
+            "webChanges": pushed.plan.web_changes,
+            "webSent": pushed.web_sent,
+            "byHand": pushed.plan.by_hand,
             "notes": pushed.plan.notes,
         }),
     )
@@ -210,6 +402,12 @@ fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -
     if pushed.uploaded > 0 {
         parts.push(format!("Uploaded {} image(s).", pushed.uploaded));
     }
+    if pushed.web_sent > 0 {
+        parts.push(format!(
+            "Saved {} change(s) in the Play Console.",
+            pushed.web_sent
+        ));
+    }
     if parts.is_empty() {
         // Nothing changed, but Play may hold what `play/` lacks, or have gone unchecked.
         return render(
@@ -220,27 +418,44 @@ fn pushed_text(pushed: &droidless_store::Pushed, app: &str, hold_review: bool) -
             },
         );
     }
-    parts.join(" ")
+    // What is left to do by hand comes after what was done.
+    let mut lines = vec![parts.join(" ")];
+    lines.extend(by_hand_lines(&pushed.plan.by_hand));
+    lines.join("\n")
 }
 
-/// `droidless store pull`: writes Play's listing into `play/`, asking before it replaces or
-/// removes a local file that differs. Files `play/` holds that the listing does not own stay.
+/// `droidless store pull`: writes Play's listing into `play/`, and with a Play Console session the
+/// Console's declarations into `play/app.yml`, asking before it replaces or removes a local file
+/// that differs. Files `play/` holds that the listing does not own stay.
 ///
 /// # Errors
 ///
 /// Fails in the `usage` stage with a part that is not one, no app or an `--app` other
 /// than the one `play/app.yml` is for; in the `config` stage when an earlier pull left a directory
 /// that needs a person or a file cannot be read or written; in the `input` stage when a
-/// replacement needs an answer that cannot be asked; and in the `account` stage when Google or an
-/// image host refuses a request.
+/// replacement needs an answer that cannot be asked; in the `account` stage when Google or an
+/// image host refuses a request; and in the `web` stage when `--only` names the declarations
+/// without a session, or a Console read fails.
 pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()> {
     let play_dir = context.play_dir()?;
-    let app = context.listing_app(load_app(&play_dir)?.as_ref())?;
+    let local_app = load_app(&play_dir)?;
+    let app = context.listing_app(local_app.as_ref())?;
     let options = PullOptions {
         parts: Parts::only(&args.parts.only)?,
         dry_run: args.dry.dry_run,
         workers: context.seams.media_workers,
     };
+    let mut web = open_web(
+        context,
+        &args.parts.only,
+        &options.parts.web_with(local_app.as_ref(), &SESSION_PARTS),
+        WebOptions::default(),
+        "pull",
+    )?;
+    let mut web = web.as_mut().map(|parts| Hinted {
+        parts,
+        verb: args.parts.only.is_empty().then_some("pull"),
+    });
     let play = context.play()?;
     let random = std::sync::Arc::clone(&context.seams.random);
     let mut approve = |lost: &[&PullItem]| -> Result<bool> {
@@ -257,7 +472,15 @@ pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()
             lost.len()
         ))
     };
-    let pulled = droidless_store::pull(&play, &app, &play_dir, &options, &mut approve, &*random)?;
+    let pulled = droidless_store::pull(
+        &play,
+        &app,
+        &play_dir,
+        &options,
+        &mut approve,
+        &*random,
+        web.as_mut().map(|web| web as &mut dyn WebParts),
+    )?;
     for name in &pulled.removed {
         context
             .ui
@@ -272,6 +495,9 @@ pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()
     for warning in &pulled.plan.warnings {
         context.ui.message(warning);
     }
+    for note in &pulled.plan.notes {
+        context.ui.message(&format!("Note: {note}"));
+    }
     context.ui.result(
         &pulled_text(&pulled, options.dry_run),
         &json!({
@@ -279,6 +505,7 @@ pub(crate) fn pull(context: &mut Context<'_>, args: &StorePullArgs) -> Result<()
             "items": pulled.plan.items,
             "notChecked": pulled.plan.not_checked,
             "warnings": pulled.plan.warnings,
+            "notes": pulled.plan.notes,
             "removed": pulled.removed,
             "dryRun": options.dry_run,
             "changed": pulled.changed,
@@ -317,26 +544,72 @@ fn pulled_text(pulled: &Pulled, dry_run: bool) -> String {
 /// The most a data safety export may hold.
 const EXPORT_LIMIT: u64 = 1024 * 1024;
 
-/// `droidless store data-safety pull --from <file>`: copies a CSV exported from Play Console into
-/// `play/data-safety.csv` and records its hash. The Play API cannot read the form, so without
-/// `--from` this only says where to export it. An existing CSV is replaced without a question.
+/// `droidless store data-safety pull`: copies the data safety form, as the CSV Play Console
+/// exports, into `play/data-safety.csv` and records its hash. The Play API cannot read the form:
+/// with `--from` the CSV is a file the user exported; without it, the Play Console session exports
+/// it into a fresh private folder under `<cache>/console/download`, which is removed again
+/// whatever happens. An existing CSV is replaced without a question.
 ///
 /// # Errors
 ///
-/// Fails in the `usage` stage with an export over 1 MiB, in the `web` stage without
-/// `--from`, in the `config` stage when a file cannot be read or written, and in the `listing`
-/// stage when the CSV has an error.
+/// Fails in the `usage` stage with an export over 1 MiB, in the `web` stage without `--from` and
+/// without a session, and as the session's export does, in the `config` stage when a file cannot
+/// be read or written, and in the `listing` stage when the CSV has an error.
 pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullArgs) -> Result<()> {
-    let Some(from) = &args.from else {
-        return Err(Error::new(
-            Stage::WebSession,
-            "the Play API cannot read the data safety form",
-        )
-        .with_fix(
-            "export it in Play Console (Policy and programs › App content › Data safety), \
-             then run droidless store data-safety pull --from <file>",
-        ));
-    };
+    match &args.from {
+        Some(from) => copy_export(context, from, "pull --from", args.dry.dry_run),
+        None => pull_from_console(context, args.dry.dry_run),
+    }
+}
+
+/// Exports the form through the Play Console session into a fresh download folder, copies it as
+/// `--from` does, then removes the folder; its removal is the error only when the rest worked.
+fn pull_from_console(context: &mut Context<'_>, dry_run: bool) -> Result<()> {
+    let step = data_safety_checklist(context.developer()?);
+    if context.console_session()?.is_none() {
+        return Err(step.refusal("exporting the data safety form"));
+    }
+    let package = context.require_app()?.to_owned();
+    let dir = download_dir(context)?;
+    let pulled = export_into(context, &step, &package, &dir)
+        .and_then(|file| copy_export(context, &file, "pull", dry_run));
+    let removed = fs::remove_tree(&dir);
+    pulled?;
+    removed.map(drop)
+}
+
+/// The export's download folder: `<cache>/console/download/<16 hex>`, created private.
+fn download_dir(context: &Context<'_>) -> Result<PathBuf> {
+    let mut name = [0_u8; 8];
+    context.seams.random.fill(&mut name)?;
+    let name: String = name.iter().map(|byte| format!("{byte:02x}")).collect();
+    let dir = context
+        .dirs
+        .cache
+        .join("console")
+        .join("download")
+        .join(name);
+    fs::create_private_dir(&dir)?;
+    Ok(dir)
+}
+
+/// Opens the session, finds the app's Console ID and exports its form into `dir`; the browser is
+/// closed before the file is read.
+fn export_into(
+    context: &mut Context<'_>,
+    step: &WebStep,
+    package: &str,
+    dir: &Path,
+) -> Result<PathBuf> {
+    let mut console = context.console(step)?;
+    let app = app_id(&mut *console, package)?;
+    export_data_safety(&mut *console, &app, dir)
+}
+
+/// Copies the exported CSV at `from` into `play/data-safety.csv` and records its hash, after its
+/// size and findings are checked: `--from`'s path, and the session's. `command` is what a finding's
+/// fix says to run again.
+fn copy_export(context: &mut Context<'_>, from: &Path, command: &str, dry_run: bool) -> Result<()> {
     let mut export = fs::open(from)?;
     if export.len() > EXPORT_LIMIT {
         return Err(Error::new(
@@ -347,17 +620,12 @@ pub(crate) fn data_safety_pull(context: &mut Context<'_>, args: &DataSafetyPullA
     }
     let bytes = export.read_at(0, usize::try_from(EXPORT_LIMIT).unwrap_or(usize::MAX))?;
     let shown = format!("play/{DATA_SAFETY}");
-    refuse_findings(
-        context,
-        &data_safety_findings(&bytes, &shown),
-        "pull --from",
-    )?;
+    refuse_findings(context, &data_safety_findings(&bytes, &shown), command)?;
     let play_dir = context.play_dir()?;
     let target = play_dir.join(DATA_SAFETY);
     let existing = fs::read_optional(&target)?;
     let sha256 = sha256_hex(&bytes);
     let changed = existing.as_deref() != Some(bytes.as_slice());
-    let dry_run = args.dry.dry_run;
     if !dry_run {
         let random = std::sync::Arc::clone(&context.seams.random);
         fs::create_dirs(&play_dir)?;

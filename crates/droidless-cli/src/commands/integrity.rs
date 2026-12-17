@@ -1,4 +1,4 @@
-//! `droidless integrity show|link`: checklists until droidless has a Play Console session (D20).
+//! `droidless integrity show|link`: checklists until droidless automates them (D20).
 
 use droidless_core::Result;
 use droidless_store::{ConsolePage, WebStep, console_url};
@@ -28,7 +28,7 @@ pub(crate) fn show(context: &mut Context<'_>) -> Result<()> {
         console: console_url(context.developer()?, ConsolePage::AppList),
         verify: None,
     };
-    Err(step.refusal(WHAT))
+    Err(step.not_automated(WHAT))
 }
 
 /// `droidless integrity link`: how to link a Google Cloud project to Play Integrity.
@@ -49,7 +49,7 @@ pub(crate) fn link(context: &mut Context<'_>) -> Result<()> {
         console: console_url(context.developer()?, ConsolePage::AppList),
         verify: None,
     };
-    Err(step.refusal(WHAT))
+    Err(step.not_automated(WHAT))
 }
 
 #[cfg(test)]

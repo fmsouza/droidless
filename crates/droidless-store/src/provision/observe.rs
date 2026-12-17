@@ -89,6 +89,7 @@ fn read(
                     parts,
                     prune: false,
                 },
+                None,
             )
         })
         .transpose()?;

@@ -423,3 +423,339 @@ fn plan_says_apply_refuses_when_a_catalog_file_would_deactivate() {
         "1 changes to send; it deactivates 1 item(s), which apply refuses: run droidless store push --only products,subscriptions, which asks first"
     );
 }
+
+#[test]
+fn grant_app_checklist_names_the_account_and_the_app_when_both_are_given() {
+    // Arrange
+    let email = "droidless@example-project.iam.gserviceaccount.com";
+    // Act
+    let step = super::grant_app_checklist(Some("1111111111111111111"), email, "com.example.app");
+    // Assert
+    assert_eq!(step.title, "Give the API account the app");
+    assert!(
+        step.steps[1].contains(email) && step.steps[1].contains("com.example.app"),
+        "{:?}",
+        step.steps
+    );
+    assert!(
+        step.console
+            .ends_with("/developers/1111111111111111111/users-and-permissions"),
+        "{}",
+        step.console
+    );
+}
+
+/// The checklist of the plan's step in `area` about `subject`, as `--json` shows it.
+fn checklist_json(plan: &ProvisionPlan, area: &str, subject: &str) -> serde_json::Value {
+    let step = plan
+        .steps
+        .iter()
+        .find(|step| step.area == area && step.subject == subject)
+        .unwrap();
+    serde_json::to_value(&step.checklist).unwrap()
+}
+
+fn with_internal_testers(testers: &[&str]) -> ProjectFile {
+    let internal = TesterSet {
+        testers: Some(testers.iter().map(|t| (*t).to_string()).collect()),
+        groups: None,
+    };
+    project(Some(internal), Vec::new())
+}
+
+#[test]
+fn plan_keeps_each_checklist_json_when_its_text_is_a_function() {
+    // Arrange
+    let file = with_internal_testers(&["a@example.com"]);
+    let developer = Some("1111111111111111111");
+    let app_list = "https://play.google.com/console/u/0/developers/1111111111111111111/app-list";
+    // Act
+    let plan = plan(developer, Some(&file), &observed(play(0)));
+    // Assert
+    assert_eq!(
+        checklist_json(&plan, "signing", "Play App Signing"),
+        serde_json::json!({
+            "title": "Use Play App Signing",
+            "steps": [
+                "Open the app, then Test and release, App signing",
+                "Accept Play App Signing when the first bundle asks",
+            ],
+            "console": app_list,
+            "verify": "Play lists a bundle",
+        })
+    );
+    assert_eq!(
+        checklist_json(&plan, "first-upload", "the first bundle"),
+        serde_json::json!({
+            "title": "Upload the first bundle",
+            "steps": [
+                "Open the app, then Test and release, Testing, Internal testing",
+                "Create a release and upload the bundle",
+            ],
+            "console": app_list,
+            "verify": "Play lists a bundle",
+        })
+    );
+    assert_eq!(
+        checklist_json(&plan, "declarations", "app content declarations"),
+        serde_json::json!({
+            "title": "Fill in the declarations",
+            "steps": [
+                "Open the app, then Policy and programs, App content",
+                "Answer each declaration the page lists",
+            ],
+            "console": app_list,
+        })
+    );
+    assert_eq!(
+        checklist_json(&plan, "testing", "internal testers"),
+        serde_json::json!({
+            "title": "Set the internal testers",
+            "steps": [
+                "Open the app, then Test and release, Testing, Internal testing",
+                "Open the Testers tab and add the email list",
+            ],
+            "console": "https://play.google.com/console",
+        })
+    );
+    let checklist_of = |area: &str| step(&plan, area).checklist.clone();
+    assert_eq!(
+        checklist_of("signing"),
+        Some(app_signing_checklist(developer))
+    );
+    assert_eq!(
+        checklist_of("first-upload"),
+        Some(first_bundle_checklist(developer))
+    );
+    assert_eq!(
+        checklist_of("declarations"),
+        Some(app_content_checklist(developer))
+    );
+    assert_eq!(checklist_of("testing"), Some(internal_testers_checklist()));
+}
+
+/// A plan in which the app opens, with `testers` as the internal testers.
+fn read_plan(testers: &[&str]) -> ProvisionPlan {
+    let file = with_internal_testers(testers);
+    plan(Some("1111111111111111111"), Some(&file), &observed(play(1)))
+}
+
+fn by_hand(subject: &str) -> crate::ByHand {
+    crate::ByHand {
+        change: crate::WebChange {
+            part: droidless_manifest::WebPart::Declarations,
+            subject: subject.to_string(),
+            fields: Vec::new(),
+        },
+        step: crate::declarations::health_checklist(None),
+    }
+}
+
+#[test]
+fn with_console_marks_the_declarations_to_send_when_the_console_differs() {
+    // Arrange
+    let mut plan = read_plan(&[]);
+    let seen = ConsoleSeen {
+        declarations: Some(DeclarationsSeen {
+            writes: 2,
+            by_hand: vec![by_hand("healthFeatures")],
+        }),
+        internal_testers: None,
+    };
+    // Act
+    with_console(&mut plan, Some("1111111111111111111"), &seen);
+    // Assert
+    let step = step(&plan, "declarations");
+    assert_eq!((step.action, step.web, step.checked), ("send", true, true));
+    assert_eq!(
+        step.details,
+        "2 change(s) to save in Play Console; 1 by hand"
+    );
+    assert_eq!(
+        plan.notes,
+        [
+            "declarations healthFeatures: by hand: Declare the health features: Open the app, then Policy and programs, App content; Open Health apps, tick each health feature the app offers, or that it is not a health app, and save; start at https://play.google.com/console"
+        ]
+    );
+    assert_eq!(plan.to_do().len(), 1);
+}
+
+#[test]
+fn with_console_marks_the_declarations_done_when_the_console_holds_them() {
+    // Arrange
+    let mut plan = read_plan(&[]);
+    let seen = ConsoleSeen {
+        declarations: Some(DeclarationsSeen::default()),
+        internal_testers: None,
+    };
+    // Act
+    with_console(&mut plan, None, &seen);
+    // Assert
+    let step = step(&plan, "declarations");
+    assert_eq!((step.action, step.checked), ("none", true));
+    assert_eq!(
+        step.details,
+        "Play Console holds what play/app.yml declares"
+    );
+}
+
+#[test]
+fn with_console_marks_the_internal_testers_to_create_when_no_list_holds_them() {
+    // Arrange
+    let mut plan = read_plan(&["a@example.com", "b@example.com"]);
+    let seen = ConsoleSeen {
+        declarations: None,
+        internal_testers: Some(TestersSeen::Create {
+            name: testers_list_name("com.example.app"),
+            count: 2,
+        }),
+    };
+    // Act
+    with_console(&mut plan, None, &seen);
+    // Assert
+    let testers = step(&plan, "testing");
+    assert_eq!(
+        (testers.action, testers.web, testers.checked),
+        ("create", true, true)
+    );
+    assert_eq!(
+        testers.details,
+        "create the email list com.example.app internal testers with 2 address(es), then put it on internal"
+    );
+    assert_eq!(
+        step(&plan, "declarations").action,
+        "manual",
+        "the declarations were not read"
+    );
+}
+
+#[test]
+fn with_console_gives_the_list_update_step_when_the_list_holds_other_addresses() {
+    // Arrange
+    let mut plan = read_plan(&["a@example.com"]);
+    let name = testers_list_name("com.example.app");
+    let seen = ConsoleSeen {
+        declarations: None,
+        internal_testers: Some(TestersSeen::ByHand(name.clone())),
+    };
+    // Act
+    with_console(&mut plan, Some("1111111111111111111"), &seen);
+    // Assert
+    let step = step(&plan, "testing");
+    assert_eq!((step.action, step.checked), ("manual", true));
+    assert_eq!(
+        step.checklist,
+        Some(crate::declarations::email_list_update_checklist(
+            Some("1111111111111111111"),
+            &name
+        ))
+    );
+}
+
+fn list(id: &str, name: &str, addresses: &[&str]) -> TesterList {
+    TesterList {
+        id: id.to_string(),
+        name: name.to_string(),
+        addresses: addresses.iter().map(|a| (*a).to_string()).collect(),
+    }
+}
+
+fn wanted(addresses: &[&str]) -> Vec<String> {
+    addresses.iter().map(|a| (*a).to_string()).collect()
+}
+
+#[test]
+fn testers_seen_is_held_when_the_lists_on_the_track_name_every_tester() {
+    // Arrange
+    let lists = [
+        list("1", "QA team", &["A@example.com"]),
+        list("2", "Others", &["b@example.com"]),
+    ];
+    // Act
+    let seen = testers_seen(
+        "com.example.app",
+        &wanted(&["a@example.com", "b@example.com"]),
+        &lists,
+        &[String::from("1"), String::from("2")],
+    );
+    // Assert
+    assert_eq!(seen, TestersSeen::Held);
+}
+
+#[test]
+fn testers_seen_puts_the_list_holding_exactly_the_testers_when_it_is_off_the_track() {
+    // Arrange
+    let lists = [list("1", "QA team", &["a@example.com", "B@example.com"])];
+    // Act
+    let seen = testers_seen(
+        "com.example.app",
+        &wanted(&["b@example.com", "a@example.com"]),
+        &lists,
+        &[],
+    );
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::Put {
+            id: String::from("1"),
+            name: String::from("QA team"),
+        }
+    );
+}
+
+#[test]
+fn testers_seen_puts_the_exact_list_by_id_when_two_lists_share_its_name() {
+    // Arrange
+    let lists = [
+        list("1", "QA team", &["a@example.com", "c@example.com"]),
+        list("2", "QA team", &["a@example.com"]),
+    ];
+    // Act
+    let seen = testers_seen("com.example.app", &wanted(&["a@example.com"]), &lists, &[]);
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::Put {
+            id: String::from("2"),
+            name: String::from("QA team"),
+        }
+    );
+}
+
+#[test]
+fn testers_seen_is_by_hand_when_droidless_list_holds_other_addresses() {
+    // Arrange
+    let lists = [list(
+        "1",
+        "com.example.app internal testers",
+        &["c@example.com"],
+    )];
+    // Act
+    let seen = testers_seen("com.example.app", &wanted(&["a@example.com"]), &lists, &[]);
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::ByHand(String::from("com.example.app internal testers"))
+    );
+}
+
+#[test]
+fn testers_seen_creates_droidless_list_when_no_list_holds_the_testers() {
+    // Arrange
+    let lists = [list("1", "QA team", &["c@example.com"])];
+    // Act
+    let seen = testers_seen(
+        "com.example.app",
+        &wanted(&["a@example.com", "A@example.com", "b@example.com"]),
+        &lists,
+        &[String::from("1")],
+    );
+    // Assert
+    assert_eq!(
+        seen,
+        TestersSeen::Create {
+            name: String::from("com.example.app internal testers"),
+            count: 2,
+        }
+    );
+}

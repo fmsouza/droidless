@@ -10,9 +10,8 @@ use droidless_play::types::{AppDetails, Image, Listing};
 use crate::catalog::plan_catalog;
 use crate::plan::{Action, FieldChange, NotChecked, RemoteOnly, Step, StoreChange, StorePlan};
 use crate::remote::Remote;
+use crate::web_parts::{WebRead, plan_web};
 
-pub(crate) const WEB_REASON: &str =
-    "needs a Play Console session, which droidless does not have yet";
 pub(crate) const LISTING_CONSOLE: &str =
     "Play Console \u{203a} Grow users \u{203a} Store presence \u{203a} Main store listing";
 
@@ -274,7 +273,8 @@ fn default_language_error(locale: &str) -> Error {
     ))
 }
 
-/// What a push of `local` would change on Play, which holds `remote`.
+/// What a push of `local` would change on Play, which holds `remote`, and on the Play Console,
+/// which holds what `web` read; without a session (`web` is `None`) each web part is not checked.
 ///
 /// # Errors
 ///
@@ -286,6 +286,7 @@ pub fn plan(
     local: &PlayDir,
     remote: &Remote,
     options: &PlanOptions,
+    web: Option<&WebRead<'_>>,
 ) -> Result<StorePlan> {
     let parts = &options.parts;
     let mut plan = StorePlan::new(package);
@@ -397,13 +398,7 @@ pub fn plan(
         plan.changes.push(change);
         data_safety = Some(step);
     }
-    for part in parts.web(local.app.as_ref()) {
-        plan.not_checked.push(NotChecked {
-            part: part.as_str().to_string(),
-            reason: WEB_REASON.to_string(),
-            console: part.console().to_string(),
-        });
-    }
+    plan_web(local.app.as_ref(), parts, web, &mut plan);
     // The diff shows details first; the send order is listings, details, media groups, deletions,
     // then the data safety form, which goes after the commit (D20, D23).
     plan.steps.extend(puts);

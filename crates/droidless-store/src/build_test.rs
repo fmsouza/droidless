@@ -57,7 +57,7 @@ fn plan_is_empty_when_texts_and_details_match_after_normalisation() {
     ]);
     let remote = remote("en-US", vec![listing("en-US", "Title")]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&[], false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&[], false), None).unwrap();
     // Assert
     assert!(plan.is_empty());
     assert!(plan.steps.is_empty());
@@ -79,7 +79,7 @@ fn plan_puts_only_the_changed_field_keeping_what_it_read_when_a_description_diff
         .insert("newThing".to_string(), json!(1));
     let remote = remote("en-US", vec![on_play]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false), None).unwrap();
     // Assert
     assert_eq!(
         plan.changes,
@@ -112,7 +112,7 @@ fn plan_creates_a_listing_when_the_locale_is_new_on_play() {
     let (_dir, local) = tree(&[("listings/de-DE/title.txt", b"Heading\n")]);
     let remote = remote("en-US", vec![listing("en-US", "Title")]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false), None).unwrap();
     // Assert
     assert_eq!(plan.changes.len(), 1);
     assert_eq!(plan.changes[0].action, Action::Create);
@@ -136,7 +136,7 @@ fn plan_leaves_a_field_alone_when_its_file_is_absent() {
     on_play.short_description = Some("Short".to_string());
     let remote = remote("en-US", vec![on_play]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false), None).unwrap();
     // Assert
     assert!(plan.is_empty());
     assert_eq!(plan.package_name, PACKAGE);
@@ -151,7 +151,7 @@ fn plan_reports_a_remote_only_locale_and_deletes_nothing_when_prune_is_off() {
         vec![listing("en-US", "Old"), listing("fr-FR", "Titre")],
     );
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], false), None).unwrap();
     // Assert
     assert_eq!(
         plan.remote_only,
@@ -174,7 +174,7 @@ fn plan_deletes_a_remote_only_locale_when_prune_is_on() {
         vec![listing("en-US", "Title"), listing("fr-FR", "Titre")],
     );
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], true)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&["text"], true), None).unwrap();
     // Assert
     assert!(plan.remote_only.is_empty());
     assert_eq!(
@@ -198,7 +198,7 @@ fn plan_is_a_listing_error_when_prune_would_delete_the_default_language() {
     let (_dir, local) = tree(&[("listings/de-DE/title.txt", b"Heading\n")]);
     let remote = remote("en-US", vec![listing("en-US", "Title")]);
     // Act
-    let error = plan(PACKAGE, &local, &remote, &options(&["text"], true)).unwrap_err();
+    let error = plan(PACKAGE, &local, &remote, &options(&["text"], true), None).unwrap_err();
     // Assert
     assert_eq!(error.exit_code(), 20);
     assert_eq!(
@@ -224,9 +224,10 @@ fn plan_deletes_the_old_default_language_when_app_yml_moves_the_default_and_prun
         &local,
         &remote,
         &options(&["text", "details"], true),
+        None,
     )
     .unwrap();
-    let text_only = plan(PACKAGE, &local, &remote, &options(&["text"], true));
+    let text_only = plan(PACKAGE, &local, &remote, &options(&["text"], true), None);
     // Assert
     let subjects: Vec<_> = moved
         .changes
@@ -254,7 +255,14 @@ fn plan_patches_only_the_changed_contact_detail_when_app_yml_differs() {
     remote.details.contact_email = Some("old@b.example".to_string());
     remote.details.contact_website = Some("https://b.example".to_string());
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["details"], false)).unwrap();
+    let plan = plan(
+        PACKAGE,
+        &local,
+        &remote,
+        &options(&["details"], false),
+        None,
+    )
+    .unwrap();
     // Assert
     assert_eq!(
         plan.changes,
@@ -284,15 +292,26 @@ fn plan_lists_web_parts_as_not_checked_when_app_yml_holds_them() {
     let (_dir, local) = tree(&[("app.yml", b"category: TOOLS\nmanagedPublishing: true\n")]);
     let remote = remote("en-US", Vec::new());
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&[], false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&[], false), None).unwrap();
     // Assert
     assert_eq!(
         plan.not_checked,
-        [NotChecked {
-            part: "settings".to_string(),
-            reason: "needs a Play Console session, which droidless does not have yet".to_string(),
-            console: WebPart::Settings.console().to_string(),
-        }]
+        [
+            NotChecked {
+                part: "settings".to_string(),
+                reason: "needs a Play Console session (droidless auth login)".to_string(),
+                console: WebPart::Settings.console().to_string(),
+            },
+            NotChecked {
+                part: "settings".to_string(),
+                reason: "droidless does not manage managedPublishing yet (M6b)".to_string(),
+                console: WebPart::Settings.console().to_string(),
+            }
+        ]
+    );
+    assert_eq!(
+        plan.notes,
+        ["left out without a Play Console session: settings — droidless auth login"]
     );
     assert!(plan.is_empty());
 }
@@ -367,7 +386,7 @@ fn plan_sends_no_media_when_every_hash_matches() {
     let mut remote = remote("en-US", vec![listing("en-US", "T")]);
     with_phone(&mut remote, "en-US", &[hash(1), hash(2)]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &media_only(true)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &media_only(true), None).unwrap();
     // Assert
     assert!(plan.is_empty());
     assert!(plan.steps.is_empty());
@@ -387,7 +406,7 @@ fn plan_maps_a_local_hash_through_the_media_lock_when_play_re_encoded() {
     let mut remote = remote("en-US", vec![listing("en-US", "T")]);
     with_phone(&mut remote, "en-US", &["a".repeat(64)]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &media_only(false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &media_only(false), None).unwrap();
     // Assert
     assert!(plan.is_empty());
     assert!(plan.steps.is_empty());
@@ -401,7 +420,7 @@ fn plan_names_only_the_changed_positions_but_replaces_the_group_when_two_screens
     let mut remote = remote("en-US", vec![listing("en-US", "T")]);
     with_phone(&mut remote, "en-US", &[hash(1), hash(2), hash(3), hash(4)]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &media_only(false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &media_only(false), None).unwrap();
     // Assert
     let [change] = plan.changes.as_slice() else {
         panic!("expected one change, got {:?}", plan.changes);
@@ -450,7 +469,7 @@ fn plan_creates_a_group_when_play_has_none_of_that_type() {
     let (_dir, local) = tree(&[("listings/en-US/icon.png", &png(512, 512, true, 1))]);
     let remote = remote("en-US", vec![listing("en-US", "T")]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &media_only(false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &media_only(false), None).unwrap();
     // Assert
     let [change] = plan.changes.as_slice() else {
         panic!("expected one change, got {:?}", plan.changes);
@@ -490,9 +509,17 @@ fn plan_deletes_a_remote_only_image_type_only_when_prune_is_on() {
         &local,
         &remote,
         &options(&["text", "media"], false),
+        None,
     )
     .unwrap();
-    let pruned = plan(PACKAGE, &local, &remote, &options(&["text", "media"], true)).unwrap();
+    let pruned = plan(
+        PACKAGE,
+        &local,
+        &remote,
+        &options(&["text", "media"], true),
+        None,
+    )
+    .unwrap();
     // Assert
     assert!(kept.changes.is_empty());
     assert!(kept.steps.is_empty());
@@ -524,7 +551,7 @@ fn plan_counts_a_dropped_screenshot_as_a_deletion_when_the_local_group_is_shorte
     let mut remote = remote("en-US", vec![listing("en-US", "T")]);
     with_phone(&mut remote, "en-US", &[hash(1), hash(2), hash(3), hash(4)]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &media_only(false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &media_only(false), None).unwrap();
     // Assert
     let [change] = plan.changes.as_slice() else {
         panic!("expected one change, got {:?}", plan.changes);
@@ -560,7 +587,7 @@ fn plan_leaves_a_group_alone_and_says_why_when_play_gives_no_sha256() {
         ],
     );
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &media_only(true)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &media_only(true), None).unwrap();
     // Assert
     assert!(plan.changes.is_empty());
     assert!(plan.steps.is_empty());
@@ -590,7 +617,14 @@ fn plan_sends_data_safety_when_the_csv_differs_from_its_lock() {
     let (_dir, local) = csv_tree(Some(&format!("{old}\n")));
     let remote = remote("en-US", Vec::new());
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["data-safety"], false)).unwrap();
+    let plan = plan(
+        PACKAGE,
+        &local,
+        &remote,
+        &options(&["data-safety"], false),
+        None,
+    )
+    .unwrap();
     // Assert
     let new = sha256_hex(b"a,b\n1,2\n");
     assert_eq!(
@@ -615,7 +649,14 @@ fn plan_sends_no_data_safety_when_the_csv_matches_its_lock() {
     let (_dir, local) = csv_tree(Some(&format!("{}\n", sha256_hex(b"a,b\n1,2\n"))));
     let remote = remote("en-US", Vec::new());
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["data-safety"], false)).unwrap();
+    let plan = plan(
+        PACKAGE,
+        &local,
+        &remote,
+        &options(&["data-safety"], false),
+        None,
+    )
+    .unwrap();
     // Assert
     assert!(plan.is_empty());
     assert!(plan.steps.is_empty());
@@ -628,7 +669,14 @@ fn plan_creates_data_safety_when_there_is_no_lock() {
     let (_dir, local) = csv_tree(None);
     let remote = remote("en-US", Vec::new());
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&["data-safety"], false)).unwrap();
+    let plan = plan(
+        PACKAGE,
+        &local,
+        &remote,
+        &options(&["data-safety"], false),
+        None,
+    )
+    .unwrap();
     // Assert
     assert_eq!(plan.changes.len(), 1);
     assert_eq!(plan.changes[0].action, Action::Create);
@@ -645,7 +693,7 @@ fn plan_orders_media_after_text_and_data_safety_last_when_all_parts_change() {
     let (_dir, local) = local_with(&files);
     let remote = remote("en-US", vec![listing("en-US", "Old")]);
     // Act
-    let plan = plan(PACKAGE, &local, &remote, &options(&[], false)).unwrap();
+    let plan = plan(PACKAGE, &local, &remote, &options(&[], false), None).unwrap();
     // Assert
     let parts: Vec<Part> = plan.changes.iter().map(|change| change.part).collect();
     assert_eq!(parts, [Part::Text, Part::Media, Part::DataSafety]);

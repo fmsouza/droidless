@@ -8,11 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use crate::{StorePlan, WebStep};
+use crate::{ByHand, StorePlan, WebStep};
 
 pub use apply::{Applied, ApplyOptions, Failed, apply};
 pub use observe::observe_play;
-pub use plan::plan;
+pub use plan::{
+    app_content_checklist, app_signing_checklist, create_app_checklist, first_bundle_checklist,
+    grant_app_checklist, internal_testers_checklist, invite_checklist, plan, testers_list_name,
+    testers_seen, with_console,
+};
 
 /// The areas of a project's setup, in the order they are done.
 pub const AREAS: [&str; 11] = [
@@ -130,4 +134,44 @@ pub struct Observed {
     pub app_opens: Option<bool>,
     pub upload_key: Option<bool>,
     pub play: Option<PlaySeen>,
+}
+
+/// What a Play Console session read for the `[web]` steps that come after the API's: the
+/// declarations and the internal testers (pre-flight 15). `None` is "not read": the step stays
+/// the plan's checklist.
+#[derive(Debug, Clone, Default)]
+pub struct ConsoleSeen {
+    pub declarations: Option<DeclarationsSeen>,
+    pub internal_testers: Option<TestersSeen>,
+}
+
+/// What `play/app.yml` declares against what the Console holds: the changes droidless saves, and
+/// those a person makes, each with its step.
+#[derive(Debug, Clone, Default)]
+pub struct DeclarationsSeen {
+    pub writes: usize,
+    pub by_hand: Vec<ByHand>,
+}
+
+/// The internal testers of `droidless.yml` against the developer's email lists and those on the
+/// internal track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TestersSeen {
+    /// The lists on the internal track hold every tester.
+    Held,
+    /// The developer's email list `id`, named `name`, holds exactly the testers: it is put on the
+    /// track.
+    Put { id: String, name: String },
+    /// No list holds them: the list `name` is created with `count` addresses and put on the track.
+    Create { name: String, count: usize },
+    /// The list of this name holds other addresses, which droidless cannot change: by hand.
+    ByHand(String),
+}
+
+/// One email list of the developer, as a Play Console session reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TesterList {
+    pub id: String,
+    pub name: String,
+    pub addresses: Vec<String>,
 }

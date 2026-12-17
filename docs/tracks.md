@@ -2,7 +2,9 @@
 
 A track is a channel an app's releases go through: `internal`, `alpha`, `beta`, `production`, and
 closed testing tracks you make yourself. `tracks` reads them and makes new closed ones.
-`testers` reads and changes the Google Groups that test a track.
+`testers` reads and changes the Google Groups that test a track, and, with a
+[Play Console session](console.md), the email lists of testers. `tracks countries` reads a testing
+track's countries through the session.
 
 Both take `--app <package>`. `--developer` picks the stored account when there are several.
 
@@ -89,7 +91,7 @@ droidless testers list --track internal --app com.example.app
 
 ```text
 testers@example.com
-Email lists of testers are kept in Play Console only; droidless cannot read them.
+Email lists are not in the API; droidless testers lists list reads them with a Play Console session.
 ```
 
 ```json
@@ -101,11 +103,10 @@ Email lists of testers are kept in Play Console only; droidless cannot read them
 }
 ```
 
-**Email lists are Console-only.** The API's testers resource holds Google Groups and nothing
-else, so droidless can neither read nor change email lists. You manage them in Play Console,
-under [Testing](https://play.google.com/console/) for the app, on the track's Testers tab. That
-is why `list` always says `notChecked: ["emailLists"]`. The design promised "email lists and
-Google Groups"; it is narrowed to Google Groups.
+**Email lists are not in the API.** The API's testers resource holds Google Groups and nothing
+else, so `list` always says `notChecked: ["emailLists"]`. With a Play Console session,
+[`testers lists`](#email-lists-of-testers-web) reads them, and `testers add` and `remove` take
+`--list`.
 
 **Tracks on Play Console's closed testing.** Google refuses the API's testers calls on a track the
 Console has upgraded to open or closed testing: `403 PERMISSION_DENIED: The alpha track has been
@@ -170,6 +171,63 @@ Both are one edit and one commit, so they take `--hold-review` and `--if-in-revi
 What Google answers for an address that is a person, not a Google Group, is recorded in the
 acceptance run, not here.
 
+## Email lists of testers `[web]`
+
+These go through the [Play Console session](console.md) (`droidless auth login`). Without one,
+each is exit 24 with the steps to take in the Console.
+
+```bash
+droidless testers lists list
+droidless testers lists create "QA" qa1@example.com qa2@example.com --app com.example.app
+droidless testers add --track internal --list "QA" --app com.example.app
+droidless testers remove --track internal --list "QA" --app com.example.app
+```
+
+- **`testers lists list`** prints every email list of the developer, with its addresses. A list
+  Google made is marked `(made by Google)`.
+- **`testers lists create <name> <address>…`** creates a list. The Console's create-list dialog
+  lives on a closed track's Testers tab, so it needs `--app` and opens the track `--track` (default
+  `alpha`). The list is read back once created. Lists belong to the developer, not to the app.
+- **`testers lists update <name> --add <address> --remove <address>`** prints the change to make,
+  as a checklist: droidless does not change a list's addresses yet.
+- **`testers add` and `remove` with `--list <name>`** put an email list on a testing track, or take
+  it off, on the track's Testers tab, and read the track back. A list is named as the Console shows
+  it. Groups and lists may be given together: every list is checked before the groups are
+  committed, and when a list then fails after the groups landed, the error names the groups that
+  did. `remove` asks first, as it does for groups.
+
+## A track's countries `[web]`
+
+```bash
+droidless tracks countries show --track alpha --app com.example.app
+droidless tracks countries set --track alpha BR US PT --app com.example.app
+```
+
+- **`show`** prints the track's countries, one code a line, and `Synced with production.` when the
+  track takes its countries from production.
+- **`set`** checks each code against the ISO 3166-1 list (a code Play does not offer passes, and
+  Play's own page decides), reads the track, and prints the countries to add and to remove by code
+  and English name, as a checklist: **droidless does not set a track's countries yet**. It writes
+  nothing and exits 0, with or without `--dry-run`. `--sync-production` prints the step that makes
+  the track follow production. The internal track has no countries:
+  `[usage] the internal track has no countries: Play does not give it country availability — name a closed track with --track, such as alpha or beta`
+  (exit 64).
+
+```json
+{
+  "packageName": "com.example.app",
+  "track": "alpha",
+  "countries": ["BR"],
+  "syncedWithProduction": false,
+  "syncProduction": false,
+  "add": [{"code": "US", "name": "United States"}],
+  "remove": [],
+  "byHand": true,
+  "dryRun": false,
+  "checklist": {"title": "…", "steps": ["…"], "console": "…"}
+}
+```
+
 ## Exit codes
 
 | Code | When |
@@ -178,4 +236,7 @@ acceptance run, not here.
 | 10 | `config`: the credential found is not a service account key or a workload identity file. |
 | 20 | `account`: no credential, Google refused (`testers`: the track uses Play Console's closed testing), the edit was [closed by another change](edits.md#when-another-change-closes-your-edit), or a commit's outcome is unknown. |
 | 23 | `input`: `testers remove` would ask under `--no-input` or without a terminal. Pass `--yes`. |
+| 24 | `web`: an email list or a track's countries without a Play Console session. |
+| 25 | `web`: the Console answered, or showed a form, in a shape droidless does not know. |
+| 26 | `web`: an email list was saved but did not read back as sent. |
 | 64 | `usage`: no `--app`, a group that is not an address, a track name the API cannot create, a track that is empty, `.` or `..` (refused before anything is sent). |

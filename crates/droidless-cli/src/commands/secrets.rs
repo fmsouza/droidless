@@ -242,7 +242,7 @@ pub(crate) fn import(context: &mut Context<'_>, args: &ImportArgs) -> Result<()>
     if kind == Kind::GoogleSession {
         return Err(Error::new(
             Stage::Usage,
-            "google-session entries are made by droidless auth login",
+            "the Play Console session is droidless's own browser profile, not a stored entry",
         )
         .with_fix("run droidless auth login"));
     }

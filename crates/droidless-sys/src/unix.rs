@@ -1,6 +1,8 @@
-//! Unix: the process at the other end of a local socket, sessions and process groups.
+//! Unix: the process at the other end of a local socket, sessions and process groups, and a
+//! child's DevTools pipe on its fds 3 and 4.
 
 use std::io;
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -115,6 +117,55 @@ pub fn own_session(command: &mut Command) {
     // nothing (an `io::Error` from an errno is not boxed), which is what `pre_exec` requires of
     // code run in the forked child.
     unsafe { command.pre_exec(start) };
+}
+
+/// Gives the child `child_reads` as its fd 3 and `child_writes` as its fd 4, kept open across
+/// `exec`: the pipe a browser started with `--remote-debugging-pipe` reads DevTools commands from
+/// and writes its answers to. The sources stay open in this process until `command` is dropped.
+///
+/// In the child both sources are first copied above fd 4, so a source that sits on 3 or 4 is not
+/// replaced by the other before it is placed; the copies close at `exec`.
+pub fn devtools_fds(command: &mut Command, child_reads: OwnedFd, child_writes: OwnedFd) {
+    let place = move || {
+        let reads = above_4(child_reads.as_raw_fd())?;
+        let writes = above_4(child_writes.as_raw_fd())?;
+        onto(reads, 3)?;
+        onto(writes, 4)?;
+        Ok(())
+    };
+    // SAFETY: the closure only calls dup2 and fcntl, which are async-signal-safe, and allocates
+    // nothing (an `io::Error` from an errno is not boxed), which is what `pre_exec` requires of
+    // code run in the forked child.
+    unsafe { command.pre_exec(place) };
+}
+
+/// A copy of `fd` on the lowest free descriptor above 4, closed at `exec`.
+fn above_4(fd: RawFd) -> io::Result<RawFd> {
+    // SAFETY: fcntl with F_DUPFD_CLOEXEC takes a descriptor and an int, and touches no memory.
+    let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 5) };
+    if copy == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(copy)
+    }
+}
+
+/// Makes `target` a copy of `fd` that is kept open across `exec`.
+fn onto(fd: RawFd, target: RawFd) -> io::Result<()> {
+    // SAFETY: dup2 takes two descriptors and touches no memory.
+    if unsafe { libc::dup2(fd, target) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fcntl with F_GETFD takes a descriptor and touches no memory.
+    let flags = unsafe { libc::fcntl(target, libc::F_GETFD) };
+    if flags == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fcntl with F_SETFD takes a descriptor and an int, and touches no memory.
+    if unsafe { libc::fcntl(target, libc::F_SETFD, flags & !libc::FD_CLOEXEC) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Puts this process in a new session of its own. For the agent, so it outlives the terminal

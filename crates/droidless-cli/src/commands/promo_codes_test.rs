@@ -11,7 +11,9 @@ fn promo_codes_is_exit_24_with_its_checklist_when_there_is_no_console_session() 
     assert!(ran.out.is_empty(), "{}", ran.out);
     assert!(
         ran.messages
-            .starts_with("[web] the promo codes page needs a Play Console session"),
+            .starts_with(
+                "[web] droidless does not automate the promo codes page in the Play Console yet; do it by hand — "
+            ),
         "{}",
         ran.messages
     );
@@ -21,5 +23,6 @@ fn promo_codes_is_exit_24_with_its_checklist_when_there_is_no_console_session() 
         ran.messages
     );
     assert_eq!(ran.messages.matches(" — ").count(), 1, "{}", ran.messages);
+    assert!(!ran.messages.contains("auth login"), "{}", ran.messages);
     assert!(home.transport.sent().is_empty());
 }

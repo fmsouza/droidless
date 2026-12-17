@@ -97,6 +97,19 @@ keyring through `linux-keyutils` (in `droidless-agent`), and the macOS Keychain 
 `security-framework` (in `droidless-secrets`). The Windows Credential Manager and the named pipes
 are `droidless-sys`, which has no such crate to lean on.
 
+The Play Console session adds this one ([the Console steps](console.md)):
+
+```text
+droidless-cli → droidless-console → droidless-browser → droidless-core
+                      └→ droidless-store, droidless-manifest
+```
+
+`droidless-browser` knows browsers and the DevTools pipe, and nothing of the Console. Only
+`droidless-browser` and `droidless-console` may spell a Console host or a DevTools method (lanekeep
+`console-confined`). `droidless-store` holds the plan of the Console's parts through the trait
+`WebParts`, and never names a host or a form; `droidless-console` implements it. The pipe's file
+descriptors are handed to the browser through `ProcessRunner` in `droidless-core`.
+
 ## The crates
 
 The table is the one in [the design](superpowers/specs/2026-11-30-droidless-design.md#workspace).
@@ -111,8 +124,8 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-play` | yes | Play Developer API and Play Developer Reporting API: generated types and calls, the [edit lifecycle](edits.md), prices as text, and the Cloud Storage reads of the [report bucket](reports.md) (`bucket.rs`) |
 | `droidless-play-gen` | yes | A developer tool, never in the shipped binary (`publish = false`): turns the two pinned discovery documents, androidpublisher and playdeveloperreporting, into `droidless-play`'s generated code ([how](generated-api.md)). Besides `droidless-cli` it alone opens the standard streams and reads its arguments; lanekeep's carve-outs name its `main.rs` only |
 | `droidless-cloud` | yes | Resource Manager, Service Usage, IAM, Pub/Sub: the bootstrap's plan and apply, the Play invitation step, and the topic of [`notifications setup`](notifications.md) (`pubsub.rs`) |
-| `droidless-browser` | not yet | Finds the installed Chrome, Chromium or Edge, starts it with a droidless profile, speaks the DevTools protocol over a pipe |
-| `droidless-console` | not yet | The web session: `ConsoleTransport`, one module per `[web]` operation, the checklist form of each |
+| `droidless-browser` | yes | Finds the installed Chrome, Chromium, Edge or Brave, starts it on droidless's profile (visible for a sign-in, else headless with a DevTools pipe), speaks the DevTools protocol over that pipe (`Page`); `ScriptedPage`, a fake page, behind the feature `testing` |
+| `droidless-console` | yes | The [Play Console session](console.md): `Session` (the profile and the developer accounts it reaches), `Console` (reads inside the page, forms, the wait for a save), `Operation` with one module per `[web]` operation under `ops/` (its read, its write, its probe), `ConsoleWebParts` for the store; `ScriptedConsole` and the Console's answers for tests behind the feature `testing` |
 | `droidless-secrets` | yes | The `SecretStore` trait, the choice of adapter, and the adapters for the macOS Keychain, Windows Credential Manager, the Linux Secret Service and credential helpers |
 | `droidless-vault` | yes | The encrypted file store: the adapter used where the system has no store |
 | `droidless-agent` | yes | The unlock agent of the vault, and its client |
@@ -123,7 +136,7 @@ The table is the one in [the design](superpowers/specs/2026-11-30-droidless-desi
 | `droidless-sdk` | yes | JDK and Android SDK discovery, what a project needs, the download and `sdkmanager`; Docker, droidless's build image, its node and rust kits and the SDK pack (`docker.rs`, `pack.rs`) |
 | `droidless-build` | yes | The pipeline stages and their directory, the Gradle init script and command, the checks on what Gradle made, the build, tool and sign containers (`container.rs`); each project type's Gradle project and prepare steps (`layout.rs`, `steps.rs`, `node.rs`, `tauri.rs`, `cargo.rs` with the shell's wrapper in `shell/`), the tools they need (`tools.rs`) and an overlay's work copy (`workcopy.rs`) |
 | `droidless-cli` | yes | Commands only: argument parsing, calling the crates above, rendering |
-| `droidless-testkit` | yes | Scripted transport, fake clock, sleeper, process runner and browser, a loopback HTTP server for end-to-end tests |
+| `droidless-testkit` | yes | Scripted transport, fake clock, sleeper and process runner, a loopback HTTP server for end-to-end tests. The fake page and the fake Console live in their own crates, behind `testing` |
 
 ## Child processes
 
@@ -146,4 +159,7 @@ environment it receives, and `Streams` that say where its standard streams go.
 | `Stderr` | Stdin is the null device, or the bytes the command carries; stdout and stderr both go to droidless's stderr, so `--json` keeps stdout | `gradlew`, `sdkmanager` under `--accept-licenses`, `keytool` and `jarsigner` |
 
 A further mode, `Piped`, with `Child::take_stdout` and `take_stdin`, is planned for the milestones
-that stream a child's output. It does not exist yet.
+that stream a child's output. It does not exist yet. The browser of the
+[Play Console session](console.md) is started by `spawn_with_devtools_pipe` instead: the child gets the
+DevTools pipe on its file descriptors 3 and 4 (`droidless-sys`'s `devtools_fds`), and killing it
+ends the helpers it started in its group. On Windows that call is refused (exit 24) until milestone 6b.

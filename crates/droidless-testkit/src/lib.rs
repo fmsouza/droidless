@@ -37,6 +37,6 @@ pub use play::{api_client, token_answer};
 pub use process::ScriptedProcessRunner;
 pub use random::SequenceRandom;
 pub use secrets::MemoryStore;
-pub use sleeper::RecordingSleeper;
+pub use sleeper::{AdvancingSleeper, RecordingSleeper};
 pub use transport::ScriptedTransport;
 pub use trees::{fake_java_home, fake_jdk, fake_sdk, tools_pins, tools_zip};

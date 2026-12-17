@@ -66,7 +66,8 @@ downloaded file once the key is safe.
 
 ### Then invite it to the Play Console
 
-Both ways end here, and only you can do this step: Google has no API for it. In the Play Console,
+Both ways end here. Google has no API for this step: do it by hand, or with a
+[Play Console session](#signing-in-to-the-play-console). In the Play Console,
 open Users and permissions, invite the service account's address
 (`droidless@my-project.iam.gserviceaccount.com`), and give it the apps and permissions your
 commands need. [The Play invitation](cloud.md#the-play-invitation) has the checklist and which
@@ -76,8 +77,12 @@ A new grant can take a while to reach the API.
 
 ### Signing in to the Play Console
 
-A second way, `droidless auth login`, signs you in to the Play Console in a browser. It comes with
-milestone 6, the web session, which has not landed. Until then, use a service account as above.
+`droidless auth login` signs you in to the Play Console in a browser of yours, for the steps only
+the Console's web pages offer: creating the app, the App content declarations, email lists of
+testers, the Publishing overview. It is opt-in, and it carries a risk to your developer account
+that you should read first: [the Play Console steps](console.md). With a session and `--app`,
+`cloud bootstrap` and `users invite --service-account` send the invitation above for you. Every
+other command needs the service account as well.
 
 ## 4. A first command
 

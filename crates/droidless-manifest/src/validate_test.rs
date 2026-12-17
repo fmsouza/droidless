@@ -406,6 +406,31 @@ fn validate_warns_when_the_default_language_has_no_listing_directory() {
 }
 
 #[test]
+fn validate_is_an_error_when_app_yml_declares_an_unknown_health_feature() {
+    // Arrange
+    let (_dir, root) = tree();
+    put(
+        &root,
+        "app.yml",
+        b"defaultLanguage: en-US\ndeclarations:\n  healthFeatures: [sleep]\n",
+    );
+    // Act
+    let findings = check(&root);
+    // Assert
+    let finding = one(&findings);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.part, None);
+    assert_eq!(finding.path, "play/app.yml");
+    assert!(
+        finding
+            .message
+            .starts_with("declarations.healthFeatures names sleep"),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
 fn validate_warns_when_a_file_in_a_locale_is_not_read() {
     // Arrange
     let (_dir, root) = tree();
@@ -565,4 +590,61 @@ fn validate_keeps_the_language_error_when_only_media_is_asked() {
     // Assert
     let finding = one(&findings);
     assert_eq!(finding.path, "play/listings/english");
+}
+
+/// `app.yml` declaring a content rating whose answers are in `content-rating.yml`.
+const RATED: &[u8] = b"defaultLanguage: en-US\ndeclarations:\n  contentRating:\n    email: rating@example.com\n    category: utility\n    answers: content-rating.yml\n";
+
+#[test]
+fn validate_is_an_error_when_the_content_rating_answers_do_not_parse() {
+    // Arrange
+    let (_dir, root) = tree();
+    put(&root, "app.yml", RATED);
+    put(
+        &root,
+        "content-rating.yml",
+        b"questionnaire: \"10.0\"\nanswers:\n  violence: [1]\n",
+    );
+    // Act
+    let findings = check(&root);
+    // Assert
+    let finding = one(&findings);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.part, None);
+    assert_eq!(finding.path, "play/content-rating.yml");
+    assert!(!finding.message.starts_with("play/"), "{}", finding.message);
+}
+
+#[test]
+fn validate_is_an_error_when_the_content_rating_answers_are_missing() {
+    // Arrange
+    let (_dir, root) = tree();
+    put(&root, "app.yml", RATED);
+    // Act
+    let findings = check(&root);
+    // Assert
+    let finding = one(&findings);
+    assert_eq!(finding.severity, Severity::Error);
+    assert_eq!(finding.path, "play/content-rating.yml");
+    assert!(
+        finding.message.contains("does not exist"),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
+fn validate_finds_nothing_when_the_content_rating_answers_parse() {
+    // Arrange
+    let (_dir, root) = tree();
+    put(&root, "app.yml", RATED);
+    put(
+        &root,
+        "content-rating.yml",
+        b"questionnaire: \"10.0\"\nanswers:\n  1: [2]\n",
+    );
+    // Act
+    let findings = check(&root);
+    // Assert
+    assert!(findings.is_empty(), "{findings:?}");
 }

@@ -7,6 +7,7 @@ use droidless_core::{Error, Result, Stage, fs};
 
 use crate::app::{AppFile, load_app};
 use crate::catalog::CatalogFile;
+use crate::content_rating::ContentRatingDoc;
 use crate::image::{ImageFile, ImageKind, image_info, sha256_hex};
 use crate::layout::{Slot, classify, is_locale_file};
 use crate::lock::{DATA_SAFETY_LOCK, MEDIA_LOCK, MediaLock, parse_data_safety_lock};
@@ -57,6 +58,8 @@ pub struct PlayDir {
     pub data_safety: Option<DataSafetyFile>,
     pub media_lock: MediaLock,
     pub data_safety_lock: Option<String>,
+    /// `content-rating.yml`, the content-rating questionnaire's answers.
+    pub content_rating: Option<ContentRatingDoc>,
     pub unread: Vec<Unread>,
     /// `products/<id>.yml`, by ID.
     pub products: BTreeMap<String, CatalogFile>,
@@ -142,6 +145,7 @@ fn load_with(root: &Path, catalog: impl Fn(Part) -> bool) -> Result<Option<PlayD
         data_safety: None,
         media_lock: MediaLock::default(),
         data_safety_lock: None,
+        content_rating: None,
         unread: Vec::new(),
         products: BTreeMap::new(),
         subscriptions: BTreeMap::new(),
@@ -175,6 +179,14 @@ fn load_with(root: &Path, catalog: impl Fn(Part) -> bool) -> Result<Option<PlayD
             Slot::DataSafetyCsv => {
                 let bytes = fs::read(&path)?;
                 play.data_safety = Some(DataSafetyFile {
+                    sha256: sha256_hex(&bytes),
+                    bytes,
+                    path,
+                });
+            }
+            Slot::ContentRating => {
+                let bytes = fs::read(&path)?;
+                play.content_rating = Some(ContentRatingDoc {
                     sha256: sha256_hex(&bytes),
                     bytes,
                     path,

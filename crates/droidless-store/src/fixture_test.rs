@@ -242,6 +242,7 @@ pub(crate) fn pulled(
         options,
         approve,
         &SequenceRandom::new(),
+        None,
     )
 }
 

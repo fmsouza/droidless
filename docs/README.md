@@ -17,10 +17,12 @@
   `rollout`, `testing share` and `release submit` with its pre-flight.
 - [Automate](automate.md): `--json`, `--no-input`, `--yes`, the exit codes, `session` and scripts.
 - [CI](ci.md): a pinned and verified install, workload identity, and building apart from signing.
+- [The Play Console steps](console.md): what `[web]` means and its risk, `auth login`, the
+  commands that go through the Console, and what stays by hand.
 - [Security](security.md): who droidless defends against, what each store and the unlock agent
-  protect, and how to verify a release.
+  protect, the Play Console session, and how to verify a release.
 - [The systems](systems.md): the release archives, and the systems droidless builds on.
-- [Troubleshooting](troubleshooting.md): by symptom, from `command not found` to exit code 24.
+- [Troubleshooting](troubleshooting.md): by symptom, from `command not found` to exit code 26.
 - The command pages:
   - [The secret store](secrets.md): where your secrets are kept, the `secrets`, `unlock`, `lock`
     and `session` commands, credential helpers and the vault file.
@@ -30,7 +32,7 @@
   - [Users and grants](users.md): who has access to the developer account, and to which apps.
   - [The `api` command](api.md): one request to a Google Play API host.
   - Changing an app on Play: [edits](edits.md) (every change is one edit and one commit),
-    [apps](apps.md), [tracks and testers](tracks.md), [builds](builds.md), [reviews](reviews.md).
+    [apps](apps.md), [tracks, testers and email lists](tracks.md), [builds](builds.md), [reviews](reviews.md).
   - [The SDK and the JDK](setup.md): which ones a build uses, `setup`, and `setup --download` with
     Google's licences.
   - [Build and sign in Docker](docker.md): `--docker`, droidless's image, the SDK pack and the two
@@ -61,9 +63,12 @@
   night work.
 - [The design](superpowers/specs/2026-11-30-droidless-design.md): what droidless does and why.
 - The acceptance runs: what the owner checks for a milestone, and the results.
-  [Milestone 8](acceptance-m8.md) (project types and overlays),
+  [Milestone 6](acceptance-m6.md) (the Play Console steps),
+  [milestone 8](acceptance-m8.md) (project types and overlays),
   [milestone 9](acceptance-m9.md) (monetization and operations) and
   [milestone 10](acceptance-m10.md) (distribution).
+- [The Console session research](research/console-session.md): what Google's terms say about the
+  web session, and what the Console's calls and forms look like.
 - [The program](superpowers/program.md): the goal, how the build runs milestone by milestone, where
   it stands, and how an agent resumes it.
 - The plans: [the roadmap](superpowers/plans/2026-11-30-roadmap.md), then one per milestone:
@@ -74,6 +79,7 @@
   [M3, the Play API client](superpowers/plans/2026-12-01-m3-play-api.md),
   [M4, listing as files](superpowers/plans/2026-12-01-m4-listing.md),
   [M5, release](superpowers/plans/2026-12-01-m5-release.md),
+  [M6, the Play Console steps](superpowers/plans/2026-12-03-m6-console.md),
   [M7a, build and sign](superpowers/plans/2026-12-01-m7a-build-sign.md),
   [M7b, Docker](superpowers/plans/2026-12-01-m7b-docker.md),
   [M8, project types](superpowers/plans/2026-12-02-m8-project-types.md),

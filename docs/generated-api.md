@@ -106,7 +106,8 @@ To answer an issue:
 
 `droidless live-check --app <package> --developer <id>` is a hidden command (it is not in
 `--help`). It reads from a real account and names what Google answers that the pin does not
-know. It never changes anything.
+know. It never changes anything. With `--web` it checks the Play Console's pages instead of the
+API ([the Play Console steps](console.md#live-check---web)).
 
 ```bash
 droidless live-check --app com.example.app --developer 5166846112789481355

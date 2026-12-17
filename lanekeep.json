@@ -135,6 +135,7 @@
     "./lanekeep/rules/secret-fields.rule.ts",
     "./lanekeep/rules/actions-pinned.rule.ts",
     "./lanekeep/rules/http-confined.rule.ts",
+    "./lanekeep/rules/console-confined.rule.ts",
     "./lanekeep/rules/generated-header.rule.ts"
   ]
 }

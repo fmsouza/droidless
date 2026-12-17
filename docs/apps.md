@@ -37,6 +37,25 @@ Play's publishing API has no "list my apps". droidless asks the Play Developer R
 (`apps.search`), so the list is the apps that API shows for the account. An account with none
 prints `No apps found.`
 
+`apps list --web` lists the apps Play Console shows instead, through the
+[Play Console session](console.md): one line per app with its package, the Console's own app ID
+and its name (`{"apps": [{"packageName": …, "appId": …, "name": …}]}`). Without a session it is
+exit 24.
+
+## `apps create` `[web]`
+
+```bash
+droidless apps create --name "Example" --package com.example.app --language en-US \
+  --accept developer-policies,export-laws
+```
+
+Creates the app record, which the API cannot do, through the [Play Console session](console.md).
+It checks that the package is free among your apps, ticks a declaration of the form only when
+`--accept` names it, and asks before it creates, since **a Play Console app cannot be deleted**.
+`--game` makes a game, and `--paid` a paid app (a free app cannot be made paid later). The default
+language is then set through the API. `--dry-run` checks the package and the declarations and
+creates nothing. [The Play Console steps](console.md#apps-create) say more.
+
 ## `apps show`
 
 Prints the app's contact email, website, phone and default language. It opens an
@@ -107,4 +126,7 @@ cases `committed` is `false`.
 | 0 | Done, or there was nothing to change. |
 | 10 | `config`: the credential found is not a service account key or a workload identity file. |
 | 20 | `account`: no credential, Google refused (the error says which request and why), the edit was [closed by another change](edits.md#when-another-change-closes-your-edit), or a commit's outcome is unknown. |
-| 64 | `usage`: no `--app` or one that is not a package name, or `update` without a detail to change. |
+| 24 | `web`: `apps list --web` or `apps create` without a Play Console session. |
+| 25 | `web`: the Console answered, or showed the create form, in a shape droidless does not know. |
+| 26 | `web`: the create was pressed but the app did not show in the Console's list. |
+| 64 | `usage`: no `--app` or one that is not a package name, `update` without a detail to change, a declaration the create form shows that `--accept` does not name, or `apps create` under `--no-input` without `--yes`. |

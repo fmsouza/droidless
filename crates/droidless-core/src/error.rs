@@ -23,6 +23,7 @@ pub enum Stage {
     Input,
     WebSession,
     ConsoleShape,
+    WebWrite,
     Usage,
 }
 
@@ -45,6 +46,7 @@ impl Stage {
             Self::Input => 23,
             Self::WebSession => 24,
             Self::ConsoleShape => 25,
+            Self::WebWrite => 26,
             Self::Usage => 64,
         }
     }
@@ -66,7 +68,7 @@ impl Stage {
             Self::Testers => "testers",
             Self::Preflight | Self::InReview => "release",
             Self::Input => "input",
-            Self::WebSession | Self::ConsoleShape => "web",
+            Self::WebSession | Self::ConsoleShape | Self::WebWrite => "web",
             Self::Usage => "usage",
         }
     }

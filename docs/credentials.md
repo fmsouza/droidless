@@ -1,15 +1,15 @@
 # Google credentials
 
-droidless talks to Google with three kinds of credential. Each has one job, and only the first is
-kept.
+droidless talks to Google with three kinds of credential. Each has one job. The first is kept in the
+secret store, the second in a browser profile of droidless's own, and the last not at all.
 
 | Credential | Used for | Kept as |
 |---|---|---|
 | A service account: a JSON key, or workload identity | Every call to the Play API, the `api` command included | The entry `DROIDLESS_SERVICE_ACCOUNT@<developer ID>` in [the secret store](secrets.md); in CI, an environment variable or workload identity, never a file in the repository |
-| The Google web session | The steps that only the Play Console web pages offer | An entry of kind `google-session`, made by `droidless auth login` (planned: the web-session milestone) |
+| The Play Console session | The steps that only the Play Console web pages offer | droidless's own browser profile, made by `droidless auth login` ([the Play Console session](#the-play-console-session)) |
 | Your own Google Cloud login | `cloud bootstrap`, and the Google side of `auth service-account create` and `revoke` | Not kept. droidless reads it and forgets it ([Tokens](security.md#tokens)) |
 
-This page is about the first. The last is [the Cloud bootstrap](cloud.md).
+This page is about the first two. The last is [the Cloud bootstrap](cloud.md).
 
 Workload identity has not yet been run against Google by the maintainers.
 
@@ -47,7 +47,9 @@ Every command accepts `--json`, `--yes` and `--no-input`. The ones that change s
 | `auth service-account list` | The stored service accounts, from what is kept beside them. It opens no secret and needs no passphrase. |
 | `auth service-account create --project-id ID` | [The bootstrap](cloud.md) with a new key, whatever the store holds. |
 | `auth service-account revoke` | Deletes this developer's key at Google, then its entry. |
-| `auth status` | Which credential the API calls would use, and which unlock is held. It sends nothing. |
+| `auth login` | Opens a browser for you to sign in to Play Console, and keeps that sign-in as droidless's Play Console session. |
+| `auth logout` | Removes the Play Console session. |
+| `auth status [--check]` | Which credential the API calls would use, which unlock is held, and the Play Console session. It sends nothing; `--check` also starts the browser, headless, to see whether the session works. |
 | `developer use ID` | Makes a developer account the default. |
 
 ### Importing a key you made by hand
@@ -186,6 +188,7 @@ droidless auth status
 credential: droidless@my-project.iam.gserviceaccount.com (service-account, from the store)
 developer: 5166846112789481355
 store: keychain
+console: signed in 2026-12-03T10:00:00Z for developer 5166846112789481355; last worked 2026-12-03T10:05:00Z
 ```
 
 It reads names and dates only. It opens no secret, so a locked vault stays locked and it asks no
@@ -201,7 +204,12 @@ passphrase. It sends nothing to Google, so it does not say whether the key still
   },
   "developer": "5166846112789481355",
   "held": [],
-  "session": null,
+  "session": {
+    "held": true,
+    "developers": [{"id": "5166846112789481355", "name": ""}],
+    "signedIn": "2026-12-03T10:00:00Z",
+    "lastWorked": "2026-12-03T10:05:00Z"
+  },
   "several": [],
   "store": {
     "adapter": "keychain",
@@ -219,8 +227,70 @@ passphrase. It sends nothing to Google, so it does not say whether the key still
   is empty otherwise.
 - `store` is `null` under `DROIDLESS_NO_SECRET_STORE=1`. `locked` is true for a vault that no
   unlock holds; a system store is never locked by droidless.
-- `held` lists the unlocks as [`secrets status`](secrets.md#what---json-prints) does. `session` is
-  `null`: it is kept for a later command.
+- `held` lists the unlocks as [`secrets status`](secrets.md#what---json-prints) does.
+- `session` is the [Play Console session](#the-play-console-session), read from droidless's own
+  file without starting a browser. `held` is false, `developers` empty and both times `null` when
+  there is none. `developers` are the accounts the sign-in reaches; a `name` is empty when the
+  Console has not given it. `signedIn` and `lastWorked` are RFC 3339; `lastWorked` is when a command
+  last used the session and succeeded, `null` until one has.
+- With `--check`, `session` also has `works`: whether a headless browser on the session reaches
+  the Console. A session Google asks to sign in again, or a browser that does not answer, is
+  `"works": false` and the line `console: does not work: <why> — run droidless auth login again`;
+  the exit code stays 0. With no session it is `false` and no browser starts. When it works,
+  `lastWorked` is now.
+
+## The Play Console session
+
+A few steps exist only on Play Console's web pages. For those, droidless uses a browser of yours
+(Chrome, Chromium, Edge or Brave), started on a profile of droidless's own: `console-profile` in
+droidless's data directory. You sign in there once:
+
+```bash
+droidless auth login
+```
+
+```text
+Sign in to Google in the browser droidless opened, then quit the browser once the Play Console shows
+Signed in to Play Console. The session reaches developer 5166846112789481355.
+```
+
+- The browser opens visibly at Play Console. Sign in as you always do; droidless never sees your
+  password, and does not drive this window: Google refuses a sign-in in a browser a program
+  drives. Once a page of a developer account shows, quit the browser (not just its window).
+- droidless then starts the browser headless on the same profile and keeps the developer account
+  it lands on. When it lands on Google's sign-in instead, the sign-in was not finished: exit 24,
+  and nothing is kept.
+- You have 10 minutes to quit the browser. After that droidless closes it, and it is exit 24.
+- On macOS the system may ask whether the browser may use its "Safe Storage" key. Allow it: the
+  browser keeps the session's cookies encrypted with it, and the headless runs later need the same
+  answer.
+- It needs you there: under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal it is exit
+  23.
+- droidless keeps `console-session.json` beside the profile: the developer accounts the sign-in
+  reaches and when. The cookies stay in the browser's own encrypted store.
+- Its `--json` document is `{"developers": [{"id": "…", "name": ""}], "signedIn": "…"}`.
+
+The steps that need the session start the same browser on that profile, headless. When Google asks
+to sign in again, the browser opens visibly for you, as `auth login` does: sign in, quit it, and the
+step goes on headless. Under `--no-input` that is exit 24 instead. `auth status --check` is such a step: it never opens a window.
+
+One Google sign-in can reach several developer accounts; `auth login` keeps them all. A step acts
+on the developer account chosen as for every command (`--developer`, then `droidless.yml`, then
+`developer use`), and one the sign-in does not reach is exit 24, naming the ones it does. What the
+steps are, what they never do and the risk to your account are in [the Play Console
+steps](console.md). The browser is found among Chrome, Chromium, Edge and Brave, in that order;
+`DROIDLESS_BROWSER` names another ([config](config.md#environment-variables)). On Windows the
+session is not available yet (milestone 6b): droidless cannot start the headless browser there, so
+`auth login` and every step that needs the session end in exit 24, and the steps stay checklists.
+
+```bash
+droidless auth logout
+```
+
+removes the profile and the file. Google still counts that sign-in until it ends; to end it now,
+sign the browser out in your Google account's
+[device activity](https://myaccount.google.com/device-activity). Its `--json` document is
+`{"removed": true}`, and `false` when no session was held.
 
 ## The order a credential is found in
 
@@ -377,5 +447,6 @@ program of the job. The tools droidless starts never get either variable, but yo
 | 0 | Done, or you declined a question. |
 | 10 | `config`: a file is not a key droidless uses, a credential in the environment is not one, the config file cannot take `developer use`, or the key was stored but the source file could not be deleted (`--delete-file`). |
 | 20 | `account`: Google refuses, no credential or no Cloud login is found, or the store fails (a store failure is 20 for these commands, not 10). |
-| 23 | `input`: a question would be needed under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. |
+| 23 | `input`: a question would be needed under `--no-input`, `DROIDLESS_NO_INPUT=1` or without a terminal. Pass `--yes`. `auth login` there. |
+| 24 | `web`: no browser is found, `auth login` saw no developer page within 10 minutes, or Google asks to sign in again where no one can. |
 | 64 | `usage`: no developer is known (`which developer account is this for? — pass --developer <id>, or run droidless developer use <id>`), a bad ID, or `create --github`. |

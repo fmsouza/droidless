@@ -936,3 +936,275 @@ fn users_list_show_and_invite_are_exit_23_when_the_vault_is_locked_under_no_inpu
     assert!(home.asker.asked().is_empty());
     assert!(home.transport.sent().is_empty());
 }
+
+const DEV: &str = "1111111111111111111";
+const CONSOLE_APP: &str = "2222222222222222222";
+const ACCOUNT: &str = "droidless@example-project.iam.gserviceaccount.com";
+const PACKAGE: &str = "com.example.app";
+
+/// The Console's users answer, listing `ACCOUNT` with app permissions for `apps` when given.
+fn console_users(apps: Option<&[&str]>) -> Value {
+    let mut users = vec![json!({"1": "owner@example.com", "11": 1})];
+    if let Some(apps) = apps {
+        let apps: Vec<Value> = apps
+            .iter()
+            .map(|app| json!({"1": {"1": app}, "2": [4]}))
+            .collect();
+        users.push(json!({"1": ACCOUNT, "3": 1, "6": apps}));
+    }
+    json!({ "1": users })
+}
+
+/// A home whose API credential is `ACCOUNT`'s key, holding a Play Console session whose
+/// developer lists the app, and whose users read answers `before`, then `after`.
+fn inviting(before: Value, after: Value) -> (Home, droidless_console::ScriptedConsole) {
+    let console = droidless_console::ScriptedConsole::new(DEV);
+    console.answer(
+        "appSummaries",
+        droidless_console::answers::apps(DEV, &[(CONSOLE_APP, PACKAGE)]),
+    );
+    console.answer("/users", before);
+    console.answer("/users", after);
+    let home = Home::new(&[])
+        .with_env(
+            "DROIDLESS_SERVICE_ACCOUNT",
+            &droidless_testkit::service_account_json(ACCOUNT),
+        )
+        .with_console(console.clone());
+    (home, console)
+}
+
+fn invite_web(home: &Home, extra: &[&str]) -> Ran {
+    let mut args = vec![
+        "users",
+        "invite",
+        "--service-account",
+        "--app",
+        PACKAGE,
+        "--developer",
+        DEV,
+    ];
+    args.extend_from_slice(extra);
+    home.run(&args, false)
+}
+
+#[test]
+fn invite_takes_the_email_from_the_credential_when_the_service_account_flag_is_given() {
+    // Arrange
+    let (home, console) = inviting(console_users(None), console_users(Some(&[CONSOLE_APP])));
+    // Act
+    let ran = invite_web(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        console
+            .actions()
+            .contains(&droidless_console::ConsoleAction::Enter(
+                "invite email field",
+                ACCOUNT.to_owned()
+            )),
+        "{:?}",
+        console.actions()
+    );
+    assert!(
+        console
+            .actions()
+            .contains(&droidless_console::ConsoleAction::Pick(
+                "app option",
+                format!(", {PACKAGE}")
+            )),
+        "{:?}",
+        console.actions()
+    );
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+    assert_eq!(
+        ran.out,
+        format!("Invited {ACCOUNT} to {PACKAGE} through Play Console.\n")
+    );
+}
+
+#[test]
+fn invite_reads_back_the_permissions_when_the_invite_is_saved() {
+    // Arrange
+    let (home, console) = inviting(console_users(None), console_users(Some(&[CONSOLE_APP])));
+    // Act
+    let ran = invite_web(&home, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    let actions = console.actions();
+    let users = droidless_console::ConsoleAction::Read(format!("v1/developers/{DEV}/users"));
+    assert_eq!(
+        actions[actions.len() - 3..],
+        [
+            droidless_console::ConsoleAction::Press("Invite button"),
+            droidless_console::ConsoleAction::WaitSaved,
+            users,
+        ]
+    );
+    assert_eq!(
+        ran.json(),
+        json!({
+            "developer": DEV,
+            "email": ACCOUNT,
+            "packageName": PACKAGE,
+            "permissions": droidless_console::APP_PERMISSIONS,
+            "changed": true,
+            "dryRun": false,
+        })
+    );
+}
+
+#[test]
+fn invite_refuses_with_26_when_the_read_back_lacks_the_app() {
+    // Arrange
+    let (home, _console) = inviting(console_users(None), console_users(Some(&[])));
+    // Act
+    let ran = invite_web(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 26, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("the invitation of the API account"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn invite_sends_nothing_when_the_account_is_already_listed_for_the_app() {
+    // Arrange
+    let (home, console) = inviting(console_users(Some(&[CONSOLE_APP])), json!({}));
+    // Act
+    let ran = invite_web(&home, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+    assert_eq!(ran.json()["changed"], json!(false));
+}
+
+#[test]
+fn invite_opens_no_form_when_dry_run_is_set() {
+    // Arrange
+    let (home, console) = inviting(console_users(None), json!({}));
+    // Act
+    let ran = invite_web(&home, &["--dry-run"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+    assert!(
+        ran.out
+            .starts_with(&format!("Would invite {ACCOUNT} to {PACKAGE}")),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn invite_refuses_with_24_and_the_checklist_when_no_session_is_held() {
+    // Arrange
+    let home = Home::new(&[]).with_env(
+        "DROIDLESS_SERVICE_ACCOUNT",
+        &droidless_testkit::service_account_json(ACCOUNT),
+    );
+    // Act
+    let ran = invite_web(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages.contains("Invite the API account"),
+        "{}",
+        ran.messages
+    );
+}
+
+#[test]
+fn invite_is_a_usage_error_when_an_email_comes_with_the_service_account_flag() {
+    // Arrange
+    let (home, console) = inviting(console_users(None), json!({}));
+    // Act
+    let ran = invite_web(&home, &["someone@example.com"]);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+    assert!(console.actions().is_empty(), "{:?}", console.actions());
+}
+
+#[test]
+fn invite_is_a_usage_error_when_neither_an_email_nor_the_service_account_flag_is_given() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let ran = home.run(&["users", "invite", "--developer", DEV], false);
+    // Assert
+    assert_eq!(ran.code, 64, "{}", ran.messages);
+}
+
+#[test]
+fn invite_refuses_with_24_when_the_account_is_a_user_without_the_app() {
+    // Arrange
+    let (home, console) = inviting(console_users(Some(&["3333333333333333333"])), json!({}));
+    // Act
+    let ran = invite_web(&home, &[]);
+    // Assert
+    assert_eq!(ran.code, 24, "{}", ran.messages);
+    assert!(
+        ran.messages
+            .contains(&format!("is listed without permissions for {PACKAGE}")),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        ran.messages.contains("Give the API account the app"),
+        "{}",
+        ran.messages
+    );
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+}
+
+#[test]
+fn invite_sends_nothing_and_says_so_when_the_account_holds_account_wide_permissions() {
+    // Arrange
+    let (home, console) = inviting(
+        json!({"1": [{"1": ACCOUNT, "3": 1, "5": [1, 2]}]}),
+        json!({}),
+    );
+    // Act
+    let ran = invite_web(&home, &["--json"]);
+    // Assert
+    assert_eq!(ran.code, 0, "{}", ran.messages);
+    assert!(
+        ran.messages.contains(&format!(
+            "{ACCOUNT} is listed with account-wide permissions, taken to cover {PACKAGE}"
+        )),
+        "{}",
+        ran.messages
+    );
+    assert_eq!(ran.json()["changed"], json!(false));
+    assert!(
+        !console
+            .actions()
+            .iter()
+            .any(|action| matches!(action, droidless_console::ConsoleAction::Open(_))),
+        "{:?}",
+        console.actions()
+    );
+}

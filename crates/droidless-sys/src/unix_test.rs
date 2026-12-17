@@ -1,4 +1,5 @@
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Stdio};
@@ -507,4 +508,49 @@ fn rename_unsupported_names_what_this_system_says_when_it_cannot_rename_without_
     let mut expected = expected.to_vec();
     expected.sort_unstable();
     assert_eq!(unsupported, expected);
+}
+
+#[test]
+fn devtools_fds_keeps_its_sources_when_they_sit_on_fd_3_or_4() {
+    // Arrange
+    const TEST: &str = "devtools_fds_keeps_its_sources_when_they_sit_on_fd_3_or_4";
+    if role().is_none() {
+        // Fds 3 and 4 are taken over below, so that part runs in a child of its own.
+        let status = child(TEST, "sources").status().unwrap();
+        assert!(status.success(), "the child failed: {status}");
+        return;
+    }
+    // A pipe on the lowest free fds, 3 and 4 in a fresh process, so the pipes below land above
+    // them; dup2 replaces it, so its ends are let go of without being closed.
+    let (low_read, low_write) = io::pipe().unwrap();
+    let low = (low_read.into_raw_fd(), low_write.into_raw_fd());
+    assert_eq!(low, (3, 4), "fds 3 and 4 were free");
+    let (child_reads, mut to_child) = io::pipe().unwrap();
+    let (mut from_child, child_writes) = io::pipe().unwrap();
+    // Each source sits where the other must go: the child's reading end on 4, its writing end on 3.
+    // SAFETY: dup2 takes two descriptors and touches no memory; fds 3 and 4 of this child are not
+    // used by anything else.
+    unsafe {
+        assert_ne!(libc::dup2(child_reads.as_raw_fd(), 4), -1);
+        assert_ne!(libc::dup2(child_writes.as_raw_fd(), 3), -1);
+    }
+    drop((child_reads, child_writes));
+    // SAFETY: fds 4 and 3 were just made by dup2 and nothing else owns them.
+    let (reads_on_4, writes_on_3) = unsafe { (OwnedFd::from_raw_fd(4), OwnedFd::from_raw_fd(3)) };
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "head -c 5 <&3 >&4"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    // Act
+    devtools_fds(&mut command, reads_on_4, writes_on_3);
+    let mut echo = command.spawn().unwrap();
+    drop(command);
+    to_child.write_all(b"hello").unwrap();
+    drop(to_child);
+    let mut echoed = Vec::new();
+    from_child.read_to_end(&mut echoed).unwrap();
+    // Assert
+    assert_eq!(echoed, b"hello");
+    assert!(echo.wait().unwrap().success());
 }

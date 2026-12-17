@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use droidless_console::{Console, DeveloperRef, ScriptedConsole, SessionFile};
 use droidless_core::{Arch, Dirs, Env, Interaction, Messages, Os, OsRandom, Platform, Secret, fs};
 use droidless_http::{Method, Response};
 use droidless_secrets::{Entry, EntryName, Kind, Metadata, SecretStore, system_adapter};
@@ -21,7 +22,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 
 use crate::app::{Io, run_with};
-use crate::context::Seams;
+use crate::context::{ConsoleSeam, Seams};
 
 /// The group id a home's runs have: fixed, never the real one (M7b pre-flight 7).
 pub(crate) const GROUP: u32 = 4242;
@@ -50,6 +51,8 @@ pub(crate) struct Home {
     pub(crate) sleeper: Arc<RecordingSleeper>,
     /// The runner every child process goes to; [`Home::with_runner`] scripts it.
     pub(crate) runner: Arc<ScriptedProcessRunner>,
+    /// What opens the Play Console session; [`Home::with_console`] sets it.
+    console: Option<ConsoleSeam>,
 }
 
 /// `path` as a resume hint prints it: one POSIX shell word, quoted when it holds a backslash or a
@@ -107,7 +110,38 @@ impl Home {
             transport: Arc::new(ScriptedTransport::new()),
             sleeper: Arc::new(RecordingSleeper::new()),
             runner: Arc::new(ScriptedProcessRunner::new()),
+            console: None,
         }
+    }
+
+    /// The same home, holding a Play Console session that reaches `console`'s developer, opened
+    /// as `console`: clones of it, so the test keeps what the command did.
+    pub(crate) fn with_console(self, console: ScriptedConsole) -> Self {
+        let developer = Console::developer(&console).to_owned();
+        self.with_console_opening(&developer, move || {
+            Ok(Box::new(console.clone()) as Box<dyn Console>)
+        })
+    }
+
+    /// The same home, holding a Play Console session that reaches `developer` (its profile and
+    /// its file, signed in on 2023-11-01), opened by `open`.
+    pub(crate) fn with_console_opening(
+        mut self,
+        developer: &str,
+        open: impl Fn() -> droidless_core::Result<Box<dyn Console>> + Send + Sync + 'static,
+    ) -> Self {
+        fs::create_private_dir(&droidless_console::profile_dir(&self.dirs.data)).unwrap();
+        let file = SessionFile {
+            developers: vec![DeveloperRef {
+                id: developer.to_owned(),
+                name: String::new(),
+            }],
+            signed_in: "2023-11-01T00:00:00Z".to_owned(),
+            last_worked: None,
+        };
+        file.write(&self.dirs.data, &OsRandom).unwrap();
+        self.console = Some(ConsoleSeam::new(open));
+        self
     }
 
     /// The same home, whose child processes answer from `runner`; `runner` then lists what ran.
@@ -394,6 +428,7 @@ impl Home {
                 arch: Arch::X86_64,
             },
             sdk_pins: tools_pins,
+            console: self.console.clone(),
         }
     }
 

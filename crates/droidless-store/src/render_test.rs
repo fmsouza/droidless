@@ -355,7 +355,7 @@ fn render_shows_a_price_change_when_a_regional_price_differs() {
         parts: droidless_manifest::Parts::all(),
         prune: false,
     };
-    let plan = crate::build::plan(PACKAGE, &local, &remote, &options).unwrap();
+    let plan = crate::build::plan(PACKAGE, &local, &remote, &options, None).unwrap();
     // Act
     let text = render(&plan, RenderOptions::default());
     // Assert

@@ -17,6 +17,7 @@ use droidless_store::{
 };
 use serde_json::{Value, json};
 
+use super::release_review::send_for_submit;
 use super::upload::{local_notes, release_track, strict};
 use crate::cli::{
     ReleaseCreateArgs, ReleaseNotesArgs, ReleasePromoteArgs, ReleaseStatusArgs, ReleaseSubmitArgs,
@@ -245,7 +246,8 @@ pub(crate) fn notes(context: &mut Context<'_>, args: &ReleaseNotesArgs) -> Resul
 /// track, for `--hold-review`, for a bundle of another app and for a status or fraction that do
 /// not fit; in the `check` stage for a bundle it cannot read; in the `release` stage when a check
 /// fails (21) or a release is in review (22); in the `input` stage when the question cannot be
-/// asked; in the `web` stage when the release waits for the Console's "send for review"; and in
+/// asked; in the `web` stage when the release waits for the Console's "send for review" (with a
+/// session held, as `release review send` ends: its checklist when changes wait); and in
 /// the `account` stage when Google refuses a request.
 pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Result<()> {
     if args.commit.hold_review {
@@ -309,14 +311,23 @@ pub(crate) fn submit(context: &mut Context<'_>, args: &ReleaseSubmitArgs) -> Res
             "Send version {code} of {app} to review on {track}?"
         ))
     };
-    let submitted = droidless_store::submit(
+    let submitted = match droidless_store::submit(
         &play,
         &app,
         local.as_ref(),
         project.as_ref(),
         &options,
         &mut approve,
-    )?;
+    ) {
+        // The release waits for the Console's "send for review": with a session, the CLI sends
+        // it (the store cannot reach the Console).
+        Err(waits)
+            if waits.stage() == Stage::WebSession && context.console_session()?.is_some() =>
+        {
+            return Err(send_for_submit(context, waits));
+        }
+        submitted => submitted?,
+    };
     let failing = submitted
         .checks
         .iter()

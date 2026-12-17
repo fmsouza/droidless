@@ -658,8 +658,10 @@ fn import_is_a_usage_error_when_the_kind_is_a_google_session() {
     // Assert
     assert_eq!(ran.code, 64, "{}", ran.messages);
     assert!(
-        ran.messages
-            .starts_with("[usage] google-session entries are made by droidless auth login"),
+        ran.messages.starts_with(
+            "[usage] the Play Console session is droidless's own browser profile, not a \
+                 stored entry — run droidless auth login"
+        ),
         "{}",
         ran.messages
     );

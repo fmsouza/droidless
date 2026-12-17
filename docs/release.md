@@ -649,9 +649,11 @@ When no check fails and you agree to `Send version 13 of com.example.app to revi
 
 Other exits: 23 when it must ask and cannot (`--no-input` without `--yes`), 24 when the release is
 already on the track but waits for you to send it for review in the Console
-(`[web] version 13 of … waits on production to be sent for review — …` with the Console steps;
-droidless cannot do that in this version), 20 when Google refuses a request, and 64 for a bad
-option.
+(`[web] version 13 of … waits on production to be sent for review — …` with the Console steps),
+20 when Google refuses a request, and 64 for a bad option. With a
+[Play Console session](console.md), that last case runs [`release review send`](#release-review-status-and-send-web)
+first; droidless does not press Send for review in this version, so it still ends in 24, with the
+Publishing overview's checklist when changes wait there.
 
 A release in review stops `submit` unless you pass `--if-in-review cancel`. A commit Google refuses
 because changes are in review is exit 22 as well.
@@ -663,6 +665,44 @@ the track with the same codes is not written again. A `draft` release and one th
 (`NOT_APPROVED`) are written again with the status you ask for, so the same code can be sent again
 after a rejection; whether Play accepts it is recorded in the acceptance run. A release that is
 `NOT_SENT_FOR_REVIEW` and has nothing to write is exit 24. `--dry-run` does not predict that exit.
+
+## `release review status` and `send` `[web]`
+
+```bash
+droidless release review status --app com.example.app
+droidless release review send --app com.example.app
+```
+
+These read Play Console's Publishing overview through the [Play Console session](console.md).
+Without one they are exit 24, with the steps to take in the Console.
+
+```text
+Managed publishing: off
+Last published: 2026-12-01T10:00:00Z
+Nothing waits to be sent for review.
+```
+
+`status` says whether managed publishing is on, when the app was last published, and whether
+changes wait to be sent for review. When the overview shows changes droidless cannot list yet, the
+last line is `Changes are waiting in the Publishing overview; droidless cannot list them yet.`
+
+```json
+{
+  "packageName": "com.example.app",
+  "managedPublishing": false,
+  "lastPublished": "2026-12-01T10:00:00Z",
+  "pending": [],
+  "inReview": null,
+  "lastRejection": null
+}
+```
+
+`pending` is `[]` when nothing waits and `null` when changes wait that droidless cannot list.
+`inReview` and `lastRejection` are always `null` in this version.
+
+`send` with nothing waiting says `Nothing waits to be sent for review.` and exits 0. With changes
+waiting it presses nothing: it stops with exit 24 and the checklist (open the Publishing overview,
+press Send for review), with or without `--dry-run`. Sending for review is by hand in this version.
 
 ## Play's floors
 

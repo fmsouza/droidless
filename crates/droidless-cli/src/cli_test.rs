@@ -188,3 +188,83 @@ fn only_help_names_every_part_when_a_store_command_is_read() {
     // Assert
     assert!(missing.is_empty(), "{missing:?}");
 }
+
+/// The words every command and option that opens the Play Console session says in its `--help`.
+const WEB_INTERFACE: &str = "Play Console's undocumented web interface";
+
+/// Every command that opens the Play Console session, by its path.
+const WEB_COMMANDS: &[&[&str]] = &[
+    &["auth", "login"],
+    &["apps", "create"],
+    &["store", "push"],
+    &["store", "pull"],
+    &["store", "data-safety", "pull"],
+    &["testers", "lists"],
+    &["testers", "lists", "list"],
+    &["testers", "lists", "create"],
+    &["tracks", "countries"],
+    &["tracks", "countries", "show"],
+    &["tracks", "countries", "set"],
+    &["release", "review"],
+    &["release", "review", "status"],
+    &["release", "review", "send"],
+    &["provision", "apply"],
+    &["cloud", "bootstrap"],
+    &["auth", "service-account", "create"],
+];
+
+/// Every option that opens the Play Console session, by its command's path and its name.
+const WEB_OPTIONS: &[(&[&str], &str)] = &[
+    (&["auth", "status"], "check"),
+    (&["apps", "list"], "web"),
+    (&["testers", "add"], "list"),
+    (&["testers", "remove"], "list"),
+    (&["users", "invite"], "service-account"),
+    (&["live-check"], "web"),
+];
+
+/// The command at `path` under the root.
+fn command_at(path: &[&str]) -> Option<clap::Command> {
+    let mut command = <Cli as clap::CommandFactory>::command();
+    command.build();
+    for name in path {
+        command = command.find_subcommand(name)?.clone();
+    }
+    Some(command)
+}
+
+/// Text with every run of whitespace as one space, so a wrapped line still reads as one sentence.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn help_names_the_undocumented_web_interface_when_a_command_opens_the_console_session() {
+    // Arrange
+    let mut missing = Vec::new();
+    // Act
+    for path in WEB_COMMANDS {
+        let help = command_at(path)
+            .map(|mut command| command.render_long_help().to_string())
+            .unwrap_or_default();
+        if !one_line(&help).contains(WEB_INTERFACE) {
+            missing.push(path.join(" "));
+        }
+    }
+    for (path, option) in WEB_OPTIONS {
+        let help = command_at(path)
+            .and_then(|command| {
+                command
+                    .get_arguments()
+                    .find(|arg| arg.get_long() == Some(option))
+                    .and_then(|arg| arg.get_long_help().or_else(|| arg.get_help()))
+                    .map(ToString::to_string)
+            })
+            .unwrap_or_default();
+        if !one_line(&help).contains(WEB_INTERFACE) {
+            missing.push(format!("{} --{option}", path.join(" ")));
+        }
+    }
+    // Assert
+    assert!(missing.is_empty(), "{missing:?}");
+}

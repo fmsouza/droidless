@@ -23,6 +23,7 @@ fn plan_of(local: &PlayDir, catalog: Catalog, prune: bool) -> droidless_core::Re
             parts: Parts::all(),
             prune,
         },
+        None,
     )
 }
 

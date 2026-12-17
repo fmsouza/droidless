@@ -6,9 +6,10 @@ use serde::Serialize;
 
 use crate::app::{APP_FILE, package_conflict};
 use crate::catalog::catalog_findings;
+use crate::content_rating::CONTENT_RATING;
 use crate::csv::{CsvProblem, csv_rows};
 use crate::image::{ImageFile, ImageFormat, ImageKind};
-use crate::parts::{Part, Parts};
+use crate::parts::{Part, Parts, WebPart};
 use crate::project::ProjectFile;
 use crate::text::{RELEASE_NOTES_LIMIT, TextField, TextFile, char_count};
 use crate::tree::PlayDir;
@@ -106,6 +107,16 @@ pub fn validate(dir: &PlayDir, project: Option<&ProjectFile>, parts: &Parts) -> 
             format!("defaultLanguage is {language}, but play/listings/{language} does not exist"),
         );
     }
+    if let Some(declarations) = dir.app.as_ref().and_then(|app| app.declarations.as_ref())
+        && parts.web(dir.app.as_ref()).contains(&WebPart::Declarations)
+    {
+        for problem in declarations.validate() {
+            found.error(None, &format!("play/{APP_FILE}"), problem);
+        }
+        if declarations.content_rating.is_some() {
+            content_rating_findings(dir, &mut found);
+        }
+    }
     for locale in dir.listings.values() {
         locale_findings(dir, locale, &mut found);
     }
@@ -199,6 +210,28 @@ fn is_youtube(address: &str) -> bool {
         && YOUTUBE_HOSTS
             .iter()
             .any(|known| host.eq_ignore_ascii_case(known))
+}
+
+/// The content-rating answers that `declarations.contentRating` points to: present, and parsed.
+fn content_rating_findings(dir: &PlayDir, found: &mut Findings) {
+    let path = format!("play/{CONTENT_RATING}");
+    match &dir.content_rating {
+        None => found.error(
+            None,
+            &path,
+            format!("declarations.contentRating names its answers, but play/{CONTENT_RATING} does not exist"),
+        ),
+        Some(doc) => {
+            if let Err(error) = doc.parse() {
+                // The finding names the file already: its message is the cause after the name.
+                let cause = error.cause();
+                let message = cause
+                    .strip_prefix(&path)
+                    .map_or(cause, |rest| rest.trim_start_matches(':').trim_start());
+                found.error(None, &path, message.to_owned());
+            }
+        }
+    }
 }
 
 fn locale_findings(dir: &PlayDir, locale: &LocaleDir, found: &mut Findings) {

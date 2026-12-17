@@ -570,6 +570,52 @@ fn create_private_dir_makes_a_0700_directory_when_parents_are_missing() {
     assert_eq!(mode_of(&path), 0o700);
 }
 
+#[cfg(unix)]
+#[test]
+fn ensure_private_dir_tightens_it_to_0700_when_it_already_exists_open_to_others() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Act
+    let result = ensure_private_dir(&path);
+    // Assert
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(mode_of(&path), 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn ensure_private_dir_makes_a_0700_directory_when_it_is_missing() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a").join("profile");
+    // Act
+    let result = ensure_private_dir(&path);
+    // Assert
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(mode_of(&path), 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn ensure_private_dir_refuses_and_leaves_the_target_alone_when_the_path_is_a_symlink() {
+    // Arrange
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("elsewhere");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let link = dir.path().join("profile");
+    symlink(&target, &link).unwrap();
+    // Act
+    let error = ensure_private_dir(&link).unwrap_err();
+    // Assert
+    assert_eq!(error.stage(), Stage::Config);
+    assert!(error.cause().contains("is a symlink"), "{}", error.cause());
+    assert_eq!(mode_of(&target), 0o755);
+}
+
 #[test]
 fn check_private_is_false_when_there_is_nothing_and_true_when_it_is_ours_alone() {
     // Arrange

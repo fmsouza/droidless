@@ -194,7 +194,26 @@ pub trait Child: Send + std::fmt::Debug {
     fn id(&self) -> u32;
     /// Waits for the child to end; its status is -1 when it ended without an exit code.
     fn wait(&mut self) -> Result<i32>;
+    /// The child's status if it has ended, as `wait` gives it, without waiting; `None` while it
+    /// runs. A child that cannot tell always says it runs.
+    fn try_wait(&mut self) -> Result<Option<i32>> {
+        Ok(None)
+    }
     fn kill(&mut self) -> Result<()>;
+}
+
+/// This process's ends of a child's DevTools pipe: what is written to `to_child` the child reads
+/// on its fd 3, and what it writes on its fd 4 is read from `from_child` (Chrome's
+/// `--remote-debugging-pipe`).
+pub struct DevtoolsPipe {
+    pub to_child: Box<dyn Write + Send>,
+    pub from_child: Box<dyn Read + Send>,
+}
+
+impl fmt::Debug for DevtoolsPipe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DevtoolsPipe").finish_non_exhaustive()
+    }
 }
 
 pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
@@ -202,6 +221,24 @@ pub trait ProcessRunner: Send + Sync + std::fmt::Debug {
     fn run(&self, command: &Command) -> Result<Output>;
     /// Starts the command and returns at once. Its streams are `Inherited` or `Null`.
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>>;
+    /// As `spawn`, for a child that must not outlive droidless: the runner's `started` hook is
+    /// told its pid, so an interrupt ends it with its group, `ended` once it is reaped, and its
+    /// `kill` ends its group too. A runner that watches nothing spawns it as `spawn` does.
+    fn spawn_watched(&self, command: &Command) -> Result<Box<dyn Child>> {
+        self.spawn(command)
+    }
+    /// As `spawn`, with a [`DevtoolsPipe`] on the child's fds 3 and 4. A runner that cannot give
+    /// one refuses.
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        Err(Error::new(
+            Stage::Run,
+            format!("{} cannot be given a devtools pipe", command.program),
+        )
+        .with_fix("start it through a runner that gives one"))
+    }
 }
 
 /// A runner that keeps the variables `names` from every command it runs, as each command's own
@@ -233,14 +270,27 @@ impl ProcessRunner for Scrubbing {
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
         self.runner.spawn(&self.scrubbed(command))
     }
+
+    fn spawn_watched(&self, command: &Command) -> Result<Box<dyn Child>> {
+        self.runner.spawn_watched(&self.scrubbed(command))
+    }
+
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        self.runner
+            .spawn_with_devtools_pipe(&self.scrubbed(command))
+    }
 }
 
 /// What a platform adds around a real child: `pre_spawn` adjusts it before it starts (for `Tool`
 /// and `Only` children unless their streams are `Inherited`, so an interactive child stays in the
 /// terminal's foreground group, and for every child whose streams are `Null`, which is how a
 /// detached child is spawned), and `kill_tree` stops it and what it started when it overruns its
-/// timeout. `started` and `ended` are told the pid of every child `run` starts and when it is
-/// done, for the signal cleanup.
+/// timeout, or when a child spawned watched or with a devtools pipe is killed. `started` and
+/// `ended` are told the pid of every child `run` starts, and of every child spawned watched or
+/// with a devtools pipe, and when it is done, for the signal cleanup.
 #[derive(Debug, Clone, Copy)]
 pub struct ProcessHooks {
     pub pre_spawn: fn(&mut std::process::Command),
@@ -452,6 +502,47 @@ impl SystemProcessRunner {
         }
         process
     }
+
+    /// Starts `process`, prepared from `command`, with its stdout and stderr by the command's
+    /// streams, and returns at once. `process` is dropped once the child is started.
+    fn start(&self, command: &Command, mut process: std::process::Command) -> Result<SystemChild> {
+        let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
+        let streams = || {
+            if command.streams == Streams::Null {
+                Stdio::null()
+            } else {
+                Stdio::inherit()
+            }
+        };
+        process.stdout(streams()).stderr(streams());
+        // On Windows a detached child still inherits every inheritable handle of this process
+        // (std passes `bInheritHandles = TRUE`). The core makes no Win32 call, so the caller of a
+        // `Null` spawn makes this process's standard handles not inheritable first: the agent's
+        // launch does, through `droidless_sys::windows::stop_inheriting_standard_handles`.
+        #[cfg(windows)]
+        if command.streams == Streams::Null {
+            use std::os::windows::process::CommandExt;
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            process.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        }
+        let mut child = process.spawn().map_err(fail)?;
+        feed_stdin(&mut child, command);
+        Ok(SystemChild {
+            program: command.program.clone(),
+            child,
+            ended: None,
+            kill_tree: None,
+        })
+    }
+
+    /// Tells the `started` hook the child's pid, and has it tell `ended` once reaped and take
+    /// its group with it when killed.
+    fn watch(&self, child: &mut SystemChild) {
+        (self.hooks.started)(child.id());
+        child.ended = Some(self.hooks.ended);
+        child.kill_tree = Some(self.hooks.kill_tree);
+    }
 }
 
 /// Tells the `ended` hook that a child `run` started is done, on every way out of `run`.
@@ -601,41 +692,91 @@ impl ProcessRunner for SystemProcessRunner {
 
     fn spawn(&self, command: &Command) -> Result<Box<dyn Child>> {
         check_spawn_streams(command)?;
+        Ok(Box::new(self.start(command, self.prepare(command))?))
+    }
+
+    fn spawn_watched(&self, command: &Command) -> Result<Box<dyn Child>> {
+        check_spawn_streams(command)?;
+        let mut child = self.start(command, self.prepare(command))?;
+        self.watch(&mut child);
+        Ok(Box::new(child))
+    }
+
+    /// The child reads the first pipe on its fd 3 and writes the second on its fd 4; this process
+    /// keeps the other ends. The child's ends close here once it has started, so `from_child`
+    /// ends when the child does. The `started` hook is told its pid at once, and the child tells
+    /// `ended` once it is reaped, so an interrupt stops it meanwhile. Its `kill` goes through
+    /// `kill_tree` too, so the helpers a browser starts in its group go with it.
+    #[cfg(unix)]
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        check_spawn_streams(command)?;
         let fail = |e: std::io::Error| start_error(&command.program, &e.to_string());
+        let (child_reads, to_child) = std::io::pipe().map_err(fail)?;
+        let (from_child, child_writes) = std::io::pipe().map_err(fail)?;
         let mut process = self.prepare(command);
-        let streams = || {
-            if command.streams == Streams::Null {
-                Stdio::null()
-            } else {
-                Stdio::inherit()
-            }
-        };
-        process.stdout(streams()).stderr(streams());
-        // On Windows a detached child still inherits every inheritable handle of this process
-        // (std passes `bInheritHandles = TRUE`). The core makes no Win32 call, so the caller of a
-        // `Null` spawn makes this process's standard handles not inheritable first: the agent's
-        // launch does, through `droidless_sys::windows::stop_inheriting_standard_handles`.
-        #[cfg(windows)]
-        if command.streams == Streams::Null {
-            use std::os::windows::process::CommandExt;
-            const DETACHED_PROCESS: u32 = 0x0000_0008;
-            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-            process.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-        }
-        let mut child = process.spawn().map_err(fail)?;
-        feed_stdin(&mut child, command);
-        Ok(Box::new(SystemChild {
-            program: command.program.clone(),
-            child,
-        }))
+        droidless_sys::unix::devtools_fds(&mut process, child_reads.into(), child_writes.into());
+        let mut child = self.start(command, process)?;
+        self.watch(&mut child);
+        Ok((
+            Box::new(child),
+            DevtoolsPipe {
+                to_child: Box::new(to_child),
+                from_child: Box::new(from_child),
+            },
+        ))
+    }
+
+    #[cfg(windows)]
+    fn spawn_with_devtools_pipe(
+        &self,
+        command: &Command,
+    ) -> Result<(Box<dyn Child>, DevtoolsPipe)> {
+        check_spawn_streams(command)?;
+        Err(console_session_on_windows())
     }
 }
 
-/// A real child that was spawned.
+/// The refusal of the Play Console session on Windows, where droidless cannot give the headless
+/// browser its DevTools pipe yet (exit 24).
+#[must_use]
+pub fn console_session_on_windows() -> Error {
+    Error::new(
+        Stage::WebSession,
+        "the Console session is not available on Windows yet",
+    )
+    .with_fix(
+        "Console automation on Windows comes in milestone 6b; until then, run the Console steps \
+         on Linux or macOS",
+    )
+}
+
+/// A real child that was spawned. `ended`, when set, is the hook told its pid once it is reaped:
+/// by `wait`, by a `try_wait` that sees its end, or by `kill`, which then reaps it. `kill_tree`,
+/// when set, is the hook `kill` gives its pid first, to stop what it started, until it is reaped:
+/// after that the pid may name another process's group.
 #[derive(Debug)]
 struct SystemChild {
     program: String,
     child: std::process::Child,
+    ended: Option<fn(u32)>,
+    kill_tree: Option<fn(u32)>,
+}
+
+impl SystemChild {
+    /// Tells the `ended` hook, the first time only, and forgets the child's group.
+    fn reaped(&mut self) {
+        self.kill_tree = None;
+        if let Some(ended) = self.ended.take() {
+            ended(self.child.id());
+        }
+    }
+
+    fn wait_error(&self, e: &std::io::Error) -> Error {
+        start_error(&self.program, &e.to_string())
+    }
 }
 
 impl Child for SystemChild {
@@ -644,18 +785,34 @@ impl Child for SystemChild {
     }
 
     fn wait(&mut self) -> Result<i32> {
-        let status = self
-            .child
-            .wait()
-            .map_err(|e| start_error(&self.program, &e.to_string()))?;
+        let status = self.child.wait().map_err(|e| self.wait_error(&e))?;
+        self.reaped();
         Ok(status.code().unwrap_or(-1))
     }
 
+    fn try_wait(&mut self) -> Result<Option<i32>> {
+        let status = self.child.try_wait().map_err(|e| self.wait_error(&e))?;
+        if status.is_some() {
+            self.reaped();
+        }
+        Ok(status.map(|status| status.code().unwrap_or(-1)))
+    }
+
     fn kill(&mut self) -> Result<()> {
+        // Not yet reaped, the child still holds its pid, so its group is still its own.
+        if let Some(kill_tree) = self.kill_tree {
+            kill_tree(self.child.id());
+        }
         self.child.kill().map_err(|e| {
             Error::new(Stage::Run, format!("could not stop {}: {e}", self.program))
                 .with_fix("stop it from the system's process list")
-        })
+        })?;
+        // A child the hooks watch is reaped here, so `ended` is told it is gone.
+        if self.ended.is_some() {
+            self.child.wait().map_err(|e| self.wait_error(&e))?;
+            self.reaped();
+        }
+        Ok(())
     }
 }
 

@@ -118,7 +118,7 @@ Windows Credential Manager ([security.md](security.md#credential-manager)).
 |---|---|---|
 | `service-account` | A Google service account key (JSON), or a workload identity file. `import` checks that the file is one. | `DROIDLESS_SERVICE_ACCOUNT`, and `DROIDLESS_SERVICE_ACCOUNT@<developerId>` for one developer account |
 | `upload-key` | An upload keystore. | `DROIDLESS_UPLOAD_KEYSTORE` |
-| `google-session` | The Google web session. Made by `droidless auth login` (planned: the web-session milestone); `import` refuses it. | |
+| `google-session` | Not used: the Play Console session is droidless's own browser profile, made by [`droidless auth login`](credentials.md#the-play-console-session). `import` refuses it. | |
 | `password` | A password. | any name with `PASSWORD` in it |
 | `generic` | Anything else. | the rest |
 

@@ -5,6 +5,7 @@ use droidless_play::types::{AppDetails, Listing};
 use serde::Serialize;
 
 use crate::catalog::CatalogStep;
+use crate::web_parts::{ByHand, WebChange};
 
 /// What a change does to its subject.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -57,6 +58,11 @@ pub struct StorePlan {
     pub not_checked: Vec<NotChecked>,
     /// What the user should know before the plan is sent (D1).
     pub notes: Vec<String>,
+    /// The changes a Play Console session writes, after the API's (D4).
+    pub web_changes: Vec<WebChange>,
+    /// The values `play/app.yml` declares that droidless does not write: a person sets them in
+    /// the Play Console.
+    pub by_hand: Vec<ByHand>,
     #[serde(skip)]
     pub(crate) steps: Vec<Step>,
 }
@@ -71,14 +77,16 @@ impl StorePlan {
             remote_only: Vec::new(),
             not_checked: Vec::new(),
             notes: Vec::new(),
+            web_changes: Vec::new(),
+            by_hand: Vec::new(),
             steps: Vec::new(),
         }
     }
 
-    /// Whether the plan holds no change.
+    /// Whether the plan holds no change to send: none to Play and none to the Play Console.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.changes.is_empty()
+        self.changes.is_empty() && self.web_changes.is_empty()
     }
 
     /// What a push drops from Play: deleted subjects, and each media position Play has and the

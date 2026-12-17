@@ -171,6 +171,26 @@ pub fn create_private_dir(dir: &Path) -> Result<()> {
     builder.create(dir).map_err(|e| failure(dir, &e))
 }
 
+/// Creates a directory as [`create_private_dir`] does; one that already exists is made 0700 on
+/// Unix, so a directory droidless keeps private is private however it came to be. A symlink is
+/// refused and left as it is.
+pub fn ensure_private_dir(dir: &Path) -> Result<()> {
+    create_private_dir(dir)?;
+    let meta = sys::symlink_metadata(dir).map_err(|e| failure(dir, &e))?;
+    if meta.file_type().is_symlink() {
+        return Err(make_it_yours_alone(dir, "is a symlink"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o777 != 0o700 {
+            sys::set_permissions(dir, sys::Permissions::from_mode(0o700))
+                .map_err(|e| failure(dir, &e))?;
+        }
+    }
+    Ok(())
+}
+
 fn private_options() -> OpenOptions {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut options = OpenOptions::new();

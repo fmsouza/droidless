@@ -1,0 +1,32 @@
+[package]
+name = "droidless-browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Finds the installed Chrome, Chromium, Edge or Brave, starts it on droidless's profile and drives its page."
+
+[lints]
+workspace = true
+
+[features]
+# `ScriptedPage`, for tests of the crates that drive a page.
+testing = []
+
+[dependencies]
+# `Env`, `Error`, `Result`, `Stage` and the executable check.
+droidless-core.workspace = true
+# The DevTools protocol's messages.
+serde_json.workspace = true
+# The frame that carries a secret is wiped once it is written.
+zeroize.workspace = true
+
+[dev-dependencies]
+# The fake clock behind a wait that runs out.
+droidless-testkit.workspace = true
+# The scratch directory standing in for each install root.
+tempfile.workspace = true

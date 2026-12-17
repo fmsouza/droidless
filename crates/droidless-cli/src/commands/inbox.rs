@@ -1,4 +1,4 @@
-//! `droidless inbox list|show`: checklists until droidless has a Play Console session (D20).
+//! `droidless inbox list|show`: checklists until droidless automates them (D20).
 
 use droidless_core::{Result, quoted};
 use droidless_store::{ConsolePage, WebStep, console_url};
@@ -26,7 +26,7 @@ pub(crate) fn list(context: &mut Context<'_>) -> Result<()> {
         console: console_url(context.developer()?, ConsolePage::AppList),
         verify: None,
     };
-    Err(step.refusal(WHAT))
+    Err(step.not_automated(WHAT))
 }
 
 /// `droidless inbox show <id>`: where Play Console shows one message.
@@ -44,7 +44,7 @@ pub(crate) fn show(context: &mut Context<'_>, args: &InboxMessage) -> Result<()>
         console: console_url(context.developer()?, ConsolePage::AppList),
         verify: None,
     };
-    Err(step.refusal(WHAT))
+    Err(step.not_automated(WHAT))
 }
 
 #[cfg(test)]

@@ -43,7 +43,8 @@ libc = "0.2"
 aes-gcm = "0.11"
 # Derives the file secret store's key from its passphrase.
 scrypt = { version = "0.12", default-features = false }
-# Encodes ciphertext and salts, and small values kept inline in the Credential Manager, as text.
+# Encodes ciphertext and salts, and small values kept inline in the Credential Manager, as text;
+# decodes the binary payload of the Play Console's page data.
 base64 = "0.23"
 # Hashes the Credential Manager's chunked values, so a value torn between two writes is never returned.
 sha2 = { version = "0.11", default-features = false }
@@ -92,6 +93,10 @@ droidless-sdk = { version = "0.0.0", path = "crates/droidless-sdk" }
 droidless-sign = { version = "0.0.0", path = "crates/droidless-sign" }
 # The staged build directory, the Gradle init script and command, and the checks on the bundle Gradle wrote.
 droidless-build = { version = "0.0.0", path = "crates/droidless-build" }
+# Finds the installed Chrome, Chromium, Edge or Brave, and drives it for the Play Console steps.
+droidless-browser = { version = "0.0.0", path = "crates/droidless-browser" }
+# The Play Console: reads inside its page, writes through its forms, and the fake Console.
+droidless-console = { version = "0.0.0", path = "crates/droidless-console" }
 # Fake clock, sleeper and process runner for tests.
 droidless-testkit = { version = "0.0.0", path = "crates/droidless-testkit" }
 

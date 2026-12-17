@@ -44,7 +44,11 @@ pub struct Rpc {
 /// headers, which go only into the request, and no answer or error carries them.
 pub(crate) const CONSOLE_HEADERS_JS: &str = r#"async () => {
   let page = null;
-  try { page = JSON.parse(window.serializedInitialChunks.startupData)["1"]; } catch (e) { page = null; }
+  try {
+    const meta = document.querySelector('meta.initialChunks[itemprop="startupData"]');
+    const text = meta ? meta.getAttribute("content") : window.serializedInitialChunks.startupData;
+    page = JSON.parse(text)["1"];
+  } catch (e) { page = null; }
   const key = page ? page["8"] : null;
   const session = page ? page["27"] : null;
   if (typeof key !== "string" || typeof session !== "string") return {missing: "startup data"};

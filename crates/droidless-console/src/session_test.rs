@@ -773,7 +773,7 @@ fn launcher_starts_the_browser_headless_with_the_devtools_pipe_when_asked_for_a_
     let profile = profile_dir(data.path());
     let clock = clock();
     let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
-    let mut launch = launcher(&runner, &browser, &profile, clock, sleeper);
+    let mut launch = launcher(&runner, &browser, &profile, clock, sleeper, None);
     // Act
     let started = launch(APP_LIST);
     // Assert
@@ -788,6 +788,50 @@ fn launcher_starts_the_browser_headless_with_the_devtools_pipe_when_asked_for_a_
             .any(|arg| arg == "--remote-debugging-pipe")
     );
     assert_eq!(ran[0].args.last().map(String::as_str), Some(APP_LIST));
+}
+
+/// A trace sink that keeps its lines.
+#[derive(Debug, Default)]
+struct Kept(std::sync::Mutex<Vec<String>>);
+
+impl droidless_browser::TraceSink for Kept {
+    fn line(&self, text: &str) {
+        self.0.lock().unwrap().push(text.to_owned());
+    }
+}
+
+#[test]
+fn launcher_traces_the_browsers_first_command_when_given_a_trace() {
+    // Arrange: one pipe whose browser never answers, kept open, and none for the retry.
+    let data = TempDir::new().unwrap();
+    let (commands, to_child) = std::io::pipe().unwrap();
+    let (from_child, answers) = std::io::pipe().unwrap();
+    let runner = ScriptedProcessRunner::new().then_piped(droidless_core::DevtoolsPipe {
+        to_child: Box::new(to_child),
+        from_child: Box::new(from_child),
+    });
+    let browser = BrowserPath {
+        kind: BrowserKind::Chrome,
+        program: PathBuf::from("/opt/chrome/chrome"),
+    };
+    let profile = profile_dir(data.path());
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let kept = Arc::new(Kept::default());
+    let trace: Arc<dyn droidless_browser::TraceSink> = kept.clone();
+    let mut launch = launcher(&runner, &browser, &profile, clock, sleeper, Some(trace));
+    // Act
+    let started = launch(APP_LIST);
+    // Assert
+    assert!(started.is_err());
+    let lines = kept.0.lock().unwrap().clone();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("> Target.getTargets")),
+        "{lines:?}"
+    );
+    drop((commands, answers));
 }
 
 #[test]
@@ -968,4 +1012,33 @@ fn open_names_the_reached_accounts_when_the_console_lands_on_the_picker() {
     );
     assert!(page.navigations().is_empty());
     assert!(page.closed());
+}
+
+#[test]
+fn developer_list_reads_the_startup_data_meta_tag_when_the_console_serves_one() {
+    // Arrange: the Console moved its page data from a global into a meta tag (2026-12-17).
+    let recipe = DEVELOPER_LIST_JS;
+    // Act
+    let reads_meta = recipe.contains(r#"meta.initialChunks[itemprop="startupData"]"#);
+    let keeps_global = recipe.contains("window.serializedInitialChunks");
+    // Assert
+    assert!(reads_meta, "{recipe}");
+    assert!(keeps_global, "{recipe}");
+}
+
+#[test]
+fn listed_waits_for_the_page_data_when_the_picker_has_just_opened() {
+    // Arrange: the picker's address shows before its page data, which ends a 1.3 MB page.
+    let mut page = page_listing(ROOT_PICKER, &[(DEV, "Example Developer")]);
+    page.on(PAGE_DATA, Value::Bool(true));
+    // Act
+    let developers = listed(&mut page).unwrap();
+    // Assert
+    assert_eq!(developers.len(), 1);
+    let scripts = page.scripts();
+    let waited = scripts.iter().position(|script| script.contains(PAGE_DATA));
+    let read = scripts
+        .iter()
+        .position(|script| script.contains(DEVELOPERS));
+    assert!(waited.is_some() && waited < read, "{scripts:?}");
 }

@@ -165,7 +165,9 @@ runs, such as Gradle.
 
 `--verbose` adds each request and answer to standard error: the method, the URL, the status, the
 headers and the JSON bodies, with tokens and other secrets hidden
-([what `--verbose` shows](security.md#what---verbose-shows)). To keep them, send standard error to
+([what `--verbose` shows](security.md#what---verbose-shows)). With a Play Console session it also
+adds each command droidless sends the browser and how long the answer took, which shows where a
+`the browser did not answer … in 60 s` error got stuck. To keep them, send standard error to
 a file:
 
 ```bash

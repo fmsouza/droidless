@@ -171,8 +171,14 @@ both XHR and `fetch`, with credentials included:
 | `Content-Type` | the constant `application/json+protobuf` |
 | `X-Goog-AuthUser` | the `/u/{n}/` segment of the page's path |
 | `Authorization` | `SAPISIDHASH {ts}_{sha1("{ts} {SAPISID} {origin}")}`: `ts` in Unix seconds, `SAPISID` the page's cookie, `origin` the page's origin (`https://play.google.com`) |
-| `X-Goog-Api-Key` | `JSON.parse(window.serializedInitialChunks.startupData)["1"]["8"]` |
-| `X-Play-Console-Session-Id` | `JSON.parse(window.serializedInitialChunks.startupData)["1"]["27"]` (8 hex digits) |
+| `X-Goog-Api-Key` | `startupData["1"]["8"]` (see below) |
+| `X-Play-Console-Session-Id` | `startupData["1"]["27"]` (8 hex digits) |
+
+`startupData` is the page's page data, a JSON string. Since 2026-12-17 (seen on Portavia's
+account) the Console serves it as the content of `<meta class="initialChunks" itemprop="startupData">`,
+at the very end of a page of about 1.3 MB, so a page's address shows well before its page data;
+before that it was `window.serializedInitialChunks.startupData`, which is gone. Its shape did not
+change. droidless reads the meta tag and falls back to the global.
 
 Besides, a real `Accept-Language: en` header. The Console's own calls add the query parameters of
 each read (for example `pageSize=500`).
@@ -187,7 +193,7 @@ Console's app id), `"2"` the title, `"5"` the package name, `"16"` the default l
 ### The developer list
 
 No call: the developer picker (`/console/u/{n}/developers/`) carries it in its own page data,
-`JSON.parse(window.serializedInitialChunks.startupData)["4"]`, one entry per developer account the
+`startupData["4"]`, one entry per developer account the
 signed-in user reaches: `"1": {"1": "{dev}"}`, `"3"` the account's name, `"5"` its currency,
 `"9"` its country. A developer page's `startupData["1"]["1"]` is `/console/u/{n}/developers/{dev}`.
 

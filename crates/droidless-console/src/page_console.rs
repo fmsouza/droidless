@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use droidless_browser::Page;
-use droidless_core::{Clock, Error, Result, Secret, Sleeper, Stage};
-use serde_json::Value;
+use droidless_core::{Clock, Error, Result, Secret, Sleeper, Stage, quoted};
+use serde_json::{Value, json};
 
 use crate::rpc::{CONSOLE_FIX, SIGN_IN_FIX};
 use crate::{Console, Control, Rpc};
@@ -37,6 +37,22 @@ const TOUR_CLOSE: &[&str] = &[
 /// them; any other dialog with a next control (a stepper's, whose last step saves) is refused
 /// ("Ruling (Task 17, I2)").
 const TOUR_MARK: &[&str] = &[r#"[debug-id="pagination-circle"]"#];
+
+/// What the Console's confirmation after a save holds, all of them: since 2026-12 a save ends in
+/// "Go to Publishing overview?" (a message, Yes to go there, No), not in a snackbar. Only
+/// `wait_saved` takes a dialog of this shape as the save done; anywhere else it is refused as any
+/// other dialog. The read-back after the save still decides whether the value landed.
+const CONFIRMATION_MARK: &[&str] = &[
+    r#"[debug-id="message"]"#,
+    r#"[debug-id="yes-button"]"#,
+    r#"[debug-id="no-button"]"#,
+];
+
+/// The confirmation's close control, which leaves the page where it is.
+const CONFIRMATION_CLOSE: &[&str] = &[
+    r#"[debug-id="close-icon-button"] button"#,
+    r#"[debug-id="close-icon-button"]"#,
+];
 
 /// The host of Google's sign-in, where a session that is gone or challenged lands.
 pub(crate) const SIGN_IN_HOST: &str = "accounts.google.com";
@@ -105,16 +121,22 @@ const setValue = (el, text) => {
   field.dispatchEvent(new Event("input", {bubbles: true}));
   field.dispatchEvent(new Event("change", {bubbles: true}));
 };
-const dialog = (expected, tour, circles) => {
+const dialog = (expected, tour, circles, confirmation = null) => {
   for (const box of document.querySelectorAll("[role=dialog], mat-dialog-container")) {
     if (!visible(box)) continue;
     if (expected.some((s) => box.matches(s) || box.querySelector(s) !== null)) continue;
+    if (confirmation && confirmation.marks.every((s) => box.querySelector(s) !== null)) {
+      for (const s of confirmation.close) {
+        const close = [...box.querySelectorAll(s)].find(visible);
+        if (close) return {state: "saved", ...centre(close)};
+      }
+    }
     const marked = circles.some((s) => box.querySelector(s) !== null);
     for (const s of tour) {
       const next = [...box.querySelectorAll(s)].find(visible);
       if (next) return {state: "next", circles: marked, ...centre(next)};
     }
-    return {state: "dialog"};
+    return {state: "dialog", text: (box.innerText || "").slice(0, 400)};
   }
   return {state: "none"};
 };
@@ -151,7 +173,10 @@ enum Dialog {
     None,
     /// A tour, and the centre of its close control.
     Tour(f64, f64),
-    Unexpected,
+    /// The confirmation after a save, and the centre of its close control.
+    Saved(f64, f64),
+    /// Any other dialog, with its text when the page gave it.
+    Unexpected(Option<String>),
 }
 
 impl<P: Page> PageConsole<P> {
@@ -260,22 +285,45 @@ impl<P: Page> PageConsole<P> {
     /// selectors): the tour only when it holds both a next control and the tour's pagination
     /// circles.
     fn dialog(&mut self, expected: &Value) -> Result<Dialog> {
+        self.dialog_after(expected, false)
+    }
+
+    /// As [`PageConsole::dialog`]; after a save (`saved`), a dialog of the confirmation's shape
+    /// is that confirmation, with the centre of its close control.
+    fn dialog_after(&mut self, expected: &Value, saved: bool) -> Result<Dialog> {
         let tour = selectors(TOUR_CLOSE);
         let circles = selectors(TOUR_MARK);
+        let confirmation = if saved {
+            json!({"marks": CONFIRMATION_MARK, "close": CONFIRMATION_CLOSE})
+        } else {
+            Value::Null
+        };
         let script = format!(
-            "/* {DIALOG} */ (() => {{ {PRELUDE} return dialog({expected}, {tour}, {circles}); }})()"
+            "/* {DIALOG} */ (() => {{ {PRELUDE} return dialog({expected}, {tour}, {circles}, {confirmation}); }})()"
         );
         let answer = self.page.evaluate(&script)?;
         match answer.get("state").and_then(Value::as_str) {
             Some("none") => Ok(Dialog::None),
-            Some("dialog") => Ok(Dialog::Unexpected),
+            Some("saved") if saved => match (
+                answer.get("x").and_then(Value::as_f64),
+                answer.get("y").and_then(Value::as_f64),
+            ) {
+                (Some(x), Some(y)) => Ok(Dialog::Saved(x, y)),
+                _ => Err(odd_answer()),
+            },
+            Some("dialog") => Ok(Dialog::Unexpected(
+                answer
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            )),
             Some("next") => match (
                 answer.get("x").and_then(Value::as_f64),
                 answer.get("y").and_then(Value::as_f64),
                 answer.get("circles").and_then(Value::as_bool),
             ) {
                 (Some(x), Some(y), Some(true)) => Ok(Dialog::Tour(x, y)),
-                (Some(_), Some(_), Some(false)) => Ok(Dialog::Unexpected),
+                (Some(_), Some(_), Some(false)) => Ok(Dialog::Unexpected(None)),
                 _ => Err(odd_answer()),
             },
             _ => Err(odd_answer()),
@@ -290,7 +338,7 @@ impl<P: Page> PageConsole<P> {
         loop {
             match self.dialog(expected)? {
                 Dialog::None => return Ok(()),
-                Dialog::Unexpected => return Err(unexpected_dialog()),
+                Dialog::Unexpected(text) => return Err(unexpected_dialog(text.as_deref())),
                 Dialog::Tour(..) if presses == TOUR_PRESSES => {
                     return Err(Error::new(
                         Stage::ConsoleShape,
@@ -303,6 +351,7 @@ impl<P: Page> PageConsole<P> {
                     presses += 1;
                     self.sleeper.sleep(TOUR_STEP);
                 }
+                Dialog::Saved(..) => return Err(odd_answer()),
             }
         }
     }
@@ -551,9 +600,13 @@ impl<P: Page> Console for PageConsole<P> {
                 }
                 Err(e) => return Err(self.waited(e)),
             }
-            match self.dialog(&notice)? {
+            match self.dialog_after(&notice, true)? {
                 Dialog::None => return Ok(true),
-                Dialog::Unexpected => return Err(unexpected_dialog()),
+                Dialog::Saved(x, y) => {
+                    self.page.click_at(x, y)?;
+                    return Ok(true);
+                }
+                Dialog::Unexpected(text) => return Err(unexpected_dialog(text.as_deref())),
                 Dialog::Tour(..) => self.clear_dialogs(&notice)?,
             }
         }
@@ -625,11 +678,21 @@ fn missing(name: &str) -> Error {
     .with_fix(CONSOLE_FIX)
 }
 
-pub(crate) fn unexpected_dialog() -> Error {
-    Error::new(
-        Stage::ConsoleShape,
-        "the Console showed a dialog droidless does not expect",
-    )
+/// How much of a dialog's text its refusal quotes.
+const DIALOG_SHOWN: usize = 120;
+
+/// The refusal of a dialog droidless does not expect, quoting its `text` when the page gave one,
+/// so the cause says which dialog it was.
+pub(crate) fn unexpected_dialog(text: Option<&str>) -> Error {
+    let shown = text
+        .map(|text| quoted(text, DIALOG_SHOWN))
+        .unwrap_or_default();
+    let cause = if shown.is_empty() {
+        "the Console showed a dialog droidless does not expect".to_owned()
+    } else {
+        format!("the Console showed a dialog droidless does not expect: \"{shown}\"")
+    };
+    Error::new(Stage::ConsoleShape, cause)
     .with_fix("close it in Play Console, then run it again; if it shows again, run droidless live-check --web and report it")
 }
 

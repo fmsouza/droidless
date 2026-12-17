@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use droidless_browser::{check_session_system, find_browser};
+use droidless_browser::{TraceSink, check_session_system, find_browser};
 use droidless_console::{Console, Session, SessionFile};
 use droidless_core::{Result, rfc3339};
 use droidless_store::WebStep;
@@ -75,8 +75,17 @@ impl Context<'_> {
             self.ui.messages(),
             Arc::clone(&self.seams.clock),
             Arc::clone(&self.seams.sleeper),
+            self.cdp_trace(),
         )?;
         Ok(Box::new(session))
+    }
+
+    /// Where the browser's DevTools exchange is traced: the command's messages under `--verbose`,
+    /// as the API's requests are, and nowhere otherwise.
+    pub(crate) fn cdp_trace(&self) -> Option<Arc<dyn TraceSink>> {
+        self.settings
+            .verbose
+            .then(|| Arc::new(self.ui.messages()) as Arc<dyn TraceSink>)
     }
 
     /// Records now as the time the session last worked, and gives the file; `None` when no

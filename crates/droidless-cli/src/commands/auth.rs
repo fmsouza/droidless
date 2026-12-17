@@ -652,6 +652,7 @@ pub(crate) fn login(context: &mut Context<'_>) -> Result<()> {
         &context.ui.messages(),
         Arc::clone(&context.seams.clock),
         Arc::clone(&context.seams.sleeper),
+        context.cdp_trace(),
     )?;
     let reached = developers_line(&file);
     context.ui.result(

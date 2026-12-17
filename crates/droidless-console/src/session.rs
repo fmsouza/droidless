@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use droidless_browser::{Browser, BrowserPath, LaunchOptions, Page, run_window};
+use droidless_browser::{Browser, BrowserPath, LaunchOptions, Page, TraceSink, run_window};
 use droidless_core::{
     Clock, Error, Interaction, Messages, ProcessRunner, Random, Result, Secret, Sleeper, Stage, fs,
     rfc3339,
@@ -49,6 +49,16 @@ const POLL: Duration = Duration::from_millis(500);
 /// What marks the script that reads the developer list, for a test's `ScriptedPage`.
 pub(crate) const DEVELOPERS: &str = "droidless: developers";
 
+/// The marker of the wait for a page's page data.
+pub(crate) const PAGE_DATA: &str = "droidless: page data";
+
+/// Whether the page's page data has arrived. The Console sends it in a meta tag at the end of a
+/// page over a megabyte long, so the picker's address shows well before it.
+const PAGE_DATA_JS: &str = r#"(() => {
+  const meta = document.querySelector('meta.initialChunks[itemprop="startupData"]');
+  return meta !== null || Boolean(window.serializedInitialChunks && window.serializedInitialChunks.startupData);
+})()"#;
+
 /// The fix for a session that does not reach the Console.
 const LOGIN_AGAIN: &str = "run droidless auth login again";
 
@@ -66,10 +76,16 @@ const PICKER: &str = "https://play.google.com/console/u/0/developers/?hl=en";
 /// What the page the picker's address shows says about developers: `list`, the picker's
 /// developer list (`startupData["4"]`), and `page`, a developer page's own path
 /// (`startupData["1"]["1"]`, `/console/u/{n}/developers/{dev}`); each null when absent. An account
-/// that reaches one developer may be sent past the picker to that developer's page.
+/// that reaches one developer may be sent past the picker to that developer's page. The page data
+/// is the `startupData` meta tag's content, where the Console has kept it since 2026-12, or the
+/// older `window.serializedInitialChunks`.
 const DEVELOPER_LIST_JS: &str = r#"(() => {
   let data = null;
-  try { data = JSON.parse(window.serializedInitialChunks.startupData); } catch (e) { data = null; }
+  try {
+    const meta = document.querySelector('meta.initialChunks[itemprop="startupData"]');
+    const text = meta ? meta.getAttribute("content") : window.serializedInitialChunks.startupData;
+    data = JSON.parse(text);
+  } catch (e) { data = null; }
   const list = data && Array.isArray(data["4"]) ? data["4"] : null;
   const page = data && data["1"] && typeof data["1"]["1"] === "string" ? data["1"]["1"] : null;
   return {list, page};
@@ -208,7 +224,7 @@ impl Session {
     /// [`Browser::launch`] does.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the browser, the profile, the developer, who may be asked, and the time seams"
+        reason = "the browser, the profile, the developer, who may be asked, the time seams and the trace"
     )]
     pub fn open(
         runner: &dyn ProcessRunner,
@@ -219,6 +235,7 @@ impl Session {
         messages: Messages,
         clock: Arc<dyn Clock>,
         sleeper: Arc<dyn Sleeper>,
+        trace: Option<Arc<dyn TraceSink>>,
     ) -> Result<Session> {
         let profile = profile_dir(data);
         fs::ensure_private_dir(&profile)?;
@@ -228,6 +245,7 @@ impl Session {
             &profile,
             Arc::clone(&clock),
             Arc::clone(&sleeper),
+            trace,
         );
         let mut window = windower(
             runner,
@@ -259,6 +277,10 @@ impl Session {
     /// the headless browser lands on Google's sign-in or on neither page within 60 s, when the
     /// picker has no developer list, when the profile or the file cannot be written, and as
     /// [`Browser::launch`] does.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the browser, the profile, the randomness, the messages, the time seams and the trace"
+    )]
     pub fn login(
         runner: &dyn ProcessRunner,
         path: &BrowserPath,
@@ -267,6 +289,7 @@ impl Session {
         messages: &Messages,
         clock: Arc<dyn Clock>,
         sleeper: Arc<dyn Sleeper>,
+        trace: Option<Arc<dyn TraceSink>>,
     ) -> Result<SessionFile> {
         let profile = profile_dir(data);
         let mut launch = launcher(
@@ -275,6 +298,7 @@ impl Session {
             &profile,
             Arc::clone(&clock),
             Arc::clone(&sleeper),
+            trace,
         );
         let mut window = windower(
             runner,
@@ -523,13 +547,15 @@ impl Console for Session {
     }
 }
 
-/// Starts the real browser at `path` on `profile`, headless, with the DevTools pipe.
+/// Starts the real browser at `path` on `profile`, headless, with the DevTools pipe, tracing the
+/// exchange to `trace` when it is given.
 fn launcher<'a>(
     runner: &'a dyn ProcessRunner,
     path: &'a BrowserPath,
     profile: &'a Path,
     clock: Arc<dyn Clock>,
     sleeper: Arc<dyn Sleeper>,
+    trace: Option<Arc<dyn TraceSink>>,
 ) -> impl FnMut(&str) -> Result<Box<dyn Page>> + 'a {
     move |url| {
         let options = LaunchOptions {
@@ -537,12 +563,13 @@ fn launcher<'a>(
             headless: true,
             url: url.to_owned(),
         };
-        let browser = Browser::launch(
+        let browser = Browser::launch_traced(
             runner,
             path,
             &options,
             Arc::clone(&clock),
             Arc::clone(&sleeper),
+            trace.clone(),
         )?;
         Ok(Box::new(browser.into_page()?) as Box<dyn Page>)
     }
@@ -594,6 +621,8 @@ fn listed(page: &mut dyn Page) -> Result<Vec<DeveloperRef>> {
     if host(&url) == Some(SIGN_IN_HOST) {
         return Err(challenge());
     }
+    // A wait that runs out is judged by the read: no list and no page is the refusal below.
+    page.wait_until(&format!("/* {PAGE_DATA} */ {PAGE_DATA_JS}"), OPEN_WAIT)?;
     let answer = page.evaluate(&format!("/* {DEVELOPERS} */ {DEVELOPER_LIST_JS}"))?;
     let Some(Value::Array(entries)) = answer.get("list") else {
         let own = answer

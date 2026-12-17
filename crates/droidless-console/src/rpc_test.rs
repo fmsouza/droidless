@@ -150,7 +150,8 @@ fn headers_follow_the_consoles_recipe_when_the_page_builds_them() {
     .collect();
     // Assert
     assert!(names.is_empty(), "the recipe lacks {names:?}");
-    assert!(recipe.contains(r#"JSON.parse(window.serializedInitialChunks.startupData)["1"]"#));
+    assert!(recipe.contains(r#"meta.initialChunks[itemprop="startupData"]"#));
+    assert!(recipe.contains("window.serializedInitialChunks"));
     assert!(recipe.contains(r#"page["8"]"#));
     assert!(recipe.contains(r#"page["27"]"#));
     assert!(recipe.contains(r#"crypto.subtle.digest("SHA-1""#));

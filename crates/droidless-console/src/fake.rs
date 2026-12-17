@@ -436,7 +436,7 @@ impl Console for ScriptedConsole {
     fn wait_saved(&mut self) -> Result<bool> {
         self.record(ConsoleAction::WaitSaved);
         if std::mem::take(&mut self.lock().dialog_after_save) {
-            return Err(crate::page_console::unexpected_dialog());
+            return Err(crate::page_console::unexpected_dialog(None));
         }
         Ok(!std::mem::take(&mut self.lock().no_notice))
     }

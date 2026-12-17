@@ -21,13 +21,13 @@ without it they are recorded as "probed, not run".
 
 | # | Criterion | Result |
 |---|---|---|
-| W1 | `auth status`, then `auth status --check`: the session is held and works. | |
-| W2 | `store pull --only declarations,settings`, then `store push --dry-run`: the push shows nothing to send for those parts. | |
-| W3 | On the owner's yes: the privacy policy changed through `store push` and read back, then changed back. | |
-| W4 | On the owner's yes: one tag off and on again. Tags are read only in M6, so push lists each change as a step by hand and the owner makes it in the Console; pull reads it back. | |
-| W5 | On the owner's yes: an email list put on the internal track and taken off again. | |
-| W6 | `release review status`: managed publishing, the last published time and whether changes wait. | |
-| W7 | `live-check --web --app <package>`: every row `ok`, exit 0. | Passed 2026-12-04 (read only, nothing pressed or saved): 19 rows `ok`, exit 0, after the fixes of Task 20's Step 3 (the age-band selectors, `save-button` on the internal track, countries probed on a closed track). |
+| W1 | `auth status`, then `auth status --check`: the session is held and works. | Passed 2026-12-17: `console: works`, exit 0, once the developer list was read from the page's new `startupData` meta tag (the Console moved it out of `window.serializedInitialChunks`). |
+| W2 | `store pull --only declarations,settings`, then `store push --dry-run`: the push shows nothing to send for those parts. | Passed 2026-12-17: `webChanges` and `byHand` `[]`, `Dry run: nothing was sent.`, exit 0. One `Not checked` line, `settings`' app type, which M6b manages. The pull rewrote `play/app.yml` and dropped its comments. |
+| W3 | On the owner's yes: the privacy policy changed through `store push` and read back, then changed back. | Passed 2026-12-17: the dry run listed the one change; each push sent it (`webSent: 1`, exit 0) and read it back; the last dry run showed nothing. The first runs landed the value but stopped on the Console's new post-save dialog (exit 25); fixed, see the open items. |
+| W4 | On the owner's yes: one tag off and on again. Tags are read only in M6, so push lists each change as a step by hand and the owner makes it in the Console; pull reads it back. | Passed 2026-12-17: the push listed `untick "Weather"`, then `tick "Weather"`, sending nothing; after each change by hand the pull read it back and the push showed nothing. |
+| W5 | On the owner's yes: an email list put on the internal track and taken off again. | Passed 2026-12-17: `Added 1 email list to the testers of internal.` and `Removed 1 email list from the testers of internal.`, exit 0 each; a dry run after each read the list as on, then off. |
+| W6 | `release review status`: managed publishing, the last published time and whether changes wait. | Passed 2026-12-17: `Managed publishing: off`, the last published time, `Nothing waits to be sent for review.`, exit 0; the same after W3–W5. |
+| W7 | `live-check --web --app <package>`: every row `ok`, exit 0. | Passed 2026-12-04 (read only, nothing pressed or saved): 19 rows `ok`, exit 0, after the fixes of Task 20's Step 3 (the age-band selectors, `save-button` on the internal track, countries probed on a closed track). Passed again 2026-12-17: 19 rows `ok`, exit 0, three runs. |
 
 ## Steps
 
@@ -96,7 +96,7 @@ they run only on the owner's explicit yes. Until then:
 What the tasks could not see without a change on a live app. Each is checked at the first live run
 of its step, on the owner's yes, and recorded here.
 
-- Task 8: the saved notice (`material-snackbar-panel`) after a real Save, at the first write (W3).
+- Task 8: the saved notice after a real Save. Checked at W3 (2026-12-17): no snackbar; the Console now ends a save in a "Go to Publishing overview?" dialog (`message`, `yes-button`, `no-button`, `close-icon-button`). `wait_saved` takes that dialog as the save done and closes it, and the read-back still decides.
 - Task 10, the first live `apps create`: whether it shows a saved notice, and how soon the Console's
   app list shows the new app.
 - Task 10: the result of the package check for a package another developer holds.
@@ -132,7 +132,7 @@ of its step, on the owner's yes, and recorded here.
   account is already invited, so it reads as done).
 - Task 18: whether filling `email-input` and pressing Enter submits the invite form before an app is
   added (at that first live invite).
-- Task 19: the internal track's name in the Console (`internal`).
+- Task 19: the internal track's name in the Console (`internal`). Checked at W5 (2026-12-17): `internal` works.
 - Task 8, Step 6: the session's 24-hour and 7-day readings with `auth status --check`.
 
 ## Not checked

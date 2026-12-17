@@ -293,3 +293,5 @@ Final: parked — provision apply / cloud bootstrap --help lacks the web-interfa
 Final: minor (deferred): the category guard catches only non-ASCII read-outs (an ASCII translation passes; needs the real category ID list); the reviewer-password buffer from the testing-credentials read is not zeroed (docs say so).
 Final: complete — M6 ready for the owner's merge decision, with 1 parked finding.
 Final: parked finding fixed after the merge decision — provision apply, cloud bootstrap and auth service-account create (the same invite path) name Play Console's undocumented web interface in --help, and are in cli_test.rs's WEB_COMMANDS; help_names_the_undocumented_web_interface_when_a_command_opens_the_console_session RED→GREEN, suite 3871/3871
+Acceptance (2026-12-17): W1–W7 passed on the owner's app, W3–W5 on the owner's yes and each undone. Two Console changes found and fixed on the way: the page data moved to a `startupData` meta tag, and a save now ends in a "Go to Publishing overview?" dialog instead of a snackbar.
+M6: complete — merged into `main` with #20.

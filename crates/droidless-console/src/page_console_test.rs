@@ -654,6 +654,24 @@ fn wait_saved_refuses_when_an_unexpected_dialog_opens_while_waiting() {
 }
 
 #[test]
+fn wait_saved_quotes_the_dialogs_text_when_an_unexpected_dialog_opens() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog()).on(SAVED, json!(true)).on(
+        DIALOG,
+        json!({"state": "dialog", "text": "Changes saved Send for review"}),
+    );
+    let mut console = console(&page);
+    // Act
+    let refused = console.wait_saved().unwrap_err();
+    // Assert
+    assert_eq!(
+        refused.cause(),
+        "the Console showed a dialog droidless does not expect: \"Changes saved Send for review\""
+    );
+}
+
+#[test]
 fn download_returns_the_file_when_its_control_is_pressed() {
     // Arrange
     let page = ScriptedPage::new();

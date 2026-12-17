@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use droidless_browser::Page;
-use droidless_core::{Clock, Error, Result, Secret, Sleeper, Stage};
+use droidless_core::{Clock, Error, Result, Secret, Sleeper, Stage, quoted};
 use serde_json::Value;
 
 use crate::rpc::{CONSOLE_FIX, SIGN_IN_FIX};
@@ -114,7 +114,7 @@ const dialog = (expected, tour, circles) => {
       const next = [...box.querySelectorAll(s)].find(visible);
       if (next) return {state: "next", circles: marked, ...centre(next)};
     }
-    return {state: "dialog"};
+    return {state: "dialog", text: (box.innerText || "").slice(0, 400)};
   }
   return {state: "none"};
 };
@@ -151,7 +151,8 @@ enum Dialog {
     None,
     /// A tour, and the centre of its close control.
     Tour(f64, f64),
-    Unexpected,
+    /// Any other dialog, with its text when the page gave it.
+    Unexpected(Option<String>),
 }
 
 impl<P: Page> PageConsole<P> {
@@ -268,14 +269,19 @@ impl<P: Page> PageConsole<P> {
         let answer = self.page.evaluate(&script)?;
         match answer.get("state").and_then(Value::as_str) {
             Some("none") => Ok(Dialog::None),
-            Some("dialog") => Ok(Dialog::Unexpected),
+            Some("dialog") => Ok(Dialog::Unexpected(
+                answer
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            )),
             Some("next") => match (
                 answer.get("x").and_then(Value::as_f64),
                 answer.get("y").and_then(Value::as_f64),
                 answer.get("circles").and_then(Value::as_bool),
             ) {
                 (Some(x), Some(y), Some(true)) => Ok(Dialog::Tour(x, y)),
-                (Some(_), Some(_), Some(false)) => Ok(Dialog::Unexpected),
+                (Some(_), Some(_), Some(false)) => Ok(Dialog::Unexpected(None)),
                 _ => Err(odd_answer()),
             },
             _ => Err(odd_answer()),
@@ -290,7 +296,7 @@ impl<P: Page> PageConsole<P> {
         loop {
             match self.dialog(expected)? {
                 Dialog::None => return Ok(()),
-                Dialog::Unexpected => return Err(unexpected_dialog()),
+                Dialog::Unexpected(text) => return Err(unexpected_dialog(text.as_deref())),
                 Dialog::Tour(..) if presses == TOUR_PRESSES => {
                     return Err(Error::new(
                         Stage::ConsoleShape,
@@ -553,7 +559,7 @@ impl<P: Page> Console for PageConsole<P> {
             }
             match self.dialog(&notice)? {
                 Dialog::None => return Ok(true),
-                Dialog::Unexpected => return Err(unexpected_dialog()),
+                Dialog::Unexpected(text) => return Err(unexpected_dialog(text.as_deref())),
                 Dialog::Tour(..) => self.clear_dialogs(&notice)?,
             }
         }
@@ -625,11 +631,21 @@ fn missing(name: &str) -> Error {
     .with_fix(CONSOLE_FIX)
 }
 
-pub(crate) fn unexpected_dialog() -> Error {
-    Error::new(
-        Stage::ConsoleShape,
-        "the Console showed a dialog droidless does not expect",
-    )
+/// How much of a dialog's text its refusal quotes.
+const DIALOG_SHOWN: usize = 120;
+
+/// The refusal of a dialog droidless does not expect, quoting its `text` when the page gave one,
+/// so the cause says which dialog it was.
+pub(crate) fn unexpected_dialog(text: Option<&str>) -> Error {
+    let shown = text
+        .map(|text| quoted(text, DIALOG_SHOWN))
+        .unwrap_or_default();
+    let cause = if shown.is_empty() {
+        "the Console showed a dialog droidless does not expect".to_owned()
+    } else {
+        format!("the Console showed a dialog droidless does not expect: \"{shown}\"")
+    };
+    Error::new(Stage::ConsoleShape, cause)
     .with_fix("close it in Play Console, then run it again; if it shows again, run droidless live-check --web and report it")
 }
 

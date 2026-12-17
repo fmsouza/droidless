@@ -672,6 +672,56 @@ fn wait_saved_quotes_the_dialogs_text_when_an_unexpected_dialog_opens() {
 }
 
 #[test]
+fn wait_saved_closes_the_save_confirmation_when_the_console_asks_to_go_to_publishing() {
+    // Arrange: since 2026-12 a save ends in "Go to Publishing overview?", not a snackbar.
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(SAVED, json!(true))
+        .on(DIALOG, json!({"state": "saved", "x": 3.0, "y": 4.0}));
+    let mut console = console(&page);
+    // Act
+    let saved = console.wait_saved().unwrap();
+    // Assert
+    assert!(saved);
+    assert_eq!(page.clicks(), [(3.0, 4.0)]);
+}
+
+#[test]
+fn wait_saved_looks_for_the_save_confirmations_controls_when_it_checks_for_dialogs() {
+    // Arrange
+    let page = ScriptedPage::new();
+    page.on(DIALOG, no_dialog())
+        .on(SAVED, json!(true))
+        .on(DIALOG, no_dialog());
+    let mut console = console(&page);
+    // Act
+    console.wait_saved().unwrap();
+    // Assert
+    let checks: Vec<String> = page
+        .scripts()
+        .into_iter()
+        .filter(|script| script.contains(DIALOG))
+        .collect();
+    let last = checks.last().unwrap();
+    for control in ["yes-button", "no-button", "message", "close-icon-button"] {
+        assert!(last.contains(control), "{control} in {last}");
+    }
+}
+
+#[test]
+fn press_refuses_the_save_confirmations_shape_when_no_save_was_made() {
+    // Arrange: outside a save, a dialog of that shape is any other dialog.
+    let page = ScriptedPage::new();
+    page.on(DIALOG, json!({"state": "saved", "x": 3.0, "y": 4.0}));
+    let mut console = console(&page);
+    // Act
+    let refused = console.press(&SAVE).unwrap_err();
+    // Assert
+    assert_eq!(refused.stage(), Stage::ConsoleShape);
+    assert!(page.clicks().is_empty());
+}
+
+#[test]
 fn download_returns_the_file_when_its_control_is_pressed() {
     // Arrange
     let page = ScriptedPage::new();

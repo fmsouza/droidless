@@ -773,7 +773,7 @@ fn launcher_starts_the_browser_headless_with_the_devtools_pipe_when_asked_for_a_
     let profile = profile_dir(data.path());
     let clock = clock();
     let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
-    let mut launch = launcher(&runner, &browser, &profile, clock, sleeper);
+    let mut launch = launcher(&runner, &browser, &profile, clock, sleeper, None);
     // Act
     let started = launch(APP_LIST);
     // Assert
@@ -788,6 +788,50 @@ fn launcher_starts_the_browser_headless_with_the_devtools_pipe_when_asked_for_a_
             .any(|arg| arg == "--remote-debugging-pipe")
     );
     assert_eq!(ran[0].args.last().map(String::as_str), Some(APP_LIST));
+}
+
+/// A trace sink that keeps its lines.
+#[derive(Debug, Default)]
+struct Kept(std::sync::Mutex<Vec<String>>);
+
+impl droidless_browser::TraceSink for Kept {
+    fn line(&self, text: &str) {
+        self.0.lock().unwrap().push(text.to_owned());
+    }
+}
+
+#[test]
+fn launcher_traces_the_browsers_first_command_when_given_a_trace() {
+    // Arrange: one pipe whose browser never answers, kept open, and none for the retry.
+    let data = TempDir::new().unwrap();
+    let (commands, to_child) = std::io::pipe().unwrap();
+    let (from_child, answers) = std::io::pipe().unwrap();
+    let runner = ScriptedProcessRunner::new().then_piped(droidless_core::DevtoolsPipe {
+        to_child: Box::new(to_child),
+        from_child: Box::new(from_child),
+    });
+    let browser = BrowserPath {
+        kind: BrowserKind::Chrome,
+        program: PathBuf::from("/opt/chrome/chrome"),
+    };
+    let profile = profile_dir(data.path());
+    let clock = clock();
+    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    let kept = Arc::new(Kept::default());
+    let trace: Arc<dyn droidless_browser::TraceSink> = kept.clone();
+    let mut launch = launcher(&runner, &browser, &profile, clock, sleeper, Some(trace));
+    // Act
+    let started = launch(APP_LIST);
+    // Assert
+    assert!(started.is_err());
+    let lines = kept.0.lock().unwrap().clone();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("> Target.getTargets")),
+        "{lines:?}"
+    );
+    drop((commands, answers));
 }
 
 #[test]

@@ -14,6 +14,7 @@ use droidless_core::{
 };
 use serde_json::{Value, json};
 
+use crate::trace::TraceSink;
 use crate::{BrowserPage, BrowserPath, Cdp};
 
 /// How long `close` waits for the browser to exit before it kills it.
@@ -53,6 +54,19 @@ impl Browser {
         clock: Arc<dyn Clock>,
         sleeper: Arc<dyn Sleeper>,
     ) -> Result<Browser> {
+        Self::launch_traced(runner, path, options, clock, sleeper, None)
+    }
+
+    /// As [`Browser::launch`], tracing the DevTools exchange to `trace` when it is given
+    /// (`--verbose`), on the retry too.
+    pub fn launch_traced(
+        runner: &dyn ProcessRunner,
+        path: &BrowserPath,
+        options: &LaunchOptions,
+        clock: Arc<dyn Clock>,
+        sleeper: Arc<dyn Sleeper>,
+        trace: Option<Arc<dyn TraceSink>>,
+    ) -> Result<Browser> {
         let mut command = Command::new(path.program.display().to_string())
             .arg("--remote-debugging-pipe")
             .arg(format!("--user-data-dir={}", options.profile.display()))
@@ -65,8 +79,13 @@ impl Browser {
             .arg(options.url.as_str())
             .env_policy(EnvPolicy::Tool)
             .streams(Streams::Null);
-        let mut browser =
-            Self::spawn_browser(runner, &command, Arc::clone(&clock), Arc::clone(&sleeper))?;
+        let mut browser = Self::spawn_browser(
+            runner,
+            &command,
+            Arc::clone(&clock),
+            Arc::clone(&sleeper),
+            trace.clone(),
+        )?;
         match browser.targets() {
             Ok(_) => Ok(browser),
             // A browser that did not answer is retried once on a fresh spawn.
@@ -75,7 +94,7 @@ impl Browser {
                     && error.cause().contains("did not answer") =>
             {
                 drop(browser);
-                let mut browser = Self::spawn_browser(runner, &command, clock, sleeper)?;
+                let mut browser = Self::spawn_browser(runner, &command, clock, sleeper, trace)?;
                 browser.targets()?;
                 Ok(browser)
             }
@@ -89,10 +108,11 @@ impl Browser {
         command: &Command,
         clock: Arc<dyn Clock>,
         sleeper: Arc<dyn Sleeper>,
+        trace: Option<Arc<dyn TraceSink>>,
     ) -> Result<Browser> {
         let (child, pipe) = runner.spawn_with_devtools_pipe(command)?;
         Ok(Browser {
-            cdp: Cdp::new(pipe, Arc::clone(&clock), Arc::clone(&sleeper), None),
+            cdp: Cdp::new(pipe, Arc::clone(&clock), Arc::clone(&sleeper), trace),
             child,
             clock,
             sleeper,

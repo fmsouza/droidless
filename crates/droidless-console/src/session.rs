@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use droidless_browser::{Browser, BrowserPath, LaunchOptions, Page, run_window};
+use droidless_browser::{Browser, BrowserPath, LaunchOptions, Page, TraceSink, run_window};
 use droidless_core::{
     Clock, Error, Interaction, Messages, ProcessRunner, Random, Result, Secret, Sleeper, Stage, fs,
     rfc3339,
@@ -208,7 +208,7 @@ impl Session {
     /// [`Browser::launch`] does.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the browser, the profile, the developer, who may be asked, and the time seams"
+        reason = "the browser, the profile, the developer, who may be asked, the time seams and the trace"
     )]
     pub fn open(
         runner: &dyn ProcessRunner,
@@ -219,6 +219,7 @@ impl Session {
         messages: Messages,
         clock: Arc<dyn Clock>,
         sleeper: Arc<dyn Sleeper>,
+        trace: Option<Arc<dyn TraceSink>>,
     ) -> Result<Session> {
         let profile = profile_dir(data);
         fs::ensure_private_dir(&profile)?;
@@ -228,6 +229,7 @@ impl Session {
             &profile,
             Arc::clone(&clock),
             Arc::clone(&sleeper),
+            trace,
         );
         let mut window = windower(
             runner,
@@ -259,6 +261,10 @@ impl Session {
     /// the headless browser lands on Google's sign-in or on neither page within 60 s, when the
     /// picker has no developer list, when the profile or the file cannot be written, and as
     /// [`Browser::launch`] does.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the browser, the profile, the randomness, the messages, the time seams and the trace"
+    )]
     pub fn login(
         runner: &dyn ProcessRunner,
         path: &BrowserPath,
@@ -267,6 +273,7 @@ impl Session {
         messages: &Messages,
         clock: Arc<dyn Clock>,
         sleeper: Arc<dyn Sleeper>,
+        trace: Option<Arc<dyn TraceSink>>,
     ) -> Result<SessionFile> {
         let profile = profile_dir(data);
         let mut launch = launcher(
@@ -275,6 +282,7 @@ impl Session {
             &profile,
             Arc::clone(&clock),
             Arc::clone(&sleeper),
+            trace,
         );
         let mut window = windower(
             runner,
@@ -523,13 +531,15 @@ impl Console for Session {
     }
 }
 
-/// Starts the real browser at `path` on `profile`, headless, with the DevTools pipe.
+/// Starts the real browser at `path` on `profile`, headless, with the DevTools pipe, tracing the
+/// exchange to `trace` when it is given.
 fn launcher<'a>(
     runner: &'a dyn ProcessRunner,
     path: &'a BrowserPath,
     profile: &'a Path,
     clock: Arc<dyn Clock>,
     sleeper: Arc<dyn Sleeper>,
+    trace: Option<Arc<dyn TraceSink>>,
 ) -> impl FnMut(&str) -> Result<Box<dyn Page>> + 'a {
     move |url| {
         let options = LaunchOptions {
@@ -537,12 +547,13 @@ fn launcher<'a>(
             headless: true,
             url: url.to_owned(),
         };
-        let browser = Browser::launch(
+        let browser = Browser::launch_traced(
             runner,
             path,
             &options,
             Arc::clone(&clock),
             Arc::clone(&sleeper),
+            trace.clone(),
         )?;
         Ok(Box::new(browser.into_page()?) as Box<dyn Page>)
     }

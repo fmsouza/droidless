@@ -444,6 +444,12 @@ the time, the headers, and the JSON bodies. It hides:
 - a form body's values (the names show), a body that is not JSON (its size shows), and a JSON body
   over 16 KiB (its length shows).
 
+A command that opens the [Play Console session](console.md) also prints each DevTools command it
+sends the browser, `> Method {params}`, and then `< Method 12 ms` once the browser answers, or
+`< failed: …`. The answers' contents are not printed. A param whose name looks like a secret, as
+above, shows `<redacted>`, and a secret written into the page shows only where it goes
+(`> Runtime.callFunctionOn secret at /arguments/0/value`), never its value.
+
 A test fails the build when the list of secret words differs from the one the `secret-fields`
 rule uses.
 

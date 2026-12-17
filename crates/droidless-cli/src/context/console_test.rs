@@ -129,3 +129,35 @@ fn finish_writes_no_session_file_when_the_session_was_removed_meanwhile() {
     // Assert
     assert_eq!(SessionFile::read(&home.dirs.data).unwrap(), None);
 }
+
+#[test]
+fn cdp_trace_writes_to_the_messages_when_the_command_is_verbose() {
+    // Arrange
+    let home = Home::new(&[]);
+    let mut global = for_dev();
+    global.verbose = true;
+    // Act
+    let (traced, messages) =
+        with_context_seams(&home, &global, "auth status", home.seams(), |context| {
+            context
+                .cdp_trace()
+                .map(|trace| trace.line("> Target.getTargets {}"))
+                .is_some()
+        });
+    // Assert
+    assert!(traced);
+    assert!(messages.contains("> Target.getTargets {}"), "{messages}");
+}
+
+#[test]
+fn cdp_trace_is_none_when_the_command_is_not_verbose() {
+    // Arrange
+    let home = Home::new(&[]);
+    // Act
+    let (traced, _) =
+        with_context_seams(&home, &for_dev(), "auth status", home.seams(), |context| {
+            context.cdp_trace().is_some()
+        });
+    // Assert
+    assert!(!traced);
+}

@@ -8,6 +8,7 @@ use droidless_testkit::{AdvancingSleeper, FakeClock};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::launch::tests::PacedSleeper;
 
 /// The browser's ends of the two pipes: it reads commands and writes answers and events.
 struct Browser {
@@ -434,7 +435,9 @@ fn connect_with_sink(
 fn call_traces_the_command_and_answer_when_a_sink_is_given() {
     // Arrange
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Paced: a sleeper that only moves the fake clock lets the 60 s wait run out before the
+    // thread playing the browser answers.
+    let sleeper = Arc::new(PacedSleeper(AdvancingSleeper::new(Arc::clone(&clock))));
     let sink = Arc::new(Recording {
         lines: std::sync::Mutex::new(Vec::new()),
     });
@@ -466,7 +469,9 @@ fn traces_the_pointer_when_the_secret_is_spliced() {
     // Arrange
     let secret = Secret::new(b"hunter2".to_vec());
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Paced: a sleeper that only moves the fake clock lets the 60 s wait run out before the
+    // thread playing the browser answers.
+    let sleeper = Arc::new(PacedSleeper(AdvancingSleeper::new(Arc::clone(&clock))));
     let sink = Arc::new(Recording {
         lines: std::sync::Mutex::new(Vec::new()),
     });
@@ -498,7 +503,9 @@ fn traces_the_pointer_when_the_secret_is_spliced() {
 fn measures_the_time_when_the_clock_seam_runs() {
     // Arrange
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Paced: a sleeper that only moves the fake clock lets the 60 s wait run out before the
+    // thread playing the browser answers.
+    let sleeper = Arc::new(PacedSleeper(AdvancingSleeper::new(Arc::clone(&clock))));
     let sink = Arc::new(Recording {
         lines: std::sync::Mutex::new(Vec::new()),
     });
@@ -536,7 +543,9 @@ fn call_traces_nothing_when_the_sink_is_absent() {
 fn hides_the_values_when_field_names_are_secret() {
     // Arrange
     let clock = Arc::new(FakeClock::at(SystemTime::UNIX_EPOCH));
-    let sleeper = Arc::new(AdvancingSleeper::new(Arc::clone(&clock)));
+    // Paced: a sleeper that only moves the fake clock lets the 60 s wait run out before the
+    // thread playing the browser answers.
+    let sleeper = Arc::new(PacedSleeper(AdvancingSleeper::new(Arc::clone(&clock))));
     let sink = Arc::new(Recording {
         lines: std::sync::Mutex::new(Vec::new()),
     });

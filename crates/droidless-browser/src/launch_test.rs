@@ -431,7 +431,7 @@ fn launch_retries_the_spawn_once_when_the_first_attempt_times_out() {
         .then_piped(second_pipe);
     let silent = thread::spawn(move || {
         // The first browser never answers on its pipe; the end stays open while droidless waits.
-        first.commands.read(&mut [0u8; 64]).ok();
+        let _ignored = first.commands.read(&mut [0u8; 64]);
         first
     });
     let played =
@@ -464,8 +464,8 @@ fn launch_reports_the_timeout_error_when_the_retry_also_times_out() {
         .then_piped(second_pipe);
     let quiet = thread::spawn(move || {
         // Neither browser answers on its pipe; the ends stay open while droidless waits.
-        first.commands.read(&mut [0u8; 64]).ok();
-        second.commands.read(&mut [0u8; 64]).ok();
+        let _ignored = first.commands.read(&mut [0u8; 64]);
+        let _ignored = second.commands.read(&mut [0u8; 64]);
         (first, second)
     });
 

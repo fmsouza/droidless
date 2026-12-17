@@ -82,6 +82,9 @@ The pre-flight scans:
 [M3](ledgers/m3-play-api-preflight.md), [M4](ledgers/m4-listing-preflight.md), [M5](ledgers/m5-release-preflight.md),
 [M7a](ledgers/m7a-build-sign-preflight.md), [M7b](ledgers/m7b-docker-preflight.md),
 [M6](ledgers/m6-console-preflight.md).
+Work on an issue between milestones: the web session's timeout and trace
+([#25](https://github.com/fmsouza/droidless/issues/25)),
+[design](specs/2026-12-15-web-session-timeout-design.md), [plan](plans/2026-12-15-web-session-timeout.md).
 Every program-level ruling, the planning history and the full list of rulings per milestone are
 in the [program log](program-log.md). Every ruling made on the owner's behalf, gathered from the log
 and every ledger into one page, is in [rulings](rulings.md).
